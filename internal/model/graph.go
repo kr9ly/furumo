@@ -52,6 +52,8 @@ type gresult struct {
 }
 
 type graph struct {
+	// unitごとの、givenの割り当てと、そこから作る文字列。ノードに依らないので、unitごとに1回だけ作る（unitBinds）
+	unitBinds map[*unit][]unitBind
 	// スライスの外のstateを、どの値でもよいものとして読んでいる間。invariantとneverを調べない。
 	// その組み合わせは、スライスの外のstateについて実際には起きないものを含む。呼び出し元のスライスで調べる。
 	freeing bool
@@ -397,25 +399,18 @@ func (g *graph) bindings(givens map[string]*syntax.Entity) []map[string]string {
 func (g *graph) expand(id int) {
 	g.expanding = id
 	n := g.nodes[id]
-	many := false
-	for _, c := range g.count {
-		many = many || c > 1
-	}
 	// トリガーが起きるエッジ。待っているノードからも出る。
 	units := append(append([]*unit{}, g.always...), g.unitsAt[n.active]...)
 	for _, u := range units {
 		if e, ok := u.at.(*syntax.Entry); ok && g.called[e] {
 			continue
 		}
-		for _, b := range g.bindings(u.givens) {
+		for _, ub := range g.bindsOf(u) {
+			b, label := ub.b, ub.label
 			fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
 			start := g.start(u, n.env, fc)
 			if start == nil {
 				continue
-			}
-			label := u.label
-			if many && len(b) > 0 {
-				label += " [" + bindingText(b) + "]"
 			}
 			g.cur, g.resumed, g.busy = u, false, len(n.waits)+len(n.pends)
 			// 呼び出し元がこのスライスの外にあるentryは、ほかのスライスで待ちながら読まれていれば、
@@ -436,7 +431,11 @@ func (g *graph) expand(id int) {
 				g.f.free = func(v *fvar) bool { return !g.sl.states[v.st] }
 				g.freeing = true
 			}
-			res := g.cached(fmt.Sprintf("t%p|%s|%v|", u, bindingText(b), g.busy > 0)+n.env.encode(), func() {
+			busy := 0
+			if g.busy > 0 {
+				busy = 1
+			}
+			res := g.cached(ub.key[busy]+n.env.encode(), func() {
 				var tracks []invTrack
 				if !free {
 					tracks = g.track(nil, u, fc, start)
@@ -524,6 +523,40 @@ func (g *graph) id(s string) int32 {
 	g.ids[s] = i
 	g.names = append(g.names, s)
 	return i
+}
+
+// unitのgivenの割り当て1つと、expandで使う文字列。
+type unitBind struct {
+	b     map[string]string
+	label string    // エッジのラベル。同じentityを2件以上使うスライスでは、割り当てを添える
+	key   [2]string // 経路の結果を覚えるキーの前半。ほかに呼び出しが進んでいないとき、進んでいるとき
+}
+
+// unitの割り当ての一覧を返す。初めて呼んだときに作って、覚えておく。
+// g.countは、グラフを広げ始める前に決まるので、そのあとに呼べば、作り直さなくてよい。
+// 大きいスライスでは、ノードごとに割り当てと文字列を作り直すのに、expandの1割を使っていた（2026-12-25）。
+func (g *graph) bindsOf(u *unit) []unitBind {
+	if bs, ok := g.unitBinds[u]; ok {
+		return bs
+	}
+	many := false
+	for _, c := range g.count {
+		many = many || c > 1
+	}
+	var bs []unitBind
+	for _, b := range g.bindings(u.givens) {
+		text := bindingText(b)
+		label := u.label
+		if many && len(b) > 0 {
+			label += " [" + text + "]"
+		}
+		bs = append(bs, unitBind{b: b, label: label, key: [2]string{fmt.Sprintf("t%p|%s|%v|", u, text, false), fmt.Sprintf("t%p|%s|%v|", u, text, true)}})
+	}
+	if g.unitBinds == nil {
+		g.unitBinds = map[*unit][]unitBind{}
+	}
+	g.unitBinds[u] = bs
+	return bs
 }
 
 func bindingText(b map[string]string) string {
