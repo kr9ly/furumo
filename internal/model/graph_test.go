@@ -330,6 +330,36 @@ system A as 中 {
 	}
 }
 
+// 同じスライスに、idempotentと書いたentryが2つあれば、1つ目を指摘したあとも、2つ目を調べる。
+func TestGraphIdempotentEachEntry(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system A as 中 {
+  entity 注文 { state 状況: 受付 | 処理中 | 完了 }
+`
+	for _, name := range []string{"進める", "先へ送る"} {
+		src += `  entry ` + name + ` command by 利用者 idempotent {
+    given 注文: 注文 "指定した注文"
+    when 注文.状況 is 完了 { fail 終わっている }
+    when 注文.状況 is 受付 { move 注文.状況: 受付 to 処理中
+      result 進めた }
+    when 注文.状況 is 処理中 { move 注文.状況: 処理中 to 完了
+      result 進めた } }
+`
+	}
+	src += "}"
+	var msgs []string
+	for _, d := range build(t, src) {
+		msgs = append(msgs, d.Error())
+	}
+	all := strings.Join(msgs, "\n")
+	for _, name := range []string{"進める", "先へ送る"} {
+		if want := `running entry "` + name + `", declared idempotent, twice reaches`; !strings.Contains(all, want) {
+			t.Errorf("%q が報告されない。報告:\n%s", want, all)
+		}
+	}
+}
+
 // 呼び出し元がスライスの外にあるentryは、そのスライスの中では、いつでも起きるトリガーとして読む。
 // ある画面で作った鍵を、goで移った先の画面で読む。移った先の画面のスライスには、作る画面のトリガーが入らない。
 // 作るentryを起こさないと、鍵は「無い」のままで、「読めた」に着かない。

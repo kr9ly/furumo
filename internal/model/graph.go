@@ -798,13 +798,26 @@ func (g *graph) checkIdempotent() {
 		name string
 		env  env
 	}
+units:
 	for _, u := range g.sl.units {
 		entry, ok := u.at.(*syntax.Entry)
 		// スライスの外のstateを読むentryは、ここでは調べない。呼び出し元のスライスで、読むstateを全部持って調べる。
 		if !ok || !entry.Idempotent || g.readsOutside(u) {
 			continue
 		}
-		once := func(e env, fc fctx) []end {
+		// 1回の実行の結果は、開始のenvとgivenの割り当てだけで決まる。fc.aliasは、実行の中で書き換えない。
+		// 2回目の実行の開始のenvは、ほかのノードのenvと同じことが多いので、割り当てごとに、開始のenvで覚えて使い回す。
+		// 大きいスライスでは、この検査が、グラフを作る時間の半分を占めていた（2026-12-25）。
+		binds := g.bindings(u.givens)
+		memo := make([]map[string][]end, len(binds))
+		for i := range memo {
+			memo[i] = map[string][]end{}
+		}
+		once := func(e env, fc fctx, bi int) []end {
+			key := e.encode()
+			if out, ok := memo[bi][key]; ok {
+				return out
+			}
 			set := envSet{}
 			set.add(e)
 			g.resumed = false
@@ -818,24 +831,26 @@ func (g *graph) checkIdempotent() {
 					out = append(out, end{name, rets[name][k]})
 				}
 			}
+			memo[bi][key] = out
 			return out
 		}
 		for _, n := range g.nodes {
 			if len(n.waits)+len(n.pends) > 0 {
 				continue
 			}
-			for _, b := range g.bindings(u.givens) {
+			for bi, b := range binds {
+				// このentryは、もう指摘した。調べを打ち切って、次のunitへ進む。
 				if g.idem[entry] != "" {
-					return
+					continue units
 				}
 				fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
-				first := once(n.env, fc)
+				first := once(n.env, fc, bi)
 				reach := map[string]bool{}
 				for _, r := range first {
 					reach[g.normalize(r.env).encode()] = true
 				}
 				for _, r1 := range first {
-					for _, r2 := range once(r1.env, fc) {
+					for _, r2 := range once(r1.env, fc, bi) {
 						after := g.normalize(r2.env)
 						if reach[after.encode()] {
 							continue
