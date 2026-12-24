@@ -40,7 +40,7 @@ system 決済 as ネットワーク越し {
     state 状態: まだ | 済み
   }
 
-  operation 請求する(請求: 請求) {
+  operation 請求する command(請求: 請求) {
     result 請求できた { move 請求.状態: まだ to 済み }
     fail カードが使えない
   }
@@ -51,7 +51,7 @@ system 注文サーバー as ネットワーク越し {
     state 状況: 無い | 受付済み | 支払い済み | 取り消し済み
   }
 
-  entry 注文を作る by 利用者 idempotent {
+  entry 注文を作る command by 利用者 idempotent {
     given 注文: 注文 "この要求で作る注文"
     given 請求: 決済.請求 "この注文の請求"
 
