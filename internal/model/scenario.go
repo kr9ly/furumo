@@ -1,0 +1,2270 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// usecaseとscenarioの検査。
+//
+// usecaseは、1つのトリガーの経路に、名前を付ける。ここでは、トリガーの経路を1本ずつ探索し、
+// 分岐のたびに、usecaseのcaseと照合する。経路は、フロー解析と同じ値の組み合わせを持って進むので、
+// 前の文のあとでは通れない分岐先には入らない。
+
+// usecaseの中の、いま読んでいる位置。
+type ucPos struct {
+	items  []syntax.Item
+	idx    int
+	parent *ucPos
+}
+
+// caseに一致しなかった経路の位置。どのscenarioにも入らない。
+var deadPos = &ucPos{}
+
+// アノテーションとfromをスキップする。ブロックの終わりなら、外側のブロックの続きへ進む。
+func normPos(p *ucPos) *ucPos {
+	for p != nil && p != deadPos {
+		if p.idx >= len(p.items) {
+			p = p.parent
+			continue
+		}
+		switch p.items[p.idx].(type) {
+		case *syntax.Annotation, *syntax.From:
+			p = &ucPos{p.items, p.idx + 1, p.parent}
+			continue
+		}
+		break
+	}
+	return p
+}
+
+func scenarioAt(p *ucPos) *syntax.Scenario {
+	if p = normPos(p); p == nil || p == deadPos {
+		return nil
+	}
+	s, _ := p.items[p.idx].(*syntax.Scenario)
+	return s
+}
+
+// いまの位置から並んでいる、同じ条件についてのcaseを返す。2つ目の戻り値は、その次の位置。
+func caseFork(p *ucPos) ([]*syntax.Case, int) {
+	var fork []*syntax.Case
+	i := p.idx
+	for ; i < len(p.items); i++ {
+		switch it := p.items[i].(type) {
+		case *syntax.Annotation:
+			continue
+		case *syntax.Case:
+			if len(fork) == 0 || samePath(fork[0].Cond.Path, it.Cond.Path) {
+				fork = append(fork, it)
+				continue
+			}
+		}
+		break
+	}
+	return fork, i
+}
+
+func samePath(a, b []string) bool { return strings.Join(a, ".") == strings.Join(b, ".") }
+
+// 離れて戻る経路のcase（case 画面.state is 値）が、いまの位置に並んでいれば、全部と、その次の位置を返す。
+// 戻る先の画面は、1つの経路で1つなので、別々の画面のcaseを兄弟に並べたら、どれか1つの意味で読む。
+// ほかのcaseと違い、対象（画面とstate）が違っても、1つの分岐にまとめる。
+func returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
+	if sys == nil {
+		return nil, p.idx
+	}
+	var fork []*syntax.Case
+	i := p.idx
+	for ; i < len(p.items); i++ {
+		switch it := p.items[i].(type) {
+		case *syntax.Annotation:
+			continue
+		case *syntax.Case:
+			if it.Cond != nil && !it.Cancel && len(it.Cond.Path) == 2 && sys.Screens[it.Cond.Path[0]] != nil {
+				fork = append(fork, it)
+				continue
+			}
+		}
+		break
+	}
+	return fork, i
+}
+
+// 探索している経路1本についての情報。
+type pstate struct {
+	env    envSet
+	pos    *ucPos
+	last   *syntax.When // 最後に通った分岐先
+	labels []string     // ここまでに一致したcase
+	selfN  int
+	depth  int
+	// 状態遷移グラフを作るときに使うもの。
+	path   string       // いま読んでいる場所。トリガー、givenの関連づけ、通ったprocessの呼び出し
+	name   string       // 到達したresultかfailの名前
+	pend   []int32      // 呼び出し先が、あとで処理を実行するかもしれない呼び出し。番号で持つ
+	cancel []string     // 通ったcancelの文。トリガーの名前か、allなら"*"
+	acted  bool         // トリガーの中で、stateを変えたか、呼び出しの結果を受け取った
+	shown  []string     // トリガーの中で、stateを変えて表示した、入れ子のscreen
+	fin    func(pstate) // トリガーが終わったときに呼ぶ。invariantを調べる
+	tracks []invTrack   // 調べているinvariant
+	// シーケンス図を作るときに使うもの。traceは、ここまでに起きたこと。scenは、経路が到達したscenario。
+	trace   []traceEvent
+	scen    *syntax.Scenario
+	failed  bool       // 最後に到達したのが、failの文
+	entered []string   // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別の1件にする
+	hits    []covRef   // ここまでに通った、usecaseが聞いている分岐先。scenarioに到達したら、カバーしたと数える
+	went    *syntax.Go // トリガーの中で最後に通ったgo。トリガーが終わったあとに、遷移先の画面が自分で始める処理へ続けるのに使う
+	// go back で戻った画面。usecaseが、戻る先の画面の離れたときの値をcaseに書いたときだけ。
+	// トリガーが終わったあとに、戻った画面が自分で始める処理（読み込み直す）へ続けるのに使う
+	back *Screen
+	// 戻る先の画面のうち、caseに書いた画面（入れ子の画面なら、そのタブ）。戻ったときに表示されている画面を決める
+	backScr *Screen
+	// ここまでに通った、離れて戻る経路の値と、cancelの文で止められた呼び出し。scenarioに到達したら、カバーしたと数える
+	leaveRefs  []*syntax.Value
+	leaveBys   []string // leaveRefsごとの、離れた操作。systemの直下のトリガーなら、その名前。分からないか、画面のトリガーなら""
+	cancelRefs []*syntax.Call
+	// 離れて戻る経路で、scenarioに到達したあとに、戻った画面が自分で始める処理を読み始めた位置（traceの長さ）。0なら、読んでいない
+	tailAt int
+	// scenarioに到達したあと、起点の操作が終わってから、画面が自分で始める処理（続き）を読み始めた位置。0なら、読んでいない。
+	// 離れて戻る経路の、戻った画面の読み込み直しは、含まない（tailAtだけを立てる）
+	contAt int
+}
+
+// 読んでいるprocessの呼び出し。call selfで、最初から読み直すのに使う。
+type frame struct {
+	p   *syntax.Process
+	fc  fctx
+	k   func(pstate)
+	ret func(string, pstate)
+}
+
+const (
+	maxPaths = 100000
+	maxSelf  = 3 // 1本の経路の中で、call selfを探索する回数の上限
+	// アクターの操作のあとに続けて読む、画面が自分で始める処理（do）の数の上限。読み込みが失敗して、読み込み直して、のような繰り返しを止める
+	maxDo = 3
+)
+
+type walker struct {
+	f        *flow
+	subjects map[string]bool
+	caseHits map[*syntax.Case]int
+	scenHits map[*syntax.Scenario]int
+	// caseには全部一致したが、scenarioに到達せずに終わった経路。
+	loose   map[string]bool
+	paths   int
+	aborted bool
+	// 状態遷移グラフを作るときに使うもの。
+	// onEndは、経路が終わったときに呼ぶ。remoteは、ほかのsystemの呼び出しに到達したときに呼ぶ。
+	onEnd   func(pstate)
+	onNever func(*syntax.When, pstate)
+	// caseの条件に出たstateの値のうち、describeの無いもの。
+	undescribed map[*syntax.Value]bool
+	missingDesc []*syntax.Value // いま照合している条件の、describeの無い値
+	curSys      string          // いま照合している条件を見ているsystem
+	curQuant    string          // いま照合している条件の、manyについての言い方。none、any、all
+
+	// シナリオテスト仕様書のために、scenarioに到達した経路を、全部持つ。同じ中身の経路は、1本にまとめる。
+	scenPaths map[*syntax.Scenario][]keptPath
+	scenSeen  map[*syntax.Scenario]map[string]bool
+	// 呼び出し先がentryなら、その中を続けて読む。usecaseの検査で使う。
+	// 読まない場合は、entryを、結果を返す相手として扱う。結果ごとに、その先を読む。
+	inline bool
+
+	// scenarioのカバレッジ。usecaseが聞いている分岐ごとに、分岐先がscenarioに到達するかを数える。
+	// curAtは、いま照合している分岐を書いた場所。callなら、呼び出しの文。
+	// callOrderは、callごとの、受け取るブロックの名前の並び。分岐先を、furumospecに書いた順に並べるのに使う。
+	callOrder map[string][]string
+	points    map[string]*covPoint
+	pointAt   []string
+	curAt     syntax.Item
+
+	// シーケンス図のために、経路で起きたことを記録する。scenarioごとに、最も短い経路を1本持つ。
+	tracing   bool
+	scenTrace map[*syntax.Scenario]keptPath
+	// scenarioごとに、tailAtより前が同じ経路の、scenPathsでの位置。続きの分岐で、テストケースを増やさない
+	tails map[*syntax.Scenario]map[string]int
+	// scenarioごとに、tailAtより前が同じ経路の、続きの候補の全部
+	tailAlts map[*syntax.Scenario]map[string][]keptPath
+	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じ1件かどうかの条件を、furumospecの名前を出さずに書くのに使う
+	givenText map[string]string
+	// 離れて戻る経路と、cancelの文の経路のうち、scenarioかuntestedに到達したもの。
+	leaveHits  map[*syntax.Value]bool
+	leaveByHit map[string]bool // 離れて戻る経路で、離れた操作が、systemの直下のトリガーだったもの
+	cancelHits map[*syntax.Call]bool
+	remote     func(c *syntax.Call, sys *System, st pstate, fc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate))
+}
+
+// usecaseが聞いている分岐1つ。valuesは、経路が通った分岐先。現れた順。
+type covPoint struct {
+	subject string
+	call    bool
+	file    string
+	line    int
+	values  []string
+	hit     map[string]int // 分岐先ごとの、scenarioに到達した経路の数
+	skip    map[string]int // 分岐先ごとの、untestedに到達した経路の数
+}
+
+type covRef struct {
+	p     *covPoint
+	value string
+}
+
+// いま照合している分岐を、カバレッジの記録から探す。無ければ作る。分岐先も、無ければ足す。
+func (w *walker) point(subject, value string, call bool) *covPoint {
+	if w.points == nil || w.curAt == nil {
+		return nil
+	}
+	file, line := w.curAt.Pos()
+	key := fmt.Sprintf("%s\x00%s\x00%d", subject, file, line)
+	p := w.points[key]
+	if p == nil {
+		p = &covPoint{subject: subject, call: call, file: file, line: line, hit: map[string]int{}, skip: map[string]int{}}
+		w.points[key] = p
+		w.pointAt = append(w.pointAt, key)
+	}
+	if !contains(p.values, value) {
+		p.values = append(p.values, value)
+	}
+	return p
+}
+
+// 経路がscenarioかuntestedに到達した。通ってきた分岐先を、そこに到達したと数える。
+func (w *walker) covered(st pstate, s *syntax.Scenario) {
+	for i, v := range st.leaveRefs {
+		if w.leaveHits != nil {
+			w.leaveHits[v] = true
+		}
+		if w.leaveByHit != nil && st.leaveBys[i] != "" {
+			w.leaveByHit[st.leaveBys[i]] = true
+		}
+	}
+	for _, c := range st.cancelRefs {
+		if w.cancelHits != nil {
+			w.cancelHits[c] = true
+		}
+	}
+	for _, r := range st.hits {
+		if s.Untested {
+			r.p.skip[r.value]++
+		} else {
+			r.p.hit[r.value]++
+		}
+	}
+}
+
+func (w *walker) end(st pstate) {
+	if w.paths++; w.paths > maxPaths {
+		w.aborted = true
+		return
+	}
+	if w.onEnd != nil {
+		w.onEnd(st)
+		return
+	}
+	if st.scen != nil {
+		w.keepTrace(st.scen, st)
+		return
+	}
+	if s := scenarioAt(st.pos); s != nil {
+		w.scenHits[s]++
+		w.covered(st, s)
+		w.keepTrace(s, st)
+		return
+	}
+	labels := strings.Join(st.labels, " → ")
+	if p := normPos(st.pos); p != nil && p != deadPos {
+		// 離れて戻る経路のcaseだけを書いた位置で、戻らずに終わった経路（戻る操作が、ある値では何もしない）。
+		// 戻る経路だけを確かめる from なので、欠落に数えない。
+		for _, sys := range w.f.m.Systems {
+			if rf, _ := returnFork(p, sys); len(rf) > 0 {
+				return
+			}
+		}
+	}
+	if st.pos == deadPos && st.last != nil {
+		// caseに無い分岐先に入った。どのscenarioにも入らない。欠落は、カバレッジが出す。
+		return
+	}
+	w.loose[labels] = true
+}
+
+// 分岐を1つ通ったことを、usecaseに照合する。
+// 経路がscenarioに到達するか、caseに無い分岐先に入ったら、そこで経路を終える。その場合、2つ目の戻り値がtrueになる。
+// siblingsは、同じcallの受け取るブロックの全部。stateについての分岐ならnil。
+// textは、条件を人が読む文にしたもの。作れなければ""。
+func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subject, value, text string, match func(*syntax.Case) bool) (pstate, bool) {
+	w.subjects[subject] = true
+	st.last = wn
+	p := normPos(st.pos)
+	if p == nil || p == deadPos {
+		return st, false
+	}
+	fork, next := caseFork(p)
+	if rf, rnext := returnFork(p, w.f.m.Systems[w.curSys]); len(rf) > 0 && wn.Outcome == "" && wn.Cond == nil {
+		// 離れて戻る経路のcase。別々の画面のcaseも、1つの分岐として読む。
+		fork, next = nil, rnext
+		for _, c := range rf {
+			if strings.Join(c.Cond.Path, ".") == subject {
+				fork = append(fork, c)
+			}
+		}
+	}
+	if len(fork) == 0 || strings.Join(fork[0].Cond.Path, ".") != subject {
+		return st, false // usecaseにcaseが無い分岐。どの分岐先でもよい
+	}
+	// カバレッジのために、分岐先を記録する。manyについての条件は、件数の言い方を付けて区別する。
+	covValue := value
+	if w.curQuant != "" && wn.Outcome == "" {
+		covValue = w.curQuant + " " + value
+	}
+	pt := w.point(subject, covValue, wn.Outcome != "")
+	st.pos = deadPos
+	for _, c := range fork {
+		if match(c) {
+			if pt != nil {
+				st.hits = append(st.hits[:len(st.hits):len(st.hits)], covRef{pt, covValue})
+			}
+			w.caseHits[c]++
+			st.pos = &ucPos{c.Items, 0, &ucPos{p.items, next, p.parent}}
+			st.labels = append(st.labels[:len(st.labels):len(st.labels)], "\""+subject+"\" is \""+value+"\"")
+			plain := false
+			if wn.Outcome == "result" {
+				plain = true
+				for _, other := range siblings {
+					plain = plain && (other == wn || other.Outcome != "result")
+				}
+			}
+			remote := wn.Outcome != "" && strings.Contains(subject, ".")
+			cond := pathCond{subject: subject, value: value, call: wn.Outcome != "", text: text, quant: w.curQuant}
+			// 条件を見て分かれた点を、流れのその位置に置く。
+			// 置かないと、条件を見たあとの処理が、理由なしに始まるように見える。
+			// ほかのsystemの呼び出しの結果は、返ってくる矢印として、すでに流れにある。
+			if !remote && !plain {
+				st = st.traced(w, traceEvent{from: w.curSys, label: cond.sentence(), kind: "cond"})
+			}
+			if w.undescribed != nil && wn.Outcome == "" {
+				for _, v := range w.missingDesc {
+					w.undescribed[v] = true
+				}
+			}
+			break
+		}
+	}
+	if s := scenarioAt(st.pos); s != nil && w.tracing {
+		// scenarioに到達した。シーケンス図には、トリガーの終わりまでを描くので、caseとの照合をやめて、先を読み続ける。
+		// 到達したあとの続きの分岐では、テストケースを分けない。失敗の少ない経路を1つ載せる（keepTrace、pickTail）。
+		// 続きの中の結果（失敗のあとの読み込み直しが、さらに失敗する、など）は、それを起点にしたusecaseで確かめる。
+		// 分けていた頃は、取り消しの失敗のあとの読み込み直しの結果ごとに、1つのシナリオが28件に分かれた。
+		w.scenHits[s]++
+		w.covered(st, s)
+		st.scen, st.pos = s, nil
+		if st.tailAt == 0 {
+			st.tailAt = len(st.trace)
+		}
+		return st, false
+	}
+	if st.pos == deadPos || scenarioAt(st.pos) != nil {
+		w.end(st)
+		return st, true
+	}
+	return st, false
+}
+
+// whenの値のうち、usecaseのcaseが一部だけを書いているときの、分け方。cは、その値を書いたcase。どのcaseにも無い値は、cがnil。
+type casePart struct {
+	values []string
+	c      *syntax.Case
+}
+
+// usecaseの、いまの位置のcaseが、whenの値の一部だけを書いていれば、値の分け方を返す。
+// whenと同じ値を書いたcaseがあれば、分けない。否定と件数の条件は、分けない。
+func (w *walker) caseSplit(st pstate, a *syntax.Atom, subject string) []casePart {
+	if a.Not || a.Quant != "" || len(a.Values) < 2 {
+		return nil
+	}
+	p := normPos(st.pos)
+	if p == nil || p == deadPos {
+		return nil
+	}
+	fork, _ := caseFork(p)
+	if len(fork) == 0 || strings.Join(fork[0].Cond.Path, ".") != subject {
+		return nil
+	}
+	var parts []casePart
+	taken := map[string]bool{}
+	for _, c := range fork {
+		if c.Cond.Not || c.Cond.Quant != "" {
+			return nil
+		}
+		if sameChoice(c.Cond, a) && len(c.Cond.Values) == len(a.Values) {
+			return nil // whenと同じ値を書いたcaseがある
+		}
+		sub := len(c.Cond.Values) > 0
+		for _, v := range c.Cond.Values {
+			sub = sub && contains(a.Values, v)
+		}
+		if sub {
+			parts = append(parts, casePart{c.Cond.Values, c})
+			for _, v := range c.Cond.Values {
+				taken[v] = true
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	var rest []string
+	for _, v := range a.Values {
+		if !taken[v] {
+			rest = append(rest, v)
+		}
+	}
+	if len(rest) > 0 {
+		parts = append(parts, casePart{rest, nil})
+	}
+	return parts
+}
+
+// 経路で起きたこと1つ。kindは、"call"、"return"、"send"、"note"、"show"、"cond"、"self"、"move"、"given"。
+// "cond"は、条件を見て分かれた点。"self"は、systemが自分で始める処理。
+// "move"は、stateの変更。"given"は、経路が通った条件。どちらも、シーケンス図には書かない。シナリオテスト仕様書に書く。
+type traceEvent struct {
+	from, to string
+	label    string
+	kind     string
+	fail     bool   // 返ってきたのがfail
+	key      string // "move"と"given"で、対象のstate。1つに決まらなければ""
+	moved    string // "move"で、変えた先の値
+	inner    bool   // 呼び出したentryの中で起きたこと
+	many     bool   // "move"と"given"で、対象がmanyのstate
+	file     string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
+	line     int
+	entry    bool          // "call"で、呼び出し先のentryの中を、続けて読んでいる
+	callee   string        // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
+	direct   bool          // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
+	applied  bool          // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
+	results  int           // "call"で、呼び出し先が返しうるresultの数。2つ以上なら、どのresultを返すかを事前条件に書く
+	steady   bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
+	inits    []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
+	always   bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
+}
+
+// 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう。
+// usecaseが聞いていない分岐では、resultの側を通る経路が、scenarioの名前に合うことが多い。
+func betterTrace(a, b []traceEvent) bool {
+	count := func(t []traceEvent) int {
+		n := 0
+		for _, ev := range t {
+			if ev.fail {
+				n++
+			}
+		}
+		return n
+	}
+	if fa, fb := count(a), count(b); fa != fb {
+		return fa < fb
+	}
+	return len(a) < len(b)
+}
+
+func (ev traceEvent) at(it syntax.Item) traceEvent {
+	ev.file, ev.line = it.Pos()
+	return ev
+}
+
+func (st pstate) traced(w *walker, ev ...traceEvent) pstate {
+	if w.tracing {
+		st.trace = append(st.trace[:len(st.trace):len(st.trace)], ev...)
+	}
+	return st
+}
+
+// caseに一致した条件1つ。callは、呼び出しの結果についての条件。
+
+type pathCond struct {
+	subject, value string
+	call           bool
+	text           string // 値のdescribeから作った文。describeの無い値があれば""
+	quant          string // manyについての条件のnone、any、all
+}
+
+// 条件を、人が読む文にする。
+func (c pathCond) sentence() string {
+	switch {
+	case c.text != "":
+		return c.text
+	case c.call:
+		if parts := strings.SplitN(c.subject, ".", 2); len(parts) == 2 {
+			return parts[0] + "の「" + parts[1] + "」の結果が「" + c.value + "」"
+		}
+		return "「" + c.subject + "」の結果が「" + c.value + "」"
+	}
+	// describeの無い値は、stateの名前と値で書く。複数の値を受ける分岐は、「A」か「B」と書く。
+	values := "「" + strings.ReplaceAll(c.value, " | ", "」か「") + "」"
+	switch c.quant {
+	case "none":
+		return "状態「" + c.subject + "」が" + values + "のものが1件も無い"
+	case "any":
+		return "状態「" + c.subject + "」が" + values + "のものが1件以上ある"
+	case "all":
+		return "状態「" + c.subject + "」が全部" + values
+	}
+	return "状態「" + c.subject + "」が" + values
+}
+
+// scenarioに到達した経路1本について、文書に書くもの。
+// originは、stateのキーごとの、始める前の値の集合。この経路を通るのは、始める前の値が、この中にあるとき。
+// 経路が見ていないstateは、入っていない。
+type keptPath struct {
+	trace  []traceEvent
+	origin map[string]map[int]bool
+	vars   map[string]*fvar
+	// scenarioに到達したあとの続き（戻った画面の読み込み直し、止める操作）の分岐を1本にしたとき、
+	// tailAtより前が同じ経路の候補の全部。仕様書を作るときに、手順の前の行と合うものを選ぶ（pickTail）
+	tailAt int
+	prefix string
+	alts   []keptPath
+	contAt int // scenarioに到達したあとの続き（pstate.contAt）を読み始めた位置。0なら、続きは無い
+	// 通しで、setupで指したシナリオの、どのテストケースを行うか。setupを書いた順。setupを行わなければnil
+	setup []setupCase
+	// givenの名前から、その説明。同じ種類のentityの2件の条件を、事前条件で区別するのに使う
+	givens map[string]string
+}
+
+func copyStrings(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// 経路の終わりの組み合わせから、stateごとに、始める前の値の集合を作る。
+func (w *walker) origins(st pstate) map[string]map[int]bool {
+	out := map[string]map[int]bool{}
+	for _, e := range st.env {
+		for _, k := range e.keys() {
+			if strings.HasPrefix(k, originPrefix) {
+				key := k[len(originPrefix):]
+				if out[key] == nil {
+					out[key] = map[int]bool{}
+				}
+				out[key][e.val(k)] = true
+			}
+		}
+	}
+	return out
+}
+
+func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
+	if !w.tracing {
+		return
+	}
+	if w.scenSeen != nil {
+		var b strings.Builder
+		for _, ev := range st.trace {
+			fmt.Fprintf(&b, "%s|%s|%s|%s|%v\n", ev.kind, ev.from, ev.to, ev.label, ev.fail)
+		}
+		if w.scenSeen[s] == nil {
+			w.scenSeen[s] = map[string]bool{}
+		}
+		kept := keptPath{trace: st.trace, origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText)}
+		switch sig := b.String(); {
+		case st.tailAt > 0 && st.scen != nil:
+			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
+			var pb strings.Builder
+			for _, ev := range st.trace[:st.tailAt] {
+				fmt.Fprintf(&pb, "%s|%s|%s|%s|%v\n", ev.kind, ev.from, ev.to, ev.label, ev.fail)
+			}
+			if w.tails == nil {
+				w.tails = map[*syntax.Scenario]map[string]int{}
+			}
+			if w.tails[s] == nil {
+				w.tails[s] = map[string]int{}
+			}
+			kept.tailAt, kept.prefix = st.tailAt, pb.String()
+			if w.tailAlts == nil {
+				w.tailAlts = map[*syntax.Scenario]map[string][]keptPath{}
+			}
+			if w.tailAlts[s] == nil {
+				w.tailAlts[s] = map[string][]keptPath{}
+			}
+			w.tailAlts[s][kept.prefix] = append(w.tailAlts[s][kept.prefix], kept)
+			if at, ok := w.tails[s][pb.String()]; ok {
+				if betterTrace(st.trace, w.scenPaths[s][at].trace) {
+					w.scenPaths[s][at] = kept
+				}
+			} else {
+				w.tails[s][pb.String()] = len(w.scenPaths[s])
+				w.scenPaths[s] = append(w.scenPaths[s], kept)
+			}
+		case !w.scenSeen[s][sig]:
+			w.scenSeen[s][sig] = true
+			w.scenPaths[s] = append(w.scenPaths[s], kept)
+		}
+	}
+	if old, ok := w.scenTrace[s]; ok && !betterTrace(st.trace, old.trace) {
+		return
+	}
+	best := keptPath{trace: st.trace, contAt: st.contAt}
+	if st.tailAt > 0 && st.scen != nil {
+		var pb strings.Builder
+		for _, ev := range st.trace[:st.tailAt] {
+			fmt.Fprintf(&pb, "%s|%s|%s|%s|%v\n", ev.kind, ev.from, ev.to, ev.label, ev.fail)
+		}
+		best.tailAt, best.prefix = st.tailAt, pb.String()
+	}
+	w.scenTrace[s] = best
+}
+
+// callのブロックを、受け取るブロックと、それ以外の文に分ける。
+// policyの中のブロックも、そこに書いたものとして扱う。
+func (m *Model) splitCall(c *syntax.Call, sc scope) (whens []*syntax.When, rest []syntax.Item) {
+	for _, it := range c.Body {
+		switch it := it.(type) {
+		case *syntax.When:
+			// when cancel は、結果の受け取りではない。キャンセルされたときに読むもので、cancelWhen で取り出す。
+			if it.Outcome == "cancel" {
+				continue
+			}
+			if it.Outcome != "" {
+				whens = append(whens, it)
+				continue
+			}
+			rest = append(rest, it)
+		case *syntax.PolicyUse:
+			if p := m.policy(it.Name, sc); p != nil {
+				for _, pw := range p.Items {
+					if pw, ok := pw.(*syntax.When); ok {
+						whens = append(whens, pw)
+					}
+				}
+			}
+		default:
+			rest = append(rest, it)
+		}
+	}
+	return whens, rest
+}
+
+// 文の並びを、経路1本ずつに分けて探索する。kは、最後まで進んだときの続き。
+// retは、resultかfailの文に到達したときの続き。
+func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame, k func(pstate), ret func(string, pstate)) {
+	f := w.f
+	for ; i < len(stmts); i++ {
+		if w.aborted || f.aborted {
+			return
+		}
+		switch it := stmts[i].(type) {
+		case *syntax.Given:
+			if it.Text != "" {
+				if w.givenText == nil {
+					w.givenText = map[string]string{}
+				}
+				w.givenText[fc.norm(it.Name)] = it.Text
+			}
+			if fc.sc.givens[it.Name] == nil {
+				if e := f.m.entityQuiet(it.Type, fc.sc); e != nil {
+					fc.sc.givens[it.Name] = e
+				}
+			}
+		case *syntax.Move:
+			st.env = f.move(st.env, it, fc)
+			st.acted = true
+
+			// stateの変更は、検査のための内部のモデル。文書の流れには書かない。
+			// 変更した先の値にshowがあれば、その時点で見えるものが変わるので、それを記録する。
+			if w.tracing {
+				st = st.traced(w, w.moveEvent(it, fc))
+			}
+			if _, v := f.key(it.Target, fc); v != nil {
+				if idx := valueIndex(v.st, it.To); idx != absent {
+					for _, x := range v.st.Values[idx].Items {
+						switch x := x.(type) {
+						case *syntax.Show:
+							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.Text, kind: "show", steady: true})
+						case *syntax.Screen:
+							// 変更した先の値が入れ子のscreenを持てば、そのscreenが表示される。
+							st = st.traced(w, f.m.opened(fc.sc.sys, x.Name)...)
+							st.shown = append(append([]string(nil), st.shown...), x.Name)
+						}
+					}
+				}
+			}
+		case *syntax.Show:
+			st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: it.Text, kind: "show"})
+		case *syntax.Ignore:
+			// 操作を受けても、何も変えない。見えるものが変わらないことを、流れに書く。
+			st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: "表示は変わらない", kind: "show"})
+		case *syntax.Send:
+			if len(it.Target) == 2 {
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, to: it.Target[0], label: f.m.remoteText(it.Target), kind: "send"}.at(it))
+			}
+		case *syntax.Never:
+			return
+		case *syntax.Go:
+			st.env = f.goStmt(it, st.env, fc)
+			st.went = it
+			switch it.To {
+			case "screen":
+				// 遷移先の画面は、説明があれば、説明で書く。
+				label := "画面「" + it.Screen + "」へ遷移する"
+				if scr := fc.sc.sys.Screens[it.Screen]; scr != nil && scr.Def != nil {
+					if text := describeIn(scr.Def.Items); text != "" {
+						label = text + "へ遷移する"
+					}
+				}
+				// 文を書いた場所は、通しで通すシナリオの候補を選ぶときに、遷移を1つずつ数えるのに使う。
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"}.at(it))
+				// 遷移した先で、最初に見えるもの。screenの直下のshowと、stateの初期値のshow。
+				for _, text := range initialShows(fc.sc.sys, it.Screen) {
+					st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: text, kind: "show", steady: true})
+				}
+			case "back":
+				label := backUnknown
+				if it.Screen != "" {
+					label = screenText(fc.sc.sys, it.Screen) + "へ戻る"
+				}
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"})
+				if w.returnCase(st, fc, func(s pstate) { w.walk(stmts, i+1, s, fc, fr, k, ret) }) {
+					return
+				}
+			default:
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: "アプリを終了する", kind: "note"})
+			}
+		case *syntax.Cancel:
+			// 止めるトリガーの鍵（triggerKey）。cancel all は "*"。
+			key := f.m.cancelTo[it]
+			if it.All {
+				key = "*"
+			}
+			st.cancel = append(st.cancel[:len(st.cancel):len(st.cancel)], key)
+		case *syntax.Return:
+			st.failed = it.Fail
+			ret(it.Name, st)
+			return
+		case *syntax.Tx:
+			after := i + 1
+			w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, fc, fr, k, ret) }, ret)
+			return
+		case *syntax.When:
+			if it.Cond == nil {
+				continue
+			}
+			fork := forkAt(stmts, i)
+			after := i + len(fork)
+			for _, wn := range fork {
+				branch := f.filter(st.env, wn.Cond, fc)
+				if len(branch) == 0 {
+					continue
+				}
+				if isNeverBlock(wn.Body) {
+					// トリガーの先頭のneverは、環境についての仮定。エッジを作らない。
+					// トリガーの中でstateを変えたあとのneverに入るなら、furumospecの中の処理だけで、その組み合わせに入っている。
+					if w.onNever != nil && st.acted {
+						s := st
+						s.env = branch
+						w.onNever(wn, s)
+					}
+					continue
+				}
+				s := st
+				s.env = branch
+				if w.tracing {
+					s = s.traced(w, w.givenEvent(wn.Cond, fc))
+				}
+				if a, ok := wn.Cond.(*syntax.Atom); ok {
+					path := append([]string{fc.norm(a.Path[0])}, a.Path[1:]...)
+					// usecaseが、このwhenの値の一部だけをcaseに書いている。値ごとに、経路を分ける。
+					// 「確認 | 失敗」のwhenを、「確認」のcaseと「失敗」のcaseに分けて、別のscenarioにできる。
+					if parts := w.caseSplit(s, a, strings.Join(path, ".")); len(parts) > 0 {
+						for _, part := range parts {
+							narrow := *a
+							narrow.Values = part.values
+							s2 := s
+							s2.env = f.filter(branch, &narrow, fc)
+							if len(s2.env) == 0 {
+								continue
+							}
+							text, missing := w.describeCond(&narrow, fc)
+							w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, fork[0]
+							c := part.c
+							s2, done := w.event(s2, wn, nil, strings.Join(path, "."), strings.Join(part.values, " | "), text, func(c2 *syntax.Case) bool { return c != nil && c2 == c })
+							if !done {
+								w.walk(statements(wn.Body), 0, s2, fc, fr, func(s3 pstate) { w.walk(stmts, after, s3, fc, fr, k, ret) }, ret)
+							}
+						}
+						continue
+					}
+					value := strings.Join(a.Values, " | ")
+					if identity(a, fc.sc) {
+						value = fc.norm(a.Values[0]) + "と同じ1件"
+						if a.Not {
+							value = fc.norm(a.Values[0]) + "とは別の1件"
+						}
+					}
+					var done bool
+					text, missing := w.describeCond(a, fc)
+					w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, fork[0]
+
+					s, done = w.event(s, wn, nil, strings.Join(path, "."), value, text, func(c *syntax.Case) bool {
+						return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && sameChoice(c.Cond, a)
+					})
+					if done {
+						continue
+					}
+				}
+				w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, fc, fr, k, ret) }, ret)
+			}
+			return
+		case *syntax.Call:
+			after := i + 1
+			w.call(it, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, fc, fr, k, ret) }, ret)
+			return
+		}
+	}
+	k(st)
+}
+
+// caseの条件が、whenの条件と同じ分岐先を参照しているかどうかを返す。
+// manyについての条件は、値の並びが同じとき。そうでなければ、caseの値が、whenの値に含まれるとき。
+func sameChoice(c, w *syntax.Atom) bool {
+	for _, v := range c.Values {
+		if !contains(w.Values, v) {
+			return false
+		}
+	}
+	return c.Quant == "" || len(c.Values) == len(w.Values)
+}
+
+func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(pstate), ret func(string, pstate)) {
+	f := w.f
+	if c.Self {
+		if st.selfN++; fr == nil || st.selfN > maxSelf {
+			return
+		}
+		w.walk(statements(fr.p.Body), 0, st, fr.fc, fr, fr.k, fr.ret)
+		return
+	}
+	whens, rest := f.m.splitCall(c, fc.sc)
+	target := strings.Join(c.Target, ".")
+	if w.points != nil && len(whens) > 0 {
+		file, line := c.Pos()
+		key := fmt.Sprintf("%s\x00%s\x00%d", target, file, line)
+		if w.callOrder == nil {
+			w.callOrder = map[string][]string{}
+		}
+		if w.callOrder[key] == nil {
+			for _, wn := range whens {
+				w.callOrder[key] = append(w.callOrder[key], wn.Name)
+			}
+		}
+	}
+	// 結果を1つ受け取ったあとを読む。
+	remote := len(c.Target) == 2 && !c.Inline
+	inlined, direct := false, false // 呼び出し先のentryの中を読んでいる。entryの中を読まずに返ってきた結果を扱っている
+	applied := false                // entryが結果まで動いたあとに返ってきた、maybe appliedのfailを扱っている
+	outcome := func(name string, s pstate) {
+		if remote && w.tracing && !inlined {
+			// 呼び出し先がentryなら、その結果を返す経路を1本、あいだに挟む。
+			s = s.traced(w, f.m.entryTrace(c.Target, name)...)
+			s = s.traced(w, w.operationMoves(c, name, fc)...)
+		}
+		var wn *syntax.When
+		for _, x := range whens {
+			if x.Name == name {
+				wn = x
+			}
+		}
+		if remote {
+			s = s.traced(w, traceEvent{from: c.Target[0], to: fc.sc.sys.Name, label: name, kind: "return", fail: wn != nil && wn.Outcome == "fail", direct: direct, applied: applied})
+		}
+		if wn == nil {
+			next(s)
+			return
+		}
+		w.curSys, w.curQuant, w.curAt = fc.sc.sys.Name, "", c
+		if c.Inline && w.tracing {
+			// インラインの処理の結果は、要求の中身や、その場の事情で決まる。テストでは、用意するものにあたる。
+			// resultが1つだけの処理が、そのresultを返したときは、書かない。
+			others := 0
+			for _, x := range whens {
+				if x != wn && x.Outcome == "result" {
+					others++
+				}
+			}
+			if wn.Outcome != "result" || others > 0 {
+				s = s.traced(w, traceEvent{from: fc.sc.sys.Name, to: "call\x00" + target, label: pathCond{subject: target, value: name, call: true}.sentence(), kind: "given"})
+			}
+		}
+		s, done := w.event(s, wn, whens, target, name, "", func(cs *syntax.Case) bool { return contains(cs.Cond.Values, name) })
+
+		if done {
+			return
+		}
+		w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) {
+			if wn.Outcome == "fail" {
+				w.end(s2) // when failのブロックが終わると、トリガーが終わる
+				return
+			}
+			next(s2)
+		}, ret)
+	}
+	each := func(s pstate) {
+		if len(whens) == 0 {
+			next(s)
+			return
+		}
+		for _, wn := range whens {
+			outcome(wn.Name, s)
+		}
+	}
+	switch {
+	case c.Inline:
+		w.walk(statements(rest), 0, st, fc, fr, each, ret)
+	case len(c.Target) == 1:
+		p, def := f.findProcess(c.Target[0], fc.sc)
+		if st.depth++; p == nil || st.depth > 30 {
+			next(st)
+			return
+		}
+		_, line := c.Pos()
+		st.path += fmt.Sprintf("/%d", line)
+		nfr := &frame{p: p, fc: f.processCtx(p, def, c.Args, fc), k: next, ret: outcome}
+		w.walk(statements(p.Body), 0, st, nfr.fc, nfr, nfr.k, nfr.ret)
+	case len(c.Target) == 2:
+		sys := f.m.Systems[c.Target[0]]
+		inlined = w.inline && w.remote == nil && sys != nil && sys.Entries[c.Target[1]] != nil && st.depth < 30
+		st = st.traced(w, traceEvent{from: fc.sc.sys.Name, to: c.Target[0], label: f.m.remoteText(c.Target), kind: "call", entry: inlined, callee: c.Target[1], results: f.m.resultCount(c, fc.sc)}.at(c))
+		if w.remote == nil {
+			w.cancelCase(c, st, fc)
+		}
+		if w.remote != nil && sys != nil {
+			w.remote(c, sys, st, fc, whens, outcome, next)
+			return
+		}
+		if inlined {
+			// 呼び出し先のentryの中を、続けて読む。entryが結果を返したら、呼び出した側の、その結果のブロックへ進む。
+			body, _, sc, _ := f.m.trigger(c.Target)
+			efc := fctx{sc: sc, alias: map[string]string{}}
+			// 引数は、呼び出した側の1件。
+			for i, prm := range sys.Entries[c.Target[1]].Params {
+				if i < len(c.Args) {
+					efc.alias[prm.Name] = fc.norm(c.Args[i])
+				}
+			}
+			// entryのgivenは、その呼び出しに関わる1件。呼び出した側と同じ名前でも、別の1件。名前を分ける。
+			// 1本の経路で、同じentryを2回呼び出したときも、別の1件として読む。同じ1件かどうかは、furumospecから決まらない。
+			// 同じ1件に決めると、2回目の呼び出しが、1回目と同じ結果にしかならず、通れるはずの経路が無くなる。
+			times := 1
+			for _, name := range st.entered {
+				if name == target {
+					times++
+				}
+			}
+			st.entered = append(st.entered[:len(st.entered):len(st.entered)], target)
+			for _, it := range body {
+				g, ok := it.(*syntax.Given)
+				if !ok {
+					continue
+				}
+				name := g.Name
+				if fc.sc.givens[g.Name] != nil {
+					name = sys.Name + "の" + name
+				}
+				if times > 1 {
+					name = fmt.Sprintf("%s（%d回目）", name, times)
+				}
+				if name != g.Name {
+					efc.alias[g.Name] = name
+				}
+			}
+			// shapeのfailは、entryの中からは返らない。呼び出しそのものについてのfail。
+			// not appliedなら、entryは動いていない。maybe appliedなら、動いていない場合と、どれかの結果まで動いた場合がある。
+			maybe := f.m.maybeFails(sys)
+			var shapeFails []string
+			if shape := f.m.Shapes[sys.Shape]; shape != nil {
+				for _, it := range shape.Items {
+					if sf, ok := it.(*syntax.ShapeFail); ok {
+						shapeFails = append(shapeFails, sf.Name)
+					}
+				}
+			}
+			handled := func(name string) bool {
+				for _, wn := range whens {
+					if wn.Name == name {
+						return true
+					}
+				}
+				return false
+			}
+			// 先に、呼び出しが届かなかった場合を読む。そのあとで、entryの中を読む。
+			for _, name := range shapeFails {
+				if handled(name) {
+					direct = true
+					outcome(name, st)
+					direct = false
+				}
+			}
+			st.depth++
+			back := func(name string, s pstate) {
+				s.failed = false
+				s.depth--
+				if name == "" {
+					next(s)
+					return
+				}
+				outcome(name, s)
+				// stateを変えないentryは、処理をしたあとで応答が届かなくても、処理をしていない場合と同じ。読まない。
+				if !f.m.entryWrites(sys.Entries[c.Target[1]]) {
+					return
+				}
+				for _, mf := range shapeFails {
+					if maybe[mf] && handled(mf) {
+						applied = true
+						outcome(mf, s)
+						applied = false
+					}
+				}
+			}
+			w.walk(statements(body), 0, st, efc, nil, func(s pstate) { back("", s) }, back)
+			return
+		}
+		if sys == nil || sys.Operations[c.Target[1]] == nil {
+			each(st)
+			return
+		}
+		plain, branch := f.operation(sys, sys.Operations[c.Target[1]], c, st.env, fc)
+		if len(whens) == 0 {
+			st.env = plain
+			// 受け取るブロックが無いcall。resultが1つなら、その名前で返ってくる。
+			label := ""
+			for _, it := range sys.Operations[c.Target[1]].Items {
+				if o, ok := it.(*syntax.Outcome); ok && !o.Fail {
+					label = o.Name
+				}
+			}
+			if w.tracing {
+				st = st.traced(w, w.operationMoves(c, label, fc)...)
+			}
+			next(st.traced(w, traceEvent{from: c.Target[0], to: fc.sc.sys.Name, label: label, kind: "return"}))
+			return
+		}
+		for _, wn := range whens {
+			s := st
+			if s.env = branch(wn.Name); len(s.env) > 0 {
+				outcome(wn.Name, s)
+			}
+		}
+	default:
+		each(st)
+	}
+}
+
+// fromが参照するトリガーを返す。見つからないことは、名前の解決が報告している。
+func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, sc scope, ok bool) {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 2 {
+		return nil, nil, sc, false
+	}
+	last := path[len(path)-1]
+	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}}
+	var t syntax.Item
+	if len(path) == 2 {
+		if e := sys.Entries[last]; e != nil {
+			for _, p := range e.Params {
+				if ent := m.entityQuiet(p.Type, sc); ent != nil {
+					sc.givens[p.Name] = ent
+				}
+			}
+			return e.Body, nil, sc, true
+		}
+		t = sys.Triggers[last]
+	} else if scr := sys.Screens[path[len(path)-2]]; scr != nil {
+		sc = m.screenScopeQuiet(sys, scr)
+		t = scr.Triggers[last]
+	}
+	switch t := t.(type) {
+	case *syntax.On:
+		return t.Body, nil, sc, true
+	case *syntax.Do:
+		return t.Body, t.While, sc, true
+	}
+	return nil, nil, sc, false
+}
+
+// usecaseのcaseとscenarioを、トリガーの経路に照合する。
+func (m *Model) checkUsecase(u *syntax.Usecase) {
+	if u.By != "" && m.Actors[u.By] == nil {
+		m.errf(u, "usecase %q's by %q is not an actor. the protagonist of a usecase is an actor", u.Name, u.By)
+	}
+	m.checkScenarioNames(u.Items, map[string]*syntax.Scenario{})
+	// 起点を集める。ブロックを持つfromは、1つのusecaseに複数書ける。ブロックを持たないfromは、1つだけ。
+	var froms []*syntax.From
+	blocks, rest := 0, 0
+	for _, it := range u.Items {
+		switch it := it.(type) {
+		case *syntax.From:
+			froms = append(froms, it)
+			if it.HasBlock {
+				blocks++
+			}
+		case *syntax.Case, *syntax.Scenario:
+			rest++
+		}
+	}
+	switch {
+	case len(froms) == 0:
+		m.errf(u, "usecase %q has no from. write the trigger to start from", u.Name)
+	case blocks == 0 && len(froms) > 1:
+		m.errf(froms[1], "usecase %q has two froms. to write multiple starting points, make a block per starting point with \"from trigger { ... }\"", u.Name)
+	case blocks > 0 && (blocks < len(froms) || rest > 0):
+		m.errf(u, "usecase %q mixes a from with a block and a from without one. write every case and scenario inside a from block", u.Name)
+	case blocks == 0:
+		m.checkFrom(u, froms[0], u.Items)
+	default:
+		for _, fr := range froms {
+			for _, it := range fr.Items {
+				if inner, ok := it.(*syntax.From); ok {
+					m.errf(inner, "a from cannot be written inside a from block")
+				}
+			}
+			m.checkFrom(u, fr, fr.Items)
+		}
+	}
+}
+
+// 起点1つについて、caseとscenarioを、トリガーの経路に照合する。itemsは、その起点についてのcaseとscenario。
+func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.Item) {
+	body, while, sc, ok := m.trigger(from.Path)
+	if !ok {
+		return
+	}
+	// usecaseは、アクターの操作か、ほかのsystemからの呼び出しから始まる。systemが自分で始める処理は、起点に書けない。
+	// テスト仕様書の手順には、テストをする人の操作を書く。自分で始まる処理は、それを始めさせる操作から書く。
+	if m.isDo(from.Path) {
+		m.errf(from, "from %q is a do, which the system starts by itself. write the actor\x27s on that leads to it. the paths continue into the do", strings.Join(from.Path, "."))
+		return
+	}
+	w := &walker{
+		subjects:    map[string]bool{},
+		caseHits:    map[*syntax.Case]int{},
+		scenHits:    map[*syntax.Scenario]int{},
+		loose:       map[string]bool{},
+		tracing:     true,
+		scenTrace:   map[*syntax.Scenario]keptPath{},
+		scenPaths:   map[*syntax.Scenario][]keptPath{},
+		scenSeen:    map[*syntax.Scenario]map[string]bool{},
+		points:      map[string]*covPoint{},
+		undescribed: map[*syntax.Value]bool{},
+		leaveHits:   map[*syntax.Value]bool{},
+		leaveByHit:  map[string]bool{},
+		cancelHits:  map[*syntax.Call]bool{},
+	}
+	// 流れの最初の行。トリガーを起こす。doは、systemが自分で起こす。
+	sysName, trigName := from.Path[0], orName(describeIn(body), from.Path[len(from.Path)-1])
+	by := m.triggerBy(from.Path)
+	first := []traceEvent{{from: by, to: sysName, label: trigName, kind: "call"}}
+	if by == "" {
+		// doは、systemが自分で始める。screenを表示した時点で始まるdoなら、そのscreenを表示させたactorの操作を、最初に置く。
+		// 表示したあとの、別の時点で始まるdoには、置かない。30秒ごとに繰り返す処理が、これにあたる。
+		first = []traceEvent{{from: sysName, label: trigName, kind: "self"}}
+		if m.startsOnOpen(sc, while) {
+			first = append(m.originOf(from.Path), first...)
+		}
+	}
+	// 同じentityのgivenが複数あれば、同じ1件にする組み合わせごとに、経路を探索する。
+	parts, _ := m.partitions(body, sc)
+	aborted := false
+	for _, same := range parts {
+		facts := newFlowFacts()
+		f := &flow{m: m, vars: map[string]*fvar{}, quiet: 1, facts: &facts, origins: true, qualify: m.screenStateKeys()}
+		fc := fctx{sc: sc, alias: map[string]string{}, same: same}
+		w.f, w.inline = f, true
+		st := pstate{env: f.start(sc, while, fc), pos: &ucPos{items: items}, trace: first}
+		if s := scenarioAt(st.pos); s != nil {
+			// 分岐を1つも聞かないusecase。全部の経路が、このscenarioに入る。
+			w.scenHits[s]++
+			st.scen, st.pos = s, nil
+		}
+		w.walk(statements(body), 0, st, fc, nil, func(s pstate) { m.continueDo(w, s, fc, 0) }, func(name string, s pstate) {
+			// entryが結果を返す。
+			w.end(s.traced(w, traceEvent{from: sysName, to: by, label: name, kind: "return", fail: s.failed}))
+		})
+		aborted = aborted || f.aborted
+	}
+	// 表示を見るactor。トリガーを起こしたactorか、そのscreenを操作するactor。
+	viewer := by
+	if u.By != "" {
+		viewer = u.By // usecaseの主役
+	} else if m.Actors[viewer] == nil {
+		viewer = m.viewerOf(sc)
+	}
+	m.checkStopCases(from, items)
+	m.keepSequences(u, from, items, w, sysName, viewer)
+	m.keepCoverage(u, from, items, w)
+	if m.leaveCovered == nil {
+		m.leaveCovered, m.cancelCovered = map[*syntax.Value]bool{}, map[*syntax.Call]bool{}
+	}
+	for v := range w.leaveHits {
+		m.leaveCovered[v] = true
+	}
+	if m.leaveByCovered == nil {
+		m.leaveByCovered = map[string]bool{}
+	}
+	for name := range w.leaveByHit {
+		m.leaveByCovered[name] = true
+	}
+	for c := range w.cancelHits {
+		m.cancelCovered[c] = true
+	}
+	if w.aborted || aborted {
+		m.notef(u, "there are too many paths, so the check for usecase %q was skipped", u.Name)
+		return
+	}
+	// 経路の途中でcaseに無い分岐先に入ると、その先は読まない。条件が経路に現れるかどうかは、
+	// トリガーの文を全部読んで決める。
+	m.collectSubjects(body, sc, map[*syntax.Process]bool{}, w.subjects)
+	m.reportUsecase(u, items, w, true)
+	if len(w.loose) > 0 {
+		m.notef(u, "usecase %q has a path that ends without reaching a scenario%s", u.Name, example(w.loose))
+	}
+	for v := range w.undescribed {
+		if !m.undescribed[v] {
+			m.undescribed[v] = true
+			m.notef(v, "value %q appears in a condition of a usecase's case. it has no describe, so the state's name appears as is in the document generated from the furumospec", v.Name)
+		}
+	}
+}
+
+// 経路の途中で、screenが表示された。いまの組み合わせに、そのscreenのstateを初期値で足して、条件に合うものを返す。
+// 組み合わせを作り直さない。作り直すと、ここまでに見たデータの条件と、始める前の値が、失われる。
+func (m *Model) enterScreen(f *flow, cur envSet, sc scope, while syntax.Expr, same map[string]string) envSet {
+	out := envSet{}
+	for _, e := range cur {
+		for _, scr := range sc.sys.chain(sc.screen) {
+			for sl := scr.In; sl.State != nil; sl = f.m.nest[sl.State] {
+				key, _ := f.register("", sl.State, false)
+				e = e.with(key, valueIndex(sl.State, sl.Value))
+			}
+		}
+		if sc.screen != nil && sc.screen.Def != nil {
+			for _, it := range sc.screen.Def.Items {
+				if sd, ok := it.(*syntax.State); ok && len(sd.Values) > 0 {
+					key, _ := f.register("", sd, false)
+					e = e.with(key, 0)
+				}
+			}
+		}
+		out.add(e)
+	}
+	if while != nil {
+		out = f.filter(out, while, fctx{sc: sc, alias: map[string]string{}, same: same})
+	}
+	return out
+}
+
+// パスが指すトリガーが、doかどうか。
+func (m *Model) isDo(path []string) bool {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 2 {
+		return false
+	}
+	triggers := sys.Triggers
+	if len(path) > 2 {
+		scr := sys.Screens[path[len(path)-2]]
+		if scr == nil {
+			return false
+		}
+		triggers = scr.Triggers
+	}
+	_, ok := triggers[path[len(path)-1]].(*syntax.Do)
+	return ok
+}
+
+// アクターの操作が終わったあとに、画面が自分で始める処理へ、経路を続ける。
+//
+// usecaseのfromには、アクターの操作を書く。画面を表示させる操作のあとには、表示した画面が自分で始める処理（do）が続く。
+// usecaseが、その処理の中の分岐を聞いていることがある。「起動して、空きの読み込みが成功した場合」が、これにあたる。
+// scenarioに到達していても、続ける（続き）。続きの中の分岐では、テストケースを分けない（keepTrace）。
+//
+// 続ける先は2通り。goで遷移した先の画面の、表示した時点で始まるdo。
+// 同じ画面のstateを変えた結果、条件が成り立つようになったdo。読み込み直す操作が、これにあたる。
+func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
+	// scenarioに到達したあとも、画面が自分で始める処理まで読む（続き）。遷移した先で読み込んだあとの表示が、
+	// テスト仕様書の期待結果に載る。前は、到達したら終えていたので、期待結果が「読み込み中と表示される」で切れていた（2026-12-24）。
+	// 続きの中の分岐では、テストケースを分けない。失敗の少ない経路を1つ載せる（keepTrace、pickTail）。
+	// 離れて戻る経路は、戻った画面の処理を、上限に関わらず1回読む。
+	if st.back == nil {
+		if depth >= maxDo || st.pos == deadPos {
+			w.end(st)
+			return
+		}
+		if st.scen == nil {
+			s := scenarioAt(st.pos)
+			if s == nil && normPos(st.pos) == nil {
+				w.end(st)
+				return
+			}
+			if s != nil {
+				if !w.tracing {
+					w.end(st)
+					return
+				}
+				w.scenHits[s]++
+				w.covered(st, s)
+				st.scen, st.pos = s, nil
+			}
+		}
+	}
+	sys := fc.sc.sys
+	type next struct {
+		do  *syntax.Do
+		sc  scope
+		env envSet
+	}
+	var nexts []next
+	if st.back != nil {
+		for _, sname := range sortedKeys(sys.Screens) {
+			scr := sys.Screens[sname]
+			if sys.topOf(scr) != st.back {
+				continue
+			}
+			// 表示されていない入れ子の画面（隣のタブ）の do は、起きない。caseに書いた画面と、その外側と内側の画面だけ。
+			if st.backScr != nil && !related(sys, scr, st.backScr) {
+				continue
+			}
+			ssc := m.screenScopeQuiet(sys, scr)
+			for _, name := range sortedKeys(scr.Triggers) {
+				if do, ok := scr.Triggers[name].(*syntax.Do); ok && do.While != nil {
+					if env := w.f.filter(st.env, do.While, fctx{sc: ssc, alias: map[string]string{}, same: fc.same}); len(env) > 0 {
+						nexts = append(nexts, next{do, ssc, env})
+					}
+				}
+			}
+		}
+	} else if g := st.went; g != nil {
+		// 遷移先の画面と、その画面のstateの初期値が表示する入れ子の画面（タブ）の、表示した時点で始まるdo。
+		// 前は、遷移先の画面の直下のdoだけを続けていた。ホームへ遷移すると、初期値の探すのタブが開いて読み込みを始めるが、
+		// その読み込みの結果を、usecaseのcaseに書けなかった（2026-12-24）。
+		if g.To == "screen" && sys.Screens[g.Screen] != nil {
+			for _, name := range initialScreens(sys, g.Screen) {
+				scr := sys.Screens[name]
+				sc := m.screenScopeQuiet(sys, scr)
+				for _, tn := range sortedKeys(scr.Triggers) {
+					if do, ok := scr.Triggers[tn].(*syntax.Do); ok && m.startsOnOpen(sc, do.While) {
+						nexts = append(nexts, next{do, sc, m.enterScreen(w.f, st.env, sc, do.While, fc.same)})
+					}
+				}
+			}
+		}
+	} else if len(st.shown) > 0 {
+		// stateを変えて表示した入れ子のscreenと、その初期値が表示する入れ子のscreenの、表示した時点で始まるdo。
+		var shown []string
+		for _, name := range st.shown {
+			for _, n := range initialScreens(sys, name) {
+				if !contains(shown, n) {
+					shown = append(shown, n)
+				}
+			}
+		}
+		for _, name := range shown {
+			scr := sys.Screens[name]
+			if scr == nil {
+				continue
+			}
+			sc := m.screenScopeQuiet(sys, scr)
+			for _, tn := range sortedKeys(scr.Triggers) {
+				if do, ok := scr.Triggers[tn].(*syntax.Do); ok && m.startsOnOpen(sc, do.While) {
+					nexts = append(nexts, next{do, sc, m.enterScreen(w.f, st.env, sc, do.While, fc.same)})
+				}
+			}
+		}
+	} else if fc.sc.screen != nil && st.acted {
+		for _, scr := range sys.chain(fc.sc.screen) {
+			for _, name := range sortedKeys(scr.Triggers) {
+				if do, ok := scr.Triggers[name].(*syntax.Do); ok && do.While != nil {
+					if env := w.f.filter(st.env, do.While, fc); len(env) > 0 {
+						nexts = append(nexts, next{do, fc.sc, env})
+					}
+				}
+			}
+		}
+	}
+	if len(nexts) == 0 {
+		w.end(st)
+		return
+	}
+	for _, n := range nexts {
+		s := st
+		if (st.back != nil || st.scen != nil) && s.tailAt == 0 {
+			s.tailAt = len(s.trace)
+		}
+		if st.back == nil && st.scen != nil && s.contAt == 0 {
+			s.contAt = len(s.trace)
+		}
+		s.env, s.went, s.acted, s.shown, s.back = n.env, nil, false, nil, nil
+		s = s.traced(w, traceEvent{from: sys.Name, label: orName(describeIn(n.do.Body), n.do.Name), kind: "self"})
+		fc2 := fctx{sc: n.sc, alias: map[string]string{}, same: fc.same}
+		w.walk(statements(n.do.Body), 0, s, fc2, nil, func(s2 pstate) { m.continueDo(w, s2, fc2, depth+1) }, func(string, pstate) {})
+	}
+}
+
+// 経路の集合から、最も短いものを例として文にする。
+func example(set map[string]bool) string {
+	keys := sortedKeys(set)
+	short := keys[0]
+	for _, k := range keys {
+		if len(k) < len(short) {
+			short = k
+		}
+	}
+	switch {
+	case short == "" && len(keys) == 1:
+		return ""
+	case short == "":
+		return fmt.Sprintf(". there are %d such paths", len(keys))
+	case len(keys) == 1:
+		return ". case so far: " + short
+	}
+	return fmt.Sprintf(". there are %d such paths. example: %s", len(keys), short)
+}
+
+// トリガーの中の、caseに書ける条件を集める。
+// whenのstateと、結果を受け取るcallの名前。呼んでいるprocessの中も含める。
+func (m *Model) collectSubjects(items []syntax.Item, sc scope, seen map[*syntax.Process]bool, out map[string]bool) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.When:
+			if a, ok := it.Cond.(*syntax.Atom); ok {
+				out[strings.Join(a.Path, ".")] = true
+			}
+			m.collectSubjects(it.Body, sc, seen, out)
+		case *syntax.Tx:
+			m.collectSubjects(it.Body, sc, seen, out)
+		case *syntax.Call:
+			whens, rest := m.splitCall(it, sc)
+			if len(whens) > 0 {
+				out[strings.Join(it.Target, ".")] = true
+			}
+			m.collectSubjects(rest, sc, seen, out)
+			for _, wn := range whens {
+				m.collectSubjects(wn.Body, sc, seen, out)
+			}
+			if len(it.Target) != 1 || it.Inline || it.Self {
+				continue
+			}
+			f := &flow{m: m}
+			if p, def := f.findProcess(it.Target[0], sc); p != nil && !seen[p] {
+				seen[p] = true
+				psc := sc
+				psc.screen = def
+				m.collectSubjects(p.Body, psc, seen, out)
+			}
+		}
+	}
+}
+
+// 一致する経路の無いcaseとscenarioを報告する。
+// 外側のcaseに経路が無ければ、内側は報告しない。
+func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker, live bool) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Case:
+			hit := w.caseHits[it] > 0
+			subject := strings.Join(it.Cond.Path, ".")
+			switch {
+			case !live:
+			case !w.subjects[subject]:
+				m.errf(it, "%q is not on this trigger's path. a case can only name a state from a when on the path, or the name a call receives as its result", subject)
+			case !hit:
+				m.errf(it, "no path matches this case. no branch beyond the cases so far has %q become %q", subject, strings.Join(it.Cond.Values, " | "))
+			}
+			m.reportUsecase(u, it.Items, w, live && hit)
+		case *syntax.Scenario:
+			if live && w.scenHits[it] == 0 && it.Untested {
+				m.errf(it, "no path reaches this untested")
+			} else if live && w.scenHits[it] == 0 {
+				m.errf(it, "no path reaches scenario %q", it.Name)
+			}
+		}
+	}
+}
+
+// トリガーを起こすものを返す。onとentryは、byの発生元。doは、systemが自分で起こすので""。
+func (m *Model) triggerBy(path []string) string {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 2 {
+		return ""
+	}
+	last := path[len(path)-1]
+	var t syntax.Item
+	if len(path) == 2 {
+		if e := sys.Entries[last]; e != nil {
+			return e.By
+		}
+		t = sys.Triggers[last]
+	} else if scr := sys.Screens[path[len(path)-2]]; scr != nil {
+		t = scr.Triggers[last]
+	}
+	if on, ok := t.(*syntax.On); ok {
+		return on.By
+	}
+	return ""
+}
+
+// scenarioごとの経路。シナリオごとの流れの文書を作るのに使う。
+type sequence struct {
+	usecase *syntax.Usecase
+	scen    *syntax.Scenario
+	path    keptPath
+	all     []keptPath // このscenarioに流れ込む経路の全部。同じ中身のものは、1本にまとめてある
+	paths   int        // このscenarioに流れ込む経路の数
+	system  string     // 起点のトリガーがあるsystem
+	viewer  string     // 表示を見るactor。いなければ""
+	from    *syntax.From
+	trigger string // 起点のトリガーを、文書に出す言い方にしたもの
+}
+
+// usecaseのscenarioを、furumospecに書いた順に、経路と一緒に覚える。
+func (m *Model) keepSequences(u *syntax.Usecase, from *syntax.From, items []syntax.Item, w *walker, system, viewer string) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Case:
+			m.keepSequences(u, from, it.Items, w, system, viewer)
+		case *syntax.Scenario:
+			if it.Untested {
+				continue // シナリオテストにしないと決めた場合。文書には出さない
+			}
+			if kept, ok := w.scenTrace[it]; ok {
+				paths := w.scenPaths[it]
+				if alts := w.tailAlts[it]; alts != nil {
+					paths = append([]keptPath(nil), paths...)
+					for i := range paths {
+						paths[i].alts = alts[paths[i].prefix]
+					}
+					kept.alts = alts[kept.prefix]
+				}
+				body, _, _, _ := m.trigger(from.Path)
+				if len(kept.trace) > 0 && m.Actors[kept.trace[0].from] != nil && !m.shows(kept.trace) {
+					m.notef(it, "scenario %q starts from an operation by actor %q and ends without showing the actor anything. write what is visible with show", it.Name, kept.trace[0].from)
+				}
+				m.seqs = append(m.seqs, sequence{u, it, kept, paths, len(w.scenPaths[it]), system, viewer, from, orName(describeIn(body), from.Path[len(from.Path)-1])})
+			}
+		}
+	}
+}
+
+// 呼び出したentryが、その結果を返す経路を1本、探して返す。シーケンス図で、呼び出しと結果のあいだに挟む。
+// entryの中の分岐は、返ってくる結果から決まる。同じ結果を返す経路が複数あれば、最も短いものを返す。
+func (m *Model) entryTrace(target []string, name string) []traceEvent {
+	sys := m.Systems[target[0]]
+	if sys == nil || sys.Entries[target[1]] == nil {
+		return nil
+	}
+	key := strings.Join(target, ".") + ">" + name
+	if trace, ok := m.entryTraces[key]; ok {
+		return trace
+	}
+	if m.entryTraces == nil {
+		m.entryTraces = map[string][]traceEvent{}
+	}
+	m.entryTraces[key] = nil // 呼び出しが循環しているときに、止める
+	u := m.byEntry[sys.Entries[target[1]]]
+	if u == nil {
+		return nil
+	}
+	facts := newFlowFacts()
+	f := &flow{m: m, vars: map[string]*fvar{}, quiet: 1, facts: &facts}
+	w := &walker{
+		f:         f,
+		subjects:  map[string]bool{},
+		caseHits:  map[*syntax.Case]int{},
+		scenHits:  map[*syntax.Scenario]int{},
+		loose:     map[string]bool{},
+		tracing:   true,
+		scenTrace: map[*syntax.Scenario]keptPath{},
+	}
+	fc := fctx{sc: u.sc, alias: map[string]string{}}
+	var best []traceEvent
+	found := false
+	w.walk(statements(u.body), 0, pstate{env: f.start(u.sc, nil, fc)}, fc, nil, func(pstate) {}, func(got string, s pstate) {
+		if got == name && (!found || betterTrace(s.trace, best)) {
+			best, found = s.trace, true
+		}
+	})
+	// 呼び出したentryの中で起きたこと、と分かるようにする。
+	best = append([]traceEvent(nil), best...)
+	for i := range best {
+		best[i].inner = true
+	}
+	m.entryTraces[key] = best
+	return best
+}
+
+// 呼び出したoperationが、その結果を返すときに行うmoveを返す。
+func (w *walker) operationMoves(c *syntax.Call, name string, fc fctx) []traceEvent {
+	sys := w.f.m.Systems[c.Target[0]]
+	if sys == nil || sys.Operations[c.Target[1]] == nil {
+		return nil
+	}
+	octx, outcomes, _, _ := w.f.opInfo(sys, sys.Operations[c.Target[1]], c, fc)
+	o := outcomes[name]
+	if o == nil {
+		return nil
+	}
+	var out []traceEvent
+	for _, st := range statements(o.Body) {
+		if mv, ok := st.(*syntax.Move); ok {
+			out = append(out, w.moveEvent(mv, octx))
+		}
+	}
+	return out
+}
+
+// stateの変更1つを、経路の記録にする。文は、シナリオテスト仕様書に、期待する状態の変更として書く。
+// screenのstateの変更は、文を""にする。利用者に見えるのは、変更した先の値のshowのほう。
+func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
+	ev := traceEvent{from: fc.sc.sys.Name, kind: "move"}
+	key, v := w.f.key(mv.Target, fc)
+	if v == nil || v.prefix == "" {
+		return ev
+	}
+	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
+	from := "「" + strings.Join(mv.From, "」か「") + "」"
+	switch {
+	case v.many && mv.All:
+		ev.label = "状態「" + key + "」が" + from + "のものが全部「" + mv.To + "」になる"
+	case v.many && len(mv.From) == 0:
+		ev.label = "状態「" + key + "」が「" + mv.To + "」のものが1件増える"
+	case v.many:
+		ev.label = "状態「" + key + "」が" + from + "のものの1件が、「" + mv.To + "」になる"
+	default:
+		ev.label = "状態「" + key + "」が「" + mv.To + "」になる"
+		if idx := valueIndex(v.st, mv.To); idx != absent {
+			ev.label = orName(describeOf(v.st.Values[idx]), ev.label)
+		}
+	}
+	return ev
+}
+
+// 経路が通った条件を、経路の記録にする。文は、シナリオテスト仕様書に、前提として書く。
+func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
+	ev := traceEvent{from: fc.sc.sys.Name, kind: "given", label: w.condText(e, fc)}
+	// stateについての条件は、keyを入れる。1つのstateに決まらなければ"*"。
+	// シナリオテスト仕様書は、stateについての条件を、始める前のデータの条件に直して書く。
+	ev.key = "*"
+	if a, ok := e.(*syntax.Atom); ok && identity(a, fc.sc) {
+		ev.key, ev.to = "", "same\x00"+pairKey(a)
+	} else if ok {
+		var v *fvar
+		if ev.key, v = w.f.key(a.Path, fc); v != nil {
+			ev.many = v.many
+			ev.always = !v.many && a.Quant == "" && !a.Not && len(a.Values) == len(v.st.Values)
+		}
+	}
+	return ev
+}
+
+// 条件を、人が読む文にする。値のdescribeがあれば、その文で書く。
+func (w *walker) condText(e syntax.Expr, fc fctx) string {
+	switch e := e.(type) {
+	case *syntax.Atom:
+		if text, _ := w.describeCond(e, fc); text != "" {
+			return text
+		}
+		subject := strings.Join(append([]string{fc.norm(e.Path[0])}, e.Path[1:]...), ".")
+		if identity(e, fc.sc) {
+			// givenの説明があれば、説明で書く。前は、furumospecの名前（「前のいつもの」が「届け先」とは別の1件）が、
+			// テスト仕様書の事前条件にそのまま出た（2026-12-24、ネットショップの通しを読んで見つかった）。
+			other := fc.norm(e.Values[0])
+			if t := w.givenText[fc.norm(e.Path[0])]; t != "" && len(e.Path) == 1 {
+				subject = t
+			}
+			if t := w.givenText[other]; t != "" {
+				other = t
+			}
+			if e.Not {
+				return "「" + subject + "」が「" + other + "」とは別の1件"
+			}
+			return "「" + subject + "」が「" + other + "」と同じ1件"
+		}
+		return pathCond{subject: subject, value: strings.Join(e.Values, " | "), quant: e.Quant}.sentence()
+	case *syntax.Binary:
+		sep := "。かつ、"
+		if e.Kind == "or" {
+			sep = "。または、"
+		}
+		return w.condText(e.Left, fc) + sep + w.condText(e.Right, fc)
+	}
+	return ""
+}
+
+// stateの値の説明を返す。describeが無ければ""。
+func describeOf(v *syntax.Value) string { return describeIn(v.Items) }
+
+// ブロックに書いた説明を返す。describeが無ければ""。
+func describeIn(items []syntax.Item) string {
+	for _, it := range items {
+		if d, ok := it.(*syntax.Describe); ok {
+			return d.Text
+		}
+	}
+	return ""
+}
+
+// 説明があれば説明を、無ければ名前を返す。文書に出す言い方。
+func orName(text, name string) string {
+	if text != "" {
+		return text
+	}
+	return name
+}
+
+// systemを、文書に出す言い方にする。actorの名前は、そのまま返す。
+func (m *Model) partyText(name string) string {
+	if sys := m.Systems[name]; sys != nil {
+		return orName(sys.Describe, name)
+	}
+	return name
+}
+
+// 「system.名前」で呼び出すentryかoperationを、文書に出す言い方にする。
+func (m *Model) remoteText(target []string) string {
+	if sys := m.Systems[target[0]]; sys != nil && len(target) == 2 {
+		if e := sys.Entries[target[1]]; e != nil {
+			return orName(describeIn(e.Body), target[1])
+		}
+		if op := sys.Operations[target[1]]; op != nil {
+			return orName(describeIn(op.Items), target[1])
+		}
+	}
+	return target[len(target)-1]
+}
+
+// stateについての条件を、値のdescribeから、人が読む文にする。describeの無い値があれば""を返す。
+// 2つ目の戻り値は、describeの無い値。usecaseがその条件を聞いていたときに、指摘する。
+// manyの値のdescribeは、「出庫済みの商品」のような、名詞の形で書いてある。件数の言い方を足して、文にする。
+func (w *walker) describeCond(a *syntax.Atom, fc fctx) (string, []*syntax.Value) {
+	if identity(a, fc.sc) {
+		return "", nil
+	}
+	_, v := w.f.key(a.Path, fc)
+	if v == nil {
+		return "", nil
+	}
+	var texts []string
+	var missing []*syntax.Value
+	for _, name := range a.Values {
+		idx := valueIndex(v.st, name)
+		if idx == absent {
+			return "", nil
+		}
+		if text := describeOf(v.st.Values[idx]); text != "" {
+			texts = append(texts, text)
+		} else {
+			missing = append(missing, v.st.Values[idx])
+		}
+	}
+	if len(missing) > 0 {
+		return "", missing
+	}
+	if !v.many {
+		return strings.Join(texts, "。または、"), nil
+	}
+	what := strings.Join(texts, "か、")
+	switch a.Quant {
+	case "none":
+		return what + "が1件も無い", nil
+	case "any":
+		return what + "が1件以上ある", nil
+	}
+	return "全部が" + what, nil
+}
+
+// doのトリガーから始まるusecaseについて、そのscreenを表示させる、actorのトリガーを探す。
+// 流れの起点を、利用者の操作にするために使う。
+//
+// 入れ子のscreenは、親のstateが、そのscreenを含む値に遷移したときに表示される。その遷移を起こすトリガーを探す。
+// トップレベルのscreenは、goで表示される。見つからなければ、親のscreenについて、同じことを探す。
+func (m *Model) originOf(path []string) []traceEvent {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 3 {
+		return nil
+	}
+	byLabel := map[string]*unit{}
+	for _, u := range m.units {
+		byLabel[u.label] = u
+	}
+	for scr := sys.Screens[path[len(path)-2]]; scr != nil; scr = sys.Screens[scr.Parent] {
+		labels := map[string]bool{}
+		if scr.In.State != nil {
+			for pair, set := range m.flow.trans[scr.In.State] {
+				if pair[1] == scr.In.Value {
+					for label := range set {
+						labels[label] = true
+					}
+				}
+			}
+		}
+		for nav := range m.flow.navs {
+			if nav.sys == sys && nav.stmt.To == "screen" && sys.Screens[nav.stmt.Screen] == scr {
+				labels[nav.trigger] = true
+			}
+		}
+		// actorが起こすトリガーだけを残す。actorごとに、トリガーの名前をまとめる。
+		names := map[string][]string{}
+		for _, label := range sortedKeys(labels) {
+			u := byLabel[label]
+			if u == nil {
+				continue
+			}
+			if on, ok := u.at.(*syntax.On); ok && m.Actors[on.By] != nil {
+				names[on.By] = append(names[on.By], orName(describeIn(u.body), u.name))
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		actor := sortedKeys(names)[0]
+		// 画面を表示させる操作が複数あれば、「A」か「B」と書く。1つなら、そのまま書く。
+		label := names[actor][0]
+		if len(names[actor]) > 1 {
+			label = "「" + strings.Join(names[actor], "」か「") + "」"
+		}
+		return []traceEvent{{from: actor, to: sys.Name, label: label, kind: "call"}}
+	}
+	return nil
+}
+
+// doの条件が、screenを表示した時点で成り立つかどうかを返す。screenのstateが初期値のときに、条件が成り立つかを見る。
+func (m *Model) startsOnOpen(sc scope, while syntax.Expr) bool {
+	if while == nil {
+		return true
+	}
+	facts := newFlowFacts()
+	f := &flow{m: m, vars: map[string]*fvar{}, quiet: 1, initial: true, facts: &facts}
+	return len(f.start(sc, while, fctx{sc: sc, alias: map[string]string{}})) > 0
+}
+
+// そのscreenを操作するactorを返す。systemが自分で始める処理の結果を、誰が見るのかを決めるのに使う。
+// トリガーのあるscreenと親のscreenのonのうち、actorが起こすものを探す。無ければ、systemのほかのscreenとonを探す。
+func (m *Model) viewerOf(sc scope) string {
+	find := func(triggers map[string]syntax.Item) string {
+		for _, name := range sortedKeys(triggers) {
+			if on, ok := triggers[name].(*syntax.On); ok && m.Actors[on.By] != nil {
+				return on.By
+			}
+		}
+		return ""
+	}
+	for _, scr := range sc.sys.chain(sc.screen) {
+		if by := find(scr.Triggers); by != "" {
+			return by
+		}
+	}
+	if sc.screen == nil {
+		return ""
+	}
+	for _, name := range sortedKeys(sc.sys.Screens) {
+		if by := find(sc.sys.Screens[name].Triggers); by != "" {
+			return by
+		}
+	}
+	return find(sc.sys.Triggers)
+}
+
+// 流れの中に、actorに見えるものがあるかどうかを返す。showと、画面遷移と、actorへ返る結果を数える。
+func (m *Model) shows(trace []traceEvent) bool {
+	for _, ev := range trace {
+		if ev.kind == "show" || ev.kind == "note" || ev.kind == "return" && m.Actors[ev.to] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// 入れ子のscreenが表示されたときに見えるものを、流れの行にして返す。
+// screenを表示することと、そのscreenのstateの初期値のshow。
+// screenの直下に書いたshowの文を、書いた順に返す。そのscreenが表示されているあいだ、stateの値に依らずに見えるもの。
+func screenShows(sys *System, name string) []string {
+	scr := sys.Screens[name]
+	if scr == nil || scr.Def == nil {
+		return nil
+	}
+	var out []string
+	for _, it := range scr.Def.Items {
+		if sh, ok := it.(*syntax.Show); ok {
+			out = append(out, sh.Text)
+		}
+	}
+	return out
+}
+
+func (m *Model) opened(sys *System, name string) []traceEvent {
+	label := "画面「" + name + "」を表示する"
+	scr := sys.Screens[name]
+	if scr == nil || scr.Def == nil {
+		return []traceEvent{{from: sys.Name, label: label, kind: "show"}}
+	}
+	if d := describeIn(scr.Def.Items); d != "" {
+		label = d + "を表示する"
+	}
+	out := []traceEvent{{from: sys.Name, label: label, kind: "show"}}
+	for _, text := range initialShows(sys, name) {
+		out = append(out, traceEvent{from: sys.Name, label: text, kind: "show", steady: true})
+	}
+	return out
+}
+
+// screenが表示された時点で見えるものを、見える順に返す。screenの直下のshow、stateの初期値のshowの順。
+// 初期値が入れ子のscreenを持てば、その入れ子のscreenの分も、同じ順で続ける。
+// goで遷移した時点と、入れ子のscreenが表示された時点の、両方がこれを使う。同じshowを2回出さない。
+func initialShows(sys *System, name string) []string {
+	var out []string
+	var walk func(name string, depth int)
+	walk = func(name string, depth int) {
+		scr := sys.Screens[name]
+		if scr == nil || scr.Def == nil || depth > len(sys.Screens) {
+			return
+		}
+		out = append(out, screenShows(sys, name)...)
+		for _, it := range scr.Def.Items {
+			st, ok := it.(*syntax.State)
+			if !ok || len(st.Values) == 0 {
+				continue
+			}
+			for _, x := range st.Values[0].Items {
+				switch x := x.(type) {
+				case *syntax.Show:
+					out = append(out, x.Text)
+				case *syntax.Screen:
+					walk(x.Name, depth+1)
+				}
+			}
+		}
+	}
+	walk(name, 0)
+	return out
+}
+
+// screenが表示された時点で表示されているscreenを、そのscreenから順に返す。stateの初期値が入れ子のscreenを持てば、
+// それも続ける（initialShowsと同じたどり方）。
+func initialScreens(sys *System, name string) []string {
+	var out []string
+	var walk func(name string, depth int)
+	walk = func(name string, depth int) {
+		scr := sys.Screens[name]
+		if scr == nil || scr.Def == nil || depth > len(sys.Screens) || contains(out, name) {
+			return
+		}
+		out = append(out, name)
+		for _, it := range scr.Def.Items {
+			st, ok := it.(*syntax.State)
+			if !ok || len(st.Values) == 0 {
+				continue
+			}
+			for _, x := range st.Values[0].Items {
+				if x, ok := x.(*syntax.Screen); ok {
+					walk(x.Name, depth+1)
+				}
+			}
+		}
+	}
+	walk(name, 0)
+	return out
+}
+
+// entryが返すfailごとに、stateを変えずに返す経路と、変えてから返す経路の、両方があるかを調べる。
+//
+// 両方があると、呼び出し元は、そのfailの名前だけでは、再実行してよいかを判断できない。
+// 何も変わっていない場合と、途中まで進んだ場合に、同じ名前が付いている。
+// 見るのは、entityのstate。呼び出したoperationが変えるものも含む。
+func (m *Model) checkFailStates() {
+	for _, u := range m.units {
+		e, ok := u.at.(*syntax.Entry)
+		if !ok {
+			continue
+		}
+		facts := newFlowFacts()
+		f := &flow{m: m, vars: map[string]*fvar{}, quiet: 1, facts: &facts}
+		w := &walker{
+			f:         f,
+			subjects:  map[string]bool{},
+			caseHits:  map[*syntax.Case]int{},
+			scenHits:  map[*syntax.Scenario]int{},
+			loose:     map[string]bool{},
+			tracing:   true,
+			scenTrace: map[*syntax.Scenario]keptPath{},
+		}
+		fc := fctx{sc: u.sc, alias: map[string]string{}}
+		clean := map[string]bool{}            // stateを変えずに返す経路があるfail
+		dirty := map[string]map[string]bool{} // stateを変えてから返す経路があるfail。変えたstateのキーを持つ
+		w.walk(statements(u.body), 0, pstate{env: f.start(u.sc, nil, fc)}, fc, nil, func(pstate) {}, func(name string, s pstate) {
+			if w.paths++; w.paths > maxPaths {
+				w.aborted = true
+			}
+			if !s.failed {
+				return
+			}
+			changed := false
+			for _, ev := range s.trace {
+				if ev.kind == "move" && ev.key != "" && !ev.inner {
+					changed = true
+					if dirty[name] == nil {
+						dirty[name] = map[string]bool{}
+					}
+					dirty[name][ev.key] = true
+				}
+			}
+			if !changed {
+				clean[name] = true
+			}
+		})
+		if w.aborted {
+			continue
+		}
+		for _, name := range sortedKeys(dirty) {
+			if clean[name] {
+				m.notef(e, "fail %q of entry %q has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: %s", name, e.Name, strings.Join(sortedKeys(dirty[name]), ", "))
+			}
+		}
+	}
+}
+
+// usecaseの中で、scenarioの名前が重ならないことを検査する。fromとcaseのブロックの中も見る。
+// マーカーの名前は「usecase名.scenario名」なので、重なると、driftが2つを1つの項目として扱い、片方を確かめるテストが無くても報告しない。
+func (m *Model) checkScenarioNames(items []syntax.Item, seen map[string]*syntax.Scenario) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Scenario:
+			if it.Untested {
+				continue
+			}
+			if first := seen[it.Name]; first != nil {
+				path, line := first.Pos()
+				m.errf(it, "duplicate scenario %q in this usecase. the other one is at %s:%d. a marker cannot tell them apart. to test both cases with one test, write the case values together with \"|\"", it.Name, path, line)
+				continue
+			}
+			seen[it.Name] = it
+		case *syntax.From:
+			m.checkScenarioNames(it.Items, seen)
+		case *syntax.Case:
+			m.checkScenarioNames(it.Items, seen)
+		}
+	}
+}
+
+// go back の時点で、usecaseのいまの位置に、戻る先の画面の値についてのcase（case 画面.state is 値）があれば、
+// caseごとに経路を分ける。戻った画面のstateは、離れたときの値を leave to で写した値になる。
+// 経路を分けたら、続きをkで読んで、trueを返す。caseが無ければ、falseを返す（戻る先を追わない）。
+func (w *walker) returnCase(st pstate, fc fctx, k func(pstate)) bool {
+	p := normPos(st.pos)
+	if p == nil || p == deadPos {
+		return false
+	}
+	sys := fc.sc.sys
+	fork, _ := returnFork(p, sys)
+	if len(fork) == 0 {
+		return false
+	}
+	f := w.f
+	// 兄弟に並んだcaseは、戻る先の画面ごとに、どれか1つ。書いていない画面と値の経路は、作らない（欠落は coverage が催促する）。
+	for _, c := range fork {
+		// 戻る先の画面のstateを持つ画面。入れ子の画面（タブ）のstateなら、その画面の名前で書く。戻るのは、そのトップレベルの画面。
+		scr := sys.Screens[c.Cond.Path[0]]
+		sd := scr.States[c.Cond.Path[1]]
+		if sd == nil {
+			continue
+		}
+		subject := strings.Join(c.Cond.Path, ".")
+		for _, name := range c.Cond.Values {
+			idx := valueIndex(sd, name)
+			if idx == absent {
+				continue
+			}
+			c := c
+			s := st
+			if leaveToOf(sd.Values[idx]) != nil {
+				s.leaveRefs = append(s.leaveRefs[:len(s.leaveRefs):len(s.leaveRefs)], sd.Values[idx])
+				s.leaveBys = append(s.leaveBys[:len(s.leaveBys):len(s.leaveBys)], w.f.m.systemLeaver(sys, scr, sd, name, c))
+			}
+			w.curSys, w.curQuant, w.curAt = sys.Name, "", c
+			text := fmt.Sprintf("%sを離れたときに、状態「%s」が「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), sd.Name, name)
+			if d := describeOf(sd.Values[idx]); d != "" {
+				text = fmt.Sprintf("%sを離れたときに、%s", orName(describeIn(scr.Def.Items), scr.Def.Name), d)
+			}
+			s, done := w.event(s, &syntax.When{}, nil, subject, name, text, func(c2 *syntax.Case) bool { return c2 == c })
+			if done {
+				continue
+			}
+			// 戻った画面のstateのキー。いまの画面に同じ名前のstateがあれば、戻ったあとは、戻った画面のものとして読む。
+			key := f.stateKey(sd)
+			old := f.vars[key]
+			f.vars[key] = &fvar{st: sd}
+			to := leftValue(sd, idx)
+			// 値の中のstateなら、外側のstateは、その値を中に持つ値のまま。戻ったときの do の条件を、その値で読む。
+			type outer struct {
+				key string
+				old *fvar
+				val int
+			}
+			var outers []outer
+			var outerStates []*syntax.State
+			for x := sd; ; {
+				sl, ok := w.f.m.nest[x]
+				if !ok || sl.State == nil {
+					break
+				}
+				okey := f.stateKey(sl.State)
+				outers = append(outers, outer{okey, f.vars[okey], valueIndex(sl.State, sl.Value)})
+				outerStates = append(outerStates, sl.State)
+				f.vars[okey] = &fvar{st: sl.State}
+				x = sl.State
+			}
+			// 外側の値に leave to があれば、外側から当てる。外側の値が変われば、中のstateは無くなる。
+			// 前は、中の値の leave to だけを当て、外側を中を持つ値のままにしていた（戻ったあとの読み込み直しが起きなかった）。
+			shownSt, shownIdx := sd, to
+			for j := len(outers) - 1; j >= 0; j-- {
+				if lv := leftValue(outerStates[j], outers[j].val); lv != outers[j].val && lv != absent {
+					outers[j].val = lv
+					for i := 0; i < j; i++ {
+						outers[i].val = absent
+					}
+					to = absent
+					shownSt, shownIdx = outerStates[j], lv
+					break
+				}
+			}
+			env := envSet{}
+			for _, e := range s.env {
+				e = e.with(key, to)
+				for _, o := range outers {
+					e = e.with(o.key, o.val)
+				}
+				env.add(e)
+			}
+			s.env, s.back, s.backScr, s.went = env, sys.topOf(scr), scr, nil
+			for _, x := range shownSt.Values[shownIdx].Items {
+				if sh, ok := x.(*syntax.Show); ok {
+					s = s.traced(w, traceEvent{from: sys.Name, label: sh.Text, kind: "show", steady: true})
+				}
+			}
+			k(s)
+			if old != nil {
+				f.vars[key] = old
+			} else {
+				delete(f.vars, key)
+			}
+			for _, o := range outers {
+				if o.old != nil {
+					f.vars[o.key] = o.old
+				} else {
+					delete(f.vars, o.key)
+				}
+			}
+		}
+	}
+	return true
+}
+
+// ほかのsystemの呼び出しで、usecaseのいまの位置に「case 呼び出し is cancel」があれば、cancelの文で止められた経路を足す。
+// 止める操作は、応答が届く前に起きる、同じアクターの操作。止める操作を読んでから、when cancel を読み、トリガーが終わる。
+func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
+	cw := cancelWhen(c)
+	p := normPos(st.pos)
+	if cw == nil || p == nil || p == deadPos {
+		return
+	}
+	fork, _ := caseFork(p)
+	target := strings.Join(c.Target, ".")
+	if len(fork) == 0 || strings.Join(fork[0].Cond.Path, ".") != target {
+		return
+	}
+	m := w.f.m
+	sys := fc.sc.sys
+	for _, cs := range fork {
+		if !cs.Cancel {
+			continue
+		}
+		t := m.cancelTrigger(sys, c, cs)
+		if t == nil {
+			continue
+		}
+		cs := cs
+		s := st
+		s.cancelRefs = append(s.cancelRefs[:len(s.cancelRefs):len(s.cancelRefs)], c)
+		w.curSys, w.curQuant, w.curAt = sys.Name, "", c
+		s, done := w.event(s, &syntax.When{Outcome: "cancel"}, nil, target, "cancel", "", func(c2 *syntax.Case) bool { return c2 == cs })
+		if done {
+			continue
+		}
+		// 止める操作の中の分岐（検索の結果など）は、テストケースを分けない。失敗の少ない1本にする。
+		// 確かめたいのは、止まった呼び出しの when cancel で、止める操作の結果ではない。
+		if s.tailAt == 0 {
+			s.tailAt = len(s.trace)
+		}
+		on, _ := t.item.(*syntax.On)
+		if on == nil {
+			continue
+		}
+		label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
+		s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op"})
+		tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
+		if t.screen != nil {
+			tsc = m.screenScopeQuiet(sys, t.screen)
+		}
+		tfc := fctx{sc: tsc, alias: map[string]string{}, same: fc.same}
+		w.walk(statements(on.Body), 0, s, tfc, nil, func(s2 pstate) {
+			s2 = s2.traced(w, traceEvent{from: sys.Name, label: m.partyText(c.Target[0]) + "の「" + m.remoteText(c.Target) + "」の呼び出しが止まる", kind: "cond"})
+			w.walk(statements(cw.Body), 0, s2, fc, nil, func(s3 pstate) { w.end(s3) }, func(string, pstate) {})
+		}, func(string, pstate) {})
+	}
+}
+
+// cancelの文で呼び出しを止めるトリガー。caseにbyがあれば、それ。無ければ、止めるトリガーが1つのときだけ、それ。
+type cancelTrig struct {
+	item   syntax.Item
+	screen *Screen
+}
+
+func (m *Model) cancelTrigger(sys *System, c *syntax.Call, cs *syntax.Case) *cancelTrig {
+	names := map[string]bool{}
+	screens := map[string]*Screen{} // 止めるトリガーのある画面。名前が同じ別の画面のトリガーと取り違えないため
+	for _, cc := range m.cancels[c] {
+		names[cc.trigger] = true
+		screens[cc.trigger] = cc.screen
+	}
+	want := ""
+	switch {
+	case len(cs.By) > 0:
+		want = cs.By[len(cs.By)-1]
+		if !names[want] {
+			return nil
+		}
+	case len(names) == 1:
+		for n := range names {
+			want = n
+		}
+	default:
+		return nil
+	}
+	for _, t := range m.triggerInfos(sys) {
+		if t.name != want || t.screen != screens[want] {
+			continue
+		}
+		if t.screen != nil {
+			return &cancelTrig{t.screen.Triggers[t.name], t.screen}
+		}
+		return &cancelTrig{sys.Triggers[t.name], nil}
+	}
+	return nil
+}

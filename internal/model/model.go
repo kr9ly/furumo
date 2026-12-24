@@ -1,0 +1,569 @@
+// 読み込んだfurumospecを1つに統合し、名前を解決する。
+package model
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 起点のディレクトリの下のfurumospecを統合したもの。
+type Model struct {
+	Actors   map[string]*syntax.Actor
+	Shapes   map[string]*syntax.Shape
+	Systems  map[string]*System
+	Usecases []*syntax.Usecase
+	// usecaseのまとまり。最初に現れた順。groupを書いていなければ空
+	Groups []*Group
+
+	groupOf    map[*syntax.Usecase]*Group
+	entryWrite map[*syntax.Entry]bool // entryがstateを変えうるか（entryWrites）
+	// usecaseのfromに書いたトリガー（「system.名前」など）。E2Eのテスト仕様書で、呼び出し先のentryの中の経路をまとめるかを決める
+	fromEntries map[string]bool
+	// cancelの文が止めるトリガーの鍵（triggerKey）。名前の解決で決める。決められなければ""
+	cancelTo map[*syntax.Cancel]string
+
+	owner map[*syntax.Entity]string // entityを定義しているsystem
+	nest  map[*syntax.State]slot    // 入れ子のstateが、どのstateのどの値の中にあるか
+	// 入れ子のscreenへのgoが、親のstateを移すmove。外側の親から順。名前の解決のときに作る。
+	// フロー解析は、goのところで、これをmoveとして読む。furumospecに書いたmoveではないので、遷移元の指摘には数えない。
+	goMoves     map[*syntax.Go][]*syntax.Move
+	goMove      map[*syntax.Move]*syntax.State // そのmoveが移す、親のstate
+	flow        flowFacts
+	states      []*syntax.State // furumospecの全部のstate。書いた順
+	units       []*unit         // トリガーごとの、読むstateと変えるstate
+	infos       map[*syntax.State]stateInfo
+	sliceCache  []*slice
+	undescribed map[*syntax.Value]bool          // describeが無いことを、すでに指摘した値
+	files       []*syntax.File                  // 読み込んだファイル。アノテーションを集めるのに使う
+	seqs        []sequence                      // scenarioごとの経路。usecaseの検査が集める
+	steps       map[*syntax.Scenario]stepResult // scenarioごとの、起動からの手順。求めたものを持っておく
+	scope       map[string]bool                 // シナリオテスト仕様書で、見ているsystem。nilなら、全部
+	cover       []Coverage                      // 起点ごとの、scenarioのカバレッジ。usecaseの検査が集める
+	entryTraces map[string][]traceEvent
+	// 通しのテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
+	entryPathCache map[string][]entryPath
+	e2eSteps       map[string]stepResult
+	setupCache     map[*syntax.Scenario][]setupCase // setupで指されたシナリオの、通しのテストケース
+	// グラフを並列に作っている間はtrue。その間は、Modelに書き込まない。報告も追加しない。
+	frozen bool
+	// 件の入れ替えをまとめない。テストで、まとめた場合と結果を比べるのに使う。
+	noPerms   bool
+	graphs    map[*slice]*graph
+	goTo      map[*Screen]bool
+	navTo     map[*Screen][]navTarget
+	called    map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry
+	waited    map[*syntax.Entry]bool // どれかのスライスで、呼び出し元と一緒に、待ちながら読まれるentry
+	backs     map[*System]bool       // go backを持つsystem
+	trigInfos map[*System][]*trigInfo
+	backTo    map[*Screen]bool
+	// 離れて戻る経路と、cancelの文の経路のうち、どれかのscenarioかuntestedに到達したもの
+	cancelNeeds  map[*syntax.Call][]cancelCause // 状態遷移グラフで確かめた、cancelの文で止められうる呼び出し
+	leaveCovered map[*syntax.Value]bool
+	// 離れて戻る経路のうち、systemの直下のトリガーで離れたものが、scenarioかuntestedに到達した、そのトリガーの名前。
+	leaveByCovered map[string]bool
+	cancelCovered  map[*syntax.Call]bool
+	sysPush        map[syntax.Item]*syntax.Go
+	scrSys         map[*Screen]*System
+	stScr          map[*syntax.State]*Screen      // go back で戻ってくることのあるトップレベルの画面
+	cancels        map[*syntax.Call][]cancelCause // 呼び出しごとの、cancel の文でキャンセルされうる理由
+	byEntry        map[*syntax.Entry]*unit
+	labels         map[*syntax.State]string
+	labelTops      map[*syntax.State]string
+	screenKeys     map[*syntax.State]string // usecaseの探索で使う、画面のstateのキー。名前が重なるものだけ（screenStateKeys）
+	tops           map[*System]map[*Screen][]*syntax.State
+	diags          []*syntax.Error
+}
+
+// 同じ名前のgroupのブロックを統合したもの。
+type Group struct {
+	Name     string
+	Describe string        // describeに書いた説明。無ければ""
+	Decl     *syntax.Group // 最初に見つかったブロック
+	Usecases []*syntax.Usecase
+}
+
+// 同じ名前のsystemのブロックを統合したもの。
+type System struct {
+	Name  string
+	Shape string
+	Decl  *syntax.System
+	// describeに書いた説明。無ければ""
+	Describe   string // 最初に見つかったsystemのブロック
+	Fails      map[string]*syntax.SystemFail
+	Entities   map[string]*syntax.Entity
+	Entries    map[string]*syntax.Entry
+	Operations map[string]*syntax.Operation
+	Processes  map[string]*syntax.Process
+	Policies   map[string]*syntax.PolicyDef
+	Screens    map[string]*Screen
+	Triggers   map[string]syntax.Item // systemの直下のonとdo
+	// 離脱によるキャンセルを、振る舞いとして書くかどうかの宣言。無ければnil
+	Leave *syntax.LeaveCancel
+}
+
+// 1つのscreen。入れ子のscreenも、systemの直下のscreenも、同じ構造で持つ。
+type Screen struct {
+	Def        *syntax.Screen
+	Parent     string // 入れ子の親のscreen。無ければ""
+	In         slot   // 入れ子のscreenを含む、親のstateの値
+	States     map[string]*syntax.State
+	Givens     []*syntax.Given
+	Processes  map[string]*syntax.Process
+	Policies   map[string]*syntax.PolicyDef
+	Triggers   map[string]syntax.Item
+	Invariants []*syntax.Invariant
+}
+
+// stateの値1つを参照する。
+type slot struct {
+	State *syntax.State
+	Value string
+}
+
+type screenRef struct {
+	sys    *System
+	parent string
+	in     slot
+	ref    *syntax.Screen
+}
+
+// ファイルの全部を1つに統合し、名前を解決する。
+// 見つかったエラーは、ファイルと行の順に並べて返す。
+func Build(files []*syntax.File) (*Model, []*syntax.Error) {
+	m := newModel()
+	return m, m.build(files)
+}
+
+func newModel() *Model {
+	return &Model{
+		Actors:      map[string]*syntax.Actor{},
+		Shapes:      map[string]*syntax.Shape{},
+		Systems:     map[string]*System{},
+		owner:       map[*syntax.Entity]string{},
+		nest:        map[*syntax.State]slot{},
+		flow:        newFlowFacts(),
+		undescribed: map[*syntax.Value]bool{},
+	}
+}
+
+func (m *Model) build(files []*syntax.File) []*syntax.Error {
+	m.files = files
+	var refs []screenRef
+	for _, f := range files {
+		for _, it := range f.Items {
+			switch it := it.(type) {
+			case *syntax.Actor:
+				if m.Actors[it.Name] != nil {
+					m.dup(it, "actor", it.Name, m.Actors[it.Name])
+				} else {
+					m.Actors[it.Name] = it
+				}
+			case *syntax.Shape:
+				if m.Shapes[it.Name] != nil {
+					m.dup(it, "shape", it.Name, m.Shapes[it.Name])
+				} else {
+					m.Shapes[it.Name] = it
+				}
+			case *syntax.System:
+				refs = append(refs, m.addSystem(it)...)
+			case *syntax.Usecase:
+				m.Usecases = append(m.Usecases, it)
+			case *syntax.Group:
+				m.addGroup(it)
+			}
+		}
+	}
+	m.checkGroups()
+	m.placeScreens(refs)
+	for _, name := range sortedKeys(m.Systems) {
+		sys := m.Systems[name]
+		m.checkShadowing(sys)
+		m.checkScreenNames(sys)
+		if m.Actors[name] != nil {
+			m.errf(sys.Decl, "\"%s\" is both an actor and a system. it cannot be distinguished as a by source", name)
+		}
+		if m.Shapes[sys.Shape] == nil {
+			m.errf(sys.Decl, "shape \"%s\" is not declared. add \"shape %s { }\" at the top level", sys.Shape, sys.Shape)
+		}
+		m.resolveSystem(sys)
+	}
+	m.collectCancels()
+	m.checkBacks()
+	m.checkLeaveTos()
+	m.runFlows()
+	m.checkExits()
+	m.checkEntryEffects()
+	m.reportFlow()
+	m.reportGraphs()
+	m.reportStartBads()
+	m.checkCancels()
+	m.checkLeaves()
+	m.checkApplied()
+	m.checkFailStates()
+	m.checkUnseen()
+	m.screenStateKeys()
+	for _, u := range m.Usecases {
+		m.resolveUsecase(u)
+		m.checkUsecase(u)
+	}
+	m.checkSteps()
+	m.checkPriors()
+	m.checkE2EConds()
+	m.checkE2EMarks()
+	m.checkSameCases()
+	sort.SliceStable(m.diags, func(i, j int) bool {
+		a, b := m.diags[i], m.diags[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Msg < b.Msg
+	})
+	return m.diags
+}
+
+func (m *Model) errf(at syntax.Item, format string, args ...any) {
+	if m.frozen {
+		return
+	}
+	path, line := at.Pos()
+	m.diags = append(m.diags, &syntax.Error{Path: path, Line: line, Msg: fmt.Sprintf(format, args...)})
+}
+
+func (m *Model) dup(at syntax.Item, kind, name string, first syntax.Item) {
+	path, line := first.Pos()
+	m.errf(at, "duplicate %s \"%s\". the other one is at %s:%d", kind, name, path, line)
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// systemのブロックを、同じ名前のブロックに統合する。
+func (m *Model) addSystem(decl *syntax.System) []screenRef {
+	sys := m.Systems[decl.Name]
+	if sys == nil {
+		sys = &System{
+			Name: decl.Name, Shape: decl.Shape, Decl: decl,
+			Fails:      map[string]*syntax.SystemFail{},
+			Entities:   map[string]*syntax.Entity{},
+			Entries:    map[string]*syntax.Entry{},
+			Operations: map[string]*syntax.Operation{},
+			Processes:  map[string]*syntax.Process{},
+			Policies:   map[string]*syntax.PolicyDef{},
+			Screens:    map[string]*Screen{},
+			Triggers:   map[string]syntax.Item{},
+		}
+		m.Systems[decl.Name] = sys
+	} else if sys.Shape != decl.Shape {
+		path, line := sys.Decl.Pos()
+		m.errf(decl, "system \"%s\" has inconsistent shapes. here it is %s, but %s:%d has %s", decl.Name, decl.Shape, path, line, sys.Shape)
+	}
+	var refs []screenRef
+	for _, it := range decl.Items {
+		switch it := it.(type) {
+		case *syntax.SystemFail:
+			if isNever(it) && !m.shapeHas(decl.Shape, it.Name) {
+				m.errf(it, "shape \"%s\" has no fail \"%s\". never can only exclude a fail declared in the shape", decl.Shape, it.Name)
+			}
+			if sys.Fails[it.Name] != nil {
+				m.dup(it, "fail", it.Name, sys.Fails[it.Name])
+			} else {
+				sys.Fails[it.Name] = it
+			}
+		case *syntax.LeaveCancel:
+			if sys.Leave != nil {
+				path, line := sys.Leave.Pos()
+				m.errf(it, "leave is written twice in system \"%s\". write it once. the other one is at %s:%d", decl.Name, path, line)
+			} else {
+				sys.Leave = it
+			}
+		case *syntax.Describe:
+			sys.Describe = it.Text
+		case *syntax.Entity:
+			if sys.Entities[it.Name] != nil {
+				m.dup(it, "entity", it.Name, sys.Entities[it.Name])
+			} else {
+				sys.Entities[it.Name] = it
+				m.owner[it] = sys.Name
+				m.checkEntity(it.Items, map[string]*syntax.State{})
+			}
+		case *syntax.Entry:
+			if first := sys.callable(it.Name); first != nil {
+				m.dup(it, "entry or operation", it.Name, first)
+			} else {
+				sys.Entries[it.Name] = it
+			}
+		case *syntax.Operation:
+			if first := sys.callable(it.Name); first != nil {
+				m.dup(it, "entry or operation", it.Name, first)
+			} else {
+				sys.Operations[it.Name] = it
+			}
+		case *syntax.Process:
+			if sys.Processes[it.Name] != nil {
+				m.dup(it, "process", it.Name, sys.Processes[it.Name])
+			} else {
+				sys.Processes[it.Name] = it
+			}
+		case *syntax.PolicyDef:
+			if sys.Policies[it.Name] != nil {
+				m.dup(it, "policy", it.Name, sys.Policies[it.Name])
+			} else {
+				sys.Policies[it.Name] = it
+			}
+		case *syntax.On:
+			m.addTrigger(sys.Triggers, it, it.Name)
+		case *syntax.Do:
+			m.addTrigger(sys.Triggers, it, it.Name)
+		case *syntax.Screen:
+			refs = append(refs, m.addScreen(sys, it, "", slot{})...)
+		}
+	}
+	return refs
+}
+
+func (m *Model) shapeHas(shape, fail string) bool {
+	s := m.Shapes[shape]
+	if s == nil {
+		return true // shapeが無いことは、別の箇所で報告する
+	}
+	for _, it := range s.Items {
+		if f, ok := it.(*syntax.ShapeFail); ok && f.Name == fail {
+			return true
+		}
+	}
+	return false
+}
+
+// その名前のentryかoperationを返す。2つは、呼び出し元から同じ構文で呼び出すので、名前空間を共有する。
+func (s *System) callable(name string) syntax.Item {
+	if e := s.Entries[name]; e != nil {
+		return e
+	}
+	if o := s.Operations[name]; o != nil {
+		return o
+	}
+	return nil
+}
+
+func (m *Model) addTrigger(triggers map[string]syntax.Item, it syntax.Item, name string) {
+	if triggers[name] != nil {
+		m.dup(it, "trigger", name, triggers[name])
+		return
+	}
+	triggers[name] = it
+}
+
+// entityの入れ子のstateと値の名前の重複を検査する。
+// 入れ子のstateも、名前だけで参照するので、entityの中で一意にする。
+func (m *Model) checkEntity(items []syntax.Item, states map[string]*syntax.State) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.State:
+			if states[it.Name] != nil {
+				m.dup(it, "state", it.Name, states[it.Name])
+			}
+			states[it.Name] = it
+			m.checkValues(it)
+			for _, v := range it.Values {
+				for _, inner := range v.Items {
+					if s, ok := inner.(*syntax.State); ok {
+						m.nest[s] = slot{it, v.Name}
+					}
+				}
+				m.checkEntity(v.Items, states)
+			}
+		case *syntax.Many:
+			m.checkEntity(it.Items, map[string]*syntax.State{})
+		}
+	}
+}
+
+// 名前でstateを探す。入れ子のstateも探す。
+func findState(items []syntax.Item, name string) *syntax.State {
+	for _, it := range items {
+		st, ok := it.(*syntax.State)
+		if !ok {
+			continue
+		}
+		if st.Name == name {
+			return st
+		}
+		for _, v := range st.Values {
+			if found := findState(v.Items, name); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Model) checkValues(st *syntax.State) {
+	m.states = append(m.states, st)
+	seen := map[string]*syntax.Value{}
+	for _, v := range st.Values {
+		if seen[v.Name] != nil {
+			m.errf(v, "duplicate value \"%s\" in state \"%s\"", v.Name, st.Name)
+		}
+		seen[v.Name] = v
+	}
+}
+
+// screenを登録する。値の中に書いたscreenも、同じsystemのブロックのscreenとして登録する。
+// 名前だけで参照したscreenは、定義が全部そろってから関連づけるので、一覧にして返す。
+func (m *Model) addScreen(sys *System, def *syntax.Screen, parent string, in slot) []screenRef {
+	if def.Ref {
+		return []screenRef{{sys, parent, in, def}}
+	}
+	if first := sys.Screens[def.Name]; first != nil {
+		m.dup(def, "screen", def.Name, first.Def)
+		return nil
+	}
+	scr := &Screen{
+		Def: def, Parent: parent, In: in,
+		States:    map[string]*syntax.State{},
+		Processes: map[string]*syntax.Process{},
+		Policies:  map[string]*syntax.PolicyDef{},
+		Triggers:  map[string]syntax.Item{},
+	}
+	sys.Screens[def.Name] = scr
+	var refs []screenRef
+	for _, it := range def.Items {
+		switch it := it.(type) {
+		case *syntax.Given:
+			scr.Givens = append(scr.Givens, it)
+		case *syntax.State:
+			refs = append(refs, m.addScreenState(sys, scr, it)...)
+		case *syntax.Process:
+			if scr.Processes[it.Name] != nil {
+				m.dup(it, "process", it.Name, scr.Processes[it.Name])
+			} else {
+				scr.Processes[it.Name] = it
+			}
+		case *syntax.PolicyDef:
+			if scr.Policies[it.Name] != nil {
+				m.dup(it, "policy", it.Name, scr.Policies[it.Name])
+			} else {
+				scr.Policies[it.Name] = it
+			}
+		case *syntax.On:
+			m.addTrigger(scr.Triggers, it, it.Name)
+		case *syntax.Do:
+			m.addTrigger(scr.Triggers, it, it.Name)
+		case *syntax.Invariant:
+			scr.Invariants = append(scr.Invariants, it)
+		}
+	}
+	return refs
+}
+
+// screenのstateを登録する。入れ子のstateも、同じscreenのstateとして登録する。
+// screenのstateは名前だけで参照するので、値の中のものを含めて、screenの中で一意にする。
+func (m *Model) addScreenState(sys *System, scr *Screen, st *syntax.State) []screenRef {
+	if first := scr.States[st.Name]; first != nil {
+		path, line := first.Pos()
+		m.errf(st, "screen \"%s\" has duplicate state \"%s\". the other one is at %s:%d. a screen's state is referred to by name alone, so use a different name, including for nested states", scr.Def.Name, st.Name, path, line)
+	} else {
+		scr.States[st.Name] = st
+	}
+	m.checkValues(st)
+	var refs []screenRef
+	for _, v := range st.Values {
+		for _, it := range v.Items {
+			switch it := it.(type) {
+			case *syntax.State:
+				m.nest[it] = slot{st, v.Name}
+				refs = append(refs, m.addScreenState(sys, scr, it)...)
+			case *syntax.Screen:
+				refs = append(refs, m.addScreen(sys, it, scr.Def.Name, slot{st, v.Name})...)
+			}
+		}
+	}
+	return refs
+}
+
+// そのscreenと、親のscreenを、近い順に返す。
+func (s *System) chain(scr *Screen) []*Screen {
+	var out []*Screen
+	for scr != nil && len(out) <= len(s.Screens) {
+		out = append(out, scr)
+		scr = s.Screens[scr.Parent]
+	}
+	return out
+}
+
+// screenのstateの名前が、親のscreenのstateと重複していないかを検査する。
+// 入れ子のscreenは親のstateを名前だけで参照するので、重複すると、どちらを参照するのかが特定できない。
+func (m *Model) checkShadowing(sys *System) {
+	for _, name := range sortedKeys(sys.Screens) {
+		scr := sys.Screens[name]
+		for _, anc := range sys.chain(scr)[1:] {
+			for _, sname := range sortedKeys(scr.States) {
+				if first := anc.States[sname]; first != nil {
+					path, line := first.Pos()
+					m.errf(scr.States[sname], "screen \"%s\"'s state \"%s\" is duplicate with a state of parent screen \"%s\". the other one is at %s:%d. a nested screen refers to its parent's state by name alone, so use a different name", name, sname, anc.Def.Name, path, line)
+				}
+			}
+		}
+	}
+}
+
+// screenの名前が、systemの直下のon、do、processの名前と同じでないかを検査する。
+// 同じだと、1つの名前が2つの役割を持つ。driftの項目の名前（system.名前）も、ぶつかる。
+func (m *Model) checkScreenNames(sys *System) {
+	for _, name := range sortedKeys(sys.Screens) {
+		scr := sys.Screens[name]
+		if scr.Def == nil {
+			continue
+		}
+		var other syntax.Item
+		kind := ""
+		if t := sys.Triggers[name]; t != nil {
+			other, kind = t, "trigger"
+		} else if p := sys.Processes[name]; p != nil {
+			other, kind = p, "process"
+		}
+		if other == nil {
+			continue
+		}
+		path, line := other.Pos()
+		m.errf(scr.Def, "screen \"%s\" has the same name as the %s \"%s\" directly under system \"%s\". the other one is at %s:%d. use a different name, so that one name does not have two roles", name, kind, name, sys.Name, path, line)
+	}
+}
+
+// 名前だけで参照したscreenを、定義に関連づける。
+func (m *Model) placeScreens(refs []screenRef) {
+	placed := map[*Screen]*syntax.Screen{}
+	for _, r := range refs {
+		scr := r.sys.Screens[r.ref.Name]
+		switch {
+		case scr == nil:
+			m.errf(r.ref, "screen \"%s\" has no definition in system \"%s\"", r.ref.Name, r.sys.Name)
+		case placed[scr] != nil:
+			path, line := placed[scr].Pos()
+			m.errf(r.ref, "screen \"%s\" is referred to from two places. the other one is at %s:%d. its parent screen cannot be determined", r.ref.Name, path, line)
+		case scr.Parent != "":
+			m.errf(r.ref, "screen \"%s\" is defined inside a value of screen \"%s\". only a screen defined directly under the system can be referred to by name", r.ref.Name, scr.Parent)
+		default:
+			scr.Parent, scr.In = r.parent, r.in
+			placed[scr] = r.ref
+		}
+	}
+}
+
+// Skipped は、組み合わせが多すぎて検査を省いたことを知らせる指摘かどうかを返す。
+// グラフの検査、トリガーのフロー解析、usecaseの検査、同じ1件の検査の、4つ。
+func Skipped(d *syntax.Error) bool {
+	return d.Note && strings.HasPrefix(d.Msg, "there are too many ") && strings.Contains(d.Msg, " was skipped")
+}

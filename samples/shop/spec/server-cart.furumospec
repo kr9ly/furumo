@@ -1,0 +1,131 @@
+system データベース as サーバーの中 {
+  operation 在庫と数を比べる query {
+    describe "カートに入れる数が、在庫を超えないかを確かめる"
+    result 足りる
+    fail 在庫が足りない
+  }
+
+  operation カートの商品を確かめる query {
+    describe "カートの商品が、どれも在庫があって、販売中かを確かめる"
+    result 全部買える
+    result 買えないものがある
+  }
+
+  operation カートの数を確かめる query {
+    describe "カートの商品の新しい数が、在庫を超えないかを確かめる"
+    result 変えられる
+    fail 在庫が足りない
+    fail カートに無い
+  }
+
+  operation カートの数を書き換える command {
+    describe "カートの商品の数を、新しい数に書き換える"
+    result 書き換えた
+  }
+
+  operation カートから外す command {
+    describe "商品をカートから外す"
+    result 外した
+  }
+
+  operation 外したあとのカートを確かめる query {
+    describe "商品をカートから外したあとに、ほかの商品が残っているかを確かめる"
+    result 残りがある
+    result 空になった
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entity カート {
+    state 中身: 空 { describe "カートが空" }
+              | 有る { describe "カートに商品が入っている" }
+    @note "カートは会員ごとにサーバーに置く。商品ごとの数は、データベースに書く。在庫が無くなったか、販売を終えたかは、読むたびにデータベースで確かめる"
+  }
+
+  entry カートを読む query by アプリ {
+    describe "カートの中身と、注文に進めるかを返す"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when カート.中身 is 空 { result 空だった }
+    when カート.中身 is 有る {
+      call データベース.カートの商品を確かめる() {
+        when result 全部買える { result 買える }
+        when result 買えないものがある { result 買えないものがある }
+      }
+    }
+  }
+
+  entry カートに入れる command by アプリ {
+    describe "商品を1つ、カートに入れる。すでに入っていれば、数を1つ増やす"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+    given 商品: 商品 "カートに入れる商品"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when 商品.販売 is 販売終了 { fail 販売を終えた }
+    when 商品.販売 is 販売中 {
+      when 商品.在庫 is 無い { fail 在庫が足りない }
+      when 商品.在庫 is 有る {
+        call データベース.在庫と数を比べる() {
+          when result 足りる { }
+          when fail 在庫が足りない { fail 在庫が足りない }
+        }
+        move カート.中身: 空 | 有る to 有る
+        result 入れた
+      }
+    }
+  }
+
+  entry カートの数を変える command by アプリ {
+    describe "カートの商品の数を変える"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when カート.中身 is 空 { fail カートに無い }
+    when カート.中身 is 有る {
+      call データベース.カートの数を確かめる() {
+        when result 変えられる {
+          call データベース.カートの数を書き換える()
+          result 変えた
+        }
+        when fail 在庫が足りない { fail 在庫が足りない }
+        when fail カートに無い { fail カートに無い }
+      }
+    }
+  }
+
+  entry カートから外す command by アプリ idempotent {
+    describe "商品をカートから外す"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when カート.中身 is 空 { result 外した }
+    when カート.中身 is 有る {
+      call データベース.カートから外す()
+      call データベース.外したあとのカートを確かめる() {
+        when result 残りがある { }
+        when result 空になった {
+          when カート.中身 is 空 { }
+          when カート.中身 is 有る { move カート.中身: 有る to 空 }
+        }
+      }
+      result 外した
+    }
+  }
+}

@@ -1,0 +1,62 @@
+system 決済 as ネットワーク越し {
+  describe "決済のサービス"
+
+  operation 代金を押さえる command {
+    describe "カードの代金を押さえる"
+    result 押さえた
+    fail カードが使えない
+    fail 限度額を超えている
+  }
+
+  operation 代金を解放する command {
+    describe "押さえたカードの代金を解放する"
+    result 解放した
+  }
+
+  operation 支払い番号を発行する command {
+    describe "コンビニ払いの支払い番号を発行する"
+    result 発行した
+  }
+
+  operation 返金する command {
+    describe "払われた代金を返金する"
+    result 返金した
+  }
+}
+
+system 配送 as ネットワーク越し {
+  describe "配送のサービス"
+
+  operation 出荷を頼む command {
+    describe "注文の商品の出荷を頼む"
+    result 頼んだ
+  }
+
+  operation 集荷を頼む command {
+    describe "返品の商品を、購入者の家へ集荷に行くように頼む"
+    result 頼んだ
+  }
+
+  operation 出荷を取り消す command {
+    describe "頼んだ出荷を取り消す"
+    @note "要件の配送のサービスには無い。取り消しを頼める前提にした（ナビの裁定）"
+    result 取り消した
+    fail 間に合わない
+  }
+}
+
+system 定期処理 as サーバーの中 {
+  describe "サーバーで、一定の間隔で動く処理"
+  @note "間隔は決めない"
+}
+
+system 通知 as ネットワーク越し {
+  describe "プッシュ通知のサービス"
+  @note "送るだけで、届いたかどうかは気にしない"
+
+  operation 発送を知らせる command { describe "注文の商品を発送したことを知らせる"; result 送った }
+  operation 配達を知らせる command { describe "注文の商品が届いたことを知らせる"; result 送った }
+  operation 届けられなかったことを知らせる command { describe "注文の商品を届けられず、注文を取り消して返金したことを知らせる"; result 送った }
+  operation 期限切れの取り消しを知らせる command { describe "コンビニ払いの期限が過ぎて、注文を取り消したことを知らせる"; result 送った }
+  operation 返金を知らせる command { describe "返品の代金を返金したことを知らせる"; result 送った }
+}

@@ -1,0 +1,1775 @@
+package model
+
+import (
+	"container/heap"
+	"fmt"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// シナリオの始まりの操作に至るまでの、アクターの操作の並びを導く。
+//
+// シナリオは、始まりの操作を1つ指定しているだけで、そこに至る操作は書いていない。
+// テスト仕様書とシーケンス図には、アクターが何をするかを、アプリの起動から順に並べる必要がある。
+// 並びは、furumospecの画面の遷移（go）と、画面のstateの変化（move）から探す。いちばん短いものを選ぶ。
+//
+// 探す範囲。画面の重なりと、画面のstateと、画面を持つsystemのentityのstate（アプリの中のデータ）。
+// entityのstateは、始める前は初期値（アプリを入れたばかり）。初期値でない値は、手順で作る。
+// ほかのsystemのentityのstateは、たどらない。通しでは、テストケースのサーバーの記録で、呼び出しの結果を絞る（e2e.go）。
+
+// 手順の1行。Noteがtrueの行は、アクターの操作ではなく、その時点で成り立っている条件。
+type stepLine struct {
+	Text   string
+	Note   bool
+	Actor  string     // 操作するアクター。条件の行では""
+	Shows  []string   // この操作のあと、次の操作までに見えるもの。起きた順
+	On     *syntax.On // 操作のトリガー
+	Label  string     // アクターの名前を除いた、操作の文
+	About  string     // 条件の行で、何についての条件か。呼び出しの結果なら、callAbout
+	Result string     // 呼び出しの結果の行で、resultかfailの名前
+	// 通しで、範囲の中のentryが返す結果の行。サーバーの記録から決まるので、事前条件には書かない。
+	// 戻った画面の読み込み直しの結果を、手順の前の行と合わせる（pickTail）ためだけに持つ
+	Silent bool
+}
+
+// 重なりの中の画面1つと、そのstateの値。
+// 入れ子のscreenは、親のstateの値が、そのscreenを持つ値のあいだだけ、表示されている。onは、表示されている入れ子のscreen。
+// valsのキーは、screenの名前とstateの名前。valKeyで作る。
+type stepFrame struct {
+	scr  string
+	vals map[string]string
+	on   map[string]bool
+	// go push で離れたときの値（leave to で写す前）と、離れた操作の名前。離れて戻る経路の手順を探すのに使う
+	left   map[string]string
+	leftBy string
+	// valsとonを、この状態だけが持っているか。falseなら、写した元と共有しているので、書く前にmutで写す
+	own bool
+}
+
+// valsとonに書く前に呼ぶ。写した元と共有していれば、写してから書く。
+// 状態を写すたびに全部の画面の表を写すと、手順の探索のCPU時間の4分の1を、写すことに使っていた（2026-12-24）。
+func (f *stepFrame) mut() {
+	if f.own {
+		return
+	}
+	vals := make(map[string]string, len(f.vals))
+	for k, v := range f.vals {
+		vals[k] = v
+	}
+	on := make(map[string]bool, len(f.on))
+	for k := range f.on {
+		on[k] = true
+	}
+	f.vals, f.on, f.own = vals, on, true
+}
+
+func valKey(scr, state string) string { return scr + "\x00" + state }
+
+// screenが、この重なりの中で表示されているかどうか。
+func (f *stepFrame) shows(scr string) bool { return f.scr == scr || f.on[scr] }
+
+// 応答を待っている呼び出し。whensは、受け取りうる結果。contは、結果を1つ受け取ったあとの続き。
+type stepWait struct {
+	call  *syntax.Call
+	whens []*syntax.When
+	cont  func(wn *syntax.When, st stepState)
+}
+
+// 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
+type stepState struct {
+	stack []stepFrame
+	wait  *stepWait
+	lines []stepLine
+	acts  int // アクターの操作の数
+	fails int // 通ってきたfailの数
+	races int // 応答を待つ間にした、アクターの操作の数
+	// 通ったつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。通しで通すシナリオの候補を選ぶのに使う
+	passed []string
+	// 受け取った呼び出しの結果。通しで、手順を導き直さずに済むかを確かめるのに使う（e2e.goのreuse）
+	choices []stepChoice
+	// go exit でアプリを閉じた。画面が無く、systemの直下の操作（起動する）で、起動し直せる
+	exited bool
+	// 通しで、手順の中で呼んだentryが書いた、サーバーの記録の値（e2e.goのat）。書き換えないで、写して足す
+	srv map[*syntax.State]int
+	// 画面を持つsystemのentityのstateの値。キーはentKey。初期値のものは持たない。
+	// 同じ種類のentityは、givenが違っても1件とみなす（アプリの中のデータは、端末に1つ）
+	ents map[string]string
+}
+
+// entityのstateを、手順の探索で区別するキー。
+func entKey(e *syntax.Entity, state string) string { return e.Name + "." + state }
+
+// 手順の中で、応答を待っていた呼び出しが受け取った結果1つ。atは、そのときの行の数。notesは、そのときに足した結果の行の数
+type stepChoice struct {
+	call    *syntax.Call
+	when    *syntax.When
+	results int
+	at      int
+	notes   int
+	passed  int // そのときのpassedの数
+}
+
+// 通ったつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
+func (s *stepState) pass(keys ...string) {
+	s.passed = append(s.passed[:len(s.passed):len(s.passed)], keys...)
+}
+
+func (s stepState) top() *stepFrame {
+	if len(s.stack) == 0 {
+		return nil
+	}
+	return &s.stack[len(s.stack)-1]
+}
+
+// 状態を写す。画面の重なりと、stateの値は、写した先で書き換えてよい。
+func (s stepState) clone() stepState {
+	out := s
+	out.stack = make([]stepFrame, len(s.stack))
+	for i, f := range s.stack {
+		// 表は共有する。写した元も、写した先も、書く前にmutで写す。
+		if f.own {
+			s.stack[i].own = false
+		}
+		f.own = false
+		out.stack[i] = f
+	}
+	// 行の並びは共有する。足すときは、容量を超えるので、新しい並びになる。行を書き換えるときは、showが写してから書く。
+	out.lines = s.lines[:len(s.lines):len(s.lines)]
+	if s.ents != nil {
+		out.ents = make(map[string]string, len(s.ents))
+		for k, v := range s.ents {
+			out.ents[k] = v
+		}
+	}
+	return out
+}
+
+func (s stepState) key() string {
+	return s.keyWith(false)
+}
+
+// 状態を区別するキー。leftがtrueなら、画面を離れたときの値と、離れた操作も区別する。
+func (s stepState) keyWith(left bool) string {
+	var b strings.Builder
+	for _, f := range s.stack {
+		b.WriteString(f.scr)
+		b.WriteString("{")
+		names := make([]string, 0, len(f.vals))
+		for k := range f.vals {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, k := range names {
+			b.WriteString(k + "=" + f.vals[k] + ",")
+		}
+		for _, k := range sortedKeys(f.on) {
+			b.WriteString("+" + k)
+		}
+		// 離れたときの値と、離れた操作。leave to で同じ値に写っても、離れたときの値が違えば、別の状態として探す。
+		// 1つにすると、先に見つけた経路（応答を待ってから離れたもの）だけが残り、待っているあいだに離れた経路を探さない。
+		if left && f.left != nil {
+			b.WriteString("<")
+			for _, k := range sortedKeys(f.left) {
+				b.WriteString(k + "=" + f.left[k] + ",")
+			}
+			b.WriteString(f.leftBy)
+		}
+		b.WriteString("}")
+	}
+	for _, k := range sortedKeys(s.ents) {
+		b.WriteString("|" + k + "=" + s.ents[k])
+	}
+	if s.exited {
+		b.WriteString("|exited")
+	}
+	if len(s.srv) > 0 {
+		keys := make([]string, 0, len(s.srv))
+		for st, i := range s.srv {
+			keys = append(keys, fmt.Sprintf("%s@%p=%d", st.Name, st, i))
+		}
+		sort.Strings(keys)
+		b.WriteString("|srv:" + strings.Join(keys, ","))
+	}
+	if s.wait != nil {
+		_, line := s.wait.call.Pos()
+		fmt.Fprintf(&b, "wait@%d", line)
+	}
+	return b.String()
+}
+
+// 見えるものを、最後の操作の行に記録する。ほかの経路と行を共有しないように、行の並びを写してから書く。
+func (s *stepState) show(texts ...string) {
+	at := -1
+	for i, l := range s.lines {
+		if !l.Note {
+			at = i
+		}
+	}
+	if at < 0 {
+		return
+	}
+	s.lines = append([]stepLine(nil), s.lines...)
+	shows := append([]string(nil), s.lines[at].Shows...)
+	// 同じ行の中で、すでに出た文は書かない。起点の操作の行（testCaseのuniq）と同じ決まり。
+	// 前は、直前と同じ文だけを省いていたので、画面にstateが2つある商品の詳しい説明では、2つのstateの初期値の文が、
+	// 読み込みを始めたあとにもう1度並んだ。起点の操作の行では1回なので、同じ画面を開く行が、テストによって違って見えた。
+	for _, t := range texts {
+		if !contains(shows, t) {
+			shows = append(shows, t)
+		}
+	}
+	s.lines[at].Shows = shows
+}
+
+type stepper struct {
+	acting string // いま実行しているトリガーの名前
+	m      *Model
+	sys    *System
+	sink   func(stepState) // トリガーが終わった状態と、応答を待つ状態の、渡し先
+	// 離れて戻る経路の手順を探している。画面を離れたときの値を区別し、systemの直下のアクターの操作を、
+	// 画面を使っている途中にも起こす。ほかの手順では、どちらもしない。探す状態の数が増え、
+	// 通知を開く操作のような近道が、ふつうの手順に混ざるため。
+	returning bool
+	// 通しのテストで、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。nilなら、結果を選べるものとして扱う
+	e2e *e2eCtx
+	// systemの直下の操作が、アプリを閉じるものか（closes）。stepperごとに覚える
+	closers map[*syntax.On]bool
+}
+
+// 画面を表示した時点の、stateの値。最初に書いた値が、初期値。
+func (sp *stepper) open(name string) stepFrame {
+	f := stepFrame{scr: name, vals: map[string]string{}, on: map[string]bool{}, own: true}
+	sp.enter(&f, name)
+	return f
+}
+
+// go backで戻る先の画面を、文にする。「注文の確認の画面へ戻る」。
+// 戻る先は、重なりの中で、いまアクティブな画面の1つ下。重なりが分からなければ、「前の画面へ戻る」。
+func (sp *stepper) backText(stack []stepFrame) string {
+	if len(stack) < 2 {
+		return backUnknown
+	}
+	name := stack[len(stack)-2].scr
+	if scr := sp.sys.Screens[name]; scr != nil && scr.Def != nil {
+		if text := describeIn(scr.Def.Items); text != "" {
+			return text + "へ戻る"
+		}
+	}
+	return "画面「" + name + "」へ戻る"
+}
+
+// 戻る先の画面が分からないときの、go backの文。経路（walker）も、この文を書く。
+const backUnknown = "前の画面へ戻る"
+
+// screenが表示された。stateを初期値にして、初期値が持つ入れ子のscreenも表示する。
+func (sp *stepper) enter(f *stepFrame, name string) {
+	scr := sp.sys.Screens[name]
+	if scr == nil || scr.Def == nil {
+		return
+	}
+	f.mut()
+	for _, it := range scr.Def.Items {
+		if st, ok := it.(*syntax.State); ok && len(st.Values) > 0 {
+			f.vals[valKey(name, st.Name)] = st.Values[0].Name
+			sp.nested(f, st, st.Values[0].Name, true)
+		}
+	}
+}
+
+// stateの値が持つ入れ子のscreenを、表示するか、表示をやめる。やめるときは、その中の入れ子のscreenも、やめる。
+// 値の中のstate（一覧の中の「続き」など）も、その値になったときに初期値にし、値を離れたときに捨てる。
+func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show bool) {
+	idx := valueIndex(st, value)
+	if idx == absent {
+		return
+	}
+	f.mut()
+	for _, x := range st.Values[idx].Items {
+		if inner, ok := x.(*syntax.State); ok && len(inner.Values) > 0 {
+			owner := sp.screenOfState(inner)
+			if owner == "" {
+				continue
+			}
+			key := valKey(owner, inner.Name)
+			if show {
+				f.vals[key] = inner.Values[0].Name
+				sp.nested(f, inner, inner.Values[0].Name, true)
+			} else {
+				sp.nested(f, inner, f.vals[key], false)
+				delete(f.vals, key)
+			}
+			continue
+		}
+		in, ok := x.(*syntax.Screen)
+		if !ok {
+			continue
+		}
+		if show {
+			f.on[in.Name] = true
+			sp.enter(f, in.Name)
+			continue
+		}
+		delete(f.on, in.Name)
+		if scr := sp.sys.Screens[in.Name]; scr != nil && scr.Def != nil {
+			for _, it := range scr.Def.Items {
+				if sd, ok := it.(*syntax.State); ok {
+					key := valKey(in.Name, sd.Name)
+					sp.nested(f, sd, f.vals[key], false)
+					delete(f.vals, key)
+				}
+			}
+		}
+	}
+}
+
+// stateの名前を、いまの文を書いたscreenから、外側のscreenへ順に探す。見つかったscreenの名前を返す。
+func (sp *stepper) owner(f *stepFrame, sc scope, state string) (string, bool) {
+	if f == nil {
+		return "", false
+	}
+	for _, scr := range sc.sys.chain(sc.screen) {
+		if scr.Def == nil {
+			continue
+		}
+		if _, ok := f.vals[valKey(scr.Def.Name, state)]; ok {
+			return scr.Def.Name, true
+		}
+	}
+	return "", false
+}
+
+// 条件が、いまの画面のstateの値で、成り立つかどうかを返す。2つ目の戻り値は、判定できたかどうか。
+// 画面のstateでないものについての条件は、判定できない。
+func (sp *stepper) cond(e syntax.Expr, st stepState, sc scope) (holds, known bool) {
+	switch e := e.(type) {
+	case nil:
+		return true, true
+	case *syntax.Atom:
+		if e.Quant == "" && len(e.Path) == 2 {
+			if ent, sd := sp.entState(sc, e.Path); sd != nil {
+				return contains(e.Values, st.ent(ent, sd)) != e.Not, true
+			}
+		}
+		top := st.top()
+		if top == nil || len(e.Path) != 1 || e.Quant != "" {
+			return false, false
+		}
+		scr, ok := sp.owner(top, sc, e.Path[0])
+		if !ok {
+			return false, false
+		}
+		return contains(e.Values, top.vals[valKey(scr, e.Path[0])]) != e.Not, true
+	case *syntax.Binary:
+		l, lk := sp.cond(e.Left, st, sc)
+		r, rk := sp.cond(e.Right, st, sc)
+		switch e.Kind {
+		case "and":
+			if lk && !l || rk && !r {
+				return false, true
+			}
+			return l && r, lk && rk
+		case "or":
+			if lk && l || rk && r {
+				return true, true
+			}
+			return false, lk && rk
+		}
+	}
+	return false, false
+}
+
+// 文の並びを、いまの状態から実行する。分岐があれば、分岐先ごとに続きを呼ぶ。
+// kは、最後まで進んだときの続き。retは、resultかfailの文に到達したときの続き。
+// トリガーが終わった状態と、応答を待つ状態で止まった状態は、sp.sinkへ渡す。sinkは、続きを呼ぶ時点のものを使う。
+// 応答を待ったあとの続きは、別の探索の中で呼ばれるので、続きの中にsinkを持たせない。
+func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth int, k func(stepState), ret func(string, stepState)) {
+	if depth > 20 {
+		return
+	}
+	for ; i < len(stmts); i++ {
+		switch it := stmts[i].(type) {
+		case *syntax.Never:
+			return
+		case *syntax.When:
+			if it.Outcome != "" {
+				continue
+			}
+			// 続けて並んだwhenは、同じ分岐。成り立つものを、全部たどる。判定できないものも、たどる。
+			j := i
+			for j < len(stmts) {
+				if w, ok := stmts[j].(*syntax.When); !ok || w.Outcome != "" {
+					break
+				}
+				j++
+			}
+			for _, x := range stmts[i:j] {
+				w := x.(*syntax.When)
+				if holds, known := sp.cond(w.Cond, st, sc); known && !holds {
+					continue
+				}
+				sp.run(statements(w.Body), 0, st.clone(), sc, depth, func(s stepState) {
+					sp.run(stmts, j, s, sc, depth, k, ret)
+				}, ret)
+			}
+			return
+		case *syntax.Move:
+			if len(it.Target) == 2 {
+				if ent, sd := sp.entState(sc, it.Target); sd != nil {
+					cur := st.ent(ent, sd)
+					if len(it.From) > 0 && !contains(it.From, cur) {
+						return
+					}
+					st.setEnt(ent, sd, it.To)
+				}
+				continue
+			}
+			top := st.top()
+			if top == nil || len(it.Target) != 1 {
+				continue
+			}
+			owner, ok := sp.owner(top, sc, it.Target[0])
+			if !ok {
+				continue
+			}
+			key := valKey(owner, it.Target[0])
+			cur := top.vals[key]
+			if len(it.From) > 0 && !contains(it.From, cur) {
+				return // 遷移元に合わない。この経路は通らない
+			}
+			sd := sp.sys.Screens[owner].States[it.Target[0]]
+			if sd != nil && cur != it.To {
+				sp.nested(top, sd, cur, false)
+			}
+			top.mut()
+			top.vals[key] = it.To
+			// 変更した先の値にshowがあれば、その時点で見えるものが変わる。
+			if idx := valueIndex(sd, it.To); sd != nil && idx != absent {
+				for _, y := range sd.Values[idx].Items {
+					switch y := y.(type) {
+					case *syntax.Show:
+						st.show(y.Text)
+					case *syntax.Screen:
+						// 変更した先の値が入れ子のscreenを持てば、そのscreenが表示される。
+						if cur != it.To {
+							for _, ev := range sp.m.opened(sp.sys, y.Name) {
+								st.show(ev.label)
+							}
+						}
+					}
+				}
+				if cur != it.To {
+					sp.nested(top, sd, it.To, true)
+				}
+			}
+		case *syntax.Show:
+			st.show(it.Text)
+		case *syntax.Send:
+			// ほかのsystemへの送信は、操作をした人には、その場で見えない。手順の行の期待結果に載せない。
+			// 事後条件は、起点の操作のあとで成り立っていることだけを書く。手順の行の変更（記録の変化）と同じく、載せない。
+		case *syntax.Ignore:
+			st.show("表示は変わらない")
+		case *syntax.Go:
+			switch it.To {
+			case "screen":
+				// 画面を離れると、待っている呼び出しは止まる。入れ子の画面への go は、離れない。
+				if it.Mode != "" {
+					st.wait = nil
+				}
+				// replace は、いまの画面を無くしてから積む。push は、いまの画面を残して積む。
+				if it.Mode == "replace" && len(st.stack) > 0 {
+					st.stack = st.stack[:len(st.stack)-1]
+				}
+				if it.Mode == "reset" {
+					st.stack = nil
+				}
+				if it.Mode == "push" {
+					// push は、離れる画面を残す。画面が1つも無ければ（アプリを起動する前）、push できない。
+					// アプリを使っているときの操作（プッシュ通知を開く）が、起動の操作に選ばれないようにする（2026-12-24、ナビが決めた）。
+					if len(st.stack) == 0 {
+						return
+					}
+					sp.leaveTop(st.top())
+				}
+				// 入れ子の画面（タブ）への go は、画面を積まない。親の画面の値を、その画面を含む値にする。
+				// 入れ子の画面の state は、入るたびに初期値。
+				if target := sp.sys.Screens[it.Screen]; it.Mode == "" && target != nil && target.Def != nil && sp.sys.topOf(target) != target && st.top() != nil {
+					f := st.top()
+					for sl := target.In; sl.State != nil; sl = sp.m.nest[sl.State] {
+						owner := sp.screenOfState(sl.State)
+						key := valKey(owner, sl.State.Name)
+						sp.nested(f, sl.State, f.vals[key], false)
+						f.mut()
+						f.vals[key] = sl.Value
+						sp.nested(f, sl.State, sl.Value, true)
+					}
+				} else {
+					st.stack = append(st.stack[:len(st.stack):len(st.stack)], sp.open(it.Screen))
+				}
+				label := "画面「" + it.Screen + "」へ遷移する"
+				if scr := sp.sys.Screens[it.Screen]; scr != nil && scr.Def != nil {
+					if text := describeIn(scr.Def.Items); text != "" {
+						label = text + "へ遷移する"
+					}
+				}
+				st.show(label)
+				st.show(initialShows(sp.sys, it.Screen)...)
+				st.pass(goStmtKey(it))
+			case "back":
+				st.wait = nil
+				if it.Screen != "" {
+					// 下にあるその画面まで、上の画面を閉じる。重なりに無ければ、この経路は通らない。
+					target := sp.sys.Screens[it.Screen]
+					if target == nil {
+						return
+					}
+					top := sp.sys.topOf(target).Def.Name
+					at := -1
+					for j := len(st.stack) - 2; j >= 0; j-- {
+						if st.stack[j].scr == top {
+							at = j
+							break
+						}
+					}
+					if at < 0 {
+						return
+					}
+					st.stack = st.stack[:at+1]
+					st.show(screenText(sp.sys, top) + "へ戻る")
+					// 入れ子の画面（タブ）へ戻るなら、親の画面の値を、その画面を含む値にする。
+					if target.Def.Name != top {
+						f := st.top()
+						for sl := target.In; sl.State != nil; sl = sp.m.nest[sl.State] {
+							owner := sp.screenOfState(sl.State)
+							key := valKey(owner, sl.State.Name)
+							if f.vals[key] != sl.Value {
+								sp.nested(f, sl.State, f.vals[key], false)
+								f.mut()
+								f.vals[key] = sl.Value
+								sp.nested(f, sl.State, sl.Value, true)
+							}
+						}
+					}
+					continue
+				}
+				st.show(sp.backText(st.stack))
+				if len(st.stack) > 0 {
+					st.stack = st.stack[:len(st.stack)-1]
+				}
+			default:
+				st.wait = nil
+				st.stack = nil
+				st.exited = true
+				sp.closeApp(&st)
+				st.show("アプリを終了する")
+			}
+		case *syntax.Tx:
+			at := i
+			sp.run(statements(it.Body), 0, st, sc, depth, func(s stepState) {
+				sp.run(stmts, at+1, s, sc, depth, k, ret)
+			}, ret)
+			return
+		case *syntax.Return:
+			ret(it.Name, st)
+			return
+		case *syntax.Call:
+			at := i
+			sp.call(it, st, sc, depth, func(s stepState) { sp.run(stmts, at+1, s, sc, depth, k, ret) }, ret)
+			return
+		}
+	}
+	k(st)
+}
+
+// 呼び出しを1つ実行する。ほかのsystemの呼び出しは、応答を待つ状態で止める。nextは、呼び出しのあとの文への続き。
+func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next func(stepState), ret func(string, stepState)) {
+	if c.Self {
+		return
+	}
+	whens, rest := sp.m.splitCall(c, sc)
+	// 結果を1つ受け取ったあとを読む。when failのブロックが終わると、トリガーが終わる。
+	outcome := func(wn *syntax.When, s stepState) {
+		fail := wn.Outcome == "fail"
+		if fail {
+			s.fails++
+		}
+		sp.run(statements(wn.Body), 0, s, sc, depth, func(s2 stepState) {
+			if fail {
+				sp.sink(s2)
+				return
+			}
+			next(s2)
+		}, ret)
+	}
+	byName := func(name string, s stepState) {
+		for _, wn := range whens {
+			if wn.Name == name {
+				outcome(wn, s)
+				return
+			}
+		}
+		next(s)
+	}
+	switch {
+	case c.Inline:
+		// その場に本体を書いた処理。結果は、その場の事情で決まる。受け取るブロックを、全部たどる。
+		sp.run(statements(rest), 0, st, sc, depth, func(s stepState) {
+			if len(whens) == 0 {
+				next(s)
+				return
+			}
+			for _, wn := range whens {
+				outcome(wn, s.clone())
+			}
+		}, byName)
+	case len(c.Target) == 1:
+		var p *syntax.Process
+		for _, scr := range sc.sys.chain(sc.screen) {
+			if q := scr.Processes[c.Target[0]]; q != nil && p == nil {
+				p = q
+			}
+		}
+		if p == nil {
+			p = sc.sys.Processes[c.Target[0]]
+		}
+		if p == nil {
+			next(st)
+			return
+		}
+		sp.run(statements(p.Body), 0, st, sp.withGivens(sc, p.Body), depth+1, next, byName)
+	case len(c.Target) == 2:
+		if st.wait != nil && len(whens) > 0 {
+			return // 応答を待つ呼び出しが2つ重なる場合は、たどらない
+		}
+		st.pass(callKey(c))
+		if len(whens) == 0 {
+			next(st)
+			return
+		}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome}
+		sp.sink(st)
+	}
+}
+
+// トリガーの本体を、いまの状態から実行して、進んだ先の状態を全部返す。
+// 終わった状態と、応答を待つ状態で止まった状態の、両方を返す。
+func (sp *stepper) fire(body []syntax.Item, st stepState, sc scope) []stepState {
+	var out []stepState
+	sp.sink = func(s stepState) { out = append(out, s) }
+	sp.run(statements(body), 0, st.clone(), sp.withGivens(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
+	return out
+}
+
+// 応答を待っている呼び出しが、結果を1つ受け取ったあとを実行して、進んだ先の状態を全部返す。
+func (sp *stepper) resume(w *stepWait, wn *syntax.When, st stepState) []stepState {
+	var out []stepState
+	sp.sink = func(s stepState) { out = append(out, s) }
+	w.cont(wn, st)
+	return out
+}
+
+// アクターの操作を、手順の行にする。waitingは、応答を待つ間の操作。
+func (sp *stepper) act(on *syntax.On, waiting bool) stepLine {
+	label := orName(describeIn(on.Body), on.Name)
+	text := sp.m.partyText(on.By) + "が" + label
+	if waiting {
+		text, label = "応答が届く前に、"+text, "応答が届く前に、"+label
+	}
+	return stepLine{Text: text, Actor: on.By, Label: label, On: on}
+}
+
+// 画面のトリガーを、名前の順に返す。
+func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
+	triggers := sp.sys.Triggers
+	if scr != "" {
+		s := sp.sys.Screens[scr]
+		if s == nil {
+			return nil, nil
+		}
+		triggers = s.Triggers
+	}
+	for _, name := range sortedKeys(triggers) {
+		switch t := triggers[name].(type) {
+		case *syntax.On:
+			if sp.m.Actors[t.By] != nil {
+				ons = append(ons, t)
+			}
+		case *syntax.Do:
+			dos = append(dos, t)
+		}
+	}
+	return ons, dos
+}
+
+// 起動から、ゴールの状態に至る、いちばん短い手順を探す。
+//
+// goalは、探している状態かどうかを返す。見つからなければ、2つ目の戻り値がfalse。
+// 短さは、アクターの操作の数で比べる。同じなら、通ったfailの数が少ないほう。
+func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
+	// 通しで、setupで指したシナリオを先に行うときは、そのシナリオが終わった状態から始める。
+	if sp.e2e != nil && sp.e2e.start != nil {
+		return sp.searchFrom([]stepState{sp.e2e.start.clone()}, goal)
+	}
+	// 始まりは、systemの直下の、アクターの操作。アプリの起動にあたる。
+	return sp.searchFrom(sp.launches(stepState{}), goal)
+}
+
+// 画面が無い状態（起動する前か、go exit で閉じたあと）から、systemの直下のアクターの操作を1つ起こした状態を、全部返す。
+func (sp *stepper) launches(cur stepState) []stepState {
+	var out []stepState
+	ons, _ := sp.triggers("")
+	for _, on := range ons {
+		// アプリを閉じる操作は、画面が無いときには行えない。起動の操作に使わない。
+		if sp.closes(on) {
+			continue
+		}
+		st := cur.clone()
+		st.exited = false
+		st.acts++
+		st.lines = append(st.lines, sp.act(on, false))
+		out = append(out, sp.fire(on.Body, st, scope{sys: sp.sys})...)
+	}
+	return out
+}
+
+// 画面のトリガー1つ。
+type stepTrig struct {
+	sc scope
+	on *syntax.On
+	do *syntax.Do
+}
+
+// いちばん上の画面と、その中で表示されている入れ子のscreenの、トリガーを集める。
+// systemsがtrueなら、systemの直下のアクターの操作も加える。画面を使っている途中に起こすもの（プッシュ通知を開く、など）。
+// 状態のグラフでも、systemの直下のトリガーは、どのノードからも起きる。
+func (sp *stepper) trigsAt(top *stepFrame, systems bool) []stepTrig {
+	var trigs []stepTrig
+	for _, name := range append([]string{top.scr}, sortedKeys(top.on)...) {
+		sc := sp.withGivens(scope{sys: sp.sys, screen: sp.sys.Screens[name]}, nil)
+		ons, dos := sp.triggers(name)
+		for _, on := range ons {
+			trigs = append(trigs, stepTrig{sc: sc, on: on})
+		}
+		for _, do := range dos {
+			trigs = append(trigs, stepTrig{sc: sc, do: do})
+		}
+	}
+	ons, _ := sp.triggers("")
+	for _, on := range ons {
+		// systemの直下の操作のうち、アプリを閉じるもの（本体が go exit で終わるもの）は、画面を使っている途中に、いつでも行える。
+		// ほかの直下の操作（通知を開く）は、離れて戻る経路のときだけ混ぜる。ふつうの手順に、近道が混ざらないように。
+		if systems || sp.closes(on) {
+			trigs = append(trigs, stepTrig{sc: scope{sys: sp.sys}, on: on})
+		}
+	}
+	return trigs
+}
+
+// アクターの操作を1つ起こした状態を、全部返す。応答を待つ間にも、起こせる。
+func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
+	var out []stepState
+	for _, t := range trigs {
+		if t.on == nil {
+			continue
+		}
+		st := cur.clone()
+		st.acts++
+		if cur.wait != nil {
+			st.races++
+		}
+		st.lines = append(st.lines, sp.act(t.on, cur.wait != nil))
+		sp.acting = t.on.Name
+		out = append(out, sp.fire(t.on.Body, st, t.sc)...)
+	}
+	return out
+}
+
+// startsから、goalに至る、いちばん短い手順を探す。
+func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (stepState, bool) {
+	// アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないものから、たどる。
+	// 並びが同じものは、足した順。前は、取り出すたびに全体を並べ直していた。取り出す順は同じ。
+	queue := &stepQueue{}
+	seen := map[string]bool{}
+	push := func(s stepState) {
+		queue.seq++
+		heap.Push(queue, queuedStep{s, queue.seq})
+	}
+	for _, s := range starts {
+		push(s)
+	}
+	for n := 0; queue.Len() > 0 && n < 5000; n++ {
+		cur := heap.Pop(queue).(queuedStep).s
+		if key := cur.keyWith(sp.returning); seen[key] {
+			continue
+		} else {
+			seen[key] = true
+		}
+		if goal(cur) {
+			return cur, true
+		}
+		top := cur.top()
+		if top == nil {
+			// go exit で閉じたアプリを、systemの直下の操作で起動し直す。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
+			if cur.exited && cur.wait == nil {
+				for _, s := range sp.launches(cur) {
+					push(s)
+				}
+			}
+			continue
+		}
+		trigs := sp.trigsAt(top, sp.returning)
+		if cur.wait != nil {
+			// 応答が届く。受け取りうる結果ごとに、続きをたどる。
+			w := cur.wait
+			results := 0
+			for _, wn := range w.whens {
+				if wn.Outcome == "result" {
+					results++
+				}
+			}
+			for _, wn := range w.whens {
+				var notes []stepLine
+				var passed []string
+				var writes map[*syntax.State]int
+				handled := false
+				if sp.e2e != nil {
+					var ok bool
+					ok, handled, notes, passed, writes = sp.e2e.at(cur.srv).resolve(w.call, wn, results)
+					if !ok {
+						continue // テストケースのサーバーの記録では、この結果にならない
+					}
+				}
+				s := cur.clone()
+				s.srv = mergeWrites(cur.srv, writes)
+				s.wait = nil
+				if wn.Outcome == "result" {
+					s.pass(resultKey(w.call, wn.Name))
+				}
+				s.pass(passed...)
+				before := len(s.lines)
+				choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed)}
+				// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
+				if handled {
+					s.lines = append(s.lines, notes...)
+				} else if wn.Outcome == "fail" {
+					s.lines = append(s.lines, stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+				} else if results > 1 {
+					s.lines = append(s.lines, stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+				}
+				choice.notes = len(s.lines) - before
+				s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)
+				for _, x := range sp.resume(w, wn, s) {
+					push(x)
+				}
+			}
+		}
+		// 画面が自分で始める処理が、いまの状態から始まって、状態を変えるなら、アクターが操作する前に、それが起きる。
+		// 状態を変えない処理は、一定の間隔で繰り返すもの。その状態のまま、アクターが操作できる。
+		pending := false
+		if cur.wait == nil {
+			// 画面が自分で始める処理。条件が成り立っていれば、始まる。
+			for _, t := range trigs {
+				if t.do == nil {
+					continue
+				}
+				if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
+					for _, s := range sp.fire(t.do.Body, cur, t.sc) {
+						pending = pending || s.key() != cur.key()
+						push(s)
+					}
+				}
+			}
+		}
+		// アクターの操作。応答を待つ間にも、起こせる。
+		if !pending {
+			for _, s := range sp.actorMoves(cur, trigs) {
+				push(s)
+			}
+		}
+	}
+	return stepState{}, false
+}
+
+// 画面が自分で始める処理が、いまの状態から始まって、状態を変えるか。そのあいだは、アクターは操作しない。
+func (sp *stepper) pendingDo(cur stepState, trigs []stepTrig) bool {
+	if cur.wait != nil {
+		return false
+	}
+	for _, t := range trigs {
+		if t.do == nil {
+			continue
+		}
+		if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
+			for _, s := range sp.fire(t.do.Body, cur, t.sc) {
+				if s.key() != cur.key() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// 離れて戻る経路の手順を探す。離れて戻る経路でなければ、ふつうに探す。
+//
+// 2つの段階に分ける。1つ目は、離れる画面が求める値になり、その値のまま、その画面を go push で離れる操作を起こせる状態を探す。
+// 2つ目は、離れたあとの状態から、goalに至る手順を探す。1つにまとめて探すと、画面を離れたときの値と、
+// systemの直下の操作（どの画面からでも起こせる）の分だけ、探す状態が掛け算で増え、上限の手数で打ち切られる。
+// 1つ目の段階で最初に見つけた状態から、2つ目の段階で至れなければ、導けないものとする。
+func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep bool) (stepState, bool) {
+	if !sp.returning {
+		return sp.search(goal)
+	}
+	topName := sp.sys.topOf(sp.sys.Screens[ret.screen]).Def.Name
+	key := valKey(ret.screen, ret.state)
+	var leaves []stepState
+	sp.returning = false
+	_, found := sp.search(func(s stepState) bool {
+		top := s.top()
+		if top == nil || top.scr != topName || !contains(ret.values, top.vals[key]) {
+			return false
+		}
+		trigs := sp.trigsAt(top, true)
+		if sp.pendingDo(s, trigs) {
+			return false
+		}
+		at := len(s.stack) - 1
+		for _, x := range sp.actorMoves(s, trigs) {
+			if len(x.stack) <= at+1 {
+				continue
+			}
+			f := x.stack[at]
+			if f.scr != topName || f.left == nil || !contains(ret.values, f.left[key]) || (ret.by != "" && f.leftBy != ret.by) {
+				continue
+			}
+			leaves = append(leaves, x)
+		}
+		return len(leaves) > 0
+	})
+	sp.returning = true
+	if !found {
+		return stepState{}, false
+	}
+	return sp.searchFrom(leaves, goal)
+}
+
+// シナリオの始まりの操作に至る手順を返す。最後の行が、始まりの操作。
+//
+// pathは、usecaseのfromに書いたトリガー。needは、始まりの時点で、画面のstateが取っている必要のある値。
+// 手順を導けないトリガーでは、2つ目の戻り値がfalse。entryと、systemの直下のトリガーと、入れ子のscreenのトリガーが、これにあたる。
+func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entityNeed, ret *returnNeed, e2e *e2eCtx) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 3 {
+		return nil, "", nil, nil, false, stepState{}
+	}
+	// 入れ子のscreenのトリガーは、パスの最後から2つ目が、そのscreenの名前。
+	name := path[len(path)-2]
+	scr := sys.Screens[name]
+	if scr == nil {
+		return nil, "", nil, nil, false, stepState{}
+	}
+	sp := &stepper{m: m, sys: sys, returning: ret != nil && ret.screen != "" && sys.Screens[ret.screen] != nil, e2e: e2e}
+	sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
+	trigger := scr.Triggers[path[len(path)-1]]
+	deep := false // 起点の操作が、go back 画面 で戻る
+	if _, t := m.fromTrigger(path); t != nil {
+		for _, g := range t.backs {
+			deep = deep || g.Screen != ""
+		}
+	}
+	matches := func(s stepState) bool {
+		top := s.top()
+		if top == nil || !top.shows(name) {
+			return false
+		}
+		for state, values := range need {
+			if owner, ok := sp.owner(top, sc, state); ok && !contains(values, top.vals[valKey(owner, state)]) {
+				return false
+			}
+		}
+		// 起点の経路が読む、アプリのentityのstate。
+		if !entityNeedsMet(entNeed, s) {
+			return false
+		}
+		// 離れて戻る経路: 1つ下の画面が、その値のときに離れたものであること。
+		if ret != nil && ret.screen != "" && sys.Screens[ret.screen] != nil {
+			if len(s.stack) < 2 {
+				return false
+			}
+			topName := sys.topOf(sys.Screens[ret.screen]).Def.Name
+			below := s.stack[len(s.stack)-2]
+			if deep {
+				// go back 画面 で戻る: 重なりの中の、いちばん上にあるその画面。
+				for j := len(s.stack) - 2; j >= 0; j-- {
+					if s.stack[j].scr == topName {
+						below = s.stack[j]
+						break
+					}
+				}
+			}
+			if below.scr != topName || below.left == nil || !contains(ret.values, below.left[valKey(ret.screen, ret.state)]) {
+				return false
+			}
+			if ret.by != "" && below.leftBy != ret.by {
+				return false
+			}
+		}
+		return true
+	}
+	switch t := trigger.(type) {
+	case *syntax.On:
+		if m.Actors[t.By] == nil {
+			return nil, "", nil, nil, false, stepState{}
+		}
+		st, ok := sp.searchBack(matches, ret, deep)
+		if !ok {
+			return nil, "", nil, nil, false, stepState{}
+		}
+		return append(st.lines, sp.act(t, st.wait != nil)), sp.backText(st.stack), st.passed, st.choices, true, st
+	case *syntax.Do:
+		// 画面が自分で始める処理。条件が成り立つ状態に至った時点で、始まる。最後のアクターの操作が、始まりの操作になる。
+		st, ok := sp.searchBack(func(s stepState) bool {
+			if s.wait != nil || !matches(s) {
+				return false
+			}
+			holds, known := sp.cond(t.While, s, sc)
+			return known && holds
+		}, ret, deep)
+		if !ok {
+			return nil, "", nil, nil, false, stepState{}
+		}
+		return st.lines, sp.backText(st.stack), st.passed, st.choices, true, st
+	}
+	return nil, "", nil, nil, false, stepState{}
+}
+
+// usecaseの中で、scenarioに至るまでのcaseが、画面のstateについて求めている値を集める。
+// 同じstateについてのcaseが重なっていれば、両方に入っている値だけを残す。
+func stepNeeds(items []syntax.Item, scen *syntax.Scenario, scr *Screen) (map[string][]string, bool) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Scenario:
+			if it == scen {
+				return map[string][]string{}, true
+			}
+		case *syntax.Case:
+			need, ok := stepNeeds(it.Items, scen, scr)
+			if !ok {
+				continue
+			}
+			if a := it.Cond; a != nil && len(a.Path) == 1 && scr != nil && scr.States[a.Path[0]] != nil && !a.Not && a.Quant == "" {
+				values := a.Values
+				if prev, has := need[a.Path[0]]; has {
+					values = nil
+					for _, v := range a.Values {
+						if contains(prev, v) {
+							values = append(values, v)
+						}
+					}
+				}
+				need[a.Path[0]] = values
+			}
+			return need, true
+		}
+	}
+	return nil, false
+}
+
+// どのテストケースの手順にも出てこない、アクターの操作。
+type UnusedOperation struct {
+	Path string
+	File string
+	Line int
+}
+
+// アクターの操作のうち、どのscenarioの手順にも出てこないものを返す。
+// usecaseの起点でもなく、ほかの起点へ至る途中でも通らない操作は、テスト仕様書のどこにも載らない。
+// usecaseが1つも無いsystemの操作は、返さない。
+func (m *Model) UnusedOperations() []UnusedOperation {
+	used := map[*syntax.On]bool{}
+	systems := map[string]bool{}
+	for _, sq := range m.seqs {
+		systems[sq.from.Path[0]] = true
+		if lines, ok := m.stepsOf(sq); ok {
+			for _, l := range lines {
+				if l.On != nil {
+					used[l.On] = true
+				}
+			}
+		}
+		// 手順を導けなくても、起点の操作そのものは、テストケースに載る。
+		if sys := m.Systems[sq.from.Path[0]]; sys != nil {
+			triggers := sys.Triggers
+			if n := len(sq.from.Path); n > 2 && sys.Screens[sq.from.Path[n-2]] != nil {
+				triggers = sys.Screens[sq.from.Path[n-2]].Triggers
+			}
+			if on, ok := triggers[sq.from.Path[len(sq.from.Path)-1]].(*syntax.On); ok {
+				used[on] = true
+			}
+		}
+	}
+	var out []UnusedOperation
+	add := func(prefix string, triggers map[string]syntax.Item) {
+		for _, name := range sortedKeys(triggers) {
+			if on, ok := triggers[name].(*syntax.On); ok && m.Actors[on.By] != nil && !used[on] {
+				file, line := on.Pos()
+				out = append(out, UnusedOperation{prefix + "." + name, file, line})
+			}
+		}
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		if !systems[sname] {
+			continue
+		}
+		sys := m.Systems[sname]
+		add(sname, sys.Triggers)
+		for _, scr := range sortedKeys(sys.Screens) {
+			add(sname+"."+scr, sys.Screens[scr].Triggers)
+		}
+	}
+	return out
+}
+
+type stepResult struct {
+	lines   []stepLine
+	back    string // 起点の操作の時点で、go backが戻る先の画面の文
+	ok      bool
+	passed  []string // 起点の操作より前に通ったつながり
+	choices []stepChoice
+	// 起点の操作をする直前の状態。setupで指されたときに、そのシナリオが終わった状態を求めるのに使う（setupEnd）
+	end stepState
+}
+
+// 画面の操作から始まるscenarioのうち、アプリの起動からの手順を導けないものを、指摘する。
+// 手順が無いと、テスト仕様書には、始まりの操作の1行しか載らない。その操作をする状態を、どう作るかが分からない。
+func (m *Model) checkSteps() {
+	m.deriveAllSteps()
+	for _, sq := range m.seqs {
+		sys := m.Systems[sq.from.Path[0]]
+		if sys == nil || len(sq.from.Path) < 2 {
+			continue
+		}
+		if len(sq.from.Path) == 2 {
+			// systemの直下の操作（起動する）。手順が要るのは、アプリのentityの値を、起動し直す前に作るときだけ。
+			if on, ok := sys.Triggers[sq.from.Path[1]].(*syntax.On); !ok || m.Actors[on.By] == nil {
+				continue
+			}
+		}
+		if _, ok := m.stepsOf(sq); ok {
+			continue
+		}
+		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. no sequence of actor operations was found that reaches the state in which %q starts. the scenario test spec shows only the starting operation", sq.scen.Name, strings.Join(sq.from.Path, "."))
+		// 起動し直さないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
+		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) {
+			var texts []string
+			for _, en := range needs {
+				texts = append(texts, en.e.Name+"."+en.sd.Name+" is "+strings.Join(en.values, " | "))
+			}
+			msg += fmt.Sprintf(". it needs %s before it starts, and system %q has no go exit, so the app cannot be launched again after making it. write an operation that closes the app (go exit) to derive the steps", strings.Join(texts, " and "), sys.Name)
+		}
+		m.notef(sq.scen, "%s", msg)
+	}
+}
+
+// 全部のscenarioの手順を、並列に求めて、持っておく。scenarioどうしの探索は独立なので、並列数を変えても、結果は変わらない。
+// 探索が遅延で作る表（triggerInfos、screenOfState）は、並列に読むので、先に作っておく。
+// 同じscenarioのシーケンスが2つあれば、m.seqsで先にあるほうで求める（直列に求めていた頃と同じ）。
+func (m *Model) deriveAllSteps() {
+	for _, name := range sortedKeys(m.Systems) {
+		m.triggerInfos(m.Systems[name])
+	}
+	m.screenOfState(nil, nil)
+	if m.steps == nil {
+		m.steps = map[*syntax.Scenario]stepResult{}
+	}
+	var todo []sequence
+	seen := map[*syntax.Scenario]bool{}
+	for _, sq := range m.seqs {
+		if _, done := m.steps[sq.scen]; done || seen[sq.scen] {
+			continue
+		}
+		seen[sq.scen] = true
+		todo = append(todo, sq)
+	}
+	results := make([]stepResult, len(todo))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				results[j] = m.computeSteps(todo[j])
+			}
+		}()
+	}
+	for j := range todo {
+		jobs <- j
+	}
+	close(jobs)
+	wg.Wait()
+	for j, sq := range todo {
+		m.steps[sq.scen] = results[j]
+	}
+}
+
+// 起動からの手順を導けなかったことを、テスト仕様書とシーケンス図に書く文。
+const underivedText = "起動からの手順を導けなかった。事前条件の状態を作ってから、次の操作をする"
+
+// 画面の操作から始まるscenarioで、起動からの手順を導けなかったか。checkStepsが指摘するものと同じ。
+func (m *Model) underived(sq sequence) bool {
+	if !m.inScope(sq.system) || len(sq.from.Path) < 3 {
+		return false
+	}
+	_, ok := m.stepsOf(sq)
+	return !ok
+}
+
+// シーケンスの、始まりの操作に至る手順を返す。
+func (m *Model) stepsOf(sq sequence) ([]stepLine, bool) {
+	r := m.stepResultOf(sq)
+	return r.lines, r.ok
+}
+
+func (m *Model) stepResultOf(sq sequence) stepResult {
+	if r, ok := m.steps[sq.scen]; ok {
+		return r
+	}
+	r := m.computeSteps(sq)
+	if m.steps == nil {
+		m.steps = map[*syntax.Scenario]stepResult{}
+	}
+	m.steps[sq.scen] = r
+	return r
+}
+
+// 手順を求める。Modelに書き込まない（deriveAllStepsが並列に呼ぶ）。
+func (m *Model) computeSteps(sq sequence) stepResult {
+	return m.computeStepsWith(sq, nil)
+}
+
+// 手順を求める。e2eがあれば、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。
+func (m *Model) computeStepsWith(sq sequence, e2e *e2eCtx) stepResult {
+	lines, back, passed, choices, ok, end := m.deriveSteps(sq, e2e)
+	// 持っておく状態は、表を共有する印を付けておく。あとで並列に写しても、写すときに印を書き換えない。
+	end = end.clone()
+	if !ok {
+		back = backUnknown
+	}
+	return stepResult{lines, back, ok, passed, choices, end}
+}
+
+// 起点の操作の中のgo backの文を、戻る先の画面の名前で書き直す。経路の出来事を、順に1つずつ渡す。
+// 書き直すのは、経路の中の最初のgo backだけ。それより前に、goで別の画面へ遷移していれば、重なりが変わっているので、書き直さない。
+// 手順を導けないときと、起点のsystemを見ていないときも、戻る先が分からないので、そのまま返す。
+func (m *Model) backLabel(sq sequence) func(kind, label string) string {
+	return m.backLabelOf(sq, m.stepResultOf(sq))
+}
+
+// backLabelと同じ。手順は、rで渡したものを使う。
+func (m *Model) backLabelOf(sq sequence, r stepResult) func(kind, label string) string {
+	back := backUnknown
+	if m.inScope(sq.system) {
+		back = r.back
+	}
+	done := false
+	return func(kind, label string) string {
+		if done || kind != "note" {
+			return label
+		}
+		done = true
+		if label != backUnknown {
+			return label // goで別の画面へ遷移したか、アプリを終了した
+		}
+		return back
+	}
+}
+
+// 手順のうち、起点の操作より前の行を返す。2つ目の戻り値は、起点の操作の行の文。経路が画面の自分で始める処理から始まるときは""。
+// 経路がアクターの操作から始まっていれば、手順の最後の行が、その操作にあたる。
+// 画面が自分で始める処理から始まっていれば、手順の全部が、その前に来る。
+func (m *Model) priorSteps(sq sequence) ([]stepLine, string, bool) {
+	return m.priorStepsOf(sq, m.stepResultOf(sq))
+}
+
+// priorStepsと同じ。手順は、rで渡したものを使う。
+func (m *Model) priorStepsOf(sq sequence, r stepResult) ([]stepLine, string, bool) {
+	steps, ok := r.lines, r.ok
+	if !ok || len(steps) == 0 {
+		return nil, "", ok
+	}
+	if tr := sq.path.trace; len(tr) > 0 && tr[0].kind == "call" && m.Actors[tr[0].from] != nil {
+		return steps[:len(steps)-1], steps[len(steps)-1].Label, true
+	}
+	return steps, "", true
+}
+
+func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
+	path := sq.from.Path
+	sys := m.Systems[path[0]]
+	if sys == nil {
+		return nil, "", nil, nil, false, stepState{}
+	}
+	// systemの直下の、アクターの操作。アプリの起動にあたる。それ自体が、手順の1つ目になる。
+	if len(path) == 2 {
+		on, ok := sys.Triggers[path[1]].(*syntax.On)
+		if !ok || m.Actors[on.By] == nil {
+			return nil, "", nil, nil, false, stepState{}
+		}
+		sp := &stepper{m: m, sys: sys, e2e: e2e}
+		// 起点の経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、起動し直す。
+		// 画面が無く、その値を取る状態を探して、起点の操作をつなぐ。見つからなければ、導けない（2026-12-24、ナビが決めた）。
+		needs := entityNeeds(sq, sys)
+		initial := stepState{}
+		if entityNeedsMet(needs, initial) {
+			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
+		}
+		if !m.hasExit(sys) {
+			return nil, "", nil, nil, false, stepState{} // 閉じる操作が無ければ、起動し直せない。探さない
+		}
+		st, found := sp.search(func(s stepState) bool {
+			return s.exited && s.wait == nil && entityNeedsMet(needs, s)
+		})
+		if !found {
+			return nil, "", nil, nil, false, stepState{}
+		}
+		return append(st.lines, sp.act(on, false)), backUnknown, st.passed, st.choices, true, st
+	}
+	if len(path) < 3 {
+		return nil, "", nil, nil, false, stepState{}
+	}
+	items := sq.usecase.Items
+	if sq.from.HasBlock {
+		items = sq.from.Items
+	}
+	scr := sys.Screens[path[len(path)-2]]
+	need, ok := stepNeeds(items, sq.scen, scr)
+	if !ok {
+		need = map[string][]string{}
+	}
+	// caseを書いていなくても、経路が通るのは、起点のトリガーが受け付ける値から始めたときだけ。
+	// whenの条件と、neverで外した値は、経路の始める前の値に現れている。両方あれば、両方に入っている値だけを残す。
+	for state, values := range originNeeds(sq, sys, scr) {
+		if prev, has := need[state]; has {
+			var both []string
+			for _, v := range values {
+				if contains(prev, v) {
+					both = append(both, v)
+				}
+			}
+			values = both
+		}
+		need[state] = values
+	}
+	return m.stepsTo(path, need, entityNeeds(sq, sys), returnNeedOf(items, sq.scen), e2e)
+}
+
+// 離れて戻る経路のcase（case 画面.state is 値）が求める、1つ下の画面の、離れたときの値。
+type returnNeed struct {
+	screen, state string
+	values        []string
+	by            string // 離れる操作の名前。caseにbyが無ければ""
+}
+
+// scenarioに至るまでのcaseのうち、離れて戻る経路のものを返す。無ければnil。
+func returnNeedOf(items []syntax.Item, scen *syntax.Scenario) *returnNeed {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Scenario:
+			if it == scen {
+				return &returnNeed{}
+			}
+		case *syntax.Case:
+			r := returnNeedOf(it.Items, scen)
+			if r == nil {
+				continue
+			}
+			if a := it.Cond; r.screen == "" && a != nil && len(a.Path) == 2 && !it.Cancel {
+				r.screen, r.state, r.values = a.Path[0], a.Path[1], a.Values
+				if len(it.By) > 0 {
+					r.by = it.By[len(it.By)-1]
+				}
+			}
+			return r
+		}
+	}
+	return nil
+}
+
+// scenarioに流れ込む経路の、始める前の値から、画面のstateごとに、始まりの時点で取っている必要のある値を求める。
+// 経路が複数あれば、どれかの経路が通る値を全部残す。どの値から始めても通るstateは、絞らないので返さない。
+// 対象は、起点のトリガーがあるscreenと、その外側のscreenのstate。キーは、stateの名前。
+func originNeeds(sq sequence, sys *System, scr *Screen) map[string][]string {
+	if scr == nil || len(sq.all) == 0 {
+		return nil
+	}
+	// 経路のキーは、screenのstateでは名前だけなので、stateの定義で、どのscreenのものかを確かめる。
+	owned := map[*syntax.State]string{}
+	for _, s := range sys.chain(scr) {
+		for name, st := range s.States {
+			if _, dup := owned[st]; !dup {
+				owned[st] = name
+			}
+		}
+	}
+	sets := map[*syntax.State]map[int]bool{}
+	open := map[*syntax.State]bool{} // どれかの経路で、始める前の値を問わないstate
+	var order []*syntax.State
+	for _, p := range sq.all {
+		seen := map[*syntax.State]bool{}
+		for key, set := range p.origin {
+			v := p.vars[key]
+			if v == nil || v.many || v.prefix != "" {
+				continue
+			}
+			if _, ok := owned[v.st]; !ok {
+				continue
+			}
+			seen[v.st] = true
+			if sets[v.st] == nil {
+				sets[v.st] = map[int]bool{}
+				order = append(order, v.st)
+			}
+			for i := range set {
+				sets[v.st][i] = true
+			}
+		}
+		// 経路が始める前の値を読んでいないstateは、どの値から始めても、その経路が通る。
+		for st := range owned {
+			if !seen[st] {
+				open[st] = true
+			}
+		}
+	}
+	out := map[string][]string{}
+	for _, st := range order {
+		set := sets[st]
+		if open[st] || set[absent] || len(set) >= len(st.Values) {
+			continue
+		}
+		var values []string
+		for i, v := range st.Values {
+			if set[i] {
+				values = append(values, v.Name)
+			}
+		}
+		out[owned[st]] = values
+	}
+	return out
+}
+
+// 探索の待ち行列。手順の短いものから取り出す。
+type queuedStep struct {
+	s   stepState
+	seq int
+}
+
+type stepQueue struct {
+	items []queuedStep
+	seq   int
+}
+
+func (q *stepQueue) Len() int { return len(q.items) }
+func (q *stepQueue) Less(i, j int) bool {
+	a, b := q.items[i], q.items[j]
+	if a.s.acts != b.s.acts {
+		return a.s.acts < b.s.acts
+	}
+	// 応答を待ってから操作する手順を、待たずに操作する手順より、先に選ぶ。失敗の数より先に比べる（2026-12-24、ナビが決めた）。
+	// 待たずに操作する手順は、それでしか作れない状態（離れて戻る、cancel）のためのもの。待って作れるなら、待つ。
+	// 前は失敗の数を先に比べたので、読み込みの応答に失敗が混ざる手順より、読み込み中のまま次の操作をする手順が選ばれ、
+	// 手順の行の期待結果が「読み込み中と表示される」で切れた（マイページのタブを押す、の15行のうち2行）。
+	if a.s.races != b.s.races {
+		return a.s.races < b.s.races
+	}
+	if a.s.fails != b.s.fails {
+		return a.s.fails < b.s.fails
+	}
+	return a.seq < b.seq
+}
+func (q *stepQueue) Swap(i, j int) { q.items[i], q.items[j] = q.items[j], q.items[i] }
+func (q *stepQueue) Push(x any)    { q.items = append(q.items, x.(queuedStep)) }
+func (q *stepQueue) Pop() any {
+	last := q.items[len(q.items)-1]
+	q.items = q.items[:len(q.items)-1]
+	return last
+}
+
+// go push で離れる画面のstateを、leave to の先の値にする。go back で戻ったときには、その値になっている。
+func (sp *stepper) leaveTop(f *stepFrame) {
+	if f == nil {
+		return
+	}
+	f.mut()
+	f.left = make(map[string]string, len(f.vals))
+	for k, v := range f.vals {
+		f.left[k] = v
+	}
+	f.leftBy = sp.acting
+	for _, key := range sortedKeys(f.vals) {
+		parts := strings.SplitN(key, "\x00", 2)
+		scr := sp.sys.Screens[parts[0]]
+		if scr == nil || len(parts) < 2 {
+			continue
+		}
+		sd := scr.States[parts[1]]
+		cur, ok := f.vals[key]
+		if sd == nil || !ok {
+			continue
+		}
+		idx := valueIndex(sd, cur)
+		if to := leftValue(sd, idx); to != idx && to != absent {
+			sp.nested(f, sd, cur, false)
+			f.mut()
+			f.vals[key] = sd.Values[to].Name
+			sp.nested(f, sd, sd.Values[to].Name, true)
+		}
+	}
+}
+
+// 画面を、文書に出す言い方にする。説明があれば、説明。
+func screenText(sys *System, name string) string {
+	if scr := sys.Screens[name]; scr != nil && scr.Def != nil {
+		if text := describeIn(scr.Def.Items); text != "" {
+			return text
+		}
+	}
+	return "画面「" + name + "」"
+}
+
+// stateを持つscreenの名前を返す。
+func (sp *stepper) screenOfState(st *syntax.State) string {
+	if scr := sp.m.screenOfState(sp.sys, st); scr != nil {
+		return scr.Def.Name
+	}
+	return ""
+}
+
+// entityのstateの、いまの値。持っていなければ、初期値（最初に書いた値）。
+func (s stepState) ent(e *syntax.Entity, sd *syntax.State) string {
+	if v, ok := s.ents[entKey(e, sd.Name)]; ok {
+		return v
+	}
+	return sd.Values[0].Name
+}
+
+// entityのstateを変える。初期値に戻したら、持たない（同じ状態が、同じキーになるように）。
+func (s *stepState) setEnt(e *syntax.Entity, sd *syntax.State, v string) {
+	k := entKey(e, sd.Name)
+	ents := make(map[string]string, len(s.ents)+1)
+	for x, y := range s.ents {
+		ents[x] = y
+	}
+	if v == sd.Values[0].Name {
+		delete(ents, k)
+	} else {
+		ents[k] = v
+	}
+	s.ents = ents
+}
+
+// 「given.state」が指す、画面を持つsystemのentityのstate。指していなければ、nil。
+func (sp *stepper) entState(sc scope, path []string) (*syntax.Entity, *syntax.State) {
+	e := sc.givens[path[0]]
+	if e == nil || sp.sys.Entities[e.Name] != e {
+		return nil, nil
+	}
+	for _, it := range e.Items {
+		if sd, ok := it.(*syntax.State); ok && sd.Name == path[1] && len(sd.Values) > 0 {
+			return e, sd
+		}
+	}
+	return nil, nil
+}
+
+// スコープに、画面（と外側の画面）のgivenと、本体に書いたgivenを足す。このsystemのentityを指すものだけ。
+func (sp *stepper) withGivens(sc scope, body []syntax.Item) scope {
+	g := map[string]*syntax.Entity{}
+	for k, v := range sc.givens {
+		g[k] = v
+	}
+	add := func(gv *syntax.Given) {
+		if len(gv.Type) == 1 && g[gv.Name] == nil {
+			if e := sp.sys.Entities[gv.Type[0]]; e != nil {
+				g[gv.Name] = e
+			}
+		}
+	}
+	for _, scr := range sc.sys.chain(sc.screen) {
+		for _, gv := range scr.Givens {
+			add(gv)
+		}
+	}
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Given:
+				add(it)
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			case *syntax.Call:
+				walk(it.Body)
+			}
+		}
+	}
+	walk(body)
+	sc.givens = g
+	return sc
+}
+
+// 起点の経路が、始める前の値を読む、画面を持つsystemのentityのstateと、取っている必要のある値。
+type entityNeed struct {
+	e      *syntax.Entity
+	sd     *syntax.State
+	values []string
+}
+
+// scenarioに流れ込む経路の、始める前の値から、画面を持つsystemのentityのstateごとに、取っている必要のある値を求める。
+// originNeedsと同じ決め方。どの値から始めても通るstateは返さない。
+func entityNeeds(sq sequence, sys *System) []entityNeed {
+	owner := map[*syntax.State]*syntax.Entity{}
+	for _, e := range sys.Entities {
+		for _, it := range e.Items {
+			if sd, ok := it.(*syntax.State); ok {
+				owner[sd] = e
+			}
+		}
+	}
+	if len(owner) == 0 || len(sq.all) == 0 {
+		return nil
+	}
+	sets := map[*syntax.State]map[int]bool{}
+	open := map[*syntax.State]bool{}
+	var order []*syntax.State
+	for _, p := range sq.all {
+		seen := map[*syntax.State]bool{}
+		for key, set := range p.origin {
+			v := p.vars[key]
+			if v == nil || v.many || v.prefix == "" || owner[v.st] == nil {
+				continue
+			}
+			seen[v.st] = true
+			if sets[v.st] == nil {
+				sets[v.st] = map[int]bool{}
+				order = append(order, v.st)
+			}
+			for i := range set {
+				sets[v.st][i] = true
+			}
+		}
+		for st := range owner {
+			if !seen[st] {
+				open[st] = true
+			}
+		}
+	}
+	var out []entityNeed
+	for _, st := range order {
+		set := sets[st]
+		if open[st] || set[absent] || len(set) >= len(st.Values) {
+			continue
+		}
+		var values []string
+		for i, v := range st.Values {
+			if set[i] {
+				values = append(values, v.Name)
+			}
+		}
+		out = append(out, entityNeed{owner[st], st, values})
+	}
+	return out
+}
+
+// 状態が、起点の経路が読むアプリのentityの値を、全部取っているか。
+func entityNeedsMet(needs []entityNeed, s stepState) bool {
+	for _, en := range needs {
+		if !contains(en.values, s.ent(en.e, en.sd)) {
+			return false
+		}
+	}
+	return true
+}
+
+// systemに、到達するgo exitがあるか。
+func (m *Model) hasExit(sys *System) bool {
+	for nav := range m.flow.navs {
+		if nav.sys == sys && nav.stmt.To == "exit" {
+			return true
+		}
+	}
+	return false
+}
+
+// entityの exit keep / exit reset を検査する（2026-12-24、ユーザーが決めた）。
+// go exit がある system の、stateを持つentityには、閉じたあとにstateが残るかを書かせる。furumoは、残るとも、消えるとも読まない。
+// 画面を持たない system（サーバー）は閉じないので、書けない。go exit が無い system に書いてあっても、エラーにしない
+// （あとで閉じる操作を足すことがある）。画面のstateは、閉じると画面ごと無くなるので、書かせない。
+func (m *Model) checkExits() {
+	for _, name := range sortedKeys(m.Systems) {
+		sys := m.Systems[name]
+		exit := m.hasExit(sys)
+		for _, en := range sortedKeys(sys.Entities) {
+			e := sys.Entities[en]
+			switch {
+			case e.Exit != "" && len(sys.Screens) == 0:
+				m.errf(e, "entity %q has exit %s, but system %q has no screen, so it is never closed. remove exit %s", e.Name, e.Exit, name, e.Exit)
+			case e.Exit == "" && exit && entityHasState(e):
+				m.errf(e, "entity %q needs exit %s or exit %s after its name, because system %q has go exit. write exit %s if its states stay as they were when the app is closed and launched again, or exit %s if they go back to their first values",
+					e.Name, syntax.ExitKeep, syntax.ExitReset, name, syntax.ExitKeep, syntax.ExitReset)
+			}
+		}
+	}
+}
+
+func entityHasState(e *syntax.Entity) bool {
+	for _, it := range e.Items {
+		if _, ok := it.(*syntax.State); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// go exit でアプリを閉じたとき、exit reset のentityのstateを初期値に戻す。
+func (sp *stepper) closeApp(st *stepState) {
+	if len(st.ents) == 0 {
+		return
+	}
+	ents := map[string]string{}
+	for k, v := range st.ents {
+		name, _, _ := strings.Cut(k, ".")
+		if e := sp.sys.Entities[name]; e != nil && e.Exit == syntax.ExitReset {
+			continue
+		}
+		ents[k] = v
+	}
+	st.ents = ents
+}
+
+// systemの直下の操作が、アプリを閉じるものか。本体の経路が、全部 go exit で終わる（画面が無くなる）もの。
+// 閉じる操作は、アプリを開いているときだけ行える。開いていないときの起動の操作とは、読み分ける（2026-12-24）。
+func (sp *stepper) closes(on *syntax.On) bool {
+	if v, ok := sp.closers[on]; ok {
+		return v
+	}
+	// 画面が1つあるものとして本体を読み、全部の行き先が、閉じたあとの状態かを見る。
+	probe := stepState{stack: []stepFrame{{scr: "", vals: map[string]string{}, on: map[string]bool{}}}, lines: []stepLine{{}}}
+	saved := sp.sink
+	outs := sp.fire(on.Body, probe, scope{sys: sp.sys})
+	sp.sink = saved
+	v := len(outs) > 0
+	for _, s := range outs {
+		v = v && s.exited && len(s.stack) == 0
+	}
+	if sp.closers == nil {
+		sp.closers = map[*syntax.On]bool{}
+	}
+	sp.closers[on] = v
+	return v
+}

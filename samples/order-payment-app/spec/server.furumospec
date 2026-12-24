@@ -1,0 +1,15 @@
+system 注文サーバー as ネットワーク越し {
+  describe "注文サーバー"
+
+  operation 注文を読み込む query {
+    describe "注文の内容を読み込む"
+    result 読み込めた
+  }
+
+  operation 支払う command {
+    describe "注文の支払いを頼む"
+    result 支払えた
+    result 支払い済みだった
+    fail カードが使えない
+  }
+}

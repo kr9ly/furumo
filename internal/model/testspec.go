@@ -1,0 +1,1412 @@
+package model
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
+)
+
+// シナリオテスト仕様書。usecaseごとに、表を1つ作る。scenarioに流れ込む経路1本が、テストケース1つになる。
+//
+// 読む人は、テストを書く人だけではない。設計をレビューする人も読む。人は、furumospecを読まない。
+// 設計に書いた場合が、前提と結果の組として全部並ぶ文書は、これだけ。
+//
+// シーケンス図は、scenarioごとに経路を1本だけ描く。シナリオテスト仕様書は、経路を全部、テストケースにする。
+// 同じscenarioでも、経路が違えば、用意するものと確かめるものが違う。
+// stateも書く。テストでは、前提のデータと、終わったあとのデータにあたるので、外から確かめるものになる。
+func (m *Model) testsDoc() view.Doc {
+	d, _, _ := m.testsDocOf(nil)
+	return d
+}
+
+// groupのusecaseだけのテスト仕様書を作る。gがnilなら、全部のusecase。
+// 載せたscenarioと、テストケースの数も返す。
+//
+// 目次のいちばん下の階層は、シナリオの名前にする（2026-12-24、ユーザーが決めた）。前は「テストケース」「事前条件」で、
+// どの操作でも同じ見出しなので、目次から何も読めなかった。シナリオの名前は、そのシナリオのテストケースがある表の、
+// すぐ上の見出し（「テストケース」）へのリンク。同じ表のシナリオは、同じ見出しを指す。
+// 前は、テストケースの行へのリンクにして、番号のセルの先頭に <a id> を置いていた。Markdownのまま読むと、
+// 番号のセルにHTMLが文字として見えた（2026-12-24、ユーザーの指摘）。生成する仕様書には、HTMLを入れない。
+// 番号は、テストケースの番号。枝番に分かれるもの（3-1、3-2）は「3. 名前」の1行にする。
+// untestedは、番号の付いたシナリオのあとに「テストしない: 理由」と並べる。テストケースは無いので、リンクにしない。
+func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) {
+	links := map[*syntax.Scenario]bool{}
+	cases := 0
+	kind, intro := m.testsKind()
+	d := view.Doc{
+		ID:      "scenario-tests",
+		Title:   "シナリオテスト仕様書（" + kind + "）",
+		Intro:   []string{intro},
+		Readers: "テスター、実装者、設計のレビュアー",
+		Purpose: "テストを書く前に、どのテストケースを書くか、テストケースごとの事前条件と期待結果と事後条件を読み取る。設計のレビューでは、設計に書いた場合を、事前条件と期待結果の組として見渡して、考えていなかった場合や、結果が想定と違う場合を見つける",
+	}
+	if m.scope == nil && !m.anyE2E() {
+		// 通しで通すシナリオは、書く側がe2eの印で選ぶ。印が無ければ、全部を載せることはしない（2026-12-24、ユーザーが決めた）。
+		d.Intro = append(d.Intro, noE2EText)
+		return d, links, cases
+	}
+	if m.scope == nil {
+		var listed []sequence
+		for _, sq := range m.seqs {
+			if m.listed(sq.scen) && (g == nil || m.groupOf[sq.usecase] == g) {
+				listed = append(listed, sq)
+			}
+		}
+		m.deriveE2ESteps(listed)
+	}
+	// 起点ごとに、scenarioをまとめる。
+	var froms []*syntax.From
+	byFrom := map[*syntax.From][]sequence{}
+	for _, sq := range m.seqs {
+		if g != nil && m.groupOf[sq.usecase] != g {
+			continue
+		}
+		if m.calledInside(sq.from) || !m.listed(sq.scen) {
+			continue
+		}
+		if byFrom[sq.from] == nil {
+			froms = append(froms, sq.from)
+		}
+		byFrom[sq.from] = append(byFrom[sq.from], sq)
+	}
+	group := map[*syntax.Usecase]int{}
+	for _, from := range froms {
+		seqs := byFrom[from]
+		pre, tbl, starts := m.testTable(seqs)
+		if len(tbl.Rows) == 0 {
+			continue
+		}
+		tables := []view.Block{{Title: "テストケース", Table: tbl}}
+		if len(pre.Rows) > 0 {
+			tables = []view.Block{{Title: "事前条件", Table: pre}, tables[0]}
+		}
+		cases += len(starts)
+		var toc []view.TocEntry
+		for _, st := range starts {
+			if !links[st.scen] {
+				links[st.scen] = true
+				toc = append(toc, view.TocEntry{Label: st.scen.Name, Self: true})
+			}
+		}
+		// untestedは、分岐の網羅についての宣言。通しは網羅しないので、通しの仕様書には並べない（2026-12-24、ナビが決めた）。
+		if m.scope != nil {
+			for _, reason := range untestedOf(from, seqs[0].usecase) {
+				toc = append(toc, view.TocEntry{Label: "テストしない: " + reason})
+			}
+		}
+		// シナリオの名前は、テストケースの見出しの下に、番号なしで並べる。見出しの番号と、テストケースの番号が、
+		// 同じ形で並ばないようにする（2026-12-24、ユーザーが決めた）。
+		tables[len(tables)-1].Toc = toc
+		u := seqs[0].usecase
+		i, ok := group[u]
+		if !ok {
+			i = len(d.Blocks)
+			group[u] = i
+			d.Blocks = append(d.Blocks, view.Block{Title: u.Name})
+		}
+		// 起点を複数持つユースケースは、起点ごとに表を分ける。
+		if from.HasBlock {
+			d.Blocks[i].Sub = append(d.Blocks[i].Sub, view.Block{Title: "操作: " + seqs[0].trigger, Sub: tables})
+			continue
+		}
+		d.Blocks[i].Sub = tables
+	}
+	return d, links, cases
+}
+
+// 起点1つの、untestedの理由。書いた順。起点がブロックでなければ、usecaseの文の全部が、その起点のもの。
+func untestedOf(from *syntax.From, u *syntax.Usecase) []string {
+	items := u.Items
+	if from.HasBlock {
+		items = from.Items
+	}
+	var out []string
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Case:
+				walk(it.Items)
+			case *syntax.Scenario:
+				if it.Untested {
+					out = append(out, it.Reason)
+				}
+			}
+		}
+	}
+	walk(items)
+	return out
+}
+
+// stateの値が、externalを書いた値かどうか。furumospecの外の処理で、いつでもなりうる値（時間で切れる、など）。
+func externalValue(v *syntax.Value) bool {
+	for _, it := range v.Items {
+		if _, ok := it.(*syntax.External); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// 始める前の値の集合が、externalの値だけか。
+func externalOnly(v *fvar, set map[int]bool) bool {
+	if v == nil || v.many || len(set) == 0 {
+		return false
+	}
+	for i := range set {
+		if i < 0 || i >= len(v.st.Values) || !externalValue(v.st.Values[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// テスト仕様書の種類の名前と、冒頭の文。見る範囲（SetScope）で決まる。
+//
+// テスト仕様書は、見る範囲によって3種類ある（2026-12-24、ユーザーが決めた）。
+//   - 範囲を渡さない: 通しのテスト。利用者の操作と、範囲の外から呼ばれるentryを起点にする。中身を書いていないsystem
+//     （決済、配送など、自分たちが作らないもの）が返す結果だけを、事前条件に書く。テストケースはまとめない
+//   - 範囲を渡す: そのsystemだけのテスト。範囲の外のsystemが返す結果を、事前条件に書く。範囲の中の分岐ごとに分ける
+//
+// 冒頭の文は、何を動かし、何を用意するかを書く。用意する相手は、経路の上で、範囲の中から範囲の外へ出る呼び出しの相手。
+func (m *Model) testsKind() (kind, intro string) {
+	var inside []string
+	for _, name := range sortedKeys(m.Systems) {
+		if m.inScope(name) && m.hasContent(m.Systems[name]) {
+			inside = append(inside, m.partyText(name))
+		}
+	}
+	seen := map[string]bool{}
+	var outside []string
+	for _, sq := range m.seqs {
+		if m.calledInside(sq.from) || m.anyE2E() && !m.listed(sq.scen) {
+			continue
+		}
+		for _, p := range sq.all {
+			start := m.startCall(sq, p.trace) // 起点のentryを呼ぶこと。用意するものではない
+			for i, ev := range p.trace {
+				if i != start && ev.kind == "call" && m.external(ev) && !seen[ev.to] {
+					seen[ev.to] = true
+					outside = append(outside, ev.to)
+				}
+			}
+		}
+	}
+	sort.Strings(outside)
+	for i, name := range outside {
+		outside[i] = m.partyText(name)
+	}
+	prepare := "。"
+	if len(outside) > 0 {
+		prepare = "。" + strings.Join(outside, "、") + "が返す結果を、事前条件として用意する。"
+	}
+	if m.scope == nil {
+		return "通し", strings.Join(inside, "、") + "を、通して動かすテスト" + prepare
+	}
+	names := sortedKeys(m.scope)
+	for i, name := range names {
+		names[i] = m.partyText(name)
+	}
+	kind = strings.Join(names, "、")
+	return kind, kind + "だけを動かすテスト" + prepare
+}
+
+// 印のあるシナリオが1つも無いときの、通しのテスト仕様書の文。
+const noE2EText = "通しで通すシナリオは、まだ選ばれていない。"
+
+// テストからだけ立てる。立っていれば、全部のシナリオに、e2eの印があるものとして扱う。
+// 通しのテスト仕様書の中身を見るテストの題材に、1つずつ印を書かずに済ませるため。
+var e2eAll bool
+
+// 通しのテスト仕様書に載せるシナリオか。通しでは、e2eの印を付けたものだけ。範囲を渡したときは、全部。
+func (m *Model) listed(s *syntax.Scenario) bool {
+	return m.scope != nil || s.E2E || e2eAll
+}
+
+// e2eの印を付けたシナリオが、1つでもあるか。
+func (m *Model) anyE2E() bool {
+	if e2eAll {
+		return true
+	}
+	for _, sq := range m.seqs {
+		if sq.scen.E2E {
+			return true
+		}
+	}
+	return false
+}
+
+// 中身のある system か。画面か、トリガーか、entryを持つ。中身の無い system は、operation だけを書いた、
+// 自分たちが作らない system（決済、配送）か、呼び出す側を名前だけで書いたもの。
+func (m *Model) hasContent(sys *System) bool {
+	return sys != nil && (len(sys.Screens) > 0 || len(sys.Triggers) > 0 || len(sys.Entries) > 0)
+}
+
+// 全体で見る（E2E の）テスト仕様書に載せない起点か。中身のある system（画面かトリガーかentryを持つ）から呼ばれる
+// entry を起点にした usecase は、サーバー側のテスト仕様書が持つ。E2E では、呼び出す側の usecase が、その entry を通る。
+// 中身の無い system（配送、決済、定期処理）から呼ばれる entry は、自分たちが作らない system からの出来事なので、載せる。
+func (m *Model) calledInside(from *syntax.From) bool {
+	if m.scope != nil || len(from.Path) != 2 {
+		return false
+	}
+	sys := m.Systems[from.Path[0]]
+	if sys == nil || sys.Entries[from.Path[1]] == nil {
+		return false
+	}
+	return m.hasContent(m.Systems[sys.Entries[from.Path[1]].By])
+}
+
+// テストケース1つの、最初の行。
+type caseStart struct {
+	scen *syntax.Scenario
+	num  string
+	row  int
+}
+
+// 起点1つについて、テストケースの表を作る。
+//
+// ほかのsystemが返す結果は、その呼び出しが起きる操作の行の、事前条件に書く。送信と、相手のstateを変える呼び出しは、事後条件に書く。
+// 前は、「ほかのシステムの呼び出し」の表に、テストケースごとに1行で書いていた。手順を操作ごとの行にしたので、
+// 同じ呼び出しが行ごとに違う結果を返すとき、表と事前条件が食い違って見えた。
+func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseStart) {
+	tbl = &view.Table{Columns: []string{"番号", "シナリオ", "事前条件", "手順", "期待結果", "事後条件"}}
+	type tcase struct {
+		sc        *syntax.Scenario
+		num, scen string
+		conds     []preCond
+		cells     []string
+	}
+	var all []tcase
+	var numbered []numConds
+	shown := 0
+	for n, sq := range seqs {
+		var rows []tcase
+		for _, c := range m.casesOf(sq) {
+			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells})
+		}
+		// 通しでは、通して作れないテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
+		// 1から続けて振る（2026-12-24、ナビが決めた）。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
+		if m.scope == nil {
+			if len(rows) == 0 {
+				continue
+			}
+			shown++
+			n = shown - 1
+		}
+		for k, r := range rows {
+			r.num = fmt.Sprint(n + 1)
+			if len(rows) > 1 {
+				r.num = fmt.Sprintf("%d-%d", n+1, k+1)
+			}
+			all = append(all, r)
+			numbered = append(numbered, numConds{r.num, r.conds, strings.Count(r.cells[0], rowSep) + 1})
+		}
+	}
+	// 事前条件は、少なければ、行のセルに文で書く。多ければ、別の表に書いて、記号で参照する。
+	pre, symbols := preSymbols(numbered)
+	for i, r := range all {
+		starts = append(starts, caseStart{r.sc, r.num, len(tbl.Rows)})
+		// cellsは、手順、期待結果、事後条件。
+		tbl.Rows = append(tbl.Rows, caseRows(r.num, r.scen, preCell(symbols, numbered[i]), r.cells[0], r.cells[1], r.cells[2])...)
+	}
+	omitSameScenario(tbl.Rows)
+	return pre, tbl, starts
+}
+
+// テスト仕様書に載るテストケース1つ。経路と、その中身。
+type caseOf struct {
+	p     keptPath
+	conds []preCond
+	cells []string
+}
+
+// シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
+// coverage の通しの節も、これで数える。仕様書に載らない経路で通った呼び出しを、通ったと数えない（2026-12-24）。
+func (m *Model) casesOf(sq sequence) []caseOf {
+	var rows []caseOf
+	dup := map[string]int{}
+	for _, p := range m.casePaths(sq) {
+		conds, cells := m.testCase(sq, p)
+		if cells == nil {
+			continue
+		}
+		key := strings.Join(cells, "\x00") + "\x00" + refCell(conds, strings.Count(cells[0], rowSep)+1)
+		if p.tailAt > 0 {
+			// scenarioに着いたあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、着くまでの経路で
+			// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
+			// 見ている範囲から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
+			// 着くまでの部分を、テストケースにしたときの中身で比べる。
+			head := keptPath{trace: p.trace[:p.tailAt], origin: p.origin, vars: p.vars, setup: p.setup}
+			if hc, hcells := m.testCase(sq, head); hcells != nil {
+				key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
+			}
+		}
+		if i, ok := dup[key]; ok {
+			// 中身が同じテストケースは1つ。着いたあとの続きを1本にするときは、失敗の少ない経路を残す。
+			// 通しでも、利用者に見える違いごとにまとめることはしない（2026-12-24、ユーザーが決めた。docs/views.md）。
+			if betterTrace(p.trace, rows[i].p.trace) {
+				rows[i] = caseOf{p, conds, cells}
+			}
+			continue
+		}
+		dup[key] = len(rows)
+		rows = append(rows, caseOf{p, conds, cells})
+	}
+	return rows
+}
+
+// テストケース1つの、番号と事前条件。rowsは、テストケースの行の数。
+type numConds struct {
+	num   string
+	conds []preCond
+	rows  int
+}
+
+// 1つのセルに入る事前条件が、この数以上になる節は、事前条件を別の表に書いて、記号で参照する。
+const symbolsAt = 4
+
+// 事前条件の表を作って、事前条件の文から記号への対応を返す。
+//
+// 画面の操作から始まるテストケースは、1つの操作の時点の条件が少ない。行のセルに文で書くほうが、読みやすい。
+// サーバーの処理のテストケースは、操作が1つで、全部の条件がその行に集まる。文で並べると、セルが長くなり、
+// テストケースどうしの違いが見えない。記号にすると、どの条件が違うかが、1文字で見える。
+// どのテストケースも条件が少なければ、表は作らない。対応がnilになる。
+//
+// 記号は、同じものについての条件に、同じ文字を振る。同じstateについての条件と、同じ呼び出しの結果。
+func preSymbols(cases []numConds) (*view.Table, map[string]string) {
+	tbl := &view.Table{Columns: []string{"記号", "事前条件"}}
+	many := false
+	for _, c := range cases {
+		per := map[int]int{}
+		for _, cond := range c.conds {
+			if per[cond.row]++; per[cond.row] >= symbolsAt {
+				many = true
+			}
+		}
+	}
+	if !many {
+		return tbl, nil
+	}
+	letters := map[string]int{} // 何についての条件か → 文字の番号
+	counts := map[int]int{}     // 文字ごとの、振った番号
+	symbols := map[string]string{}
+	order := map[string][2]int{}
+	for _, c := range cases {
+		for _, cond := range c.conds {
+			if _, ok := symbols[cond.text]; ok {
+				continue
+			}
+			l, ok := letters[cond.about]
+			if !ok {
+				l = len(letters)
+				letters[cond.about] = l
+			}
+			counts[l]++
+			name := ""
+			for x := l; ; x = x/26 - 1 {
+				name = string(rune('A'+x%26)) + name
+				if x < 26 {
+					break
+				}
+			}
+			s := fmt.Sprintf("%s%d", name, counts[l])
+			symbols[cond.text], order[s] = s, [2]int{l, counts[l]}
+			tbl.Rows = append(tbl.Rows, []string{s, cond.text})
+		}
+	}
+	sort.SliceStable(tbl.Rows, func(a, b int) bool {
+		x, y := order[tbl.Rows[a][0]], order[tbl.Rows[b][0]]
+		return x[0] < y[0] || x[0] == y[0] && x[1] < y[1]
+	})
+	return tbl, symbols
+}
+
+// テストケースの表の、事前条件のセル。記号の対応があれば、記号を並べる。無ければ、文で書く。
+func preCell(symbols map[string]string, c numConds) string {
+	if symbols == nil {
+		return refCell(c.conds, c.rows)
+	}
+	per := make([][]string, c.rows)
+	for _, cond := range c.conds {
+		if cond.row >= 0 && cond.row < c.rows {
+			per[cond.row] = append(per[cond.row], symbols[cond.text])
+		}
+	}
+	cells := make([]string, c.rows)
+	for i, refs := range per {
+		cells[i] = strings.Join(refs, "、")
+	}
+	return strings.Join(cells, rowSep)
+}
+
+// 呼び出しの結果の事前条件の、about。同じ呼び出しについての条件に、同じ記号の文字を振るのに使う。
+func callAbout(party, op string) string { return "call\x00" + party + "\x00" + op }
+
+// scenarioに到達したあとの続きの候補から、手順の前の行と合うものを選ぶ。
+// 手順の前の行（起動からの手順）は、手順の探索が作り、続き（戻った画面の読み込み直し）は、walkerが作る。
+// 2つは別々に呼び出しの結果を選ぶので、そのままでは、手順でカートが「買える」だったのに、戻って読み込み直すと
+// 「空」になる、という食い違いが起きる。続きの中の呼び出しの結果が、手順の前の行に出た同じ呼び出しの結果
+// （2回以上出たら最後のもの）と合う候補を選ぶ。合うものが無ければ、いままでどおり、失敗の少ない候補。
+// 起点の操作がほかのsystemを呼び出していれば、選ばない。
+func (m *Model) pickTail(sq sequence, p keptPath) keptPath {
+	return m.pickTailWith(sq, p, m.stepResultOf(sq))
+}
+
+// pickTailと同じ。手順は、rで渡したものを使う。
+func (m *Model) pickTailWith(sq sequence, p keptPath, r stepResult) keptPath {
+	if len(p.alts) < 2 || p.tailAt == 0 {
+		return p
+	}
+	// 起点の操作から続きまでのあいだに、ほかのsystemの呼び出しがあれば、合わせない。
+	// その呼び出しが相手のstateを変えていれば（届け先を足す、など）、手順の前の結果は、もう当てにならない。
+	for _, ev := range p.trace[:p.tailAt] {
+		if ev.kind == "call" && m.Actors[ev.from] == nil && ev.to != ev.from {
+			return p
+		}
+	}
+	prior, _, ok := m.priorStepsOf(sq, r)
+	if !ok {
+		return p
+	}
+	want := map[string]string{}
+	for _, l := range prior {
+		if l.Note && l.Result != "" {
+			want[l.About] = l.Result
+		}
+	}
+	if len(want) == 0 {
+		return p
+	}
+	var best *keptPath
+	bestHits := 0
+	for i := range p.alts {
+		alt := &p.alts[i]
+		hits, ok := 0, true
+		for _, r := range m.tailResults(alt.trace[alt.tailAt:]) {
+			if w, has := want[r[0]]; has {
+				if w != r[1] {
+					ok = false
+					break
+				}
+				hits++
+			}
+		}
+		if !ok {
+			continue
+		}
+		if best == nil || hits > bestHits || (hits == bestHits && betterTrace(alt.trace, best.trace)) {
+			best, bestHits = alt, hits
+		}
+	}
+	if best == nil || bestHits == 0 {
+		return p
+	}
+	out := *best
+	out.alts, out.setup = p.alts, p.setup
+	return out
+}
+
+// 経路の中の、ほかのsystemの呼び出しと、その結果の名前。呼び出しは callAbout で表す。
+func (m *Model) tailResults(trace []traceEvent) [][2]string {
+	var out [][2]string
+	var stack []traceEvent
+	for _, ev := range trace {
+		switch ev.kind {
+		case "call":
+			stack = append(stack, ev)
+		case "return":
+			for i := len(stack) - 1; i >= 0; i-- {
+				if stack[i].to == ev.from && stack[i].from == ev.to {
+					out = append(out, [2]string{callAbout(m.partyText(stack[i].to), stack[i].label), ev.label})
+					stack = stack[:i]
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// 呼び出しの結果の事前条件の文。「注文サーバーの「支払う」の呼び出しがエラー「通信できない」を返す」。
+// nthが1以上なら、1つの操作の中で同じ呼び出しを繰り返したときの、何回目か。
+// appliedは、呼び出し先が処理をしたあとで、maybe appliedのfailが返ること。
+// 「…の呼び出しが、処理をしたあとで、エラー「成否が分からない」を返す」。処理をしていない場合と、文を分ける。
+func callText(party, op string, nth int, result string, fail, applied bool) string {
+	text := party + "の「" + op + "」の"
+	if nth > 0 {
+		text += fmt.Sprintf("%d回目の", nth)
+	}
+	text += "呼び出しが"
+	if applied {
+		text += "、処理をしたあとで、"
+	}
+	if fail {
+		return text + "エラー「" + result + "」を返す"
+	}
+	return text + "「" + result + "」を返す"
+}
+
+// 送信の事後条件の文。「通知のサービスに「予約を知らせる」を送ってある」。
+// 相手のstateを変える呼び出し（commandText）と、文の形を揃える。
+// 前は期待結果に「…に「…」を送る」と書いた。範囲の外へ送ったことは、操作をした人には、その場で見えない（2026-12-24、ユーザーが決めた）。
+func sendText(party, op string) string { return party + "に「" + op + "」を送ってある" }
+
+// 相手のstateを変える呼び出しの事後条件の文。「決済のサービスの「払われた代金を返金する」を呼び出してある」。
+// 事前条件の文（…の「…」の呼び出しが「…」を返す）と、語を揃える。事後条件のほかの文と並べて読めるように、
+// 操作のあとで成り立っていることを言う形にする。前は期待結果に「…を呼び出す」と書いた。
+// その前は「…に「…」を頼む」で、describeが依頼の文のときに「頼む」が重なった（配送のサービスに「注文の商品の出荷を頼む」を頼む）。
+func commandText(party, op string) string {
+	return party + "の「" + op + "」を呼び出してある"
+}
+
+// 呼び出しが、範囲の外の、相手のstateを変えるものかどうか。テスト仕様書の事後条件に載せるのに使う。
+// operationは、commandと書いたもの。範囲の外の、中身のあるsystemのentry（アプリの側から見たサーバー）は、
+// moveがあるもの（entryWrites）。アプリだけを書いたfurumospecと、サーバーも書いてアプリの側から見た仕様書で、
+// 頼んだことが載ったり載らなかったりしないようにする（2026-12-24、ユーザーが決めた）。
+func (m *Model) commandCall(ev traceEvent) bool {
+	if sys := m.Systems[ev.to]; sys != nil && ev.entry && !m.inScope(ev.to) {
+		return m.entryWrites(sys.Entries[ev.callee])
+	}
+	return m.commandOperation(ev)
+}
+
+// 呼び出しが、commandと書いたoperationかどうか。範囲に依らない。
+func (m *Model) commandOperation(ev traceEvent) bool {
+	sys := m.Systems[ev.to]
+	if sys == nil || ev.entry {
+		return false
+	}
+	op := sys.Operations[ev.callee]
+	return op != nil && op.Effect == syntax.OpCommand
+}
+
+// 呼び出し先が返しうるresultの数。
+func (m *Model) resultCount(c *syntax.Call, sc scope) int {
+	n := 0
+	for _, o := range m.expected(c, sc) {
+		if o.kind == "result" {
+			n++
+		}
+	}
+	return n
+}
+
+// 事後条件の列の、状態が変わらないときの文。
+const unchangedText = "変わらない"
+
+// テストケース1つの中身。記号や番号にする前の形。変更の前後を比べるのに使う。
+type testRow struct {
+	scen   string
+	num    string    // シナリオテスト仕様書での番号
+	pre    []preCond // 前提。ほかのsystemが返す結果も、ここに入る
+	action string    // 操作
+	expect string    // 期待結果
+	state  string    // 事後条件
+}
+
+// 起点1つについて、テストケースを、中身のまま並べる。
+func (m *Model) testRows(seqs []sequence) []testRow {
+	var out []testRow
+	shown := 0
+	for n, sq := range seqs {
+		var rows []testRow
+		dup := map[string]bool{}
+		for _, p := range m.casePaths(sq) {
+			conds, cells := m.testCase(sq, p)
+			if cells == nil {
+				continue
+			}
+			key := strings.Join(cells, "\x00")
+			for _, c := range conds {
+				key += "\x00" + c.text
+			}
+			if dup[key] {
+				continue
+			}
+			dup[key] = true
+			rows = append(rows, testRow{scen: sq.scen.Name, pre: conds, action: cells[0], expect: cells[1], state: cells[2]})
+		}
+		// 番号の振り方は、testTableと同じ。
+		if m.scope == nil {
+			if len(rows) == 0 {
+				continue
+			}
+			shown++
+			n = shown - 1
+		}
+		for k := range rows {
+			rows[k].num = fmt.Sprint(n + 1)
+			if len(rows) > 1 {
+				rows[k].num = fmt.Sprintf("%d-%d", n+1, k+1)
+			}
+		}
+		out = append(out, rows...)
+	}
+	return out
+}
+
+// 前提1つ。aboutは、何についての前提か。stateのキーか、インラインの処理の名前。
+type preCond struct {
+	about, text string
+	row         int // テストケースの中の、何行目の操作の時点の前提か。-1は、最後の行
+}
+
+// 経路1本を、テストケース1つにする。返すのは、前提と、手順、期待結果、事後条件の3つの列。
+func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
+	// scenarioに着いたあとの続きは、起点の操作を受けたsystemが、自分で始める処理（遷移した先の読み込み）。
+	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、
+	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、起点の操作では呼び出さないsystemの仕様書に、
+	// そのシナリオのテストケースが現れる（ログインの画面の操作のテストケースに、ホームの読み込みの結果が並ぶ）。
+	if m.scope != nil && !m.scope[sq.system] && p.contAt > 0 {
+		p = keptPath{trace: p.trace[:p.contAt], origin: p.origin, vars: p.vars, setup: p.setup}
+	}
+	// 通しでは、手順を、このテストケースのサーバーの記録に合わせて導き直す。導けなければ、通して作れない。
+	p, sr, ok := m.casePath(sq, p)
+	if !ok {
+		return nil, nil
+	}
+	p = m.pickTailWith(sq, p, sr)
+	trace := p.trace
+	var pre []preCond
+	var state, action []string
+	// 通しで、起動からの手順があるテストケースでは、始める前の記録（stateの条件）を、手順の1行目に書く。
+	// 記録は、始める前に用意するもの。手順の途中の読み込みが、その記録を読む。
+	originRow := -1
+	addPre := func(about, text string) {
+		// manyのstateの前提は、複数の文になる。文ごとに、別の前提にする。
+		for _, line := range strings.Split(text, "\n") {
+			dup := line == ""
+			for _, c := range pre {
+				dup = dup || c.text == line
+			}
+			if !dup {
+				if about == "" {
+					about = line
+				}
+				pre = append(pre, preCond{about, line, originRow})
+			}
+		}
+	}
+	var expect []string
+	back := m.backLabelOf(sq, sr)
+	// 起点の操作のあとに挟まる操作。beforeは、その操作の前の行の期待結果。
+	type opRow struct {
+		before []string
+		action string
+	}
+	var ops []opRow
+	// 操作。経路の最初の、利用者の操作。画面を表示した時点でシステムが自分で始める処理は、画面を表示させる操作を書く。
+	// 利用者の操作が無ければ、システムが自分で始める処理を、そのまま書く。
+	var self []string
+	opens := false // 利用者が画面を表示させて、そこでシステムが処理を始める
+	// usecaseの起点がentryなら、経路の最初の呼び出しが、その起点のentryの呼び出し。
+	// 呼び出す側は、見ている範囲に入っていても、このテストケースでは、操作をする側として扱う。
+	// 手順は、呼び出す側と、entryの文。期待結果は、entryが返す結果。entryが返す結果は、事前条件に書かない。
+	start := m.startCall(sq, trace)
+	for i, ev := range trace {
+		if ev.kind == "self" {
+			self = append(self, ev.label)
+			opens = len(action) > 0
+			continue
+		}
+		if ev.kind != "call" || m.inScope(ev.from) && i != start {
+			break
+		}
+		// アクターの名前は書かない。テストでは、テストをする人が操作する。
+		if ev.from == "" || m.Actors[ev.from] != nil {
+			action = append(action, ev.label)
+		} else {
+			action = append(action, m.partyText(ev.from)+"が"+ev.label)
+		}
+	}
+	if len(action) == 0 {
+		action = self
+	}
+	// アプリの起動から、始まりの操作までの手順。導けたときは、画面のstateについての条件を、事前条件に書かない。
+	// 手順が、その状態を作る。
+	derived := false
+	if m.inScope(sq.system) {
+		derived = sr.ok
+	}
+	if !m.inScope(sq.system) {
+		// 見ているsystemが、起点のsystemではない。見ているsystemが、外から最初に呼び出されるところを、操作にする。
+		// 呼び出されない経路は、このsystemのテストケースにならない。
+		action, opens = nil, false
+		for _, ev := range trace {
+			if ev.kind == "call" && !ev.inner && !m.inScope(ev.from) && m.inScope(ev.to) {
+				action = []string{m.partyText(ev.from) + "が" + ev.label}
+				break
+			}
+		}
+		if len(action) == 0 {
+			return nil, nil
+		}
+	}
+	e2eFirst := m.scope == nil && derived
+	// stateについての条件は、始める前のデータの条件に直して書く。経路が条件を見た順に、stateごとに1回書く。
+	written := map[string]bool{}
+	// setupとmeanwhileで指したscenarioが作る条件は、事前条件に書かない。手順の行が、その状態を作る。
+	// 起点のsystemを見ていないときは、手順に行が入らないので、事前条件のままにする。
+	made := m.madeKeys(sq, p)
+	if p.setup != nil {
+		// 通しでsetupを手順の一部として読むときは、選んだテストケースが書いた値を、作ったものとする。
+		made = map[string]bool{}
+		for _, pr := range sq.scen.Priors {
+			if pr.Kind == "meanwhile" && m.performs(sq, pr) {
+				for key := range m.madeBy(pr, p) {
+					made[key] = true
+				}
+			}
+		}
+		written := map[*syntax.State]int{}
+		for _, s := range p.setup {
+			for st, i := range s.writes {
+				written[st] = i
+			}
+		}
+		for key, set := range p.origin {
+			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" {
+				if i, ok := written[v.st]; ok && set[i] {
+					made[key] = true
+				}
+			}
+		}
+	}
+	// 通しで、手順の中で呼び出したentryが、起点の経路が読む値に変えたサーバーの記録。手順が作るので、事前条件に書かない。
+	var writes map[*syntax.State]int
+	if m.scope == nil && derived {
+		writes = m.stepWrites(sq, p, sr)
+		// 手順が書いた値と、起点の経路の始める前の値が合わなければ、通して作れない（2026-12-24）。
+		// 手順でお気に入りに入れたあとで、入っていない商品を外す経路、など。
+		for key, set := range p.origin {
+			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
+				if i, ok := writes[v.st]; ok && !set[i] {
+					return nil, nil
+				}
+			}
+		}
+	}
+	origin := func(key string) (string, bool) {
+		v := p.vars[key]
+		if v == nil || p.origin[key] == nil {
+			return "", false
+		}
+		if made[key] {
+			return "", true
+		}
+		if i, ok := writes[v.st]; ok && !v.many && p.origin[key][i] {
+			return "", true
+		}
+		if (opens || derived) && v.prefix == "" {
+			// 画面を表示させる操作から始まるテストケース。画面のstateは、表示した時点の値に決まるので、用意するものではない。
+			return "", true
+		}
+		if derived && v.prefix != "" && m.ownEntityState(sq.system, v.st) {
+			// 画面を持つsystemのentityのstate（アプリの中のデータ）は、手順が作る。用意するものではない。
+			return "", true
+		}
+		text, ok := originText(key, v, p.origin[key])
+		// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く（2026-12-24）。前は、いつもの届け先を変える
+		// テストケースに「届け先が登録されている」「届け先が登録されていない」が、どちらの届け先かを書かずに並んだ。
+		if text != "" && sameStateGivens(p)[v.st] {
+			name := strings.TrimSuffix(v.prefix, ".")
+			text = "「" + orName(p.givens[name], name) + "」: " + text
+		}
+		return text, ok
+	}
+	uniq := func(list []string, s string) []string {
+		if s == "" || contains(list, s) {
+			return list
+		}
+		return append(list, s)
+	}
+	outcome := func(ev traceEvent) string {
+		if ev.fail {
+			return "エラー「" + ev.label + "」"
+		}
+		return "「" + ev.label + "」"
+	}
+	// 見ている範囲の外の呼び出しが返した結果。経路の順。起点の操作の行の、事前条件になる。
+	type returned struct{ call, ret traceEvent }
+	var outs []returned
+	moved := map[string]bool{}
+	last := map[string]int{} // stateごとに、最後の変更を書いた位置
+	// 結果を待っている呼び出し。外側から順。colは、呼び出しの表の列になる呼び出し。
+	type openCall struct {
+		ev    traceEvent
+		col   bool
+		start bool // usecaseの起点のentryの呼び出し
+	}
+	var stack []openCall
+	// 範囲の外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
+	var outward []string
+	for i, ev := range trace {
+		if ev.inner {
+			continue
+		}
+		switch ev.kind {
+		case "given":
+			// stateの全部の値を並べた条件（when 注文.出荷依頼 is まだ | 頼んだ）は、どの値でも成り立つ。事前条件ではない。
+			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、始める前の値に直せず、
+			// 「まだ出荷を頼めていない注文。または、出荷を頼んだ注文」と、注文がまだ無いテストケースの事前条件に載った（2026-12-24）。
+			if !m.inScope(ev.from) || ev.always {
+				continue
+			}
+			text := ev.label
+			fromOrigin := false
+			if ev.key != "" {
+				if written[ev.key] {
+					continue
+				}
+				if ev.key == "*" && m.scope != nil {
+					// 2つ以上のstateを and でつないだ条件。範囲を渡した仕様書では、条件の文のまま書く。
+					// 前は、通しと同じく空の文にしていた。通しは、あとで始める前の値をstateごとに書くが、範囲を渡した仕様書は
+					// 書かないので、条件が事前条件から消え、事前条件も手順も同じで、結果だけが違うテストケースが並んだ
+					// （ネットショップのサーバーの側の「在庫があった」と「在庫が無かった」。2026-12-24）。
+				} else if o, ok := origin(ev.key); ok || ev.key == "*" {
+					written[ev.key] = true
+					text, fromOrigin = o, ok
+				} else if moved[ev.key] {
+					// 始める前のデータの条件に直せなかった。経路の途中でstateを変えたあとに見た条件は、そう書く。
+					text = "ここまでの変更のあとで、" + text
+				}
+			}
+			about := ev.key
+			if about == "" || about == "*" {
+				about = ev.to
+			}
+			// サーバーの記録は、手順の1行目に書く。externalの値（時間で変わる）だけの条件は、要る行（この行）に書く。
+			if fromOrigin && e2eFirst && !externalOnly(p.vars[ev.key], p.origin[ev.key]) {
+				originRow = 0
+			}
+			addPre(about, text)
+			originRow = -1
+		case "call":
+			stack = append(stack, openCall{ev, m.external(ev) && i != start, i == start})
+			// 相手のstateを変える呼び出しは、操作のあとで成り立っていること。事後条件に、経路で起きた順に書く。
+			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確かめるので、期待結果には書かない
+			// （2026-12-24、ユーザーが決めた）。結果を用意する事前条件は、いままでどおり書く。
+			if i != start && m.external(ev) && m.commandCall(ev) {
+				outward = uniq(outward, commandText(m.partyText(ev.to), ev.label))
+			}
+		case "send":
+			// 送信も、事後条件に書く。送った先で誰に何が見えるかは、furumospecからは分からない。
+			if m.external(ev) {
+				outward = uniq(outward, sendText(m.partyText(ev.to), ev.label))
+			}
+		case "return":
+			// この結果を待っていた呼び出しを探す。
+			at := -1
+			for i := len(stack) - 1; i >= 0; i-- {
+				if stack[i].ev.to == ev.from && stack[i].ev.from == ev.to {
+					at = i
+					break
+				}
+			}
+			if at < 0 {
+				continue
+			}
+			c := stack[at]
+			stack = stack[:at]
+			switch {
+			case c.start && m.inScope(c.ev.to):
+				// 起点のentryが返す結果。確かめるもの。
+				if ev.direct {
+					return nil, nil
+				}
+				expect = uniq(expect, outcome(ev)+"を返す")
+			case c.col:
+				if ev.label != "" {
+					outs = append(outs, returned{c.ev, ev})
+				}
+			case m.inScope(c.ev.to) && !m.inScope(c.ev.from):
+				// 見ている範囲が、外から呼び出されて、結果を返す。
+				// 呼び出しが届かなかった経路は、見ている範囲のテストケースにならない。
+				// 結果を返したあとで応答が届かなかった経路（maybe appliedのfail）も、ならない。
+				// 見ている範囲から見ると、その結果を返した経路と同じで、そのfailを返してはいない。
+				if ev.direct || ev.applied {
+					return nil, nil
+				}
+				expect = uniq(expect, outcome(ev)+"を返す")
+			case ev.direct || ev.applied:
+				// 見ている範囲の中の呼び出しが、届かなかったか、呼び出し先が処理をしたあとに失敗を返した。
+				// データでは起こせないので、前提に書く。
+				addPre(callAbout(m.partyText(c.ev.to), c.ev.label), callText(m.partyText(c.ev.to), c.ev.label, 0, ev.label, true, ev.applied))
+			}
+		case "move":
+			// 見ている範囲の中の処理と、そこから呼び出した、範囲の外の処理が変えたものを、書く。
+			// 範囲の外のentryの中で起きた変更は、書かない。
+			own := m.inScope(ev.from) || len(stack) > 0 && stack[len(stack)-1].col && !stack[len(stack)-1].ev.entry
+			if ev.label != "" && own {
+				// 1件のstateを続けて変えたときは、終わったときの値だけを書く。
+				if i, ok := last[ev.key]; ok && !ev.many {
+					state = append(state[:i], state[i+1:]...)
+					for k, j := range last {
+						if j > i {
+							last[k] = j - 1
+						}
+					}
+				}
+				if !contains(state, ev.label) {
+					last[ev.key] = len(state)
+					state = append(state, ev.label)
+				}
+				moved[ev.key] = true
+			}
+		case "show", "note":
+			if m.inScope(ev.from) {
+				expect = uniq(expect, back(ev.kind, ev.label))
+			}
+		case "op":
+			// 起点の操作のあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文で止める操作）。行を分ける。
+			ops = append(ops, opRow{before: expect, action: ev.label})
+			expect = nil
+		}
+	}
+	if len(ops) > 0 {
+		// 最後の操作の行の期待結果は、いまのexpect。それより前の行は、opsに持っている。
+		ops = append(ops, opRow{before: expect})
+		expect = ops[0].before
+	}
+	// 見ている範囲の外の呼び出しが返す結果は、用意するもの。起点の操作の行の、事前条件に書く。
+	// 書くのは、失敗を返す場合と、成功の結果が2つ以上ある呼び出しの場合。手順を導く処理と、同じ決まり。
+	// 同じ呼び出しを繰り返したときは、何回目かを書く。
+	total := map[string]int{}
+	for _, o := range outs {
+		total[callAbout(m.partyText(o.call.to), o.call.label)]++
+	}
+	nth := map[string]int{}
+	for _, o := range outs {
+		about := callAbout(m.partyText(o.call.to), o.call.label)
+		nth[about]++
+		if !o.ret.fail && o.call.results < 2 {
+			continue
+		}
+		k := 0
+		if total[about] > 1 {
+			k = nth[about]
+		}
+		// 呼び出し先は見ている範囲の外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
+		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
+	}
+	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する
+	// （2026-12-24、ナビが決めた）。前は、指したscenarioが作る値を事前条件から外すだけで、指したscenarioが要る値を書かなかった。
+	// 通しでは、手順の1行目に書く。アプリの中のデータは、手順が作るので書かない。
+	// 通しでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
+	// 前のsetupが書いたstateについての条件は、書かない。
+	setupWritten := map[*syntax.State]bool{}
+	for k, s := range p.setup {
+		for _, c := range s.c.conds {
+			if v := s.c.p.vars[c.about]; v != nil && setupWritten[v.st] {
+				continue
+			}
+			originRow = k
+			addPre(c.about, c.text)
+			originRow = -1
+		}
+		for st := range s.writes {
+			setupWritten[st] = true
+		}
+	}
+	for _, pr := range sq.scen.Priors {
+		ps := m.priorSeq(pr)
+		if ps == nil || !m.performs(sq, pr) || pr.InE2E || p.setup != nil && pr.Kind == "setup" {
+			continue
+		}
+		// 指したscenarioに流れ込む経路のどれでも行えればよい。全部の経路が読むstateだけを、値を合わせて書く。
+		need := map[string]map[int]bool{}
+		for i, pp := range ps.all {
+			for key, set := range pp.origin {
+				if i > 0 && need[key] == nil {
+					continue
+				}
+				if need[key] == nil {
+					need[key] = map[int]bool{}
+				}
+				for x := range set {
+					need[key][x] = true
+				}
+			}
+			for key := range need {
+				if pp.origin[key] == nil {
+					delete(need, key)
+				}
+			}
+		}
+		for _, key := range sortedKeys(need) {
+			v := ps.all[0].vars[key]
+			if v == nil || v.prefix == "" || m.ownEntityState(sq.system, v.st) {
+				continue
+			}
+			if text, ok := originText(key, v, need[key]); ok && text != "" {
+				if derived {
+					originRow = 0
+				}
+				addPre(key, text)
+				originRow = -1
+			}
+		}
+	}
+	// 条件としては見ていないが、始める前の値が決まっているstate。呼び出し先が、遷移元を決めて変えたものなど。
+	for _, key := range sortedKeys(p.origin) {
+		if !written[key] && m.scope == nil {
+			if o, ok := origin(key); ok {
+				if e2eFirst {
+					originRow = 0
+				}
+				addPre(key, o)
+				originRow = -1
+			}
+		}
+	}
+	state = append(state, outward...)
+	if len(state) == 0 {
+		state = []string{unchangedText}
+	}
+	// アクターの操作ごとに、1行にする。行には、その操作と、次の操作までに見えるものを書く。
+	// 起点の操作より前の行は、手順を導く処理が記録したもの。最後の行は、経路そのもの。
+	var actions, expects []string
+	final := strings.Join(action, "。")
+	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、起点の操作の直前に行う。
+	perform := func(kind string) {
+		// 通しでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
+		if kind == "setup" && p.setup != nil {
+			for _, s := range p.setup {
+				actions, expects = append(actions, m.priorText(s.pr)), append(expects, "")
+			}
+			return
+		}
+		for _, pr := range sq.scen.Priors {
+			if pr.Kind == kind && !pr.InE2E && m.performs(sq, pr) {
+				actions, expects = append(actions, m.priorText(pr)), append(expects, "")
+			}
+		}
+	}
+	perform("setup")
+	if derived {
+		prior, first, _ := m.priorStepsOf(sq, sr)
+		if first != "" {
+			final = first
+		}
+		for _, l := range prior {
+			if l.Silent {
+				continue
+			}
+			if l.Note {
+				// 呼び出しが失敗することは、その呼び出しを起こした操作の行の、事前条件。
+				if n := len(actions); n > 0 {
+					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1})
+				}
+				continue
+			}
+			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
+		}
+	} else if m.underived(sq) {
+		// 起動からの手順を導けなかった。黙って起点の操作だけを載せると、実施できない行に見えない。
+		actions, expects = append(actions, underivedText), append(expects, "")
+	}
+	perform("meanwhile")
+	actions, expects = append(actions, final), append(expects, numbered(expect))
+	for j := 0; j+1 < len(ops); j++ {
+		actions, expects = append(actions, ops[j].action), append(expects, numbered(ops[j+1].before))
+	}
+	for i := range actions {
+		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
+	}
+	for i := range pre {
+		if pre[i].row < 0 {
+			pre[i].row = len(actions) - 1
+		}
+	}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}
+}
+
+// usecaseの起点がentryのとき、経路の中で、その起点のentryを呼び出す出来事の番号を返す。無ければ-1。
+func (m *Model) startCall(sq sequence, trace []traceEvent) int {
+	path := sq.from.Path
+	if len(path) != 2 || m.Systems[path[0]] == nil || m.Systems[path[0]].Entries[path[1]] == nil {
+		return -1
+	}
+	for i, ev := range trace {
+		if ev.kind == "call" && !ev.inner && ev.to == path[0] {
+			return i
+		}
+	}
+	return -1
+}
+
+// 列挙を、セルの中の箇条書きにする。1つなら、そのまま書く。
+func bullets(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return "- " + strings.Join(items, "\n- ")
+}
+
+// シナリオの名前は、上の行と同じなら書かない。同じ名前が続くと、どこでシナリオが変わるかが見えない。
+func omitSameScenario(rows [][]string) {
+	last := ""
+	for _, r := range rows {
+		if r[1] == last {
+			r[1] = ""
+		} else {
+			last = r[1]
+		}
+	}
+}
+
+// テストケース1つの中の、行の区切り。手順のセルと期待結果のセルを、同じ数に区切る。
+const rowSep = "\x00"
+
+// テストケース1つを、表の行にする。アクターの操作1つが、1行。
+// 番号は、最初の行にだけ書く。事後条件は、最後の行に書く。事前条件は、行ごと。
+func caseRows(num, scen, pre, action, expect, state string) [][]string {
+	ps, as, es := strings.Split(pre, rowSep), strings.Split(action, rowSep), strings.Split(expect, rowSep)
+	var out [][]string
+	for i := range as {
+		row := []string{"", scen, "", as[i], es[i], ""}
+		if i == 0 {
+			row[0] = num
+		}
+		if i < len(ps) {
+			row[2] = ps[i]
+		}
+		if i == len(as)-1 {
+			row[5] = state
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// 事前条件を、行ごとのセルにする。rowsは、テストケースの行の数。
+func refCell(conds []preCond, rows int) string {
+	per := make([][]string, rows)
+	for _, c := range conds {
+		if c.row >= 0 && c.row < rows {
+			per[c.row] = append(per[c.row], c.text)
+		}
+	}
+	cells := make([]string, rows)
+	for i, texts := range per {
+		cells[i] = bullets(texts)
+	}
+	return strings.Join(cells, rowSep)
+}
+
+// 順に見えるものを、セルの中で番号を振って並べる。1つなら、そのまま書く。
+func numbered(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	out := make([]string, len(items))
+	for i, t := range items {
+		out[i] = fmt.Sprintf("%d. %s", i+1, t)
+	}
+	return strings.Join(out, "\n")
+}
+
+var itemMark = regexp.MustCompile("^(- |[0-9]+\\. )")
+
+// セルの箇条書きと番号と行の区切りを外して、項目の並びに戻す。差分で、項目ごとに比べるのに使う。
+func cellItems(cell string) string {
+	var out []string
+	for _, l := range strings.Split(strings.ReplaceAll(cell, rowSep, "\n"), "\n") {
+		if l != "" {
+			out = append(out, itemMark.ReplaceAllString(l, ""))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// stateの、始める前の値の集合を、条件の文にする。どの値でもよければ""。文にできなければ、2つ目の戻り値がfalse。
+func originText(key string, v *fvar, set map[int]bool) (string, bool) {
+	names := func(idx []int) (plain []string, texts []string) {
+		for _, i := range idx {
+			plain = append(plain, v.st.Values[i].Name)
+			if d := describeOf(v.st.Values[i]); d != "" {
+				texts = append(texts, d)
+			}
+		}
+		return plain, texts
+	}
+	n := len(v.st.Values)
+	if !v.many {
+		var idx []int
+		for i := 0; i < n; i++ {
+			if set[i] {
+				idx = append(idx, i)
+			}
+		}
+		if len(idx) == 0 || len(idx) == n {
+			return "", true
+		}
+		plain, texts := names(idx)
+		if len(texts) == len(plain) {
+			return strings.Join(texts, "。または、"), true
+		}
+		return pathCond{subject: key, value: strings.Join(plain, " | ")}.sentence(), true
+	}
+	// manyのstateは、値ごとに「0件か、1件以上か」を持つ。
+	if len(set) == 1<<n {
+		return "", true
+	}
+	sentence := func(idx []int, quant string) string {
+		plain, texts := names(idx)
+		if len(texts) == len(plain) {
+			if quant == "none" {
+				return strings.Join(texts, "か、") + "が1件も無い"
+			}
+			return strings.Join(texts, "か、") + "が1件以上ある"
+		}
+		return pathCond{subject: key, value: strings.Join(plain, " | "), quant: quant}.sentence()
+	}
+	bits := func(mask int) []int {
+		var idx []int
+		for i := 0; i < n; i++ {
+			if mask&(1<<i) != 0 {
+				idx = append(idx, i)
+			}
+		}
+		return idx
+	}
+	// 1件も無い値。
+	some := 0
+	for mask := range set {
+		some |= mask
+	}
+	none := (1<<n - 1) &^ some
+	// それ以外の値について、「ある値が増えても、条件が成り立ったまま」でなければ、短い文にできない。
+	var minimal []int
+	for mask := range set {
+		low := true
+		for _, i := range bits(some) {
+			if !set[mask|1<<i] {
+				return "", false
+			}
+			if mask&(1<<i) != 0 && set[mask&^(1<<i)] {
+				low = false
+			}
+		}
+		if low {
+			minimal = append(minimal, mask)
+		}
+	}
+	sort.Ints(minimal)
+	// 条件は、「minimalのどれかに入っている値が、全部ある」。全部に共通の値と、残りに分ける。
+	common := 1<<n - 1
+	for _, mask := range minimal {
+		common &= mask
+	}
+	var lines []string
+	for _, i := range bits(common) {
+		lines = append(lines, sentence([]int{i}, "any"))
+	}
+	single, rest := true, 0
+	for _, mask := range minimal {
+		r := mask &^ common
+		if r == 0 {
+			rest = 0
+			single = true
+			minimal = nil
+			break
+		}
+		single = single && len(bits(r)) == 1
+		rest |= r
+	}
+	switch {
+	case rest == 0:
+	case single:
+		lines = append(lines, sentence(bits(rest), "any"))
+	default:
+		return "", false
+	}
+	if none != 0 {
+		lines = append(lines, sentence(bits(none), "none"))
+	}
+	return strings.Join(lines, "\n"), true
+}
+
+// シナリオテスト仕様書で、見ているsystemを決める。名前を渡さなければ、furumospecに中身を書いたsystemの全部。
+//
+// 見ている範囲の中のsystemは、中身をたどる。範囲の外のsystemは、結果を返す相手として扱う。
+// アプリだけをテストする人、サーバーだけをテストする人、通しでテストする人が、同じfurumospecから、別の切り口の文書を出せる。
+func (m *Model) SetScope(names []string) error {
+	if len(names) == 0 {
+		m.scope = nil
+		return nil
+	}
+	m.scope = map[string]bool{}
+	for _, name := range names {
+		if m.Systems[name] == nil {
+			return fmt.Errorf("there is no system named %q in the furumospec. there is: %s", name, strings.Join(sortedKeys(m.Systems), ", "))
+		}
+		if !m.hasContent(m.Systems[name]) {
+			var have []string
+			for _, n := range sortedKeys(m.Systems) {
+				if m.hasContent(m.Systems[n]) {
+					have = append(have, n)
+				}
+			}
+			return fmt.Errorf("system %q has no screen, trigger or entry, so it has no test of its own. its results are prepared in the tests of the systems that call it. a system with content: %s", name, strings.Join(have, ", "))
+		}
+		m.scope[name] = true
+	}
+	return nil
+}
+
+// systemが、見ている範囲の中かどうかを返す。actorは、範囲の外。
+func (m *Model) inScope(name string) bool {
+	return m.Systems[name] != nil && (m.scope == nil || m.scope[name])
+}
+
+// 呼び出しか送信が、見ている範囲の中から、外へ出るものかどうかを返す。呼び出しの表の列になる。
+// 範囲の中のsystemのentryは、中をたどるので、外ではない。operationは、どのsystemのものでも、外。
+func (m *Model) external(ev traceEvent) bool {
+	if ev.kind != "call" && ev.kind != "send" || !m.inScope(ev.from) || m.Systems[ev.to] == nil {
+		return false
+	}
+	return ev.kind == "send" || !ev.entry || !m.inScope(ev.to)
+}
+
+// stateが、systemのentityのstateか。
+func (m *Model) ownEntityState(system string, st *syntax.State) bool {
+	sys := m.Systems[system]
+	if sys == nil {
+		return false
+	}
+	for _, e := range sys.Entities {
+		for _, it := range e.Items {
+			if it == syntax.Item(st) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 経路の始める前の値のうち、2つ以上のgivenについての条件があるstate。
+func sameStateGivens(p keptPath) map[*syntax.State]bool {
+	prefixes := map[*syntax.State]map[string]bool{}
+	for key := range p.origin {
+		v := p.vars[key]
+		if v == nil || v.many || v.prefix == "" {
+			continue
+		}
+		if prefixes[v.st] == nil {
+			prefixes[v.st] = map[string]bool{}
+		}
+		prefixes[v.st][v.prefix] = true
+	}
+	out := map[*syntax.State]bool{}
+	for st, set := range prefixes {
+		if len(set) > 1 {
+			out[st] = true
+		}
+	}
+	return out
+}

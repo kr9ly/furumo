@@ -1,0 +1,168 @@
+system データベース as サーバーの中 {
+  describe "サーバーが持つ記録"
+  @note "記録を探した結果が、入力した内容で分かれるものを、ここに書く。状態を変える処理は、サーバーに書く"
+
+  operation 会員を照合する query {
+    describe "メールアドレスとパスワードを、会員の記録と照合する"
+    result 合った
+    fail 合わない
+  }
+
+  operation 届け先の一覧を探す query {
+    describe "会員の届け先の一覧と、いつもの届け先を探す"
+    result いつものが有った
+    result いつもの無しで有った
+    result 無かった
+  }
+
+  operation 届け先を探す query {
+    describe "会員の届け先の記録を探す"
+    result 有った
+    result 無かった
+  }
+}
+
+system サーバー as ネットワーク越し {
+  describe "ネットショップのサーバー"
+
+  entity セッション {
+    state 状態: 無い { describe "ログインしていない" }
+              | 有効 { describe "ログインしている" }
+              | 切れた {
+                  describe "ログインが切れた"
+                  external "ログインしてから一定の時間が経つと切れる"
+                }
+  }
+
+  entity 届け先 {
+    state 登録: 無い { describe "届け先が登録されていない" }
+              | 登録済み {
+                  describe "届け先が登録されている"
+                  state いつもの: いいえ { describe "いつもの届け先ではない届け先" }
+                                | はい { describe "いつもの届け先" }
+                }
+  }
+
+  process ログインを確かめる(セッション: セッション) {
+    when セッション.状態 is 有効 { result ログインしている }
+    when セッション.状態 is 無い | 切れた { fail ログインが切れた }
+  }
+
+  entry ログインする command by アプリ {
+    describe "メールアドレスとパスワードでログインする"
+    given セッション: セッション "この端末のログイン"
+
+    call データベース.会員を照合する() {
+      when result 合った { }
+      when fail 合わない { fail メールアドレスかパスワードが違う }
+    }
+    move セッション.状態: 無い | 有効 | 切れた to 有効
+    result ログインした
+  }
+
+  entry ログアウトする command by アプリ {
+    describe "ログアウトする"
+    given セッション: セッション "この端末のログイン"
+
+    move セッション.状態: 無い | 有効 | 切れた to 無い
+    result ログアウトした
+  }
+
+  entry 届け先の一覧を読む query by アプリ {
+    describe "会員の届け先の一覧を返す"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    call データベース.届け先の一覧を探す() {
+      when result いつものが有った { result いつものがあった }
+      when result いつもの無しで有った { result いつもの無しで届け先があった }
+      when result 無かった { result 届け先が無かった }
+    }
+  }
+
+  entry 届け先を足す command by アプリ idempotent {
+    describe "届け先を登録する"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "足す届け先"
+
+    @note "アプリは、届け先を足す画面を開いたときに、新しい届け先の番号を決めて送る。応答が無くて送り直したときは、同じ番号なので、2つ目は作らない"
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when 届け先.登録 is 登録済み { result 足した }
+    when 届け先.登録 is 無い {
+      call データベース.届け先を探す() {
+        when result 有った {
+          when 届け先.登録 is 登録済み { }
+          when 届け先.登録 is 無い { move 届け先.登録: 無い to 登録済み }
+        }
+        when result 無かった {
+          @note "最初に足した届け先は、いつもの届け先にする"
+          when 届け先.登録 is 登録済み { }
+          when 届け先.登録 is 無い { move 届け先.登録: 無い to 登録済み { いつもの = はい } }
+        }
+      }
+      result 足した
+    }
+  }
+
+  entry 届け先を直す command by アプリ {
+    describe "届け先の住所を直す"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "直す届け先"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when 届け先.登録 is 無い { fail 届け先が無い }
+    when 届け先.登録 is 登録済み { result 直した }
+  }
+
+  entry 届け先を消す command by アプリ idempotent {
+    describe "届け先を消す。いつもの届け先を消したときは、ほかの届け先を自動ではいつものにしない"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "消す届け先"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when 届け先.登録 is 無い { result 消してあった }
+    when 届け先.登録 is 登録済み {
+      move 届け先.登録: 登録済み to 無い
+      result 消した
+    }
+  }
+
+  entry いつもの届け先にする command by アプリ idempotent {
+    describe "届け先を、いつもの届け先にする。それまでのいつもの届け先は、いつものではなくなる"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "いつものにする届け先"
+    given 前のいつもの: 届け先 "それまでいつものだった届け先"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when 届け先.登録 is 無い { fail 届け先が無い }
+    when 届け先.登録 is 登録済み {
+      when 前のいつもの is 届け先 { }
+      when 前のいつもの is not 届け先 {
+        when 前のいつもの.登録 is 無い { }
+        when 前のいつもの.登録 is 登録済み {
+          when 前のいつもの.いつもの is はい { move 前のいつもの.いつもの: はい to いいえ }
+          when 前のいつもの.いつもの is いいえ { }
+        }
+      }
+      move 届け先.いつもの: いいえ | はい to はい
+      result いつものにした
+    }
+
+    invariant 前のいつもの is not 届け先 and 届け先.登録 is 登録済み and 前のいつもの.登録 is 登録済み and 届け先.いつもの is はい implies 前のいつもの.いつもの is いいえ
+  }
+}

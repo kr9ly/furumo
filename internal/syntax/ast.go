@@ -1,0 +1,410 @@
+package syntax
+
+// 構文木のノード。Kindはノードの種類の名前で、JSONに出すときの判別に使う。
+type Node struct {
+	Kind string `json:"kind"`
+	Line int    `json:"line"`
+	// このノードが書いてあるファイル。エラーの報告に使う。
+	Path string `json:"-"`
+}
+
+// このノードの位置を返す。
+func (n *Node) Pos() (path string, line int) { return n.Path, n.Line }
+
+// ブロックの中に並ぶもの。宣言、文、アノテーションのどれか。
+type Item interface {
+	Pos() (path string, line int)
+}
+
+// furumospecのファイル1つ分。
+type File struct {
+	Path  string `json:"path"`
+	Items []Item `json:"items"`
+}
+
+// @note、@ref、@todo、@exclude。
+type Annotation struct {
+	Node
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+type Actor struct {
+	Node
+	Name string `json:"name"`
+}
+
+type Shape struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items"`
+}
+
+// shapeのfail。Appliedは"not"、"maybe"、書いていなければ""。
+type ShapeFail struct {
+	Node
+	Name    string `json:"name"`
+	Applied string `json:"applied,omitempty"`
+}
+
+type System struct {
+	Node
+	Name  string `json:"name"`
+	Shape string `json:"shape"`
+	Items []Item `json:"items"`
+}
+
+// systemの直下のfail。shapeのfailを除外するneverを中に持てる。
+type SystemFail struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items,omitempty"`
+}
+
+type Entity struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items"`
+	// アプリを閉じたあと（go exit）に、stateが残るか（ExitKeep）、初期値に戻るか（ExitReset）。書いていなければ""
+	Exit string `json:"exit,omitempty"`
+}
+
+// entityの、アプリを閉じたあとのstateを書く語。「entity 名前 exit keep { … }」。語を差し替えるときは、ここだけを変える。
+const (
+	ExitKeep  = "keep"  // 閉じる前の値のまま残る
+	ExitReset = "reset" // 初期値に戻る
+)
+
+type Many struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items"`
+}
+
+type State struct {
+	Node
+	Name   string   `json:"name"`
+	Values []*Value `json:"values"`
+}
+
+type Value struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items,omitempty"`
+}
+
+type External struct {
+	Node
+	Reason string `json:"reason"`
+}
+
+// 説明。furumospecから生成する文書を読む人に向けた文。名前は、furumospecの中で参照するためのもので、読む人には短すぎる。
+// stateの値、system、screen、on、do、entry、operationに書ける。
+type Describe struct {
+	Node
+	Text string `json:"text"`
+}
+
+type Param struct {
+	Name string   `json:"name"`
+	Type []string `json:"type"`
+}
+
+// screenの定義か、名前だけで参照したscreen。Refがtrueなら後者。
+type Screen struct {
+	Node
+	Name   string  `json:"name"`
+	Ref    bool    `json:"ref,omitempty"`
+	Params []Param `json:"params,omitempty"`
+	Items  []Item  `json:"items,omitempty"`
+}
+
+type Entry struct {
+	Node
+	Name string `json:"name"`
+	// 呼び出しが、このsystemのデータを変えるか（OpCommand）、読むだけか（OpQuery）。書いていなければ""（名前の解決がエラーにする）
+	Effect     string  `json:"effect,omitempty"`
+	Params     []Param `json:"params,omitempty"`
+	By         string  `json:"by"`
+	Idempotent bool    `json:"idempotent,omitempty"`
+	Body       []Item  `json:"body"`
+}
+
+type Operation struct {
+	Node
+	Name string `json:"name"`
+	// 呼び出しが、相手のstateを変えるか（OpCommand）、読むだけか（OpQuery）。書いていなければ""（名前の解決がエラーにする）
+	Effect string  `json:"effect,omitempty"`
+	Params []Param `json:"params,omitempty"`
+	Items  []Item  `json:"items"`
+}
+
+// operationの、相手のstateを変えるかどうかを書く語。語を差し替えるときは、ここだけを変える。
+const (
+	OpCommand = "command" // 相手のstateを変える
+	OpQuery   = "query"   // 読むだけ
+)
+
+// operationの中のresultかfail。Bodyは、そのとき呼び出し先で発生する変化。
+type Outcome struct {
+	Node
+	Fail bool   `json:"fail"`
+	Name string `json:"name"`
+	Body []Item `json:"body,omitempty"`
+}
+
+type Process struct {
+	Node
+	Name   string  `json:"name"`
+	Params []Param `json:"params,omitempty"`
+	Body   []Item  `json:"body"`
+}
+
+type PolicyDef struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items"`
+}
+
+type PolicyUse struct {
+	Node
+	Name string `json:"name"`
+}
+
+type On struct {
+	Node
+	Name string `json:"name"`
+	By   string `json:"by"`
+	Body []Item `json:"body"`
+}
+
+type Do struct {
+	Node
+	Name  string `json:"name"`
+	While Expr   `json:"while"`
+	Body  []Item `json:"body"`
+}
+
+type Given struct {
+	Node
+	Name string   `json:"name"`
+	Type []string `json:"type"`
+	Text string   `json:"text"`
+}
+
+type Invariant struct {
+	Node
+	Expr Expr `json:"expr"`
+}
+
+// 条件のブロック。Outcomeが"result"か"fail"なら呼び出しの結果についての条件で、
+// Nameがその名前。"cancel"なら、呼び出しがキャンセルされたときで、Nameは""。
+// どれでもなければCondがstateについての条件。
+type When struct {
+	Node
+	Outcome string `json:"outcome,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Cond    Expr   `json:"cond,omitempty"`
+	Body    []Item `json:"body"`
+}
+
+type Init struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type Move struct {
+	Node
+	All    bool     `json:"all,omitempty"`
+	Target []string `json:"target"`
+	From   []string `json:"from"`
+	To     string   `json:"to"`
+	Inits  []Init   `json:"inits,omitempty"`
+}
+
+// 処理の呼び出し。Selfはcall self。Inlineは、インラインの処理。
+type Call struct {
+	Node
+	Self     bool     `json:"self,omitempty"`
+	Inline   bool     `json:"inline,omitempty"`
+	Target   []string `json:"target,omitempty"`
+	Args     []string `json:"args,omitempty"`
+	HasBlock bool     `json:"hasBlock,omitempty"`
+	Body     []Item   `json:"body,omitempty"`
+}
+
+type Send struct {
+	Node
+	Target []string `json:"target"`
+	Args   []string `json:"args,omitempty"`
+}
+
+// systemの直下の「leave { untested "理由" }」。画面を離れたときのstateを、このfurumospecでは書かないと決めたこと。
+// 処理系の性質ではなく、仕様の範囲の宣言。
+type LeaveCancel struct {
+	Node
+	Reason string `json:"reason"`
+}
+
+// stateの値の中の「leave to 値」。その値のまま go push で画面を離れると、stateはToの値になる。
+// go back で戻ったときには、その値になっている。
+type LeaveTo struct {
+	Node
+	To string `json:"to"`
+}
+
+type Cancel struct {
+	Node
+	All  bool   `json:"all,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// 「result 名前」か「fail 名前」の文。
+type Return struct {
+	Node
+	Fail bool   `json:"fail"`
+	Name string `json:"name"`
+}
+
+type Tx struct {
+	Node
+	Body []Item `json:"body"`
+}
+
+type Show struct {
+	Node
+	Text string `json:"text"`
+}
+
+// screenの遷移。Toは"screen"、"back"、"exit"のどれか。
+// Modeは、Toが"screen"のときの遷移の種類。"push"は離れた画面を残し、"replace"は無くし、"reset"は積んだ画面を全部無くす。
+// Toが"back"でScreenがあれば、下にあるその画面まで戻る（go back 画面）。
+// 入れ子の画面へのgoは、どちらも書かないので""。
+type Go struct {
+	Node
+	To     string   `json:"to"`
+	Mode   string   `json:"mode,omitempty"`
+	Screen string   `json:"screen,omitempty"`
+	Args   []string `json:"args,omitempty"`
+}
+
+type Ignore struct{ Node }
+
+type Never struct {
+	Node
+	Reason string `json:"reason"`
+}
+
+// Byは、主役のactor。書いていなければ""。
+// usecaseをまとめたもの。テスト仕様書とシーケンス図を、groupごとのファイルに分ける。
+// 同じ名前のgroupを複数のファイルに書けば、1つにまとまる。
+type Group struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items"`
+}
+
+type Usecase struct {
+	Node
+	Name  string `json:"name"`
+	By    string `json:"by,omitempty"`
+	Items []Item `json:"items"`
+}
+
+// usecaseの起点。「from トリガー」と書くと、そのusecaseの残りの文が、この起点についてのものになる。
+// 「from トリガー { … }」と書くと、ブロックの中の文が、この起点についてのものになる。1つのusecaseに、複数書ける。
+type From struct {
+	Node
+	Path     []string `json:"path"`
+	HasBlock bool     `json:"hasBlock,omitempty"`
+	Items    []Item   `json:"items,omitempty"`
+}
+
+// usecaseのcase。Condは、stateか、callの結果についての「名前 is 値」。
+// Cancelは「case 呼び出し is cancel」。呼び出しがcancelの文で止められた経路で、CondのValuesは["cancel"]。
+// Condのパスが「画面.state」で、fromのトリガーが go back で戻るなら、戻る先の画面が、離れたときにその値だった経路。
+// Byは、止める操作か離れる操作が2つ以上あるときに、1つを決めるトリガー。書いていなければnil。
+type Case struct {
+	Node
+	Cond   *Atom    `json:"cond"`
+	Cancel bool     `json:"cancel,omitempty"`
+	By     []string `json:"by,omitempty"`
+	Items  []Item   `json:"items"`
+}
+
+// usecaseの中で、経路が終わる文。「scenario 名前」か、「untested "理由"」。
+// untestedは、その場合をシナリオテストにしないと決めたこと。Nameは""で、Reasonに理由を持つ。
+// Manualは、scenarioのブロックに「manual "理由"」と書いたもの。テストを手で実施するので、テストコードが無い。Reasonに理由を持つ。
+type Scenario struct {
+	Node
+	Name     string   `json:"name,omitempty"`
+	Untested bool     `json:"untested,omitempty"`
+	Manual   bool     `json:"manual,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Priors   []*Prior `json:"priors,omitempty"`
+	// E2Eは、scenarioのブロックに「e2e」と書いたもの。通しのテストで通すシナリオに選んだ
+	E2E bool `json:"e2e,omitempty"`
+	// Itemsは、scenarioのブロックに書いたアノテーション。成果物には載らない。checkの指摘に添える
+	Items []Item `json:"items,omitempty"`
+	// E2EBlocks は、e2e のブロック。書いた順。ブロックどうしは「または」で、ブロックごとに通しのテストケースを求める
+	E2EBlocks []*E2EBlock `json:"e2e_blocks,omitempty"`
+}
+
+// e2e のブロック1つ。その中の setup と、通しで残すテストケースの条件（case。ブロックを持たない。全部が「かつ」）。
+type E2EBlock struct {
+	Node
+	Setups []*Prior `json:"setups,omitempty"`
+	Conds  []*Case  `json:"conds,omitempty"`
+}
+
+// scenarioのブロックの中の「setup シナリオ名」と「meanwhile シナリオ名 by アクター」。
+// このscenarioの手順の中で、ほかのscenarioを行うことを表す。setupは、手順の最初。meanwhileは、起点の操作の直前。
+// Otherは、「by other アクター」と書いたもの。同じ種類のアクターの、別の人が行う。
+type Prior struct {
+	Node
+	Kind     string `json:"kind"`
+	Usecase  string `json:"usecase,omitempty"` // 「usecase名.scenario名」と書いたときの、usecaseの名前
+	Scenario string `json:"scenario"`
+	By       string `json:"by,omitempty"`
+	Other    bool   `json:"other,omitempty"`
+	// InE2Eは、e2e のブロックの中に書いたsetup。通しのテスト仕様書にだけ効く
+	InE2E bool `json:"in_e2e,omitempty"`
+	// Blockは、InE2E のときの、e2e のブロックの番号（1から）
+	Block int `json:"block,omitempty"`
+}
+
+// scenarioのブロックの中の「manual "理由"」。
+type Manual struct {
+	Node
+	Reason string `json:"reason"`
+}
+
+// scenarioのブロックの中の「e2e」。「e2e { setup …; case … }」と書くと、通しのテスト仕様書にだけ効く setup と、
+// 通しで残すテストケースの条件を書ける。
+type E2E struct {
+	Node
+	Items []Item `json:"items,omitempty"`
+}
+
+// 条件の式。
+type Expr interface{ expr() }
+
+// 「名前 is 値 | 値」。Quantはmanyについての条件のnone、any、all。無ければ""。
+// Notは「名前 is not 名前」。givenどうしの比較にだけ書ける。
+type Atom struct {
+	Kind   string   `json:"kind"`
+	Quant  string   `json:"quant,omitempty"`
+	Path   []string `json:"path"`
+	Values []string `json:"values"`
+	Not    bool     `json:"not,omitempty"`
+}
+
+// and、or、implies。
+type Binary struct {
+	Kind  string `json:"kind"`
+	Left  Expr   `json:"left"`
+	Right Expr   `json:"right"`
+}
+
+func (*Atom) expr()   {}
+func (*Binary) expr() {}

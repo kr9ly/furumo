@@ -1,0 +1,1137 @@
+package syntax
+
+import (
+	"fmt"
+	"sort"
+)
+
+// furumospecのファイルを1つ読み込む。エラーのある文はスキップして、続きを読む。
+// エラーが1つでもあれば、構文木は途中までのものになる。
+func Parse(path, src string) (*File, []*Error) {
+	toks, err := lex(path, src)
+	if err != nil {
+		return nil, []*Error{err.(*Error)}
+	}
+	p := &parser{path: path, toks: toks}
+	f := &File{Path: path}
+	for !p.at(TokEOF, "") {
+		if p.at(TokPunct, "}") {
+			p.errs = append(p.errs, p.errAt(p.peek(), "unexpected \"}\"").(*Error))
+			p.pos++
+			continue
+		}
+		it, err := p.item(ctxTop)
+		if err != nil {
+			p.recover(err)
+			continue
+		}
+		f.Items = append(f.Items, it)
+	}
+	return f, p.errs
+}
+
+// エラーを記録して、次の文の先頭までスキップする。
+// 次の文の先頭は、いまのブロックの中で、行の先頭にあるキーワードかアノテーション。
+func (p *parser) recover(err error) {
+	p.errs = append(p.errs, err.(*Error))
+	depth := 0
+	for {
+		t := p.peek()
+		if t.Kind == TokEOF {
+			return
+		}
+		if t.Kind == TokPunct && t.Text == "}" {
+			if depth == 0 {
+				return
+			}
+			depth--
+		}
+		if t.Kind == TokPunct && t.Text == "{" {
+			depth++
+		}
+		p.pos++
+		next := p.peek()
+		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && keywords[next.Text])) {
+			return
+		}
+	}
+}
+
+// いま読んでいるブロックの種類。書ける文が、これで決まる。
+type ctx int
+
+const (
+	ctxTop ctx = iota
+	ctxShape
+	ctxSystem
+	ctxSystemFail
+	ctxEntity
+	ctxValue
+	ctxScreen
+	ctxOperation
+	ctxOutcome
+	ctxPolicy
+	ctxBody
+	ctxUsecase
+	ctxScenario
+	ctxGroup
+	ctxE2E
+)
+
+var ctxName = map[ctx]string{
+	ctxTop: "the top level", ctxShape: "shape", ctxSystem: "system", ctxSystemFail: "fail directly under system",
+	ctxEntity: "entity", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation",
+	ctxOutcome: "operation result", ctxPolicy: "policy", ctxBody: "body", ctxUsecase: "usecase", ctxScenario: "scenario",
+	ctxGroup: "group", ctxE2E: "e2e",
+}
+
+// ブロックの種類ごとの、書けるキーワード。アノテーションはどこにでも書ける。
+var allowed = map[ctx]map[string]bool{
+	ctxTop:        set("actor", "shape", "system", "usecase", "group"),
+	ctxShape:      set("fail"),
+	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "policy", "on", "do", "describe", "leave"),
+	ctxSystemFail: set("never"),
+	ctxEntity:     set("state", "many"),
+	ctxValue:      set("state", "screen", "show", "external", "describe", "leave"),
+	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show"),
+	ctxOperation:  set("result", "fail", "describe"),
+	ctxOutcome:    set("move"),
+	ctxPolicy:     set("when"),
+	ctxBody: set("given", "invariant", "when", "move", "call", "send", "cancel", "policy",
+		"result", "fail", "tx", "show", "go", "ignore", "never", "describe"),
+	ctxUsecase:  set("from", "case", "scenario", "untested"),
+	ctxScenario: set("manual", "setup", "meanwhile", "e2e"),
+	ctxGroup:    set("describe", "usecase"),
+	ctxE2E:      set("setup", "case"),
+}
+
+// Places は、ブロックの種類ごとに、そこに書ける文のキーワードを、名前の順で返す。
+// ブロックの種類の名前は、エラーのメッセージに出るものと同じ。docs/reference のテストが、リファレンスの表と照合する。
+// アノテーションは、どのブロックにも書けるので、含めない。
+func Places() map[string][]string {
+	out := map[string][]string{}
+	for c, ks := range allowed {
+		var list []string
+		for k := range ks {
+			list = append(list, k)
+		}
+		sort.Strings(list)
+		out[ctxName[c]] = list
+	}
+	return out
+}
+
+// Keywords は、キーワードの全部を、名前の順で返す。キーワードは、名前にできない。
+func Keywords() []string {
+	var out []string
+	for k := range keywords {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func set(ks ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, k := range ks {
+		m[k] = true
+	}
+	return m
+}
+
+type parser struct {
+	path string
+	toks []Token
+	pos  int
+	errs []*Error
+}
+
+func (p *parser) peek() Token { return p.toks[p.pos] }
+
+func (p *parser) at(kind TokKind, text string) bool {
+	t := p.peek()
+	return t.Kind == kind && (text == "" || t.Text == text)
+}
+
+func (p *parser) atKw(kw string) bool { return p.at(TokIdent, kw) }
+
+func (p *parser) errAt(t Token, format string, args ...any) error {
+	return &Error{Path: p.path, Line: t.Line, Col: t.Col, Msg: fmt.Sprintf(format, args...)}
+}
+
+func (p *parser) describe(t Token) string {
+	switch t.Kind {
+	case TokEOF:
+		return "end of file"
+	case TokString:
+		return "a string"
+	case TokAnnot:
+		return "@" + t.Text
+	}
+	return "\"" + t.Text + "\""
+}
+
+func (p *parser) punct(s string) error {
+	if !p.at(TokPunct, s) {
+		return p.errAt(p.peek(), "expected \"%s\", found %s", s, p.describe(p.peek()))
+	}
+	p.pos++
+	return nil
+}
+
+func (p *parser) kw(s string) error {
+	if !p.atKw(s) {
+		return p.errAt(p.peek(), "expected \"%s\", found %s", s, p.describe(p.peek()))
+	}
+	p.pos++
+	return nil
+}
+
+// 識別子を1つ読む。キーワードは識別子にできない。
+func (p *parser) name(what string) (string, error) {
+	t := p.peek()
+	if t.Kind != TokIdent {
+		return "", p.errAt(t, "expected %s, found %s", what, p.describe(t))
+	}
+	if keywords[t.Text] {
+		return "", p.errAt(t, "expected %s. \"%s\" is a keyword and cannot be a name", what, t.Text)
+	}
+	p.pos++
+	return t.Text, nil
+}
+
+func (p *parser) str(what string) (string, error) {
+	t := p.peek()
+	if t.Kind != TokString {
+		return "", p.errAt(t, "%s must be written in quotes. found %s", what, p.describe(t))
+	}
+	p.pos++
+	return t.Text, nil
+}
+
+// 「名前.名前.名前」を読む。
+func (p *parser) dotted(what string) ([]string, error) {
+	n, err := p.name(what)
+	if err != nil {
+		return nil, err
+	}
+	path := []string{n}
+	for p.at(TokPunct, ".") {
+		p.pos++
+		if n, err = p.name(what); err != nil {
+			return nil, err
+		}
+		path = append(path, n)
+	}
+	return path, nil
+}
+
+// 文の終わりを検査する。文は、改行か;か、ブロックの終わりで終わる。
+// }で終わった文は、そこで終わりが分かるので、区切りが無くてもよい。
+func (p *parser) endStmt() error {
+	t := p.peek()
+	if prev := p.toks[p.pos-1]; prev.Kind == TokPunct && prev.Text == "}" {
+		if t.Kind == TokPunct && t.Text == ";" {
+			p.pos++
+		}
+		return nil
+	}
+	if t.Kind == TokPunct && t.Text == ";" {
+		p.pos++
+		return nil
+	}
+	if t.NL || t.Kind == TokEOF || (t.Kind == TokPunct && t.Text == "}") {
+		return nil
+	}
+	return p.errAt(t, "statements are separated by a newline or \";\". %s continues", p.describe(t))
+}
+
+// { }の内容を読む。
+func (p *parser) block(c ctx) ([]Item, error) {
+	if err := p.punct("{"); err != nil {
+		return nil, err
+	}
+	items := []Item{}
+	for !p.at(TokPunct, "}") {
+		if p.at(TokEOF, "") {
+			return nil, p.errAt(p.peek(), "missing \"}\"")
+		}
+		it, err := p.item(c)
+		if err != nil {
+			p.recover(err)
+			continue
+		}
+		items = append(items, it)
+	}
+	p.pos++
+	return items, nil
+}
+
+func (p *parser) hasBlock() bool { return p.at(TokPunct, "{") }
+
+// 文か宣言かアノテーションを1つ読む。
+func (p *parser) item(c ctx) (Item, error) {
+	t := p.peek()
+	var it Item
+	var err error
+	switch {
+	case t.Kind == TokAnnot:
+		it, err = p.annotation()
+	case t.Kind == TokIdent && allowed[c][t.Text]:
+		p.pos++
+		it, err = p.keyword(c, t)
+	case t.Kind == TokIdent && keywords[t.Text]:
+		return nil, p.errAt(t, "%s cannot be written inside %s", t.Text, ctxName[c])
+	default:
+		return nil, p.errAt(t, "a statement starts with a keyword. found %s", p.describe(t))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := p.endStmt(); err != nil {
+		return nil, err
+	}
+	return it, nil
+}
+
+func (p *parser) annotation() (Item, error) {
+	t := p.peek()
+	switch t.Text {
+	case "note", "ref", "todo", "exclude":
+	default:
+		return nil, p.errAt(t, "there is no annotation @%s. valid annotations are @note, @ref, @todo, @exclude", t.Text)
+	}
+	p.pos++
+	text, err := p.str("the annotation content")
+	if err != nil {
+		return nil, err
+	}
+	return &Annotation{Node: Node{"annotation", t.Line, p.path}, Name: t.Text, Text: text}, nil
+}
+
+func (p *parser) keyword(c ctx, t Token) (Item, error) {
+	cx := c // case の中では、c が別のものを指す
+	n := Node{Kind: t.Text, Line: t.Line, Path: p.path}
+	switch t.Text {
+	case "actor":
+		name, err := p.name("the actor's name")
+		return &Actor{n, name}, err
+	case "shape":
+		name, err := p.name("the shape's name")
+		if err != nil {
+			return nil, err
+		}
+		items, err := p.block(ctxShape)
+		return &Shape{n, name, items}, err
+	case "system":
+		return p.system(n)
+	case "group":
+		name, err := p.name("the group's name")
+		if err != nil {
+			return nil, err
+		}
+		items, err := p.block(ctxGroup)
+		return &Group{n, name, items}, err
+	case "usecase":
+		name, err := p.name("the usecase's name")
+		if err != nil {
+			return nil, err
+		}
+		// 主役のactorを、「by 名前」で書ける。
+		by := ""
+		if p.atKw("by") {
+			p.pos++
+			if by, err = p.name("the actor's name"); err != nil {
+				return nil, err
+			}
+		}
+		items, err := p.block(ctxUsecase)
+		return &Usecase{n, name, by, items}, err
+	case "entity", "many":
+		name, err := p.name("the entity's name")
+		if err != nil {
+			return nil, err
+		}
+		exit := ""
+		if t.Text == "entity" && p.atKw("exit") {
+			p.pos++
+			switch {
+			case p.atKw(ExitKeep), p.atKw(ExitReset):
+				exit = p.peek().Text
+				p.pos++
+			default:
+				return nil, p.errAt(p.peek(), "expected \"%s\" or \"%s\" after exit, found %s", ExitKeep, ExitReset, p.describe(p.peek()))
+			}
+		}
+		items, err := p.block(ctxEntity)
+		if t.Text == "many" {
+			return &Many{n, name, items}, err
+		}
+		return &Entity{n, name, items, exit}, err
+	case "state":
+		return p.state(n)
+	case "external":
+		reason, err := p.str("the reason")
+		return &External{n, reason}, err
+	case "describe":
+		text, err := p.str("the description")
+		return &Describe{n, text}, err
+	case "screen":
+		return p.screen(c, n)
+	case "entry":
+		return p.entry(n)
+	case "operation":
+		name, err := p.name("the operation's name")
+		if err != nil {
+			return nil, err
+		}
+		effect := ""
+		if p.atKw(OpCommand) || p.atKw(OpQuery) {
+			effect = p.peek().Text
+			p.pos++
+		}
+		var params []Param
+		if p.at(TokPunct, "(") {
+			if params, err = p.params(); err != nil {
+				return nil, err
+			}
+		}
+		items, err := p.block(ctxOperation)
+		return &Operation{n, name, effect, params, items}, err
+	case "process":
+		name, err := p.name("the process's name")
+		if err != nil {
+			return nil, err
+		}
+		if !p.at(TokPunct, "(") {
+			return nil, p.errAt(p.peek(), "write \"( )\" after the process's name. write it even when there are no parameters")
+		}
+		params, err := p.params()
+		if err != nil {
+			return nil, err
+		}
+		body, err := p.block(ctxBody)
+		return &Process{n, name, params, body}, err
+	case "policy":
+		name, err := p.name("the policy's name")
+		if err != nil {
+			return nil, err
+		}
+		if c == ctxBody {
+			if p.hasBlock() {
+				return nil, p.errAt(p.peek(), "a policy definition is written directly under system or screen. here, write only the name")
+			}
+			return &PolicyUse{n, name}, nil
+		}
+		items, err := p.block(ctxPolicy)
+		return &PolicyDef{n, name, items}, err
+	case "on":
+		name, err := p.name("the trigger's name")
+		if err != nil {
+			return nil, err
+		}
+		if !p.atKw("by") {
+			return nil, p.errAt(p.peek(), "on needs a source written with by")
+		}
+		p.pos++
+		by, err := p.name("the source's name")
+		if err != nil {
+			return nil, err
+		}
+		body, err := p.block(ctxBody)
+		return &On{n, name, by, body}, err
+	case "do":
+		name, err := p.name("the trigger's name")
+		if err != nil {
+			return nil, err
+		}
+		if !p.atKw("while") {
+			return nil, p.errAt(p.peek(), "do needs a condition written with while")
+		}
+		p.pos++
+		cond, err := p.orExpr()
+		if err != nil {
+			return nil, err
+		}
+		body, err := p.block(ctxBody)
+		return &Do{n, name, cond, body}, err
+	case "given":
+		name, err := p.name("the given's name")
+		if err != nil {
+			return nil, err
+		}
+		if err := p.punct(":"); err != nil {
+			return nil, err
+		}
+		typ, err := p.dotted("the entity's name")
+		if err != nil {
+			return nil, err
+		}
+		if !p.at(TokString, "") {
+			return nil, p.errAt(p.peek(), "given needs a description, in quotes, of which one it refers to")
+		}
+		text, _ := p.str("the description")
+		return &Given{n, name, typ, text}, nil
+	case "invariant":
+		e, err := p.impliesExpr()
+		return &Invariant{n, e}, err
+	case "when":
+		return p.when(c, n)
+	case "move":
+		return p.move(n)
+	case "call":
+		return p.call(n)
+	case "send":
+		target, err := p.dotted("the destination")
+		if err != nil {
+			return nil, err
+		}
+		if !p.at(TokPunct, "(") {
+			return nil, p.errAt(p.peek(), "write \"( )\" after send's destination")
+		}
+		args, err := p.args()
+		if err != nil {
+			return nil, err
+		}
+		if p.hasBlock() {
+			return nil, p.errAt(p.peek(), "send does not receive a result. a block cannot be written")
+		}
+		return &Send{n, target, args}, nil
+	case "leave":
+		if c == ctxValue {
+			return p.leaveTo(n)
+		}
+		return p.leave(n)
+	case "cancel":
+		if p.atKw("all") {
+			p.pos++
+			return &Cancel{Node: n, All: true}, nil
+		}
+		name, err := p.name("the name of the trigger to cancel")
+		return &Cancel{Node: n, Name: name}, err
+	case "result", "fail":
+		return p.resultOrFail(c, n, t.Text == "fail")
+	case "tx":
+		body, err := p.block(ctxBody)
+		return &Tx{n, body}, err
+	case "show":
+		text, err := p.str("the content to show")
+		return &Show{n, text}, err
+	case "go":
+		return p.goStmt(n)
+	case "ignore":
+		return &Ignore{n}, nil
+	case "never":
+		reason, err := p.str("the reason it cannot happen")
+		return &Never{n, reason}, err
+	case "from":
+		path, err := p.dotted("the root trigger")
+		if err != nil {
+			return nil, err
+		}
+		fr := &From{Node: n, Path: path}
+		if p.hasBlock() {
+			fr.HasBlock = true
+			fr.Items, err = p.block(ctxUsecase)
+		}
+		return fr, err
+	case "case":
+		c := &Case{Node: n}
+		var err error
+		// 「case 呼び出し is cancel」。cancel はキーワードなので、値の名前としては読めない。
+		if save := p.pos; true {
+			path, perr := p.dotted("the state's name")
+			if perr == nil && p.atKw("is") && p.pos+1 < len(p.toks) && p.toks[p.pos+1].Kind == TokIdent && p.toks[p.pos+1].Text == "cancel" {
+				p.pos += 2
+				c.Cond, c.Cancel = &Atom{Kind: "is", Path: path, Values: []string{"cancel"}}, true
+			} else {
+				p.pos = save
+			}
+		}
+		if c.Cond == nil {
+			if c.Cond, err = p.atom(); err != nil {
+				return nil, err
+			}
+		}
+		// e2e のブロックの中の case は、条件だけ。ブロックを持たない。
+		if cx == ctxE2E {
+			return c, nil
+		}
+		if p.atKw("by") {
+			p.pos++
+			if c.By, err = p.dotted("the trigger"); err != nil {
+				return nil, err
+			}
+		}
+		c.Items, err = p.block(ctxUsecase)
+		return c, err
+	case "scenario":
+		name, err := p.name("the scenario's name")
+		sc := &Scenario{Node: n, Name: name}
+		if err != nil || !p.hasBlock() {
+			return sc, err
+		}
+		open := p.peek()
+		items, err := p.block(ctxScenario)
+		if err != nil {
+			return sc, err
+		}
+		count, e2e, bare := 0, 0, 0
+		for _, it := range items {
+			switch it := it.(type) {
+			case *Manual:
+				sc.Manual, sc.Reason = true, it.Reason
+				count++
+			case *E2E:
+				sc.E2E = true
+				e2e++
+				if len(it.Items) == 0 {
+					bare++
+					continue
+				}
+				b := &E2EBlock{Node: it.Node}
+				for _, x := range it.Items {
+					switch x := x.(type) {
+					case *Prior:
+						x.InE2E = true
+						x.Block = len(sc.E2EBlocks) + 1
+						sc.Priors = append(sc.Priors, x)
+						b.Setups = append(b.Setups, x)
+					case *Case:
+						b.Conds = append(b.Conds, x)
+					}
+				}
+				sc.E2EBlocks = append(sc.E2EBlocks, b)
+			case *Prior:
+				sc.Priors = append(sc.Priors, it)
+			case *Annotation:
+				sc.Items = append(sc.Items, it)
+			}
+		}
+		// e2e のブロックは、いくつでも並べられる（ブロックどうしは「または」。2026-12-24、ユーザーが決めた）。
+		// ブロック無しの e2e は、通して作れる経路の全部を載せるので、ブロックと並べる意味が無い。
+		if bare > 0 && e2e > 1 {
+			return sc, p.errAt(open, "a scenario holds either one e2e without a block, which lists every end-to-end test case, or e2e blocks that each choose test cases. not both")
+		}
+		if count > 1 || count == 0 && e2e == 0 && len(sc.Priors) == 0 && len(sc.Items) == 0 {
+			return sc, p.errAt(open, "a scenario's block holds at most one \"manual \\\"reason\\\"\", e2e, any number of setup and meanwhile, and annotations. if there's nothing to write, omit the block")
+		}
+		return sc, nil
+	case "setup", "meanwhile":
+		pr := &Prior{Node: n, Kind: t.Text}
+		var err error
+		// 「scenario名」か「usecase名.scenario名」。
+		path, err := p.dotted("the name of the scenario to perform")
+		if err != nil {
+			return pr, err
+		}
+		switch len(path) {
+		case 1:
+			pr.Scenario = path[0]
+		case 2:
+			pr.Usecase, pr.Scenario = path[0], path[1]
+		default:
+			return pr, p.errAt(t, "%s names a scenario as \"scenario\" or \"usecase.scenario\"", t.Text)
+		}
+		if p.atKw("by") {
+			p.pos++
+			if p.atKw("other") {
+				p.pos++
+				pr.Other = true
+			}
+			if pr.By, err = p.name("the actor's name"); err != nil {
+				return pr, err
+			}
+		}
+		return pr, nil
+	case "e2e":
+		e := &E2E{Node: n}
+		if !p.hasBlock() {
+			return e, nil
+		}
+		open := p.peek()
+		items, err := p.block(ctxE2E)
+		if err != nil {
+			return e, err
+		}
+		e.Items = items
+		count := 0
+		for _, it := range items {
+			if _, ok := it.(*Annotation); !ok {
+				count++
+			}
+		}
+		if count == 0 {
+			return e, p.errAt(open, "an e2e block holds setup and case. if there's nothing to write, write e2e without the block")
+		}
+		return e, nil
+	case "manual":
+		reason, err := p.str("the reason the test is run manually")
+		return &Manual{n, reason}, err
+	case "untested":
+		reason, err := p.str("the reason it is not a scenario test")
+		return &Scenario{Node: n, Untested: true, Reason: reason}, err
+	}
+	return nil, p.errAt(t, "%s is not supported", t.Text)
+}
+
+func (p *parser) system(n Node) (Item, error) {
+	name, err := p.name("the system's name")
+	if err != nil {
+		return nil, err
+	}
+	if !p.atKw("as") {
+		return nil, p.errAt(p.peek(), "system needs a shape written with as")
+	}
+	p.pos++
+	shape, err := p.name("the shape's name")
+	if err != nil {
+		return nil, err
+	}
+	items, err := p.block(ctxSystem)
+	return &System{n, name, shape, items}, err
+}
+
+func (p *parser) state(n Node) (Item, error) {
+	name, err := p.name("the state's name")
+	if err != nil {
+		return nil, err
+	}
+	if !p.at(TokPunct, ":") {
+		return nil, p.errAt(p.peek(), "state needs a name. write \"state name: value | value\"")
+	}
+	p.pos++
+	st := &State{Node: n, Name: name}
+	for {
+		t := p.peek()
+		vname, err := p.name("a state value")
+		if err != nil {
+			return nil, err
+		}
+		v := &Value{Node: Node{"value", t.Line, p.path}, Name: vname}
+		if p.hasBlock() {
+			if v.Items, err = p.block(ctxValue); err != nil {
+				return nil, err
+			}
+		}
+		st.Values = append(st.Values, v)
+		if !p.at(TokPunct, "|") {
+			return st, nil
+		}
+		p.pos++
+	}
+}
+
+func (p *parser) screen(c ctx, n Node) (Item, error) {
+	name, err := p.name("the screen's name")
+	if err != nil {
+		return nil, err
+	}
+	s := &Screen{Node: n, Name: name}
+	if p.at(TokPunct, "(") {
+		if s.Params, err = p.params(); err != nil {
+			return nil, err
+		}
+	}
+	if !p.hasBlock() {
+		if c != ctxValue {
+			return nil, p.errAt(p.peek(), "screen can be referenced by name alone only inside a state value. here, write the definition as a block")
+		}
+		if s.Params != nil {
+			return nil, p.errAt(p.peek(), "a screen referenced by name alone takes no parameters. write parameters in the definition")
+		}
+		s.Ref = true
+		return s, nil
+	}
+	s.Items, err = p.block(ctxScreen)
+	return s, err
+}
+
+func (p *parser) entry(n Node) (Item, error) {
+	name, err := p.name("the entry's name")
+	if err != nil {
+		return nil, err
+	}
+	effect := ""
+	if p.atKw(OpCommand) || p.atKw(OpQuery) {
+		effect = p.peek().Text
+		p.pos++
+	}
+	var params []Param
+	if p.at(TokPunct, "(") {
+		if params, err = p.params(); err != nil {
+			return nil, err
+		}
+	}
+	if !p.atKw("by") {
+		return nil, p.errAt(p.peek(), "entry needs a source written with by")
+	}
+	p.pos++
+	by, err := p.name("the source's name")
+	if err != nil {
+		return nil, err
+	}
+	e := &Entry{Node: n, Name: name, Effect: effect, Params: params, By: by}
+	if p.atKw("idempotent") {
+		p.pos++
+		e.Idempotent = true
+	}
+	e.Body, err = p.block(ctxBody)
+	return e, err
+}
+
+// 「(名前: entity, 名前: entity)」を読む。
+func (p *parser) params() ([]Param, error) {
+	p.pos++
+	params := []Param{}
+	for !p.at(TokPunct, ")") {
+		if len(params) > 0 {
+			if err := p.punct(","); err != nil {
+				return nil, err
+			}
+		}
+		name, err := p.name("the parameter's name")
+		if err != nil {
+			return nil, err
+		}
+		if err := p.punct(":"); err != nil {
+			return nil, err
+		}
+		typ, err := p.dotted("the entity's name")
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, Param{name, typ})
+	}
+	p.pos++
+	return params, nil
+}
+
+// 「(名前, 名前)」を読む。
+func (p *parser) args() ([]string, error) {
+	p.pos++
+	args := []string{}
+	for !p.at(TokPunct, ")") {
+		if len(args) > 0 {
+			if err := p.punct(","); err != nil {
+				return nil, err
+			}
+		}
+		name, err := p.name("an argument")
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, name)
+	}
+	p.pos++
+	return args, nil
+}
+
+func (p *parser) when(c ctx, n Node) (Item, error) {
+	w := &When{Node: n}
+	var err error
+	if p.atKw("cancel") {
+		if c == ctxPolicy {
+			return nil, p.errAt(p.peek(), "only a \"when fail\" block can be written inside policy")
+		}
+		w.Outcome = "cancel"
+		p.pos++
+	} else if p.atKw("result") || p.atKw("fail") {
+		w.Outcome = p.peek().Text
+		p.pos++
+		if w.Name, err = p.name("the result's name"); err != nil {
+			return nil, err
+		}
+	} else {
+		if c == ctxPolicy {
+			return nil, p.errAt(p.peek(), "only a \"when fail\" block can be written inside policy")
+		}
+		if w.Cond, err = p.orExpr(); err != nil {
+			return nil, err
+		}
+	}
+	if c == ctxPolicy && w.Outcome != "fail" {
+		return nil, p.errAt(p.peek(), "only a \"when fail\" block can be written inside policy")
+	}
+	if !p.hasBlock() {
+		return nil, p.errAt(p.peek(), "when needs a block. to do nothing and continue, write an empty block \"{ }\"")
+	}
+	w.Body, err = p.block(ctxBody)
+	return w, err
+}
+
+func (p *parser) move(n Node) (Item, error) {
+	m := &Move{Node: n}
+	if p.atKw("all") {
+		p.pos++
+		m.All = true
+	}
+	var err error
+	if m.Target, err = p.dotted("the state's name"); err != nil {
+		return nil, err
+	}
+	if err = p.punct(":"); err != nil {
+		return nil, err
+	}
+	if p.atKw("to") {
+		return nil, p.errAt(p.peek(), "move's source cannot be omitted. write creation as a transition from a value such as \"無い\"")
+	}
+	for {
+		v, err := p.name("the source value")
+		if err != nil {
+			return nil, err
+		}
+		m.From = append(m.From, v)
+		if !p.at(TokPunct, "|") {
+			break
+		}
+		p.pos++
+	}
+	if err = p.kw("to"); err != nil {
+		return nil, err
+	}
+	if m.To, err = p.name("the destination value"); err != nil {
+		return nil, err
+	}
+	if p.hasBlock() {
+		p.pos++
+		for !p.at(TokPunct, "}") {
+			name, err := p.name("the name of a nested state")
+			if err != nil {
+				return nil, err
+			}
+			if err := p.punct("="); err != nil {
+				return nil, err
+			}
+			value, err := p.name("a value")
+			if err != nil {
+				return nil, err
+			}
+			m.Inits = append(m.Inits, Init{name, value})
+			if p.at(TokPunct, ";") || p.at(TokPunct, ",") {
+				p.pos++
+			}
+		}
+		p.pos++
+	}
+	return m, nil
+}
+
+func (p *parser) call(n Node) (Item, error) {
+	c := &Call{Node: n}
+	if p.atKw("self") {
+		p.pos++
+		c.Self = true
+		return c, nil
+	}
+	var err error
+	if c.Target, err = p.dotted("the callee"); err != nil {
+		return nil, err
+	}
+	if p.at(TokPunct, "(") {
+		if c.Args, err = p.args(); err != nil {
+			return nil, err
+		}
+	} else {
+		c.Inline = true
+		if len(c.Target) > 1 {
+			return nil, p.errAt(p.peek(), "an entry or operation of another system is called by writing \"call system.operation()\"")
+		}
+		if !p.hasBlock() {
+			return nil, p.errAt(p.peek(), "a call without \"( )\" is inline. write its content as a block. to call a defined process, add \"( )\"")
+		}
+	}
+	if p.hasBlock() {
+		c.HasBlock = true
+		c.Body, err = p.block(ctxBody)
+	}
+	return c, err
+}
+
+func (p *parser) resultOrFail(c ctx, n Node, fail bool) (Item, error) {
+	what := "the result's name"
+	if fail {
+		what = "the fail's name"
+	}
+	name, err := p.name(what)
+	if err != nil {
+		return nil, err
+	}
+	switch c {
+	case ctxShape:
+		sf := &ShapeFail{Node: n, Name: name}
+		if p.atKw("not") || p.atKw("maybe") {
+			sf.Applied = p.peek().Text
+			p.pos++
+			if err := p.kw("applied"); err != nil {
+				return nil, err
+			}
+		}
+		return sf, nil
+	case ctxSystem:
+		sf := &SystemFail{Node: n, Name: name}
+		if p.hasBlock() {
+			sf.Items, err = p.block(ctxSystemFail)
+		}
+		return sf, err
+	case ctxOperation:
+		o := &Outcome{Node: n, Fail: fail, Name: name}
+		if p.hasBlock() {
+			o.Body, err = p.block(ctxOutcome)
+		}
+		return o, err
+	}
+	if p.hasBlock() {
+		return nil, p.errAt(p.peek(), "a block cannot be written on a result or fail statement. to receive the result, write \"when %s %s { }\"", n.Kind, name)
+	}
+	return &Return{n, fail, name}, nil
+}
+
+func (p *parser) goStmt(n Node) (Item, error) {
+	g := &Go{Node: n}
+	if p.atKw("back") || p.atKw("exit") {
+		g.To = p.peek().Text
+		p.pos++
+		// 「go back 画面」は、下にあるその画面まで戻る。同じ行に名前が続くときだけ、行き先として読む。
+		if g.To == "back" && p.at(TokIdent, "") && !p.peek().NL && !keywords[p.peek().Text] {
+			var err error
+			if g.Screen, err = p.name("the screen to go back to"); err != nil {
+				return nil, err
+			}
+		}
+		return g, nil
+	}
+	if p.atKw("push") || p.atKw("replace") || p.atKw("reset") {
+		g.Mode = p.peek().Text
+		p.pos++
+	}
+	var err error
+	g.To = "screen"
+	if g.Screen, err = p.name("the destination screen"); err != nil {
+		return nil, err
+	}
+	if p.at(TokPunct, "(") {
+		g.Args, err = p.args()
+	}
+	return g, err
+}
+
+// 式。優先順位は、andが最も高く、or、impliesの順に低くなる。
+
+func (p *parser) impliesExpr() (Expr, error) {
+	left, err := p.orExpr()
+	if err != nil || !p.atKw("implies") {
+		return left, err
+	}
+	p.pos++
+	right, err := p.orExpr()
+	return &Binary{"implies", left, right}, err
+}
+
+func (p *parser) orExpr() (Expr, error) {
+	left, err := p.andExpr()
+	for err == nil && p.atKw("or") {
+		p.pos++
+		var right Expr
+		right, err = p.andExpr()
+		left = &Binary{"or", left, right}
+	}
+	return left, err
+}
+
+func (p *parser) andExpr() (Expr, error) {
+	left, err := p.primary()
+	for err == nil && p.atKw("and") {
+		p.pos++
+		var right Expr
+		right, err = p.primary()
+		left = &Binary{"and", left, right}
+	}
+	return left, err
+}
+
+func (p *parser) primary() (Expr, error) {
+	if p.at(TokPunct, "(") {
+		p.pos++
+		e, err := p.orExpr()
+		if err != nil {
+			return nil, err
+		}
+		return e, p.punct(")")
+	}
+	return p.atom()
+}
+
+// 「名前 is 値 | 値」を読む。先頭にnone、any、allを書ける。「名前 is not 名前」は、givenどうしの比較。
+func (p *parser) atom() (*Atom, error) {
+	a := &Atom{Kind: "is"}
+	if p.atKw("none") || p.atKw("any") || p.atKw("all") {
+		a.Quant = p.peek().Text
+		p.pos++
+	}
+	var err error
+	if a.Path, err = p.dotted("the state's name"); err != nil {
+		return nil, err
+	}
+	if !p.atKw("is") {
+		return nil, p.errAt(p.peek(), "a condition is written as \"name is value\". found %s", p.describe(p.peek()))
+	}
+	p.pos++
+	if p.atKw("not") {
+		p.pos++
+		v, err := p.name("the given's name")
+		a.Not, a.Values = true, []string{v}
+		return a, err
+	}
+	for {
+		v, err := p.name("a value")
+		if err != nil {
+			return nil, err
+		}
+		a.Values = append(a.Values, v)
+		if !p.at(TokPunct, "|") {
+			return a, nil
+		}
+		p.pos++
+	}
+}
+
+// systemの直下の「leave { untested "理由" }」。画面を離れたときのstateを、このfurumospecでは書かないと決めたこと。
+func (p *parser) leave(n Node) (Item, error) {
+	usage := func() error {
+		return p.errAt(p.peek(), "directly under system, leave is written as \"leave { untested \\\"reason\\\" }\". to say what a value becomes when the screen is left, write \"leave to <value>\" in the value")
+	}
+	if !p.hasBlock() {
+		return nil, usage()
+	}
+	p.pos++
+	lc := &LeaveCancel{Node: n}
+	switch {
+	case p.atKw("untested"):
+		p.pos++
+		var err error
+		if lc.Reason, err = p.str("the reason"); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, usage()
+	}
+	if p.at(TokPunct, ";") {
+		p.pos++
+	}
+	if !p.at(TokPunct, "}") {
+		return nil, usage()
+	}
+	p.pos++
+	return lc, nil
+}
+
+// stateの値の中の「leave to 値」。その値のまま go push で画面を離れると、stateが移る先。
+func (p *parser) leaveTo(n Node) (Item, error) {
+	if !p.atKw("to") {
+		return nil, p.errAt(p.peek(), "in a state value, leave is written as \"leave to <value>\"")
+	}
+	p.pos++
+	to, err := p.name("the value to become when the screen is left")
+	return &LeaveTo{Node: n, To: to}, err
+}

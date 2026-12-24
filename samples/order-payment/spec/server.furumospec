@@ -1,0 +1,107 @@
+system アプリ as 端末の中 {
+  describe "購入者のアプリ"
+}
+
+system 決済 as ネットワーク越し {
+  describe "決済のサービス"
+
+  operation 請求する command {
+    describe "カードに代金を請求する"
+    result 請求できた
+    fail カードが使えない
+  }
+
+  operation 返金する command {
+    describe "請求した代金を返金する"
+    result 返金できた
+  }
+}
+
+system 注文サーバー as ネットワーク越し {
+  describe "注文のサーバー"
+
+  entity 注文 {
+    state 状況: 受付済み     { describe "注文を受け付けた。まだ支払っていない" }
+              | 請求中       { describe "代金を請求している" }
+              | 支払い済み   { describe "支払いが済んでいる" }
+              | 返金中       { describe "代金を返金している" }
+              | 取り消し済み { describe "注文が取り消されている" }
+  }
+
+  entry 支払う command by アプリ idempotent {
+    describe "注文の代金を支払う"
+    given 注文: 注文 "購入者が支払う注文"
+
+    when 注文.状況 is 支払い済み {
+      result 支払い済みだった
+    }
+
+    when 注文.状況 is 請求中 {
+      fail 支払いの途中
+    }
+
+    when 注文.状況 is 返金中 | 取り消し済み {
+      fail 取り消されている
+    }
+
+    when 注文.状況 is 受付済み {
+      move 注文.状況: 受付済み to 請求中
+      call 決済.請求する() {
+        when result 請求できた { }
+        when fail カードが使えない {
+          move 注文.状況: 請求中 to 受付済み
+          fail カードが使えない
+        }
+        when fail 通信できない {
+          move 注文.状況: 請求中 to 受付済み
+          fail 一時的に利用できない
+        }
+        when fail 成否が分からない {
+          @todo "請求できたかどうかが分からない。注文は請求中のまま残る。あとで決済に問い合わせて確定する処理が要る"
+          fail 支払いの成否が分からない
+        }
+      }
+      move 注文.状況: 請求中 to 支払い済み
+      result 支払えた
+    }
+  }
+
+  entry 取り消す command by アプリ idempotent {
+    describe "注文を取り消す"
+    given 注文: 注文 "購入者が取り消す注文"
+
+    when 注文.状況 is 取り消し済み {
+      result 取り消し済みだった
+    }
+
+    when 注文.状況 is 受付済み {
+      move 注文.状況: 受付済み to 取り消し済み
+      result 取り消した
+    }
+
+    when 注文.状況 is 請求中 {
+      fail 支払いの途中
+    }
+
+    when 注文.状況 is 返金中 {
+      fail 取り消しの途中
+    }
+
+    when 注文.状況 is 支払い済み {
+      move 注文.状況: 支払い済み to 返金中
+      call 決済.返金する() {
+        when result 返金できた { }
+        when fail 通信できない {
+          move 注文.状況: 返金中 to 支払い済み
+          fail 一時的に利用できない
+        }
+        when fail 成否が分からない {
+          @todo "返金できたかどうかが分からない。注文は返金中のまま残る"
+          fail 返金の成否が分からない
+        }
+      }
+      move 注文.状況: 返金中 to 取り消し済み
+      result 返金して取り消した
+    }
+  }
+}

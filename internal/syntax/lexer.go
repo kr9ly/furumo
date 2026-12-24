@@ -1,0 +1,214 @@
+// furumoのfurumospecを読み込んで構文木にする。
+package syntax
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+)
+
+// 字句の種類。
+type TokKind int
+
+const (
+	TokEOF TokKind = iota
+	TokIdent
+	TokString
+	TokAnnot // @noteのようなアノテーションの名前。Textは@を除いた部分
+	TokPunct
+)
+
+// 字句1つ。
+type Token struct {
+	Kind TokKind
+	Text string
+	Line int
+	Col  int
+	// この字句の前に改行があったかどうか。文の区切りの判定に使う。
+	NL bool
+}
+
+// 読み込みで見つかったエラー。
+type Error struct {
+	Path string
+	Line int
+	Col  int
+	Msg  string
+	// エラーではなく指摘であることを表す。規則には反していないが、記述者が見て判断するもの。
+	Note bool
+	// 指摘が指しているもののブロックに、直接書いてあるアノテーション。書いた順。指摘にだけ付く
+	Annotations []*Annotation
+}
+
+func (e *Error) Error() string {
+	if e.Note {
+		// 添えたアノテーションは、指摘の行の下に、字下げして1つずつ書く。文の2行目からは、さらに字下げする。
+		var b strings.Builder
+		fmt.Fprintf(&b, "%s:%d: note: %s", e.Path, e.Line, e.Msg)
+		for _, a := range e.Annotations {
+			fmt.Fprintf(&b, "\n  @%s: %s", a.Name, strings.ReplaceAll(a.Text, "\n", "\n    "))
+		}
+		return b.String()
+	}
+	if e.Col == 0 {
+		return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Msg)
+	}
+	return fmt.Sprintf("%s:%d:%d: %s", e.Path, e.Line, e.Col, e.Msg)
+}
+
+const punct = "{}():;|.,="
+
+// 識別子として使えない語。文がキーワードで始まる、という規則を
+// 字句だけで判定できるように、全部を予約する。
+var keywords = map[string]bool{}
+
+func init() {
+	for _, k := range strings.Fields(`
+		actor shape system usecase group
+		entity entry operation screen process policy
+		state many given invariant idempotent
+		on do when never external
+		move call send cancel result fail tx
+		show go push replace reset ignore leave
+		from case scenario untested manual setup meanwhile other e2e
+		by as while is to and or implies
+		none any all self back exit
+not maybe applied
+describe`) {
+		keywords[k] = true
+	}
+	keywords[OpCommand], keywords[OpQuery] = true, true
+	keywords[ExitKeep], keywords[ExitReset] = true, true
+}
+
+type lexer struct {
+	path string
+	src  []rune
+	pos  int
+	line int
+	col  int
+}
+
+func lex(path, src string) ([]Token, error) {
+	lx := &lexer{path: path, src: []rune(src), line: 1, col: 1}
+	// トークンの数は、文字数の数分の1。先に確保して、伸ばすたびの複製を避ける。
+	toks := make([]Token, 0, len(src)/6+16)
+	for {
+		t, err := lx.next()
+		if err != nil {
+			return nil, err
+		}
+		toks = append(toks, t)
+		if t.Kind == TokEOF {
+			return toks, nil
+		}
+	}
+}
+
+func (lx *lexer) errf(line, col int, format string, args ...any) error {
+	return &Error{Path: lx.path, Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}
+}
+
+func (lx *lexer) advance() rune {
+	r := lx.src[lx.pos]
+	lx.pos++
+	if r == '\n' {
+		lx.line++
+		lx.col = 1
+	} else {
+		lx.col++
+	}
+	return r
+}
+
+func isIdentRune(r rune) bool {
+	return !unicode.IsSpace(r) && !strings.ContainsRune(punct, r) && r != '"' && r != '@'
+}
+
+func (lx *lexer) next() (Token, error) {
+	nl := false
+	for lx.pos < len(lx.src) {
+		if lx.atComment() {
+			for lx.pos < len(lx.src) && lx.src[lx.pos] != '\n' {
+				lx.advance()
+			}
+			continue
+		}
+		if !unicode.IsSpace(lx.src[lx.pos]) {
+			break
+		}
+		if lx.advance() == '\n' {
+			nl = true
+		}
+	}
+	t := Token{Line: lx.line, Col: lx.col, NL: nl}
+	if lx.pos >= len(lx.src) {
+		t.Kind = TokEOF
+		t.NL = true
+		return t, nil
+	}
+	r := lx.src[lx.pos]
+	switch {
+	case strings.ContainsRune(punct, r):
+		lx.advance()
+		t.Kind, t.Text = TokPunct, string(r)
+	case r == '"':
+		s, err := lx.str()
+		if err != nil {
+			return t, err
+		}
+		t.Kind, t.Text = TokString, s
+	case r == '@':
+		lx.advance()
+		t.Kind, t.Text = TokAnnot, lx.ident()
+		if t.Text == "" {
+			return t, lx.errf(t.Line, t.Col, "missing annotation name after \"@\"")
+		}
+	default:
+		t.Kind, t.Text = TokIdent, lx.ident()
+	}
+	return t, nil
+}
+
+// //で始まるコメントの先頭にいるかどうかを返す。コメントは行の終わりまで。
+func (lx *lexer) atComment() bool {
+	return lx.pos+1 < len(lx.src) && lx.src[lx.pos] == '/' && lx.src[lx.pos+1] == '/'
+}
+
+func (lx *lexer) ident() string {
+	start := lx.pos
+	for lx.pos < len(lx.src) && isIdentRune(lx.src[lx.pos]) && !lx.atComment() {
+		lx.advance()
+	}
+	return string(lx.src[start:lx.pos])
+}
+
+// "で囲んだ文字列を読む。途中で改行できる。2行目以降の行頭の空白は取り除く。
+func (lx *lexer) str() (string, error) {
+	line, col := lx.line, lx.col
+	lx.advance()
+	var b strings.Builder
+	for {
+		if lx.pos >= len(lx.src) {
+			return "", lx.errf(line, col, "unterminated string")
+		}
+		r := lx.advance()
+		switch r {
+		case '"':
+			return b.String(), nil
+		case '\\':
+			if lx.pos < len(lx.src) && (lx.src[lx.pos] == '"' || lx.src[lx.pos] == '\\') {
+				b.WriteRune(lx.advance())
+			} else {
+				b.WriteRune(r)
+			}
+		case '\n':
+			b.WriteRune(r)
+			for lx.pos < len(lx.src) && lx.src[lx.pos] != '\n' && unicode.IsSpace(lx.src[lx.pos]) {
+				lx.advance()
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+}

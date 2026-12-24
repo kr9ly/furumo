@@ -1,0 +1,119 @@
+system アプリ as 端末の中 {
+  describe "予約のアプリ"
+
+  on 起動する by 社員 {
+    describe "アプリを起動する"
+    go replace 空きの一覧
+  }
+
+  screen 空きの一覧 {
+    describe "会議室の空きの一覧"
+
+    state 表示: 開いたところ { describe "一覧を開いたところ"
+                               show "読み込み中と表示される" }
+              | 読み込み中   { describe "空きを読み込んでいる"
+                               show "読み込み中と表示される" }
+              | 一覧         { describe "空きの一覧を表示している"
+                               show "会議室と時間帯ごとの空きの一覧が表示される" }
+              | 読み込めない { describe "空きを読み込めなかった"
+                               show "読み込めなかったことと、読み込み直すボタンが表示される" }
+
+    do 空きを読み込む while 表示 is 開いたところ {
+      describe "一覧を開いたときに、空きを読み込む"
+      move 表示: 開いたところ to 読み込み中
+      call 予約サーバー.空きを調べる() {
+        when result 調べた { move 表示: 読み込み中 to 一覧 }
+        when fail 通信できない { move 表示: 読み込み中 to 読み込めない }
+        when fail 成否が分からない { move 表示: 読み込み中 to 読み込めない }
+      }
+    }
+
+    on 読み込み直す by 社員 {
+      describe "一覧を読み込み直す"
+      when 表示 is 一覧 | 読み込めない { move 表示: 一覧 | 読み込めない to 開いたところ }
+      when 表示 is 開いたところ | 読み込み中 { ignore }
+    }
+
+    on 自分の予約を開く by 社員 {
+      describe "自分の予約を開く"
+      go replace 自分の予約
+    }
+
+    on 枠を選ぶ by 社員 {
+      describe "空いている枠を選ぶ"
+      when 表示 is 一覧 { go push 予約の確認 }
+      when 表示 is 開いたところ | 読み込み中 | 読み込めない { ignore }
+    }
+  }
+
+  screen 予約の確認 {
+    describe "予約の確認の画面"
+
+    state 表示: 確認   { describe "予約の内容を確認している"
+                         show "会議室、時間帯、予約するボタンが表示される" }
+              | 送信中 { describe "予約を送信している"
+                         show "送信中と表示される。予約するボタンは押せない" }
+              | 失敗   { describe "予約を送信できなかった"
+                         show "予約できなかったことと、もう一度試すボタンが表示される" }
+
+    on 予約するを押す by 社員 {
+      describe "予約するボタンを押す"
+      when 表示 is 送信中 { ignore }
+      when 表示 is 確認 | 失敗 {
+        move 表示: 確認 | 失敗 to 送信中
+        call 予約サーバー.予約する() {
+          when result 予約できた { }
+          when fail 予約済みだった {
+            show "ほかの人が先に予約した、と表示される"
+            go back
+          }
+          when fail 通信できない { move 表示: 送信中 to 失敗 }
+          when fail 成否が分からない {
+            @todo "予約できたかどうかが分からない。もう一度試すと、自分の予約に当たって、先に予約されたと表示される"
+            move 表示: 送信中 to 失敗
+          }
+        }
+        go replace 自分の予約
+      }
+    }
+
+    on 一覧へ戻る by 社員 {
+      describe "一覧へ戻る"
+      go back
+    }
+  }
+
+  screen 自分の予約 {
+    describe "自分の予約の一覧"
+
+    state 表示: 一覧       { describe "自分の予約を表示している"
+                             show "自分の予約の一覧と、取り消すボタンが表示される" }
+              | 取り消し中 { describe "取り消しを送信している"
+                             show "送信中と表示される" }
+
+    on 予約を取り消す by 社員 {
+      describe "取り消すボタンを押す"
+      when 表示 is 取り消し中 { ignore }
+      when 表示 is 一覧 {
+        move 表示: 一覧 to 取り消し中
+        call 予約サーバー.予約を取り消す() {
+          when result 取り消せた { move 表示: 取り消し中 to 一覧 }
+          when result 取り消し済みだった { move 表示: 取り消し中 to 一覧 }
+          when fail 通信できない {
+            show "取り消せなかった、と表示される"
+            move 表示: 取り消し中 to 一覧
+          }
+          when fail 成否が分からない {
+            show "取り消せなかった、と表示される"
+            move 表示: 取り消し中 to 一覧
+          }
+        }
+      }
+    }
+
+    on 空きの一覧を開く by 社員 {
+      describe "空きの一覧を開く"
+      go replace 空きの一覧
+    }
+  }
+}

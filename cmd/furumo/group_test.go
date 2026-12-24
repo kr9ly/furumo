@@ -1,0 +1,90 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// groupを書いた題材では、テスト仕様書とシーケンス図を、-outのディレクトリに、groupごとのファイルで書き出す。
+func TestViewsSplitByGroup(t *testing.T) {
+	dir := t.TempDir()
+	const src = `actor 人
+shape 端末 { }
+system A as 端末 {
+  on 起動する by 人 { describe "起動する"; go replace 画面 }
+  screen 画面 { describe "画面"; show "見える"; on 閉じる by 人 { describe "閉じる"; go exit } }
+}
+group 始める {
+  describe "アプリを始める"
+  usecase 起動 by 人 { from A.起動する; scenario 起動する { e2e } }
+}
+group 終える {
+  usecase 終了 by 人 { from A.画面.閉じる; scenario 閉じる { e2e } }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"scenario-tests", "sequences"} {
+		// -outが無いか、ファイルを指していれば、書き出さずにエラー。
+		for _, args := range [][]string{{"views", kind, dir}, {"views", kind, "-out", filepath.Join(dir, "x.md"), dir}} {
+			var o, e bytes.Buffer
+			if code := run(args, &o, &e); code != 2 || !strings.Contains(e.String(), kind+" is split into one file per group. pass a directory with -out") || o.Len() > 0 {
+				t.Errorf("%v: 終了コード %d、標準エラー %q", args, code, e.String())
+			}
+		}
+		out := filepath.Join(dir, "out-"+kind)
+		var o, e bytes.Buffer
+		if code := run([]string{"views", kind, "-out", out, dir}, &o, &e); code != 0 {
+			t.Fatalf("%s: 終了コード %d: %s", kind, code, e.String())
+		}
+		entries, _ := os.ReadDir(out)
+		var names []string
+		for _, en := range entries {
+			names = append(names, en.Name())
+		}
+		sort.Strings(names)
+		if strings.Join(names, ",") != "README.md,始める.md,終える.md" {
+			t.Errorf("%s: ファイル %v", kind, names)
+		}
+		index, _ := os.ReadFile(filepath.Join(out, "README.md"))
+		if !strings.Contains(string(index), "| [始める](始める.md) | アプリを始める | 1 | 1 |") {
+			t.Errorf("%s: 全体の目次:\n%s", kind, index)
+		}
+	}
+	// 今回作らなかったファイルは、消さずに、名前を報告する。終了コードは0。
+	out := filepath.Join(dir, "out-scenario-tests")
+	for _, name := range []string{"古い.md", "表.csv", "メモ.txt"} {
+		os.WriteFile(filepath.Join(out, name), nil, 0o644)
+	}
+	var so, se bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-out", out, dir}, &so, &se); code != 0 || se.String() != out+" has file(s) that this run did not generate: 古い.md, 表.csv\n" {
+		t.Errorf("古いファイル: 終了コード %d、標準エラー %q", code, se.String())
+	}
+	if _, err := os.Stat(filepath.Join(out, "古い.md")); err != nil {
+		t.Errorf("古いファイルが消えた")
+	}
+	// 分けない文書は、いままでどおり標準出力に出せる。
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "screens", dir}, &o, &e); code != 0 || o.Len() == 0 {
+		t.Errorf("screens: 終了コード %d: %s", code, e.String())
+	}
+}
+
+// 未決事項が0件でも、0件であることを書いた文書を出す。-outのファイルが、古い一覧のまま残らないように。
+func TestOpenIssuesEmpty(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "open-issues.md")
+	os.WriteFile(out, []byte("古い一覧"), 0o644)
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "open-issues", "-out", out, "../../samples/order-payment-app/spec"}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	data, _ := os.ReadFile(out)
+	if string(data) != "# 未決事項の一覧\n\n未決事項は無い。\n" {
+		t.Errorf("中身: %q", data)
+	}
+}

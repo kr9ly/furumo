@@ -1,0 +1,41 @@
+system 通知 as ネットワーク越し {
+  describe "通知のサービス"
+
+  operation 予約を知らせる command {
+    describe "予約した社員に、予約できたことを知らせる"
+  }
+}
+
+system 予約サーバー as ネットワーク越し {
+  describe "予約のサーバー"
+
+  entity 枠 {
+    @note "会議室1つの、時間帯1つ"
+    state 状況: 空き     { describe "枠が空いている" }
+              | 予約済み {
+                  describe "枠が予約されている"
+                  @note "予約を取り消す操作を、まだ書いていない。予約済みのままで終わるのは、意図どおり"
+                }
+  }
+
+  entry 空きを調べる query by アプリ {
+    describe "会議室の空きを調べる"
+    result 調べた
+  }
+
+  entry 予約する command by アプリ {
+    describe "枠を予約する"
+    given 枠: 枠 "社員が選んだ枠"
+
+    when 枠.状況 is 予約済み {
+      fail 予約済みだった
+    }
+
+    when 枠.状況 is 空き {
+      move 枠.状況: 空き to 予約済み
+      @todo "会議の参加者にも知らせるかが、決まっていない"
+      send 通知.予約を知らせる()
+      result 予約できた
+    }
+  }
+}

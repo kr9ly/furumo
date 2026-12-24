@@ -1,0 +1,307 @@
+package model
+
+import (
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 画面を離れたときのstate（leave to）を調べる。
+//
+// go push で離れた画面は残り、go back で戻れる。stateは、離れたときの値のまま残る。値に leave to があれば、
+// その先の値になる。画面を離れると、待っている呼び出しは止まる（furumoが仮定している決まり。docs/checks.md）。
+// そのため、呼び出しを待っているあいだの値のまま go push で離れられるなら、leave to を書かないと、
+// 戻ったときに、待つための値のまま止まる。書き落としをエラーにする。
+// 待っているあいだの値は、呼び出しの結果を受け取るブロックの move の遷移元に書いた値のうち、待っているノードでの値。
+//
+// leave { untested "理由" } と書いたsystemでは、書き落としを報告しない。
+
+// 画面のstateの値ごとに、そのstate。
+func (m *Model) screenValues(sys *System) map[*syntax.Value]*syntax.State {
+	out := map[*syntax.Value]*syntax.State{}
+	var walk func(st *syntax.State)
+	walk = func(st *syntax.State) {
+		for _, v := range st.Values {
+			out[v] = st
+			for _, it := range v.Items {
+				if in, ok := it.(*syntax.State); ok {
+					walk(in)
+				}
+			}
+		}
+	}
+	for _, name := range sortedKeys(sys.Screens) {
+		for _, sname := range sortedKeys(sys.Screens[name].States) {
+			walk(sys.Screens[name].States[sname])
+		}
+	}
+	return out
+}
+
+// leave to を書いた場所と、戻る先の値を調べる。
+func (m *Model) checkLeaveTos() {
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		if sys.Leave != nil && len(sys.Screens) == 0 {
+			m.errf(sys.Leave, "system %q has no screen. leave can only be written in a system with screens", sys.Name)
+		}
+		var walkEntity func(items []syntax.Item)
+		walkEntity = func(items []syntax.Item) {
+			for _, it := range items {
+				switch it := it.(type) {
+				case *syntax.State:
+					for _, v := range it.Values {
+						if lt := leaveToOf(v); lt != nil {
+							m.errf(lt, "leave to can only be written in a value of a screen's state. %q is a state of an entity", it.Name)
+						}
+						walkEntity(v.Items)
+					}
+				case *syntax.Many:
+					walkEntity(it.Items)
+				}
+			}
+		}
+		for _, ename := range sortedKeys(sys.Entities) {
+			walkEntity(sys.Entities[ename].Items)
+		}
+		values := m.screenValues(sys)
+		for v, st := range values {
+			lt := leaveToOf(v)
+			if lt == nil {
+				continue
+			}
+			to := valueIndex(st, lt.To)
+			switch {
+			case to == absent:
+				m.errf(lt, "state %q has no value %q. leave to names a value of the same state", st.Name, lt.To)
+			case leaveToOf(st.Values[to]) != nil:
+				m.errf(lt, "%q also has leave to. leave to must name a value without leave to", lt.To)
+			}
+		}
+	}
+}
+
+// 状態遷移グラフから、leave to の書き落としと、使われない leave to を報告する。
+func (m *Model) checkLeaves() {
+	m.buildGraphs()
+	missing := map[*syntax.Value]*syntax.Go{}
+	left := map[*syntax.Value]bool{}
+	covered := map[*syntax.State]bool{} // 打ち切らずに作ったグラフのstate
+	for _, sl := range m.slices() {
+		g := m.graphs[sl]
+		if g == nil {
+			continue
+		}
+		for v, gs := range g.missing {
+			if missing[v] == nil || before(gs, missing[v]) {
+				missing[v] = gs
+			}
+		}
+		for v := range g.leftVals {
+			left[v] = true
+		}
+		// systemの直下のトリガーの go push のうち、このスライスで読んでいないもの。どの値からでも離れる。
+		in := map[syntax.Item]bool{}
+		for _, u := range sl.units {
+			in[u.at] = true
+		}
+		for top, vals := range g.waitingValues() {
+			sys := m.systemOf(top)
+			if sys == nil {
+				continue
+			}
+			for _, name := range sortedKeys(sys.Triggers) {
+				if in[sys.Triggers[name]] {
+					continue
+				}
+				gs := m.pushIn(sys, sys.Triggers[name])
+				if gs == nil {
+					continue
+				}
+				for v := range vals {
+					if leaveToOf(v) == nil && (missing[v] == nil || before(gs, missing[v])) {
+						missing[v] = gs
+					}
+				}
+			}
+		}
+		if !g.partial && !g.bounded {
+			for st := range sl.states {
+				covered[st] = true
+			}
+		}
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		values := m.screenValues(sys)
+		anywhere := false // systemの直下のトリガーが go push で離れる
+		for _, name := range sortedKeys(sys.Triggers) {
+			anywhere = anywhere || m.pushIn(sys, sys.Triggers[name]) != nil
+		}
+		for _, st := range m.states {
+			for _, v := range st.Values {
+				vst, ok := values[v]
+				if !ok {
+					continue
+				}
+				top := sys.topOf(m.screenOfState(sys, vst))
+				back := top != nil && m.returnable(sys, top)
+				outer := m.outerLeave(vst)
+				if gs := missing[v]; gs != nil && sys.Leave == nil && back && outer == nil {
+					path, line := gs.Pos()
+					m.errf(v, "%q may be %q when go push at %s:%d leaves the screen, while a call is waiting. leaving the screen stops the call, so write \"leave to <value>\" in %q to say what %q becomes", vst.Name, v.Name, path, line, v.Name, vst.Name)
+				}
+				lt := leaveToOf(v)
+				switch {
+				case lt == nil:
+				case outer != nil:
+					sl := m.nest[vst]
+					m.notef(lt, "leave to in %q is never used. %q is inside value %q of %q, which has leave to %s, so %q disappears when the screen is left", v.Name, vst.Name, sl.Value, sl.State.Name, leaveToOf(outer).To, vst.Name)
+				case top != nil && !back:
+					m.notef(lt, "leave to in %q is never used. no go back returns to screen %q", v.Name, top.Def.Name)
+				case covered[vst] && !left[v] && !anywhere:
+					m.notef(lt, "leave to in %q is never used. the screen is not left with go push while %q is %q", v.Name, vst.Name, v.Name)
+				}
+			}
+		}
+	}
+}
+
+// 文の位置が、もう1つより前かどうか。報告に使う go の文を、実行ごとに変わらないように選ぶ。
+func before(a, b *syntax.Go) bool {
+	pa, la := a.Pos()
+	pb, lb := b.Pos()
+	return pa < pb || (pa == pb && la < lb)
+}
+
+// screenを持つsystemを返す。
+func (m *Model) systemOf(scr *Screen) *System {
+	if m.scrSys == nil {
+		m.scrSys = map[*Screen]*System{}
+		for _, sys := range m.Systems {
+			for _, s := range sys.Screens {
+				m.scrSys[s] = sys
+			}
+		}
+	}
+	return m.scrSys[scr]
+}
+
+// systemの直下のトリガーの中の、トップレベルの画面を離れる go push を1つ返す。呼ぶprocessの中も探す。無ければnil。
+func (m *Model) pushIn(sys *System, t syntax.Item) *syntax.Go {
+	if m.sysPush == nil {
+		m.sysPush = map[syntax.Item]*syntax.Go{}
+	}
+	if g, ok := m.sysPush[t]; ok {
+		return g
+	}
+	for _, ti := range m.triggerInfos(sys) {
+		if ti.screen != nil {
+			continue
+		}
+		var found *syntax.Go
+		for _, g := range ti.gos {
+			if found == nil && g.Mode == "push" && m.leavesTop(sys, nil, g) {
+				found = g
+			}
+		}
+		m.sysPush[sys.Triggers[ti.name]] = found
+	}
+	return m.sysPush[t]
+}
+
+// stateを持つscreenを返す。
+func (m *Model) screenOfState(sys *System, st *syntax.State) *Screen {
+	if m.stScr == nil {
+		m.stScr = map[*syntax.State]*Screen{}
+		for _, sys := range m.Systems {
+			for _, scr := range sys.Screens {
+				for _, s := range scr.States {
+					m.stScr[s] = scr
+				}
+			}
+		}
+	}
+	return m.stScr[st]
+}
+
+// トップレベルの画面へ、go back で戻ってくることがあるか。
+// その画面を go push で離れた先（go replace でつながった画面も含む）に、go back がある画面があれば、戻ってくる。
+// go back 画面 は、その画面へ戻るものなら、さらに go push で進んだ先にあっても数える。
+// systemの直下のトリガーの go push は、どの画面からでも離れるので、その行き先も数える。
+func (m *Model) returnable(sys *System, top *Screen) bool {
+	if m.backTo == nil {
+		m.backTo = map[*Screen]bool{}
+	}
+	if r, ok := m.backTo[top]; ok {
+		return r
+	}
+	infos := m.triggerInfos(sys)
+	byTop := map[*Screen][]*trigInfo{}
+	for _, t := range infos {
+		byTop[t.top] = append(byTop[t.top], t)
+	}
+	// near は、離れた画面のすぐ上にいる（go back 1回で戻る）こと。
+	type at struct {
+		scr  *Screen
+		near bool
+	}
+	var queue []at
+	for _, t := range infos {
+		if t.top != top && t.top != nil {
+			continue
+		}
+		for _, g := range t.gos {
+			if g.Mode == "push" && m.leavesTop(sys, top, g) {
+				queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), true})
+			}
+		}
+	}
+	seen := map[at]bool{}
+	result := false
+	for len(queue) > 0 && !result {
+		a := queue[0]
+		queue = queue[1:]
+		if a.scr == nil || seen[a] {
+			continue
+		}
+		seen[a] = true
+		for _, t := range byTop[a.scr] {
+			for _, g := range t.backs {
+				if g.Screen == "" && a.near {
+					result = true
+				}
+				if g.Screen != "" && sys.Screens[g.Screen] != nil && sys.topOf(sys.Screens[g.Screen]) == top {
+					result = true
+				}
+			}
+			for _, g := range t.gos {
+				if !m.leavesTop(sys, a.scr, g) {
+					continue
+				}
+				switch g.Mode {
+				case "replace":
+					queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), a.near})
+				case "push":
+					queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), false})
+				}
+			}
+		}
+	}
+	m.backTo[top] = result
+	return result
+}
+
+// stateを中に持つ値（外側から順にたどる）のうち、leave to を持つもの。無ければnil。
+// 外側の値に leave to があれば、離れると外側の値が変わり、中のstateは無くなるので、中の値の leave to は使われない。
+func (m *Model) outerLeave(st *syntax.State) *syntax.Value {
+	var found *syntax.Value
+	for x := st; ; {
+		sl, ok := m.nest[x]
+		if !ok || sl.State == nil {
+			return found
+		}
+		if i := valueIndex(sl.State, sl.Value); i != absent && leaveToOf(sl.State.Values[i]) != nil {
+			found = sl.State.Values[i]
+		}
+		x = sl.State
+	}
+}

@@ -1,0 +1,10 @@
+actor 購入者
+
+shape ネットワーク越し {
+  fail 通信できない not applied
+  fail 応答が無い maybe applied
+}
+
+shape 端末の中 { }
+
+shape サーバーの中 { }

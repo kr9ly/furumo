@@ -1,0 +1,1968 @@
+package model
+
+import (
+	"fmt"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 状態遷移グラフ。スライスごとに作る。
+//
+// ノードは、アクティブなscreen、stateの値の組み合わせ、待っている呼び出し。初期値のstateは、ノードに持たない。
+// エッジは、トリガーの経路1本。ほかのsystemを呼び出す場所で、エッジを分ける。呼び出すところまでのエッジと、
+// 結果を受け取ってからのエッジ。あいだのノードには、待っている呼び出しが付く。待っているノードからは、
+// ほかのトリガーのエッジも出る。割り込みは、これにあたる。
+// entityは、1つのトリガーが同時に使う最大の件数だけ持つ。givenは、そのどれかに関連づける。
+
+const (
+	maxNodes    = 20000
+	maxBindings = 4096
+	// 同時に進んでいる呼び出しの数の上限。待っている呼び出しと、呼び出し先があとで処理を実行するかもしれない
+	// 呼び出しを合わせて数える。2つあれば、割り込みと、同じトリガーが2本走る場合が出る。
+	// 上限を上げると、ノードの数が、呼び出しの場所の数のべき乗で増える。
+	maxInFlight = 2
+	goKey       = "@go" // goの文を通った組み合わせに付けるマーカー
+)
+
+type gnode struct {
+	active *Screen // アクティブなトップレベルのscreen。スライスのstateを持つscreenでなければnil
+	env    env
+	waits  []int32 // 待っている呼び出し。呼び出しの場所を表すキーの番号。並べ替えてある
+	pends  []int32 // 呼び出し先が、あとで処理を実行するかもしれない呼び出し
+}
+
+type gedge struct {
+	from, to int
+	label    int32  // トリガーか、環境が起こす出来事。番号で持つ
+	name     string // 到達したresultかfailの名前
+}
+
+// 経路を読んだ結果1つ。トリガーの終わりか、ほかのsystemの呼び出しで止まったところ。
+type gresult struct {
+	env    env
+	wait   int32  // 呼び出しで止まったなら、その呼び出しのキーの番号。止まっていなければ0
+	name   string // 到達したresultかfailの名前
+	pend   []int32
+	cancel []string
+}
+
+type graph struct {
+	// スライスの外のstateを、どの値でもよいものとして読んでいる間。invariantとneverを調べない。
+	// その組み合わせは、スライスの外のstateについて実際には起きないものを含む。呼び出し元のスライスで調べる。
+	freeing bool
+	// トリガーの経路と、待っている呼び出しの続きの、結果。同じトリガー、同じ関連づけ、同じ組み合わせから読めば、
+	// 同じ結果になる。待っている呼び出しの数だけが違うノードが多いので、読み直さずに使い回す。
+	// 結果が依存するのは、ほかに呼び出しが進んでいるかどうか（invariantを調べるか）だけなので、それもキーに入れる。
+	runs    map[string][]gresult
+	m       *Model
+	sl      *slice
+	f       *flow
+	w       *walker
+	count   map[*syntax.Entity]int // entityごとの、ノードが持つ件数
+	tops    map[*Screen]bool       // スライスのstateを持つ、トップレベルのscreen
+	called  map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry。自分からは起きない
+	byEntry map[*syntax.Entry]*unit
+	nodes   []gnode
+	index   map[string]int
+	edges   []gedge
+	seen    map[gedge]bool
+	// 待っている呼び出しのキーと、エッジのラベルは、長い文字列になる。番号を振って、番号で扱う。0は使わない。
+	ids     map[string]int32
+	names   []string
+	partial bool
+	// 待っている呼び出しのキーごとに、結果を受け取ってからの続き、呼び出し先があとで処理を実行する場合の続き、
+	// 呼び出したトリガー。
+	conts map[int32]func(env)
+	lates map[int32]func(env)
+	// 待っている呼び出しのキーごとに、cancelの文でキャンセルされたときに読む when cancel。
+	aborts map[int32]func(env)
+	// 待っている呼び出しのキーから、呼び出しの文へ。
+	callOf map[int32]*syntax.Call
+	// 待っているあいだに、cancelの文でキャンセルされた呼び出しと、go push で画面を離れてキャンセルされた呼び出し。
+	// それを起こしたトリガーの名前を持つ。when cancel を求めるかどうかを決めるのに使う。
+	stopped map[*syntax.Call]map[string]bool
+	// go push で画面を離れたときの値。leftValsは、離れたことのある値。missingは、呼び出しを待っているあいだの値のまま
+	// 離れたのに leave to が無い値と、その go の文。
+	leftVals map[*syntax.Value]bool
+	missing  map[*syntax.Value]*syntax.Go
+	roots    map[int32]*unit
+	// 待っている呼び出しのキーから、呼び出し先があとで処理を実行する場合のキーへ。
+	// あとのキーは、呼び出し先と、渡したentityだけで決まる。呼び出し先がstateを変えないなら""。
+	pendOf map[int32]int32
+	// 呼び出し先が、あとで処理を実行するかもしれない呼び出し。ノードには持たず、どのノードからも、
+	// 呼び出し先が処理を実行するエッジを出す（lateEdge）。値は、見つけたときに展開していたノードの番号。
+	// それより前のノードには、まだそのエッジが無いので、あとで足す
+	anyLate   map[int32]int
+	expanding int
+	perms     []*perm    // 同じentityの件の入れ替え
+	sink      *[]gresult // いま読んでいる経路の結果の置き場所
+	cur       *unit      // いま読んでいる経路のトリガー
+	resumed   bool       // 結果を受け取ってからの続きを読んでいる
+	busy      int        // いま読んでいる経路のほかに、進んでいる呼び出しの数
+	bounded   bool       // 同時に進んでいる呼び出しの数の上限で、探索しなかったエッジがある
+	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
+	bads map[syntax.Item]map[string]string
+	// ノードごとの、初めて着いたエッジの番号。割り込みのエラーに、stateを変えたトリガーを添えるのに、遡る
+	inEdge map[int]int
+	// トリガーの始まり（結果を受け取る前）の、遷移元の食い違い。場所ごとの文から、トリガーのラベルと組み合わせの文へ
+	startBad map[syntax.Item]map[string]string
+	// 成り立たないまま終わる経路のあるinvariantと、furumospecの中の処理だけで入るnever。
+	// トリガーのラベルごとに、そのときのstateの例を持つ。
+	broken map[*syntax.Invariant]map[string]string
+	nevers map[*syntax.When]map[string]string
+	// 2回実行すると、1回では到達しないstateになる、idempotentのentry。その例。
+	idem map[*syntax.Entry]string
+	invs map[*unit][]unitInv
+	// ノードごとに調べるものを、アクティブなscreenで引けるようにしたもの。
+	// キーがnilのものは、スライスのscreenがアクティブでないノードで調べる。
+	unitsAt  map[*Screen][]*unit
+	always   []*unit     // screenの外のトリガー。どのノードでも調べる
+	targets  []navTarget // アクティブになりうるscreen。スライスのトップレベルのscreenと、その中のgoの遷移先
+	statesAt map[*Screen][]*syntax.State
+	entities []*syntax.State // entityのstate。どのノードでも調べる
+}
+
+type navTarget struct {
+	sys *System
+	scr *Screen
+}
+
+// goの文1つ。fromは、その文があるトリガーを含む、トップレベルのscreen。screenの外ならnil。
+type navEdge struct {
+	sys     *System
+	from    *Screen
+	stmt    *syntax.Go
+	trigger string // goを書いたトリガー
+}
+
+// stateがどこにあるか。
+type stateInfo struct {
+	entity *syntax.Entity
+	many   string  // manyの中のstateなら、manyの名前
+	top    *Screen // screenのstateなら、トップレベルのscreen
+}
+
+func (m *Model) stateInfos() map[*syntax.State]stateInfo {
+	if m.infos != nil {
+		return m.infos
+	}
+	m.infos = map[*syntax.State]stateInfo{}
+	var walk func(e *syntax.Entity, many string, items []syntax.Item)
+	walk = func(e *syntax.Entity, many string, items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.State:
+				m.infos[it] = stateInfo{entity: e, many: many}
+				for _, v := range it.Values {
+					walk(e, many, v.Items)
+				}
+			case *syntax.Many:
+				walk(e, it.Name, it.Items)
+			}
+		}
+	}
+	for _, sys := range m.Systems {
+		for _, e := range sys.Entities {
+			walk(e, "", e.Items)
+		}
+		for _, scr := range sys.Screens {
+			top := sys.topOf(scr)
+			for _, st := range scr.States {
+				m.infos[st] = stateInfo{top: top}
+			}
+		}
+	}
+	return m.infos
+}
+
+// トップレベルのscreenごとに、中のscreenのものも含めて、stateを返す。
+func (m *Model) topStates(sys *System) map[*Screen][]*syntax.State {
+	if m.tops == nil {
+		m.tops = map[*System]map[*Screen][]*syntax.State{}
+	}
+	if m.tops[sys] == nil {
+		out := map[*Screen][]*syntax.State{}
+		for _, name := range sortedKeys(sys.Screens) {
+			scr := sys.Screens[name]
+			top := sys.topOf(scr)
+			for _, sname := range sortedKeys(scr.States) {
+				out[top] = append(out[top], scr.States[sname])
+			}
+		}
+		m.tops[sys] = out
+	}
+	return m.tops[sys]
+}
+
+// そのscreenを含む、トップレベルのscreenを返す。
+func (s *System) topOf(scr *Screen) *Screen {
+	for scr != nil && scr.Parent != "" && s.Screens[scr.Parent] != nil {
+		scr = s.Screens[scr.Parent]
+	}
+	return scr
+}
+
+func (m *Model) buildGraph(sl *slice) *graph {
+	labels, _ := m.stateLabels()
+	g := &graph{
+		m: m, sl: sl,
+		count:    map[*syntax.Entity]int{},
+		tops:     map[*Screen]bool{},
+		called:   map[*syntax.Entry]bool{},
+		byEntry:  map[*syntax.Entry]*unit{},
+		index:    map[string]int{},
+		seen:     map[gedge]bool{},
+		ids:      map[string]int32{},
+		names:    []string{""},
+		conts:    map[int32]func(env){},
+		lates:    map[int32]func(env){},
+		aborts:   map[int32]func(env){},
+		callOf:   map[int32]*syntax.Call{},
+		stopped:  map[*syntax.Call]map[string]bool{},
+		leftVals: map[*syntax.Value]bool{},
+		missing:  map[*syntax.Value]*syntax.Go{},
+		pendOf:   map[int32]int32{},
+		anyLate:  map[int32]int{},
+		roots:    map[int32]*unit{},
+		bads:     map[syntax.Item]map[string]string{},
+		startBad: map[syntax.Item]map[string]string{},
+		broken:   map[*syntax.Invariant]map[string]string{},
+		nevers:   map[*syntax.When]map[string]string{},
+		idem:     map[*syntax.Entry]string{},
+		invs:     map[*unit][]unitInv{},
+	}
+	facts := newFlowFacts()
+	g.f = &flow{m: m, vars: map[string]*fvar{}, quiet: 1, initial: true, qualify: labels, graph: g, facts: &facts}
+	g.w = &walker{
+		f:        g.f,
+		subjects: map[string]bool{},
+		caseHits: map[*syntax.Case]int{},
+		scenHits: map[*syntax.Scenario]int{},
+		loose:    map[string]bool{},
+	}
+	g.w.onNever = func(wn *syntax.When, st pstate) {
+		if g.freeing {
+			return
+		}
+		if g.nevers[wn] == nil {
+			g.nevers[wn] = map[string]string{}
+		}
+		if label := g.cur.label; g.nevers[wn][label] == "" {
+			for _, k := range sortedKeys(st.env) {
+				g.nevers[wn][label] = g.f.describe(st.env[k])
+				break
+			}
+		}
+	}
+	g.w.onEnd = func(st pstate) {
+		if st.fin != nil {
+			st.fin(st)
+		}
+		for _, k := range sortedKeys(st.env) {
+			*g.sink = append(*g.sink, gresult{env: st.env[k], name: st.name, pend: st.pend, cancel: st.cancel})
+		}
+	}
+	g.w.remote = g.remote
+	for _, u := range sl.units {
+		per := map[*syntax.Entity]int{}
+		for _, e := range u.givens {
+			per[e]++
+		}
+		for e, n := range per {
+			if n > g.count[e] {
+				g.count[e] = n
+			}
+		}
+	}
+	infos := m.stateInfos()
+	for st := range sl.states {
+		if top := infos[st].top; top != nil {
+			g.tops[top] = true
+		}
+	}
+	// 自分からは起きないentryは、このスライスの中のトリガーが呼び出すものだけ。
+	// 呼び出し元がスライスの外にあるentryは、このスライスの中では、いつでも起きるトリガーとして読む。
+	// 待っている呼び出しの間にも起きる。サーバーのentityは、ほかの利用者の端末からも変わるため。
+	// 読まないと、そのentryが変えるentityの値に、このスライスでは1度も着かない。
+	g.byEntry = m.byEntry
+	g.called = map[*syntax.Entry]bool{}
+	for _, u := range sl.units {
+		for e := range u.calls {
+			g.called[e] = true
+		}
+	}
+	g.unitsAt = map[*Screen][]*unit{}
+	g.statesAt = map[*Screen][]*syntax.State{}
+	for _, u := range sl.units {
+		switch {
+		case u.top == nil:
+			g.always = append(g.always, u)
+		case g.tops[u.top]:
+			g.unitsAt[u.top] = append(g.unitsAt[u.top], u)
+		default:
+			g.unitsAt[nil] = append(g.unitsAt[nil], u)
+		}
+	}
+	for _, st := range sl.ordered {
+		if top := infos[st].top; top != nil {
+			g.statesAt[top] = append(g.statesAt[top], st)
+		} else {
+			g.entities = append(g.entities, st)
+		}
+	}
+	var tops []*Screen
+	for top := range g.tops {
+		tops = append(tops, top)
+	}
+	sort.Slice(tops, func(a, b int) bool { return tops[a].Def.Name < tops[b].Def.Name })
+	for _, top := range tops {
+		g.targets = append(g.targets, m.navTargets()[top]...)
+	}
+	start := g.f.newEnv()
+	g.buildPerms()
+	g.intern(gnode{env: start})
+	for id := 0; !g.partial; {
+		for ; id < len(g.nodes) && !g.partial; id++ {
+			g.expand(id)
+			if g.f.aborted || g.w.aborted || len(g.nodes) > maxNodes {
+				g.partial = true
+			}
+		}
+		// 展開の途中で見つかった、あとで処理を実行する呼び出しを、それより前のノードにも足す。足すと、新しいノードが
+		// できることがあるので、展開を続ける。グラフを作り直すと、時間が倍になった。
+		backlog := false
+		for _, key := range sortedLate(g.anyLate) {
+			since := g.anyLate[key]
+			if since == 0 {
+				continue
+			}
+			backlog = true
+			g.anyLate[key] = 0
+			for n := 0; n < since && !g.partial; n++ {
+				g.lateEdge(n, key)
+				if g.f.aborted || g.w.aborted || len(g.nodes) > maxNodes {
+					g.partial = true
+				}
+			}
+		}
+		if !backlog {
+			break
+		}
+	}
+	if !g.partial {
+		g.checkIdempotent()
+	}
+	return g
+}
+
+// entityの件の名前を返す。件の入れ替えは、名前の文字列を置き換えて行う。
+// ほかの名前の一部と重ならないように、前後を「<」と「>」で囲む。
+func (g *graph) inst(e *syntax.Entity, i int) string {
+	return "<" + g.m.owner[e] + "." + e.Name + "#" + strconv.Itoa(i+1) + ">"
+}
+
+// givenを、ノードが持つentityに関連づける方法の全部を返す。
+func (g *graph) bindings(givens map[string]*syntax.Entity) []map[string]string {
+	out := []map[string]string{{}}
+	for _, name := range sortedKeys(givens) {
+		e := givens[name]
+		var next []map[string]string
+		for _, base := range out {
+			for i := 0; i < g.count[e]; i++ {
+				b := make(map[string]string, len(base)+1)
+				for k, v := range base {
+					b[k] = v
+				}
+				b[name] = g.inst(e, i)
+				next = append(next, b)
+			}
+		}
+		if len(next) > maxBindings {
+			g.partial = true
+			return out
+		}
+		if len(next) > 0 {
+			out = next
+		}
+	}
+	return out
+}
+
+// ノード1つから出るエッジを、全部作る。
+func (g *graph) expand(id int) {
+	g.expanding = id
+	n := g.nodes[id]
+	many := false
+	for _, c := range g.count {
+		many = many || c > 1
+	}
+	// トリガーが起きるエッジ。待っているノードからも出る。
+	units := append(append([]*unit{}, g.always...), g.unitsAt[n.active]...)
+	for _, u := range units {
+		if e, ok := u.at.(*syntax.Entry); ok && g.called[e] {
+			continue
+		}
+		for _, b := range g.bindings(u.givens) {
+			fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+			start := g.start(u, n.env, fc)
+			if start == nil {
+				continue
+			}
+			label := u.label
+			if many && len(b) > 0 {
+				label += " [" + bindingText(b) + "]"
+			}
+			g.cur, g.resumed, g.busy = u, false, len(n.waits)+len(n.pends)
+			// 呼び出し元がこのスライスの外にあるentryは、ほかのスライスで待ちながら読まれていれば、
+			// ここでは中の呼び出しを待たずに、1つのエッジで最後まで読む。
+			// 待ちながら読むと、その待ちと、このスライスの待ちの組み合わせが、掛け算で増える。
+			saved := g.w.remote
+			free := false
+			if e, ok := u.at.(*syntax.Entry); ok && g.m.called[e] && g.m.waited[e] {
+				g.w.remote = nil
+				// スライスの外のstateを読むなら、起きるたびに、どの値でもよいものとして読む。読んだあとは、組み合わせから外す。
+				free = g.readsOutside(u)
+			}
+			// go push で離れるだけのトリガーも、スライスの外のstateを、どの値でもよいものとして読む。
+			if g.sl.leavers[u] && g.readsOutside(u) {
+				free = true
+			}
+			if free {
+				g.f.free = func(v *fvar) bool { return !g.sl.states[v.st] }
+				g.freeing = true
+			}
+			res := g.cached(fmt.Sprintf("t%p|%s|%v|", u, bindingText(b), g.busy > 0)+n.env.encode(), func() {
+				var tracks []invTrack
+				if !free {
+					tracks = g.track(nil, u, fc, start)
+				}
+				st := pstate{env: start, path: label, fin: func(s pstate) { g.finish(s, u) }, tracks: tracks}
+				g.w.walk(statements(u.body), 0, st, fc, nil, g.w.end, func(name string, s pstate) {
+					s.name = name
+					g.w.end(s)
+				})
+			})
+			g.w.remote = saved
+			if free {
+				g.f.free, g.freeing = nil, false
+			}
+			lid := g.id(label)
+			for _, r := range res {
+				if free {
+					r.env = g.inSlice(r.env)
+				}
+				g.arrive(id, u, lid, r, 0, 0)
+			}
+		}
+	}
+	// 待っている呼び出しの結果を受け取るエッジ。
+	for i, key := range n.waits {
+		if i > 0 && n.waits[i-1] == key {
+			continue
+		}
+		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)+len(n.pends)-1
+		res := g.cached(fmt.Sprintf("w%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.conts) })
+		lid := g.id("結果を受け取る: " + g.names[key])
+		for _, r := range res {
+			g.arrive(id, g.cur, lid, r, key, 0)
+		}
+	}
+	// 呼び出し先が、あとで処理を実行するエッジ。
+	for _, key := range n.pends {
+		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)+len(n.pends)-1
+		res := g.cached(fmt.Sprintf("l%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.lates) })
+		lid := g.id("呼び出し先が処理を実行する: " + g.names[key])
+		for _, r := range res {
+			g.arrive(id, g.cur, lid, r, 0, key)
+		}
+	}
+	// 呼び出し先が、あとで処理を実行するエッジ。応答が届かなかった呼び出しの相手は、あとでいつ処理をしてもよいので、
+	// 印をノードに持たずに、どのノードからも、いつでも起きるものとして読む。何回でも起きる、と読むので、実際より広い。
+	// アプリから見れば、同じ会員の別の端末がその処理を起こした場合と区別がつかない。相手の中の呼び出しは待たずに、
+	// 1つのエッジで読む（中の待ちは、その相手をふつうに呼び出す経路で調べている）。
+	// 印をノードに持つと、その印が、ほかのstate（届け先の選択の画面の値など）と掛け算になっていた。
+	for _, key := range sortedLate(g.anyLate) {
+		g.lateEdge(id, key)
+	}
+	g.environment(id)
+}
+
+// ノード1つから、呼び出し先があとで処理を実行するエッジを出す。
+func (g *graph) lateEdge(id int, key int32) {
+	n := g.nodes[id]
+	g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)+len(n.pends)
+	saved := g.w.remote
+	g.w.remote = nil
+	res := g.cached(fmt.Sprintf("L%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.lates) })
+	g.w.remote = saved
+	lid := g.id("呼び出し先が処理を実行する: " + g.names[key])
+	for _, r := range res {
+		g.arrive(id, g.cur, lid, r, 0, 0)
+	}
+}
+
+func sortedLate(m map[int32]int) []int32 {
+	var out []int32
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
+	return out
+}
+
+// 文字列の番号を返す。
+func (g *graph) id(s string) int32 {
+	if i, ok := g.ids[s]; ok {
+		return i
+	}
+	i := int32(len(g.names))
+	g.ids[s] = i
+	g.names = append(g.names, s)
+	return i
+}
+
+func bindingText(b map[string]string) string {
+	var parts []string
+	for _, name := range sortedKeys(b) {
+		parts = append(parts, name+"="+b[name])
+	}
+	return strings.Join(parts, ", ")
+}
+
+// 経路を読み、結果を集める。
+// トリガー（と、それが呼び出すentry）が、スライスの外のstateを読むかどうか。
+func (g *graph) readsOutside(u *unit) bool {
+	for st := range u.reads {
+		if !g.sl.states[st] {
+			return true
+		}
+	}
+	return false
+}
+
+// 組み合わせから、スライスの外のstateを外す。
+func (g *graph) inSlice(e env) env {
+	ne := g.f.newEnv()
+	for _, k := range e.keys() {
+		if v := g.f.vars[k]; v != nil && !g.sl.states[v.st] {
+			continue
+		}
+		ne.put(k, e.val(k))
+	}
+	return ne
+}
+
+// collectの結果を、キーごとに覚えておく。
+func (g *graph) cached(key string, run func()) []gresult {
+	if res, ok := g.runs[key]; ok {
+		return res
+	}
+	res := g.collect(run)
+	if g.runs == nil {
+		g.runs = map[string][]gresult{}
+	}
+	g.runs[key] = res
+	return res
+}
+
+func (g *graph) collect(run func()) []gresult {
+	var out []gresult
+	prev := g.sink
+	g.sink = &out
+	run()
+	g.sink = prev
+	return out
+}
+
+// トリガーが、そのノードで起きるなら、始まりの組み合わせを返す。起きなければnil。
+func (g *graph) start(u *unit, e env, fc fctx) envSet {
+	f := g.f
+	if u.top != nil && g.tops[u.top] {
+		for _, scr := range u.sc.sys.chain(u.sc.screen) {
+			for sl := scr.In; sl.State != nil; sl = g.m.nest[sl.State] {
+				key, _ := f.register("", sl.State, false)
+				e = f.ensure(e, key)[0]
+				if e.val(key) != valueIndex(sl.State, sl.Value) {
+					return nil
+				}
+			}
+		}
+	}
+	set := envSet{}
+	set.add(e)
+	if u.while != nil {
+		set = f.filter(set, u.while, fc)
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return set
+}
+
+// 経路が、ほかのsystemの呼び出しに到達したときに呼ばれる。そこで経路を止めて、待っているノードへのエッジにする。
+// 結果を受け取ってからの続きは、呼び出しの場所ごとに1つ持つ。
+func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate)) {
+	_, line := c.Pos()
+	// 待つ前に、このトリガーが成り立たなくしたinvariantを、キーに含める。続きは、キーごとに1つ持つので、
+	// 経路ごとに違うことは、キーに入れておく。
+	tracks, mine := g.suspend(st)
+	name := st.path + "@" + strconv.Itoa(line) + ":" + strings.Join(c.Target, ".") + mine
+	key := g.id(name)
+	if g.conts[key] == nil {
+		g.roots[key] = g.cur
+		g.callOf[key] = c
+		base := st
+		base.pend, base.cancel, base.selfN = nil, nil, 0
+		base.acted = true
+		base.tracks = tracks
+		g.conts[key] = func(e env) {
+			s := base
+			s.env = envSet{}
+			s.env.add(e)
+			s.tracks = g.resume(base.tracks, s.env)
+			g.deliver(c, sys, s, fc, key, whens, outcome, next)
+		}
+		if w := cancelWhen(c); w != nil {
+			g.aborts[key] = func(e env) {
+				set := envSet{}
+				set.add(e)
+				// 待つ間にstateが変わっていれば、遷移元に合わないことを報告する。結果を受け取ったあとと同じ。
+				resumed := g.resumed
+				g.resumed = true
+				ft, _ := g.f.run(w.Body, set, fc)
+				g.resumed = resumed
+				for _, k := range sortedKeys(ft) {
+					*g.sink = append(*g.sink, gresult{env: ft[k]})
+				}
+			}
+		}
+		if pname := g.pendKey(c, sys, fc); pname != "" {
+			pkey := g.id(pname)
+			g.pendOf[key] = pkey
+			if g.lates[pkey] == nil {
+				g.roots[pkey] = g.cur
+				g.lates[pkey] = func(e env) { g.late(c, sys, e, fc, pname) }
+			}
+		}
+	}
+	for _, k := range sortedKeys(st.env) {
+		*g.sink = append(*g.sink, gresult{env: st.env[k], wait: key, pend: st.pend, cancel: st.cancel})
+	}
+}
+
+// 呼び出し先があとで処理を実行する場合のキーを返す。呼び出し先がstateを変えないなら""。
+func (g *graph) pendKey(c *syntax.Call, sys *System, fc fctx) string {
+	if op := sys.Operations[c.Target[1]]; op != nil {
+		changes := false
+		for _, it := range op.Items {
+			if o, ok := it.(*syntax.Outcome); ok && hasMove(o.Body) {
+				changes = true
+			}
+		}
+		if !changes {
+			return ""
+		}
+		args := make([]string, len(c.Args))
+		for i, a := range c.Args {
+			args[i] = fc.inst(a)
+		}
+		return strings.Join(c.Target, ".") + "(" + strings.Join(args, ", ") + ")"
+	}
+	if u := g.byEntry[sys.Entries[c.Target[1]]]; u != nil && len(u.writes) > 0 {
+		return strings.Join(c.Target, ".")
+	}
+	return ""
+}
+
+// 呼び出しの結果を受け取って、続きを読む。呼び出し先の処理は、この時点で実行されたものとして読む。
+// maybe appliedのfailは、呼び出し先が処理を実行しない場合と、あとで実行するかもしれない場合に分ける。
+func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int32, whens []*syntax.When, outcome func(string, pstate), next func(pstate)) {
+	f := g.f
+	maybe := g.m.maybeFails(sys)
+	unknown := func(name string) {
+		outcome(name, s)
+		if pkey := g.pendOf[key]; maybe[name] && pkey != 0 {
+			s2 := s
+			s2.pend = append(append([]int32{}, s.pend...), pkey)
+			outcome(name, s2)
+		}
+	}
+	if op := sys.Operations[c.Target[1]]; op != nil {
+		octx, outcomes, results, _ := f.opInfo(sys, op, c, fc)
+		apply := func(o *syntax.Outcome) envSet {
+			ft, _ := f.run(o.Body, s.env, octx)
+			return ft
+		}
+		if len(whens) == 0 {
+			if len(results) == 1 {
+				s.env = apply(results[0])
+			}
+			next(s)
+			return
+		}
+		for _, wn := range whens {
+			if o := outcomes[wn.Name]; o != nil {
+				s2 := s
+				if s2.env = apply(o); len(s2.env) > 0 {
+					outcome(wn.Name, s2)
+				}
+				continue
+			}
+			unknown(wn.Name)
+		}
+		return
+	}
+	entry := sys.Entries[c.Target[1]]
+	u := g.byEntry[entry]
+	if entry == nil || u == nil || len(s.path) > 2000 {
+		if len(whens) == 0 {
+			next(s)
+		}
+		for _, wn := range whens {
+			outcome(wn.Name, s)
+		}
+		return
+	}
+	// entryを、最後まで読む。entryのgivenは、呼び出し元のgivenとつながっていないので、関連づけ方の全部を読む。
+	// entryの中の呼び出しも、待っているノードになる。
+	received := map[string]bool{}
+	for _, wn := range whens {
+		received[wn.Name] = true
+	}
+	declared := map[string]bool{}
+	g.m.collectReturns(entry.Body, u.sc, func(r *syntax.Return) { declared[r.Name] = true })
+	for _, b := range g.bindings(u.givens) {
+		se := s
+		se.path = g.names[key] + "[" + bindingText(b) + "]"
+		ectx := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+		se.tracks = g.track(s.tracks, u, ectx, s.env)
+		g.w.walk(statements(u.body), 0, se, ectx, nil, func(pstate) {}, func(name string, s2 pstate) {
+			// 呼び出したentryが終わった時点で、entryのinvariantを調べる。
+			s2.name = name
+			g.finish(s2, u)
+			s2.name, s2.tracks = "", untrack(s2.tracks, u)
+			s2.path = s.path
+			switch {
+			case len(whens) == 0:
+				next(s2)
+			case received[name]:
+				outcome(name, s2)
+			}
+		})
+	}
+	for _, wn := range whens {
+		if !declared[wn.Name] {
+			unknown(wn.Name)
+		}
+	}
+}
+
+// 呼び出し先が、あとで処理を実行する場合を読む。結果は、誰も受け取らない。
+func (g *graph) late(c *syntax.Call, sys *System, e env, fc fctx, key string) {
+	f := g.f
+	set := envSet{}
+	set.add(e)
+	if op := sys.Operations[c.Target[1]]; op != nil {
+		octx, outcomes, _, _ := f.opInfo(sys, op, c, fc)
+		for _, name := range sortedKeys(outcomes) {
+			ft, _ := f.run(outcomes[name].Body, set, octx)
+			for _, k := range sortedKeys(ft) {
+				*g.sink = append(*g.sink, gresult{env: ft[k]})
+			}
+		}
+		return
+	}
+	u := g.byEntry[sys.Entries[c.Target[1]]]
+	if u == nil {
+		return
+	}
+	for _, b := range g.bindings(u.givens) {
+		ectx := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+		st := pstate{env: set, path: key + "~[" + bindingText(b) + "]", fin: func(s pstate) { g.finish(s, u) }, tracks: g.track(nil, u, ectx, set)}
+		g.w.walk(statements(u.body), 0, st, ectx, nil, func(pstate) {}, func(_ string, s2 pstate) { g.w.end(s2) })
+	}
+}
+
+// idempotentと宣言したentryを調べる。
+//
+// 冪等とは、2回実行したあとのstateが、1回で到達できるstateのどれかになること。
+// 1回目が途中で失敗して、2回目が先へ進むのは、冪等のうち。2回目のあとのstateが、1回で最後まで進んだ場合と同じになる。
+// 進んでいる呼び出しの無いノードの全部から、同じgivenの関連づけで、続けて2回読む。あいだに、ほかのトリガーは挟まない。
+func (g *graph) checkIdempotent() {
+	type end struct {
+		name string
+		env  env
+	}
+	for _, u := range g.sl.units {
+		entry, ok := u.at.(*syntax.Entry)
+		// スライスの外のstateを読むentryは、ここでは調べない。呼び出し元のスライスで、読むstateを全部持って調べる。
+		if !ok || !entry.Idempotent || g.readsOutside(u) {
+			continue
+		}
+		once := func(e env, fc fctx) []end {
+			set := envSet{}
+			set.add(e)
+			g.resumed = false
+			ft, rets := g.f.run(u.body, set, fc)
+			var out []end
+			for _, k := range sortedKeys(ft) {
+				out = append(out, end{"", ft[k]})
+			}
+			for _, name := range sortedKeys(rets) {
+				for _, k := range sortedKeys(rets[name]) {
+					out = append(out, end{name, rets[name][k]})
+				}
+			}
+			return out
+		}
+		for _, n := range g.nodes {
+			if len(n.waits)+len(n.pends) > 0 {
+				continue
+			}
+			for _, b := range g.bindings(u.givens) {
+				if g.idem[entry] != "" {
+					return
+				}
+				fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+				first := once(n.env, fc)
+				reach := map[string]bool{}
+				for _, r := range first {
+					reach[g.normalize(r.env).encode()] = true
+				}
+				for _, r1 := range first {
+					for _, r2 := range once(r1.env, fc) {
+						after := g.normalize(r2.env)
+						if reach[after.encode()] {
+							continue
+						}
+						g.idem[entry] = fmt.Sprintf("starting state: %s. the first run ends with %q, the second with %q. state after the second run: %s", g.describe(gnode{env: n.env}), r1.name, r2.name, g.describe(gnode{env: after}))
+						break
+					}
+					if g.idem[entry] != "" {
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
+// トリガーに適用されるinvariant1つ。screenのinvariantは、そのscreenがアクティブな間だけ調べる。
+type unitInv struct {
+	inv    *syntax.Invariant
+	screen bool
+}
+
+// 調べているinvariant1つ。トリガーか、呼び出したentryが始まったときに作り、終わったときに調べる。
+//
+// invariantは、ほかのトリガーが成り立たなくすることがある。待つ間に、別のトリガーが途中で失敗して終わった場合が、
+// これにあたる。報告するのは、このトリガーが成り立たなくした場合だけにする。
+// 待つたびに区切り、区切りの始まりで成り立っていて、終わりで成り立たなくなっていれば、このトリガーが成り立たなくした。
+type invTrack struct {
+	owner *unit
+	ui    unitInv
+	fc    fctx
+	pre   bool // いまの区切りの始まりで、すでに成り立っていなかった
+	mine  bool // 前の区切りで、このトリガーが成り立たなくした
+}
+
+func (g *graph) broken1(t invTrack, set envSet) bool {
+	for _, k := range sortedKeys(set) {
+		e := set[k]
+		if t.ui.screen && e.val(goKey) != 0 {
+			continue // goでscreenを離れた
+		}
+		one := envSet{}
+		one.add(e)
+		if len(g.f.filter(one, t.ui.inv.Expr, t.fc)) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// トリガーか、呼び出したentryのinvariantを、調べるものに足す。
+// 調べるのは、中に書いたinvariantと、トリガーのあるscreenと親のscreenのinvariant。
+func (g *graph) track(tracks []invTrack, u *unit, fc fctx, start envSet) []invTrack {
+	list := g.invsOf(u)
+	if len(list) == 0 {
+		return tracks
+	}
+	out := append([]invTrack{}, tracks...)
+	for _, ui := range list {
+		t := invTrack{owner: u, ui: ui, fc: fc}
+		t.pre = g.broken1(t, start)
+		out = append(out, t)
+	}
+	return out
+}
+
+func untrack(tracks []invTrack, u *unit) []invTrack {
+	if len(tracks) == 0 {
+		return tracks
+	}
+	var out []invTrack
+	for _, t := range tracks {
+		if t.owner != u {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// 呼び出しで待つ前に、区切りを閉じる。2つ目の戻り値は、キーに含める文字列。
+func (g *graph) suspend(st pstate) ([]invTrack, string) {
+	if len(st.tracks) == 0 {
+		return nil, ""
+	}
+	out := append([]invTrack{}, st.tracks...)
+	mark := ""
+	for i := range out {
+		if !out[i].mine && !out[i].pre && g.broken1(out[i], st.env) {
+			out[i].mine = true
+		}
+		if out[i].mine {
+			mark += "!" + strconv.Itoa(i)
+		}
+	}
+	return out, mark
+}
+
+// 結果を受け取ったところで、新しい区切りを始める。
+func (g *graph) resume(tracks []invTrack, start envSet) []invTrack {
+	if len(tracks) == 0 {
+		return tracks
+	}
+	out := append([]invTrack{}, tracks...)
+	for i := range out {
+		out[i].pre = g.broken1(out[i], start)
+	}
+	return out
+}
+
+// トリガーか、呼び出したentryが終わった時点で、そのinvariantを調べる。
+func (g *graph) finish(st pstate, u *unit) {
+	// ほかの呼び出しが進んでいる間は、調べない。途中のトリガーが、あとで成り立たせることがある。
+	// 進んでいる呼び出しが無くなった時点で終わるトリガーが、調べる。
+	if g.busy > 0 {
+		return
+	}
+	for _, t := range st.tracks {
+		if t.owner != u || (t.pre && !t.mine) || !g.broken1(t, st.env) {
+			continue
+		}
+		inv := t.ui.inv
+		if g.broken[inv] == nil {
+			g.broken[inv] = map[string]string{}
+		}
+		label := u.label
+		if st.name != "" {
+			label += " → " + st.name
+		}
+		if g.broken[inv][label] == "" {
+			for _, k := range sortedKeys(st.env) {
+				g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc)
+				break
+			}
+		}
+	}
+}
+
+func (g *graph) invsOf(u *unit) []unitInv {
+	list, ok := g.invs[u]
+	if !ok {
+		for _, it := range statements(u.body) {
+			if inv, ok := it.(*syntax.Invariant); ok {
+				list = append(list, unitInv{inv, false})
+			}
+		}
+		for _, scr := range u.sc.sys.chain(u.sc.screen) {
+			for _, inv := range scr.Invariants {
+				list = append(list, unitInv{inv, true})
+			}
+		}
+		g.invs[u] = list
+	}
+	return list
+}
+
+// 条件に現れるstateの値を、furumospecに書いた名前で、文にする。
+func (g *graph) describeAtoms(e env, cond syntax.Expr, fc fctx) string {
+	var parts []string
+	seen := map[string]bool{}
+	for _, a := range atoms(cond) {
+		name := strings.Join(a.Path, ".")
+		if seen[name] || identity(a, fc.sc) {
+			continue
+		}
+		seen[name] = true
+		key, v := g.f.key(a.Path, fc)
+		if v == nil {
+			continue
+		}
+		if text := describeValue(name, v, g.f.ensure(e, key)[0].val(key)); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// 待つ間にstateが変わったために、遷移元に合わなくなったmoveを記録する。
+// 結果を受け取る前のmoveは、フロー解析がすでに調べているので、記録しない。
+// 結果を受け取る前（トリガーの始まり）の食い違いは、別に、その時点の組み合わせとトリガーと一緒に記録する。
+// フロー解析が見つけたものを、実際に起きるかどうか確かめるのに使う（reportStartBads）。
+func (g *graph) mismatch(site syntax.Item, msg string, e env) {
+	if !g.resumed {
+		if g.cur == nil {
+			return
+		}
+		if g.startBad[site] == nil {
+			g.startBad[site] = map[string]string{}
+		}
+		if _, ok := g.startBad[site][msg]; !ok {
+			ex := ""
+			if e != nil {
+				ex = g.f.describe(e)
+			}
+			g.startBad[site][msg] = g.cur.label + "\x00" + ex
+		}
+		return
+	}
+	if g.bads[site] == nil {
+		g.bads[site] = map[string]string{}
+	}
+	if old, ok := g.bads[site][msg]; !ok || old == "" {
+		g.bads[site][msg] = g.changer(g.f.badKey)
+	}
+}
+
+// 経路の結果から、行き先のノードを作って、エッジを張る。
+// waitは、結果を受け取った呼び出し。pendは、処理を実行した呼び出し先。どちらも、行き先のノードからは外す。
+func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait, pend int32) {
+	n := g.nodes[from]
+	name := r.name
+	e := r.env
+	code := e.val(goKey)
+	if code != 0 {
+		e = e.with(goKey, 0)
+		e.del(goKey)
+	}
+	waits := without(n.waits, wait)
+	pends := without(n.pends, pend)
+	for _, p := range r.pend {
+		pends = g.addPend(waits, pends, p)
+	}
+	// cancelの文で、待っている呼び出しをキャンセルする。
+	var cancelled []int32
+	if len(r.cancel) > 0 && u != nil {
+		var keep []int32
+		for _, key := range waits {
+			root := g.rootOf(key)
+			hit := false
+			_, entry := root.at.(*syntax.Entry)
+			for _, key := range r.cancel {
+				hit = hit || (root.sc.sys == u.sc.sys && ((key == "*" && !entry) || key == triggerKey(root.sc.screen, root.name)))
+			}
+			if hit {
+				cancelled = append(cancelled, key)
+			} else {
+				keep = append(keep, key)
+			}
+		}
+		waits = keep
+	}
+	for _, key := range cancelled {
+		if c := g.callAt(key); c != nil && u != nil {
+			addName(g.stopped, c, u.name)
+		}
+	}
+	// cancelの文でキャンセルした呼び出しは、画面のstateが残るので、when cancel を読む。
+	envs := []env{e}
+	for _, key := range cancelled {
+		if orig, _ := g.origin(key, g.aborts); g.aborts[orig] == nil {
+			continue
+		}
+		var next []env
+		for _, x := range envs {
+			for _, res := range g.collect(func() { g.runKey(key, x, g.aborts) }) {
+				next = append(next, res.env)
+			}
+		}
+		envs = next
+	}
+	for _, e := range envs {
+		g.arrived(from, n, u, label, name, e, code, waits, pends, cancelled, r.wait)
+	}
+}
+
+// arriveの続き。cancelの文のwhen cancelを読んだあとの組み合わせから、行き先のノードを作る。
+func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e env, code int, waits, pends, cancelled []int32, wait int32) {
+	if wait != 0 {
+		if len(waits)+len(pends) >= maxInFlight {
+			g.bounded = true
+			return
+		}
+		waits = with(waits, wait)
+	}
+	if code == 0 {
+		g.settle(from, gnode{n.active, e, waits, pends}, n.active, cancelled, label, name)
+		return
+	}
+	gs := g.f.gos[code-1]
+	sys := u.sc.sys
+	switch gs.To {
+	case "screen":
+		target := sys.Screens[gs.Screen]
+		top := sys.topOf(target)
+		// go push でトップレベルの画面を離れる。離れるときの値と、呼び出しを待っているあいだの値を記録する。
+		if gs.Mode == "push" && n.active != nil && top != n.active {
+			g.pushLeave(n.active, e, waits, wait, gs)
+		}
+		if target == nil || !g.tops[top] {
+			// スライスの外の画面へ移る。いまの画面は表示されなくなるので、そのトリガーの待ちはキャンセルされる。
+			g.settle(from, gnode{nil, g.dropScreen(e), waits, pends}, nil, cancelled, label, name)
+			return
+		}
+		g.settle(from, gnode{top, g.activate(n.active, e, sys, target), waits, pends}, g.left(n.active, sys, target), cancelled, label, name)
+	case "back":
+		e = g.dropScreen(e)
+		if gs.Screen != "" {
+			// go back 画面: 戻る先は1つに決まる。戻った先のstateは、go back と同じく、離れたときの値。
+			// 入れ子の画面（タブ）へ戻るなら、親のstateを、その画面を含む値にする。
+			target := sys.Screens[gs.Screen]
+			top := sys.topOf(target)
+			if target == nil || !g.tops[top] {
+				g.settle(from, gnode{nil, e, waits, pends}, nil, cancelled, label, name)
+				return
+			}
+			for _, back := range g.returned(top, e) {
+				if target != top {
+					back = g.activate(top, back, sys, target)
+				}
+				g.settle(from, gnode{top, back, waits, pends}, nil, cancelled, label, name)
+			}
+			return
+		}
+		// どのscreenに戻るかは追わない。スライスのscreenのどれかか、それ以外に戻る。
+		// 戻った先のstateは、離れたときの値。そのscreenをgoで離れるときに、なりうる値のどれか（フロー解析が記録する）。
+		g.settle(from, gnode{nil, e, waits, pends}, nil, cancelled, label, name)
+		for _, t := range g.targets {
+			if top := t.sys.topOf(t.scr); top == t.scr && top != n.active {
+				for _, back := range g.returned(top, e) {
+					g.settle(from, gnode{top, back, waits, pends}, nil, cancelled, label, name)
+				}
+			}
+		}
+	default:
+		e = g.dropScreen(e)
+		if gs.To == "exit" {
+			e = g.dropReset(e, sys)
+		}
+		g.settle(from, gnode{nil, e, waits, pends}, nil, cancelled, label, name)
+	}
+}
+
+// go exit でアプリを閉じたとき、exit reset のentityのstateを落とす（初期値に戻す）。exit keep のものは残す。
+func (g *graph) dropReset(e env, sys *System) env {
+	reset := map[*syntax.State]bool{}
+	for _, ent := range sys.Entities {
+		if ent.Exit != syntax.ExitReset {
+			continue
+		}
+		var walk func(items []syntax.Item)
+		walk = func(items []syntax.Item) {
+			for _, it := range items {
+				if st, ok := it.(*syntax.State); ok {
+					reset[st] = true
+					for _, v := range st.Values {
+						walk(v.Items)
+					}
+				}
+			}
+		}
+		walk(ent.Items)
+	}
+	if len(reset) == 0 {
+		return e
+	}
+	ne := g.f.newEnv()
+	for _, k := range e.keys() {
+		if v := g.f.vars[k]; v != nil && reset[v.st] {
+			continue
+		}
+		ne.put(k, e.val(k))
+	}
+	return ne
+}
+
+// systemのどこかに、go backがあるかどうか。フロー解析が到達したgoの文から、グラフを作る前に求めておく。
+func (m *Model) hasBack(sys *System) bool { return m.backs[sys] }
+
+// go backで、トップレベルのscreenに戻ったときの組み合わせを返す。eは、screenのstateを落としたもの。
+// 戻った先のstateは、そのscreenをgoで離れるときの値の組のどれか。組に無いstate（離れるトリガーが読まないもの）は、どの値でもよい。
+// goで離れることの無いscreenへは、戻らない。
+func (g *graph) returned(top *Screen, e env) []env {
+	var out []env
+	var states []*syntax.State
+	for _, st := range g.statesAt[top] {
+		states = append(states, st)
+	}
+	// 親のstateから先に決める。入れ子のstateは、親がその値のときにだけ存在する。
+	depth := func(st *syntax.State) int {
+		d := 0
+		for sl, ok := g.m.nest[st]; ok; sl, ok = g.m.nest[sl.State] {
+			d++
+		}
+		return d
+	}
+	sort.SliceStable(states, func(i, j int) bool { return depth(states[i]) < depth(states[j]) })
+	for _, k := range sortedKeys(g.m.flow.leaves[top]) {
+		vals := g.m.flow.leaves[top][k]
+		fixed := map[*syntax.State]int{}
+		for _, lv := range vals {
+			fixed[lv.st] = lv.val
+		}
+		envs := []env{e}
+		for _, st := range states {
+			key, v := g.f.register("", st, false)
+			var next []env
+			for _, x := range envs {
+				if v.parent != "" && g.f.ensure(x, v.parent)[0].val(v.parent) != v.parentIdx {
+					next = append(next, x.with(key, absent))
+					continue
+				}
+				if val, ok := fixed[st]; ok {
+					next = append(next, x.with(key, val))
+					continue
+				}
+				// leave to のある値のまま戻ることは無い。その先の値になっている。
+				for i, v := range st.Values {
+					if leaveToOf(v) == nil {
+						next = append(next, x.with(key, i))
+					}
+				}
+			}
+			envs = next
+		}
+		out = append(out, envs...)
+	}
+	return out
+}
+
+// 遷移のあとも表示され続けるトップレベルのscreenを返す。入れ子のscreenへ遷移して、親がアクティブなままの場合だけ。
+func (g *graph) left(active *Screen, sys *System, target *Screen) *Screen {
+	if top := sys.topOf(target); active == top && target != top {
+		return top
+	}
+	return nil
+}
+
+// 行き先のノードを確定して、エッジを張る。stayは、遷移のあとも表示され続けるscreen。
+// 表示されなくなったscreenのトリガーが待っている呼び出しは、キャンセルされる。
+// キャンセルされた呼び出しの呼び出し先は、あとで処理を実行するかもしれない。両方のノードを作る。
+func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label int32, name string) {
+	var keep []int32
+	for _, key := range n.waits {
+		root := g.rootOf(key)
+		if top := root.top; top != nil && g.tops[top] && (top != stay || !g.shown(root, n.env)) {
+			cancelled = append(cancelled, key)
+		} else {
+			keep = append(keep, key)
+		}
+	}
+	n.waits = keep
+	g.link(from, n, label, name)
+	if len(cancelled) == 0 {
+		return
+	}
+	late := n
+	for _, key := range cancelled {
+		if pkey := g.pendFor(key); pkey != 0 {
+			late.pends = g.addPend(late.waits, late.pends, pkey)
+		}
+	}
+	g.link(from, late, label, name)
+}
+
+// 呼び出し先があとで処理を実行するかもしれない呼び出しを、覚える。ノードの印（pends）には足さない。
+func (g *graph) addPend(waits, pends []int32, pkey int32) []int32 {
+	// 印はノードに持たない。どのノードからも処理を実行するエッジを出す（expand、lateEdge）。
+	if _, ok := g.anyLate[pkey]; !ok {
+		g.anyLate[pkey] = g.expanding + 1
+	}
+	return pends
+}
+
+// トリガーのあるscreenが、その組み合わせで表示されているかどうかを返す。
+// 入れ子のscreenは、親のstateが、そのscreenを含む値のときにだけ表示される。
+func (g *graph) shown(u *unit, e env) bool {
+	for _, scr := range u.sc.sys.chain(u.sc.screen) {
+		for sl := scr.In; sl.State != nil; sl = g.m.nest[sl.State] {
+			key, _ := g.f.register("", sl.State, false)
+			if g.f.ensure(e, key)[0].val(key) != valueIndex(sl.State, sl.Value) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// 並べ替えてある一覧から、keyを1つ外す。
+func without(list []int32, key int32) []int32 {
+	out := make([]int32, 0, len(list))
+	done := key == 0
+	for _, k := range list {
+		if !done && k == key {
+			done = true
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
+}
+
+// 並べ替えてある一覧に、keyを足す。
+func with(list []int32, key int32) []int32 {
+	out := append(append([]int32{}, list...), key)
+	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
+	return out
+}
+
+// screenへ遷移したあとの組み合わせを返す。
+// トップレベルのscreenへ遷移すると、stateは初期値になる。同じscreenへの遷移でも同じ。
+// 入れ子のscreenへ遷移するときは、親がアクティブなら、親のstateを保ち、そのscreenを含む値に、親のstateを遷移させる。
+func (g *graph) activate(active *Screen, e env, sys *System, target *Screen) env {
+	top := sys.topOf(target)
+	if active != top || target == top {
+		e = g.dropScreen(e)
+	}
+	var slots []slot
+	for sl := target.In; sl.State != nil; sl = g.m.nest[sl.State] {
+		slots = append(slots, sl)
+	}
+	for i := len(slots) - 1; i >= 0; i-- {
+		key, _ := g.f.register("", slots[i].State, false)
+		e = g.set(e, key, valueIndex(slots[i].State, slots[i].Value))
+	}
+	return e
+}
+
+// 環境が起こすエッジを作る。画面遷移と、externalの値へのエッジ。
+// manyの子は、最初は1件も無い。externalの値の子ができるエッジが、ここで作られる。
+//
+// 画面遷移は、スライスの依存に数えていない。スライスのscreenは、どのノードからでもアクティブになり、
+// いつでも離れられるものとして読む。実際の画面遷移は、screenだけを頂点にしたグラフで調べる。
+func (g *graph) environment(id int) {
+	n := g.nodes[id]
+	f := g.f
+	infos := g.m.stateInfos()
+	for _, t := range g.targets {
+		e := g.activate(n.active, n.env, t.sys, t.scr)
+		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits, n.pends}, g.left(n.active, t.sys, t.scr), nil, g.id("screenがアクティブになる: "+t.scr.Def.Name), "")
+	}
+	// スライスの外のトリガーのgo backで、スライスのscreenに戻る。戻った先のstateは、離れたときの値。
+	for _, t := range g.targets {
+		top := t.sys.topOf(t.scr)
+		if top != t.scr || top == n.active || !g.m.hasBack(t.sys) {
+			continue
+		}
+		for _, back := range g.returned(top, g.dropScreen(n.env)) {
+			g.settle(id, gnode{top, back, n.waits, n.pends}, nil, nil, g.id("screenに戻る: "+top.Def.Name), "")
+		}
+	}
+	if n.active != nil {
+		g.settle(id, gnode{nil, g.dropScreen(n.env), n.waits, n.pends}, nil, nil, g.id("screenを離れる"), "")
+	}
+	for _, st := range g.statesOf(n) {
+		info := infos[st]
+		var prefixes []string
+		switch {
+		case info.entity != nil:
+			for i := 0; i < g.count[info.entity]; i++ {
+				p := g.inst(info.entity, i) + "."
+				if info.many != "" {
+					p += info.many + "."
+				}
+				prefixes = append(prefixes, p)
+			}
+		case info.top == n.active:
+			prefixes = []string{""}
+		}
+		for _, p := range prefixes {
+			key, _ := f.register(p, st, info.many != "")
+			e := f.ensure(n.env, key)[0]
+			cur := e.val(key)
+			if cur == absent {
+				continue
+			}
+
+			for i, v := range st.Values {
+				if !isExternal(v) {
+					continue
+				}
+				if info.many != "" {
+					if cur&(1<<i) == 0 {
+						g.link(id, gnode{n.active, e.with(key, cur|1<<i), n.waits, n.pends}, g.id("external: "+key+"が"+v.Name), "")
+					}
+				} else if cur != i {
+					g.link(id, gnode{n.active, g.set(e, key, i), n.waits, n.pends}, g.id("external: "+key+"が"+v.Name), "")
+				}
+			}
+		}
+	}
+}
+
+// そのノードに存在しうるstateを返す。entityのstateと、アクティブなscreenのstate。
+func (g *graph) statesOf(n gnode) []*syntax.State {
+	if n.active == nil {
+		return g.entities
+	}
+	return append(append([]*syntax.State{}, g.entities...), g.statesAt[n.active]...)
+}
+
+// stateの値を変える。値が変わると、元の値の中のstateは無くなる。
+func (g *graph) set(e env, key string, value int) env {
+	e = g.f.ensure(e, key)[0]
+	if e.val(key) == value {
+		return e
+	}
+	ne := e.with(key, value)
+	for _, k := range ne.keys() {
+		if g.f.inside(k, key) {
+			ne.del(k)
+		}
+	}
+	return ne
+}
+
+// screenのstateを、全部無くす。アクティブなscreenが変わるときに使う。
+func (g *graph) dropScreen(e env) env {
+	ne := g.f.newEnv()
+	for _, k := range e.keys() {
+		if v := g.f.vars[k]; v != nil && v.prefix == "" {
+			continue
+		}
+		ne.put(k, e.val(k))
+	}
+	return ne
+}
+
+// 初期値と同じstateを、組み合わせから除く。初期値は、ノードに持たない。
+func (g *graph) normalize(e env) env {
+	ne := g.f.newEnv()
+	for _, k := range e.keys() {
+		if val := e.val(k); val != g.initial(e, k) {
+			ne.put(k, val)
+		}
+	}
+	return ne
+}
+
+func (g *graph) initial(e env, key string) int {
+	v := g.f.vars[key]
+	if v == nil || v.parent == "" {
+		return 0
+	}
+	pv, ok := e.get(v.parent)
+	if !ok {
+		pv = g.initial(e, v.parent)
+	}
+	if pv != v.parentIdx {
+		return absent
+	}
+	return 0
+}
+
+// ノードのキーを作る。同じノードなら、同じキーになる。
+func (g *graph) nodeKey(n gnode) string {
+	buf := make([]byte, 0, 16)
+	if n.active != nil {
+		buf = strconv.AppendInt(buf, int64(g.id("screen: "+n.active.Def.Name)), 10)
+	}
+	for _, w := range n.waits {
+		buf = strconv.AppendInt(append(buf, 'w'), int64(w), 10)
+	}
+	for _, p := range n.pends {
+		buf = strconv.AppendInt(append(buf, 'p'), int64(p), 10)
+	}
+	return string(append(buf, '|')) + n.env.encode()
+}
+
+// ノードを登録して、番号を返す。同じentityの件を入れ替えただけのノードは、同じノードにする。
+func (g *graph) intern(n gnode) int {
+	n.env = g.normalize(n.env)
+	key := g.nodeKey(n)
+	if id, ok := g.index[key]; ok {
+		return id
+	}
+	// 入れ替えの全部を試して、キーが最も小さいものを代表にする。
+	best, bestKey := n, key
+	for _, p := range g.perms {
+		c := gnode{n.active, p.env(n.env), p.list(n.waits), p.list(n.pends)}
+		if k := g.nodeKey(c); k < bestKey {
+			best, bestKey = c, k
+		}
+	}
+	if id, ok := g.index[bestKey]; ok {
+		g.index[key] = id
+		return id
+	}
+	g.index[bestKey] = len(g.nodes)
+	g.index[key] = len(g.nodes)
+	g.nodes = append(g.nodes, best)
+	return len(g.nodes) - 1
+}
+
+func (g *graph) link(from int, n gnode, label int32, name string) {
+	e := gedge{from, g.intern(n), label, name}
+	if g.seen[e] {
+		return
+	}
+	g.seen[e] = true
+	if _, ok := g.inEdge[e.to]; !ok && e.to != from {
+		if g.inEdge == nil {
+			g.inEdge = map[int]int{}
+		}
+		g.inEdge[e.to] = len(g.edges)
+	}
+	g.edges = append(g.edges, e)
+}
+
+// 展開しているノードに着くまでの経路を、初めて着いたエッジで遡って、stateのキーの値を変えた、いちばん近いエッジの
+// ラベルを返す。見つからなければ""。割り込みのエラーで、どのトリガーが待っている間にstateを変えたかを添える。
+// 経路は1本だけ（初めて着いたもの）なので、ほかの経路で変えたトリガーは出ない。
+func (g *graph) changer(key string) string {
+	node := g.expanding
+	for steps := 0; steps < len(g.nodes); steps++ {
+		at, ok := g.inEdge[node]
+		if !ok {
+			return ""
+		}
+		e := g.edges[at]
+		before, _ := g.nodes[e.from].env.get(key)
+		after, _ := g.nodes[e.to].env.get(key)
+		if before != after {
+			return g.names[e.label]
+		}
+		node = e.from
+	}
+	return ""
+}
+
+// グラフの要約。
+type GraphSummary struct {
+	States     []string
+	Nodes      int
+	Waiting    int // 待っている呼び出しのあるノードの数
+	Edges      int
+	Partial    bool                  // 上限を超えたので、途中でやめた
+	Unreached  []string              // どのノードにも現れない値。「state: 値」
+	Terminal   int                   // ほかのノードへ出るエッジの無いノードの数
+	TerminalAt []string              // その例
+	reached    map[*syntax.State]int // stateごとの、どれかのノードに現れた値。ビットで持つ
+}
+
+// スライスごとにグラフを作り、要約を返す。ほかのスライスに含まれるスライスは、作らない。
+func (m *Model) Graphs() []GraphSummary {
+	var out []GraphSummary
+	for _, sl := range m.slices() {
+		out = append(out, m.summarize(sl))
+	}
+	return out
+}
+
+func (m *Model) summarize(sl *slice) GraphSummary {
+	labels, _ := m.stateLabels()
+	infos := m.stateInfos()
+	{
+		g := m.graphOf(sl)
+		s := GraphSummary{Nodes: len(g.nodes), Edges: len(g.edges), Partial: g.partial}
+		for _, n := range g.nodes {
+			if len(n.waits) > 0 {
+				s.Waiting++
+			}
+		}
+		for _, st := range sl.ordered {
+			s.States = append(s.States, labels[st])
+		}
+		reached := map[*syntax.State]int{}
+		for _, n := range g.nodes {
+			for _, st := range g.statesOf(n) {
+				info := infos[st]
+				var prefixes []string
+				switch {
+				case info.entity != nil:
+					for i := 0; i < g.count[info.entity]; i++ {
+						p := g.inst(info.entity, i) + "."
+						if info.many != "" {
+							p += info.many + "."
+						}
+						prefixes = append(prefixes, p)
+					}
+				case info.top == n.active:
+					prefixes = []string{""}
+				}
+				for _, p := range prefixes {
+					key, _ := g.f.register(p, st, info.many != "")
+					cur := g.f.ensure(n.env, key)[0].val(key)
+					switch {
+					case cur == absent:
+					case info.many != "":
+						reached[st] |= cur
+					default:
+						reached[st] |= 1 << cur
+					}
+				}
+			}
+		}
+		s.reached = reached
+		for _, st := range sl.ordered {
+			for i, v := range st.Values {
+				if reached[st]&(1<<i) == 0 {
+					s.Unreached = append(s.Unreached, labels[st]+": "+v.Name)
+				}
+			}
+		}
+		leaves := make([]bool, len(g.nodes))
+		for _, e := range g.edges {
+			if e.from != e.to {
+				leaves[e.from] = true
+			}
+		}
+		for id, ok := range leaves {
+			if !ok {
+				s.Terminal++
+				if len(s.TerminalAt) < 3 {
+					s.TerminalAt = append(s.TerminalAt, g.describe(g.nodes[id]))
+				}
+			}
+		}
+		return s
+	}
+}
+
+func (g *graph) describe(n gnode) string {
+	text := g.f.describe(n.env)
+	if text == "" {
+		text = "all states are at their initial value"
+	}
+	for i, w := range n.waits {
+		if i == 0 {
+			text += ". waiting call(s): "
+		} else {
+			text += ", "
+		}
+		text += g.names[w]
+	}
+	if n.active != nil {
+		return "in screen \"" + n.active.Def.Name + "\", " + text
+	}
+	return text
+}
+
+// スライスのグラフを返す。
+func (m *Model) graphOf(sl *slice) *graph {
+	m.buildGraphs()
+	return m.graphs[sl]
+}
+
+// 全部のスライスのグラフを作る。スライスどうしは独立なので、並列に作る。
+//
+// グラフを作る処理は、Modelを読むだけにする。furumospecの全体から作る索引は、先に全部作っておく。
+// トリガーのスコープに、あとから追加されるgivenも、先に追加しておく。
+func (m *Model) buildGraphs() {
+	if m.graphs != nil {
+		return
+	}
+	m.graphs = map[*slice]*graph{}
+	sls := m.slices()
+	m.stateLabels()
+	m.stateInfos()
+	m.navTargets()
+	for _, sys := range m.Systems {
+		m.topStates(sys)
+	}
+	m.called, m.byEntry = map[*syntax.Entry]bool{}, map[*syntax.Entry]*unit{}
+	// どれかのスライスで、呼び出し元と一緒に読まれるentry。そのスライスでは、中の呼び出しを待ちながら読み、
+	// ほかの処理の割り込みを探索する。
+	m.backs = map[*System]bool{}
+	for nav := range m.flow.navs {
+		if nav.stmt.To == "back" {
+			m.backs[nav.sys] = true
+		}
+	}
+	m.waited = map[*syntax.Entry]bool{}
+	for _, sl := range sls {
+		for _, u := range sl.units {
+			for e := range u.calls {
+				m.waited[e] = true
+			}
+		}
+	}
+	for _, u := range m.units {
+		for e := range u.calls {
+			m.called[e] = true
+		}
+		if e, ok := u.at.(*syntax.Entry); ok {
+			m.byEntry[e] = u
+		}
+		m.fillGivens(u.body, u.sc)
+	}
+	built := make([]*graph, len(sls))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	m.frozen = true
+	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				built[j] = m.buildGraph(sls[j])
+			}
+		}()
+	}
+	for j := range sls {
+		jobs <- j
+	}
+	close(jobs)
+	wg.Wait()
+	m.frozen = false
+	for j, sl := range sls {
+		m.graphs[sl] = built[j]
+	}
+}
+
+// トリガーの中に書いたgivenを、スコープに追加する。呼び出すprocessの中のgivenは、processのスコープに入るので、ここでは追加しない。
+func (m *Model) fillGivens(items []syntax.Item, sc scope) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Given:
+			if sc.givens[it.Name] == nil {
+				if e := m.entityQuiet(it.Type, sc); e != nil {
+					sc.givens[it.Name] = e
+				}
+			}
+		case *syntax.When:
+			m.fillGivens(it.Body, sc)
+		case *syntax.Tx:
+			m.fillGivens(it.Body, sc)
+		case *syntax.Call:
+			m.fillGivens(it.Body, sc)
+		}
+	}
+}
+
+// グラフを作って分かったことを報告する。
+func (m *Model) reportGraphs() {
+	labels, _ := m.stateLabels()
+	infos := m.stateInfos()
+	seen := map[syntax.Item]map[string]bool{}
+	done := map[syntax.Item]bool{}
+	// stateは、複数のスライスに入ることがある。どれかのグラフで現れた値は、到達できる。
+	reached := map[*syntax.State]int{}
+	unknown := map[*syntax.State]bool{}
+	for _, sl := range m.slices() {
+		g := m.graphOf(sl)
+		sum := m.summarize(sl)
+		for _, st := range sl.ordered {
+			reached[st] |= sum.reached[st]
+			unknown[st] = unknown[st] || g.partial
+		}
+		if !g.partial && sum.Terminal > 0 {
+			m.notef(sl.root, "there are %d node(s) with no outgoing edge. no trigger continues from there. example: %s", sum.Terminal, strings.Join(sum.TerminalAt, " / "))
+		}
+		for inv, at := range g.broken {
+			if done[inv] {
+				continue
+			}
+			done[inv] = true
+			names := sortedKeys(at)
+			more := ""
+			if len(names) > 1 {
+				more = fmt.Sprintf(". it also happens in %d other way(s) of ending", len(names)-1)
+			}
+			m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
+		}
+		for entry, text := range g.idem {
+			if !done[entry] {
+				done[entry] = true
+				m.errf(entry, "running entry %q, declared idempotent, twice reaches a state that cannot be reached by running it once. %s", entry.Name, text)
+			}
+		}
+		for wn, at := range g.nevers {
+			if done[wn] {
+				continue
+			}
+			done[wn] = true
+			names := sortedKeys(at)
+			m.errf(wn, "a combination written as never is entered by the processing in the furumospec alone. trigger: %s. state at that point: %s", names[0], at[names[0]])
+		}
+		if g.partial {
+			var names []string
+			for _, st := range sl.ordered {
+				names = append(names, labels[st])
+			}
+			m.notef(sl.root, "there are too many state combinations, so the check that builds the state transition graph was skipped. states that depend on each other: %s", sample(names))
+		}
+		for site, msgs := range g.bads {
+			for msg, by := range msgs {
+				known := false
+				for old := range m.flow.bad[site] {
+					known = known || strings.HasPrefix(old, msg)
+				}
+				if known || seen[site][msg] {
+					continue
+				}
+				if seen[site] == nil {
+					seen[site] = map[string]bool{}
+				}
+				seen[site][msg] = true
+				if by != "" {
+					// トリガーの始まりのエラー（reportStartBads）と同じ形で、そうなる経路を1つ添える（2026-12-24）。
+					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確かめていた。
+					m.errf(site, "%s. it happens when %s changes the state while waiting for the call to another system", msg, by)
+					continue
+				}
+				m.errf(site, "%s. this happens when another trigger changes the state while waiting for the call to another system", msg)
+			}
+		}
+	}
+	// 到達できない値。入る遷移の無い値は、フロー解析がすでに指摘している。
+	// 親の値に到達できないstateの値も、重ねて指摘しない。
+	for _, st := range m.states {
+		if unknown[st] {
+			continue
+		}
+		if sl, ok := m.nest[st]; ok && infos[st].many == "" && reached[sl.State]&(1<<valueIndex(sl.State, sl.Value)) == 0 {
+			continue
+		}
+		for i, v := range st.Values {
+			if reached[st]&(1<<i) != 0 || !(isExternal(v) || m.flow.entered[st][v.Name]) {
+				continue
+			}
+			m.notef(v, "no node has %q become %q. there is an incoming transition, but its source value is unreachable", st.Name, v.Name)
+		}
+	}
+}
+
+// 待っている呼び出しのキーから、呼び出しの文を返す。
+func (g *graph) callAt(key int32) *syntax.Call {
+	if c := g.callOf[key]; c != nil {
+		return c
+	}
+	for _, p := range g.perms {
+		if c := g.callOf[p.key(key)]; c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+func addName(m map[*syntax.Call]map[string]bool, c *syntax.Call, name string) {
+	if m[c] == nil {
+		m[c] = map[string]bool{}
+	}
+	m[c][name] = true
+}
+
+// go push でトップレベルの画面を離れる。eは、離れる前の組み合わせ。ownは、離れるトリガー自身の待ち。
+// 呼び出しを待っているあいだの値は、待っているトリガーが変えるstateの、そのときの値。画面を離れると呼び出しは止まるので、
+// その値のまま残らないように、leave to を書いてあるかを調べる。
+func (g *graph) pushLeave(active *Screen, e env, waits []int32, own int32, gs *syntax.Go) {
+	for _, st := range g.statesAt[active] {
+		if v := g.valueOf(e, st); v != nil {
+			g.leftVals[v] = true
+		}
+	}
+	for _, key := range waits {
+		root := g.rootOf(key)
+		if key == own || root == nil || root.top != active {
+			continue
+		}
+		for _, v := range g.waitingIn(key, active, e) {
+			if leaveToOf(v) == nil && g.missing[v] == nil {
+				g.missing[v] = gs
+			}
+		}
+	}
+}
+
+// 呼び出しを待っているあいだの値。結果を受け取るブロックの move の遷移元に書いた、画面のstateの値のうち、
+// いまの組み合わせの値。待つための値（読み込み中、送信中）が、これにあたる。
+func (g *graph) waitingIn(key int32, active *Screen, e env) []*syntax.Value {
+	c := g.callAt(key)
+	if c == nil {
+		return nil
+	}
+	from := map[string]map[string]bool{} // stateの名前から、遷移元の値へ
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Move:
+				if len(it.Target) == 1 {
+					if from[it.Target[0]] == nil {
+						from[it.Target[0]] = map[string]bool{}
+					}
+					for _, f := range it.From {
+						from[it.Target[0]][f] = true
+					}
+				}
+			case *syntax.When:
+				if it.Outcome != "cancel" {
+					walk(it.Body)
+				}
+			}
+		}
+	}
+	walk(c.Body)
+	var out []*syntax.Value
+	for _, st := range g.statesAt[active] {
+		if from[st.Name] == nil {
+			continue
+		}
+		if v := g.valueOf(e, st); v != nil && from[st.Name][v.Name] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// 画面のstateの、組み合わせの中の値を返す。stateが存在しなければnil。
+func (g *graph) valueOf(e env, st *syntax.State) *syntax.Value {
+	key, _ := g.f.register("", st, false)
+	idx := g.f.ensure(e, key)[0].val(key)
+	if idx < 0 || idx >= len(st.Values) {
+		return nil
+	}
+	return st.Values[idx]
+}
+
+// 呼び出しを待っているノードの、待っているあいだの値（waitingIn）。systemの直下のトリガーの go push は、
+// どの画面のどの値からでも離れるので、スライスに入っていなければ、これらの値の全部に leave to を求める。
+func (g *graph) waitingValues() map[*Screen]map[*syntax.Value]bool {
+	out := map[*Screen]map[*syntax.Value]bool{}
+	for _, n := range g.nodes {
+		if n.active == nil {
+			continue
+		}
+		for _, key := range n.waits {
+			root := g.rootOf(key)
+			if root == nil || root.top != n.active {
+				continue
+			}
+			for _, v := range g.waitingIn(key, n.active, n.env) {
+				if out[n.active] == nil {
+					out[n.active] = map[*syntax.Value]bool{}
+				}
+				out[n.active][v] = true
+			}
+		}
+	}
+	return out
+}

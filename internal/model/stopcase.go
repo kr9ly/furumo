@@ -1,0 +1,458 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// usecaseの、離れて戻る経路のcase（case 画面.state is 値）と、cancelの文の経路のcase（case 呼び出し is cancel）。
+//
+// 離れて戻る経路は、戻る操作（go back を書いたトリガー）をfromにし、戻る先の画面が、離れたときにどの値だったかで分ける。
+// 手順は、その値のときに go push で離れる操作を、起点の操作の前に入れる。離れる操作が2つ以上あれば、byで1つを決める。
+// cancelの文の経路は、呼び出しを持つトリガーをfromにし、止める操作を、起点の操作のあとに挟む。止める操作が2つ以上あれば、byで決める。
+//
+// どちらも、furumoが自分でテストケースを導かない。書く側が scenario か untested を書く。書いていなければ、coverage が催促する。
+
+// fromのトリガーの情報を返す。
+func (m *Model) fromTrigger(path []string) (*System, *trigInfo) {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 2 {
+		return nil, nil
+	}
+	name := path[len(path)-1]
+	var scr *Screen
+	if len(path) > 2 {
+		scr = sys.Screens[path[len(path)-2]]
+	}
+	for _, t := range m.triggerInfos(sys) {
+		if t.name == name && t.screen == scr {
+			return sys, t
+		}
+	}
+	return sys, nil
+}
+
+// 戻る先の画面を、離れる操作。fromの画面へ go push で行くトリガーの名前。
+// toがnilなら、行き先を問わない。
+func (m *Model) leavingTriggers(sys *System, below, to *Screen) []string {
+	var out []string
+	for _, t := range m.triggerInfos(sys) {
+		if t.top != below && t.top != nil {
+			continue
+		}
+		for _, g := range t.gos {
+			if g.Mode == "push" && m.leavesTop(sys, t.top, g) && (to == nil || sys.topOf(sys.Screens[g.Screen]) == to) {
+				out = append(out, t.name)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// usecaseの起点1つについて、離れて戻る経路のcaseと、cancelの文の経路のcaseを調べる。
+func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
+	sys, t := m.fromTrigger(from.Path)
+	if sys == nil || t == nil {
+		return
+	}
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			c, ok := it.(*syntax.Case)
+			if !ok {
+				continue
+			}
+			walk(c.Items)
+			if c.Cond == nil {
+				continue
+			}
+			text := "case " + strings.Join(c.Cond.Path, ".") + " is " + strings.Join(c.Cond.Values, " | ")
+			by := ""
+			if len(c.By) > 0 {
+				by = c.By[len(c.By)-1]
+			}
+			switch {
+			case c.Cancel:
+				target := strings.Join(c.Cond.Path, ".")
+				names := map[string]bool{}
+				called := false
+				for _, call := range t.calls {
+					if strings.Join(call.Target, ".") != target {
+						continue
+					}
+					called = true
+					for _, cc := range m.cancels[call] {
+						names[cc.trigger] = true
+					}
+				}
+				m.checkStopBy(c, text, by, sortedKeys(names), func() string {
+					if !called {
+						return fmt.Sprintf("%q: %q does not call %s()", text, strings.Join(from.Path, "."), target)
+					}
+					return fmt.Sprintf("%q: no trigger cancels call %s() with a cancel statement", text, target)
+				}, func(list string) string {
+					return fmt.Sprintf("%q needs \"by <trigger>\". %s all cancel the call", text, list)
+				})
+			case len(c.Cond.Path) == 2 && sys.Screens[c.Cond.Path[0]] != nil:
+				owner := sys.Screens[c.Cond.Path[0]]
+				below := sys.topOf(owner)
+				if owner.States[c.Cond.Path[1]] == nil {
+					m.errf(c, "%q: screen %q has no state %q", text, owner.Def.Name, c.Cond.Path[1])
+					continue
+				}
+				if len(t.backs) == 0 {
+					m.errf(c, "%q is written under %q, which has no go back. write it under the from of a trigger that goes back to screen %q", text, strings.Join(from.Path, "."), below.Def.Name)
+					continue
+				}
+				names := m.leavingTriggers(sys, below, t.top)
+				for _, g := range t.backs {
+					if g.Screen != "" && sys.Screens[g.Screen] != nil && sys.topOf(sys.Screens[g.Screen]) == below {
+						// go back 画面 で戻る: 戻る先の画面を離れる操作は、fromの画面へ直接行くものに限らない。
+						names = m.leavingTriggers(sys, below, nil)
+					}
+				}
+				m.checkStopBy(c, text, by, names, func() string {
+					return fmt.Sprintf("%q: no go push leaves screen %q for screen %q", text, below.Def.Name, t.top.Def.Name)
+				}, func(list string) string {
+					return fmt.Sprintf("%q needs \"by <trigger>\". %s all leave screen %q for screen %q", text, list, below.Def.Name, t.top.Def.Name)
+				})
+			case len(c.By) > 0:
+				m.errf(c, "%q: by can be written only on \"case <call> is cancel\" and on a case on the state of the screen that go back returns to", text)
+			}
+		}
+	}
+	walk(items)
+}
+
+// byの書き方を調べる。namesは、止める操作か離れる操作の候補。
+func (m *Model) checkStopBy(c *syntax.Case, text, by string, names []string, none func() string, many func(string) string) {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = fmt.Sprintf("%q", n)
+	}
+	switch {
+	case len(names) == 0:
+		m.errf(c, "%s", none())
+	case by != "" && !contains(names, by):
+		m.errf(c, "%q: %q is not one of %s", text, by, strings.Join(quoted, ", "))
+	case by == "" && len(names) > 1:
+		m.errf(c, "%s", many(strings.Join(quoted, " and ")))
+	}
+}
+
+// Reminder は、coverage が催促するもの1つ。離れて戻る経路か、cancelの文の経路で、scenario も untested も無いもの。
+type Reminder struct {
+	File string
+	Line int
+	Text string
+}
+
+// 離れて戻る経路と、cancelの文の経路のうち、どのscenarioにもuntestedにも到達しないもの。
+//
+// 離れて戻る経路は、leave to を書いた値を、離れる操作の種類で分けて数える。戻ってくる go back が無い画面の値は、数えない。
+//   - その画面のトリガー（その画面と、外側と内側の画面の on）の go push で離れられる値は、値ごとに1つ
+//   - systemの直下のトリガー（プッシュ通知を開く、など）の go push でしか離れられない値は、値ごとには数えない。
+//     そのトリガーごとに1つ。どれか1つの画面の、どれか1つの値で、そのトリガーで離れて戻る経路を確かめてあれば足りる
+//
+// systemの直下のトリガーは、どの画面のどの値からでも、同じしくみ（leave to の値で戻る）で離れる。値ごとに催促すると、
+// 違いが戻る値だけの scenario か untested が、画面の数だけ並び、本当に範囲の外に置いたものが埋もれる。
+// leave to を書かせること（checkLeaves）は、値ごとのまま変えない。
+//
+// cancelの文の経路は、呼び出しごとに1つ。止められることを、状態遷移グラフで確かめたものだけ。
+func (m *Model) Reminders() []Reminder {
+	var out []Reminder
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		values := m.screenValues(sys)
+		// systemの直下のトリガーごとに、それでしか離れられない値の例（最初に見つけたもの）。
+		type sysExample struct {
+			owner *Screen
+			st    *syntax.State
+			v     *syntax.Value
+		}
+		sysNeeds := map[*trigInfo]*sysExample{}
+		var sysOrder []*trigInfo
+		for _, st := range m.states {
+			for _, v := range st.Values {
+				vst, ok := values[v]
+				if !ok || leaveToOf(v) == nil {
+					continue
+				}
+				owner := m.screenOfState(sys, vst)
+				top := sys.topOf(owner)
+				if top == nil || !m.returnable(sys, top) {
+					continue
+				}
+				local, global := m.leaversOf(sys, owner, vst, v.Name)
+				if len(local) == 0 && len(global) > 0 {
+					for _, t := range global {
+						if m.leaveByCovered[t.name] {
+							continue
+						}
+						if sysNeeds[t] == nil {
+							sysNeeds[t] = &sysExample{owner, vst, v}
+							sysOrder = append(sysOrder, t)
+						}
+					}
+					continue
+				}
+				if m.leaveCovered[v] {
+					continue
+				}
+				example := ""
+				if back := m.backTrigger(sys, owner, local); back != "" {
+					example = fmt.Sprintf(", such as \"from %s\"", back)
+				}
+				file, line := v.Pos()
+				out = append(out, Reminder{file, line, fmt.Sprintf("%q of %q in screen %q has leave to, but no scenario leaves the screen in that value and comes back. write \"case %s.%s is %s\" under the from of a go back to it%s, or untested with a reason", v.Name, vst.Name, owner.Def.Name, owner.Def.Name, vst.Name, v.Name, example)})
+			}
+		}
+		for _, t := range sysOrder {
+			ex := sysNeeds[t]
+			example := ""
+			if back := m.backTrigger(sys, ex.owner, []*trigInfo{t}); back != "" {
+				example = fmt.Sprintf(" under \"from %s\"", back)
+			}
+			file, line := m.triggerPos(sys, t)
+			out = append(out, Reminder{file, line, fmt.Sprintf("%q leaves any screen with go push, but no scenario leaves a screen with it and comes back. one such scenario is enough. write it, for example \"case %s.%s is %s by %s.%s\"%s, or untested with a reason", sys.Name+"."+t.name, ex.owner.Def.Name, ex.st.Name, ex.v.Name, sys.Name, t.name, example)})
+		}
+		for _, t := range m.triggerInfos(sys) {
+			for _, c := range t.calls {
+				if len(m.cancelNeeds[c]) == 0 || m.cancelCovered[c] {
+					continue
+				}
+				target := strings.Join(c.Target, ".")
+				path := sys.Name + "." + t.name
+				if t.screen != nil {
+					path = sys.Name + "." + t.screen.Def.Name + "." + t.name
+				}
+				file, line := c.Pos()
+				out = append(out, Reminder{file, line, fmt.Sprintf("when cancel of call %s() is not covered by any scenario. write \"case %s is cancel\" under \"from %s\", or untested with a reason", target, target, path)})
+			}
+		}
+	}
+	// 同じ呼び出しを、複数のトリガーが（processを通して）持つことがある。1つにまとめる。
+	seen := map[string]bool{}
+	var uniq []Reminder
+	for _, r := range out {
+		key := fmt.Sprintf("%s:%d", r.File, r.Line)
+		if !seen[key] {
+			seen[key] = true
+			uniq = append(uniq, r)
+		}
+	}
+	sort.SliceStable(uniq, func(a, b int) bool {
+		if uniq[a].File != uniq[b].File {
+			return uniq[a].File < uniq[b].File
+		}
+		return uniq[a].Line < uniq[b].Line
+	})
+	return uniq
+}
+
+// 画面ownerのstate stが値valueのまま、go push でトップレベルの画面を離れられるトリガー。stがnilなら、値を問わない。
+// localは、その画面のトリガー（ownerと、その外側と内側の画面のもの）。隣のタブのように、ownerが表示されているあいだに
+// 起こせない画面のトリガーは、入れない。go push に至るまでの when の条件が、その値（と、その値を中に持つ外側の値）を
+// 外すトリガーも、入れない。globalは、systemの直下のトリガー。
+func (m *Model) leaversOf(sys *System, owner *Screen, st *syntax.State, value string) (local, global []*trigInfo) {
+	top := sys.topOf(owner)
+	// その値と、その値を中に持つ外側のstateの値。
+	type pair struct {
+		st    *syntax.State
+		value string
+	}
+	var pairs []pair
+	if st != nil {
+		pairs = append(pairs, pair{st, value})
+		for x := st; ; {
+			sl, ok := m.nest[x]
+			if !ok || sl.State == nil {
+				break
+			}
+			pairs = append(pairs, pair{sl.State, sl.Value})
+			x = sl.State
+		}
+	}
+	allows := func(conds []syntax.Expr) bool {
+		for _, c := range conds {
+			for _, p := range pairs {
+				if !condAllows(c, p.st.Name, p.value) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for _, t := range m.triggerInfos(sys) {
+		if t.top != nil && (t.top != top || !related(sys, t.screen, owner)) {
+			continue
+		}
+		leaves := false
+		for _, g := range t.gos {
+			leaves = leaves || (g.Mode == "push" && m.leavesTop(sys, t.top, g))
+		}
+		if !leaves {
+			continue
+		}
+		if t.top == nil {
+			global = append(global, t)
+			continue
+		}
+		// 画面のトリガーは、go push に至る when の条件を、文の並びから読む。processの中の go は、条件を問わない。
+		found := false
+		var walk func(items []syntax.Item, conds []syntax.Expr)
+		walk = func(items []syntax.Item, conds []syntax.Expr) {
+			for _, it := range items {
+				switch it := it.(type) {
+				case *syntax.Go:
+					found = found || (it.Mode == "push" && m.leavesTop(sys, t.top, it) && allows(conds))
+				case *syntax.When:
+					c := conds
+					if it.Cond != nil {
+						c = append(conds[:len(conds):len(conds)], it.Cond)
+					}
+					walk(it.Body, c)
+				case *syntax.Call:
+					walk(it.Body, conds)
+				case *syntax.Tx:
+					walk(it.Body, conds)
+				}
+			}
+		}
+		body, direct := leaverBody(t)
+		walk(body, nil)
+		if found || !direct {
+			local = append(local, t)
+		}
+	}
+	return local, global
+}
+
+// トリガーの文の並び。2つ目の戻り値は、go を、トリガーの文の並びに直接書いているか（processの中ではないか）。
+func leaverBody(t *trigInfo) ([]syntax.Item, bool) {
+	if t.screen == nil {
+		return nil, false
+	}
+	var body []syntax.Item
+	switch x := t.screen.Triggers[t.name].(type) {
+	case *syntax.On:
+		body = x.Body
+	case *syntax.Do:
+		body = x.Body
+	default:
+		return nil, false
+	}
+	direct := false
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Go:
+				direct = direct || it.Mode == "push"
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Call:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			}
+		}
+	}
+	walk(body)
+	return body, direct
+}
+
+// 条件が、名前stateの画面のstateが値valueのときに、成り立ちうるか。ほかのstateについての条件は、成り立ちうるものとする。
+func condAllows(e syntax.Expr, state, value string) bool {
+	switch e := e.(type) {
+	case *syntax.Atom:
+		if len(e.Path) != 1 || e.Path[0] != state || e.Quant != "" {
+			return true
+		}
+		return contains(e.Values, value) != e.Not
+	case *syntax.Binary:
+		switch e.Kind {
+		case "and":
+			return condAllows(e.Left, state, value) && condAllows(e.Right, state, value)
+		case "or":
+			return condAllows(e.Left, state, value) || condAllows(e.Right, state, value)
+		}
+	}
+	return true
+}
+
+// 2つの画面の一方が、もう一方の外側か、同じ画面か。
+func related(sys *System, a, b *Screen) bool {
+	for _, x := range sys.chain(a) {
+		if x == b {
+			return true
+		}
+	}
+	for _, x := range sys.chain(b) {
+		if x == a {
+			return true
+		}
+	}
+	return false
+}
+
+// トリガーを書いた場所。
+func (m *Model) triggerPos(sys *System, t *trigInfo) (string, int) {
+	triggers := sys.Triggers
+	if t.screen != nil {
+		triggers = t.screen.Triggers
+	}
+	if it, ok := triggers[t.name].(syntax.Item); ok && it != nil {
+		return it.Pos()
+	}
+	return sys.Decl.Pos()
+}
+
+// 離れて戻る経路の、離れた操作。caseのbyか、ほかに候補が無ければ、その1つ。systemの直下のトリガーのときだけ名前を返す。
+// 画面のトリガーで離れた経路は、値ごとに数えるので、名前は要らない。
+func (m *Model) systemLeaver(sys *System, owner *Screen, st *syntax.State, value string, c *syntax.Case) string {
+	local, global := m.leaversOf(sys, owner, st, value)
+	if len(c.By) > 0 {
+		by := c.By[len(c.By)-1]
+		for _, t := range global {
+			if t.name == by {
+				return by
+			}
+		}
+		return ""
+	}
+	if len(local) == 0 && len(global) == 1 {
+		return global[0].name
+	}
+	return ""
+}
+
+// その画面へ go back で戻る操作の1つ。「system.画面.トリガー」。無ければ""。
+// leaversは、その画面を離れる操作。そのどれかで行った先の、戻る操作を探す。
+func (m *Model) backTrigger(sys *System, owner *Screen, leavers []*trigInfo) string {
+	top := sys.topOf(owner)
+	for _, t := range leavers {
+		for _, g := range t.gos {
+			if g.Mode != "push" || !m.leavesTop(sys, t.top, g) {
+				continue
+			}
+			to := sys.topOf(sys.Screens[g.Screen])
+			for _, b := range m.triggerInfos(sys) {
+				if b.top != to || b.screen == nil {
+					continue
+				}
+				for _, g2 := range b.backs {
+					if g2.Screen == "" || (sys.Screens[g2.Screen] != nil && sys.topOf(sys.Screens[g2.Screen]) == top) {
+						return sys.Name + "." + b.screen.Def.Name + "." + b.name
+					}
+				}
+			}
+		}
+	}
+	return ""
+}

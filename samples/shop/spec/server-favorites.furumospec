@@ -1,0 +1,99 @@
+system データベース as サーバーの中 {
+  operation お気に入りの一覧を探す query {
+    describe "会員のお気に入りの商品の一覧を探す"
+    result 有った
+    result 販売を終えた商品も有った
+    result 無かった
+  }
+
+  operation お気に入りの一覧の続きを探す query {
+    describe "会員のお気に入りの商品の一覧の、続きを探す"
+    result 続きがあった
+    result 最後まで読んだ
+  }
+
+  operation お気に入りから外す command {
+    describe "商品を、会員のお気に入りから外す"
+    result 外した
+  }
+
+  operation 外したあとのお気に入りを確かめる query {
+    describe "商品をお気に入りから外したあとに、ほかの商品が残っているかを確かめる"
+    result 残りがある
+    result 空になった
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entity お気に入り {
+    state 登録: 無い { describe "その商品が、会員のお気に入りに入っていない" }
+              | 入っている { describe "その商品が、会員のお気に入りに入っている" }
+    @note "お気に入りは、会員と商品の組ごとにサーバーに置く。別の端末でも、同じものが見える。数に上限は無い"
+  }
+
+  entry お気に入りの一覧を読む query by アプリ {
+    describe "会員のお気に入りの商品の一覧を返す。販売を終えた商品も、一覧に残す"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    call データベース.お気に入りの一覧を探す() {
+      when result 有った { result お気に入りがあった }
+      when result 販売を終えた商品も有った { result 販売を終えた商品を含むお気に入りがあった }
+      when result 無かった { result お気に入りが無かった }
+    }
+  }
+
+  entry お気に入りの一覧の続きを読む query by アプリ {
+    describe "会員のお気に入りの商品の一覧の、続きを返す"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    call データベース.お気に入りの一覧の続きを探す() {
+      when result 続きがあった { result 続きがあった }
+      when result 最後まで読んだ { result 最後まで読んだ }
+    }
+  }
+
+  entry お気に入りに入れる command by アプリ idempotent {
+    describe "商品を、会員のお気に入りに入れる。販売を終えた商品も入れられる"
+    given セッション: セッション "この端末のログイン"
+    given お気に入り: お気に入り "会員の、この商品のお気に入り"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when お気に入り.登録 is 入っている { result 入れた }
+    when お気に入り.登録 is 無い {
+      move お気に入り.登録: 無い to 入っている
+      result 入れた
+    }
+  }
+
+  entry お気に入りから外す command by アプリ idempotent {
+    describe "商品を、会員のお気に入りから外す。外したあとに、お気に入りが残っているかを返す"
+    given セッション: セッション "この端末のログイン"
+    given お気に入り: お気に入り "会員の、この商品のお気に入り"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    when お気に入り.登録 is 入っている {
+      call データベース.お気に入りから外す()
+      when お気に入り.登録 is 入っている { move お気に入り.登録: 入っている to 無い }
+      when お気に入り.登録 is 無い { }
+    }
+    when お気に入り.登録 is 無い { }
+    call データベース.外したあとのお気に入りを確かめる() {
+      when result 残りがある { result 外した }
+      when result 空になった { result 外して空になった }
+    }
+  }
+}

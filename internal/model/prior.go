@@ -1,0 +1,225 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// scenarioのブロックに書いた、setupとmeanwhile。このscenarioの手順の中で、ほかのscenarioを行うことを表す。
+//
+// テストケースの事前条件には、データで用意するものと、操作で作るものがある。
+// 「ほかの人が先に予約した」は、画面を開いたあとに、ほかの人が予約して起きる。始める前のデータでは、用意できない。
+// どちらなのかは、furumospecからは決まらない。書く側が、操作で作るものを、ここに書く。
+// furumoは、指したscenarioが、このscenarioの事前条件を作ることを検査して、手順に行を入れる。
+
+// setupとmeanwhileが指すscenarioの経路を返す。一意に決まらなければnil。
+func (m *Model) priorSeq(pr *syntax.Prior) *sequence {
+	if c := m.priorCandidates(pr); len(c) == 1 {
+		return c[0]
+	}
+	return nil
+}
+
+// setupとmeanwhileが指しうるscenarioの経路を、全部返す。
+// 名前だけで書いたときは、全部のusecaseから探す。書いた場所のusecaseを優先しない。書いた場所で指す先が変わると、読む側が追えない。
+func (m *Model) priorCandidates(pr *syntax.Prior) []*sequence {
+	var out []*sequence
+	for i := range m.seqs {
+		sq := &m.seqs[i]
+		if sq.scen.Name == pr.Scenario && (pr.Usecase == "" || sq.usecase.Name == pr.Usecase) {
+			out = append(out, sq)
+		}
+	}
+	return out
+}
+
+// setupとmeanwhileに書いた名前。「scenario名」か「usecase名.scenario名」。
+func priorName(pr *syntax.Prior) string {
+	if pr.Usecase != "" {
+		return pr.Usecase + "." + pr.Scenario
+	}
+	return pr.Scenario
+}
+
+// scenarioの、usecaseの名前を付けた名前。「usecase名.scenario名」。
+func (sq *sequence) fullName() string { return sq.usecase.Name + "." + sq.scen.Name }
+
+// 手順の行にする文。「ほかの社員が「社員が会議室を予約する」を行う」。
+func (m *Model) priorText(pr *syntax.Prior) string {
+	who := ""
+	switch {
+	case pr.Other:
+		who = "ほかの" + m.partyText(pr.By) + "が"
+	case pr.By != "":
+		who = m.partyText(pr.By) + "が"
+	}
+	return who + "「" + pr.Scenario + "」を行う"
+}
+
+// scenarioが終わったときに、stateがなっている値。stateの定義ごとに、最後に変えた先の値。値に入って決まった、中のstateも含む。
+// scenarioに流れ込む経路が複数あれば、どの経路でも同じ値になるものだけを返す。
+func produced(sq *sequence) map[*syntax.State]string {
+	var out map[*syntax.State]string
+	for _, p := range sq.all {
+		made := map[*syntax.State]string{}
+		for st, i := range traceWrites(p.trace, p.vars) {
+			made[st] = st.Values[i].Name
+		}
+		if out == nil {
+			out = made
+			continue
+		}
+		for st, value := range out {
+			if made[st] != value {
+				delete(out, st)
+			}
+		}
+	}
+	return out
+}
+
+// 経路の、始める前のデータの条件のうち、指したscenarioが作るものを返す。キーは、stateのキー。
+func (m *Model) madeBy(pr *syntax.Prior, p keptPath) map[string]bool {
+	out := map[string]bool{}
+	ps := m.priorSeq(pr)
+	if ps == nil {
+		return out
+	}
+	made := produced(ps)
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if v == nil || v.many || v.prefix == "" || len(set) == len(v.st.Values) {
+			continue
+		}
+		if value, ok := made[v.st]; ok {
+			if idx := valueIndex(v.st, value); idx != absent && set[idx] {
+				out[key] = true
+			}
+		}
+	}
+	return out
+}
+
+// 指したscenarioを、いま見ている範囲の手順に載せるかどうか。
+// 指したscenarioがstateを変えるsystemが、見ている範囲に入っているときだけ、載せる。
+// アプリだけを見るときは、サーバーの状態は、サーバーが返す結果として用意する。ほかの人の操作は、手順に要らない。
+func (m *Model) performs(sq sequence, pr *syntax.Prior) bool {
+	ps := m.priorSeq(pr)
+	if ps == nil || !m.inScope(sq.system) || pr.InE2E && m.scope != nil {
+		return false // e2e のブロックの中のsetupは、通しのテスト仕様書にだけ効く
+	}
+	for _, p := range ps.all {
+		for _, ev := range p.trace {
+			if ev.kind == "move" && ev.key != "" && ev.moved != "" && !m.inScope(ev.from) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// scenarioのsetupとmeanwhileが作る、データの条件。事前条件に書かない。
+func (m *Model) madeKeys(sq sequence, p keptPath) map[string]bool {
+	out := map[string]bool{}
+	for _, pr := range sq.scen.Priors {
+		// e2e のブロックの中のsetupは、このテストケースで行ったもの（p.setup）だけが作る。testCase が読む。
+		if pr.InE2E || !m.performs(sq, pr) {
+			continue
+		}
+		for key := range m.madeBy(pr, p) {
+			out[key] = true
+		}
+	}
+	return out
+}
+
+// setupとmeanwhileを検査する。
+func (m *Model) checkPriors() {
+	n := len(m.diags)
+	m.checkPriorNames()
+	if len(m.diags) > n {
+		return
+	}
+	// 通しで、setupで指したシナリオのテストケースのどれを先に行っても、このシナリオの経路の始める前の値にならない。
+	// 通しのテストケースが1つも無い（2026-12-24）。
+	for _, sq := range m.seqs {
+		blocks := []int{0}
+		if len(sq.scen.E2EBlocks) > 0 {
+			blocks = nil
+			for b := range sq.scen.E2EBlocks {
+				blocks = append(blocks, b+1)
+			}
+		}
+		for _, b := range blocks {
+			prs := m.setupsPerformed(sq, b)
+			if len(prs) == 0 || len(sq.all) == 0 || len(m.unfilteredPaths(sq, b)) > 0 {
+				continue
+			}
+			var names []string
+			for _, pr := range prs {
+				names = append(names, fmt.Sprintf("%q", m.priorSeq(pr).fullName()))
+			}
+			m.errf(prs[len(prs)-1], "no test case of setup %s ends in a state that scenario %q starts from, so the end-to-end scenario test spec has no test case of it. check that the setup makes the records this scenario reads", strings.Join(names, " then "), sq.fullName())
+		}
+	}
+}
+
+// setupとmeanwhileが指す名前と、作るものを検査する。
+func (m *Model) checkPriorNames() {
+	for _, sq := range m.seqs {
+		for _, pr := range sq.scen.Priors {
+			cands := m.priorCandidates(pr)
+			switch {
+			case len(cands) == 0:
+				m.errf(pr, "%s %q: no such scenario", pr.Kind, priorName(pr))
+				continue
+			case len(cands) > 1:
+				var names []string
+				for _, c := range cands {
+					names = append(names, c.fullName())
+				}
+				m.errf(pr, "%s %q: more than one scenario has this name: %s. write it as \"usecase.scenario\"", pr.Kind, priorName(pr), strings.Join(names, ", "))
+				continue
+			case cands[0].scen == sq.scen:
+				m.errf(pr, "%s %q names the scenario it is written in", pr.Kind, priorName(pr))
+				continue
+			case pr.By != "" && m.Actors[pr.By] == nil:
+				m.errf(pr, "%s %q's by %q is not an actor", pr.Kind, priorName(pr), pr.By)
+				continue
+			case pr.Kind == "meanwhile" && pr.By == "":
+				m.errf(pr, "meanwhile %q has no by. the scenario's own actor is in the middle of operating the screen, so write who performs it, as in \"by other %s\"", priorName(pr), orName(sq.usecase.By, "actor"))
+				continue
+			}
+			// 指したscenarioが、このscenarioの事前条件を、1つは作ること。作らないなら、書く意味が無い。
+			// 事前条件は、entityのstateだけ。画面のstateは、手順が起動から導くので、数えない。
+			makes := false
+			for _, p := range sq.all {
+				makes = makes || len(m.madeBy(pr, p)) > 0
+			}
+			// 2つ目からのsetupが要るものを作るsetupも、書く意味がある（コンビニ払いで確定してから、払われた知らせ）。
+			if pr.Kind == "setup" && !makes {
+				later := false
+				for _, other := range sq.scen.Priors {
+					if other == pr {
+						later = true
+						continue
+					}
+					if !later || other.Kind != "setup" {
+						continue
+					}
+					if os := m.priorSeq(other); os != nil {
+						for _, p := range os.all {
+							makes = makes || len(m.madeBy(pr, p)) > 0
+						}
+					}
+				}
+			}
+			if !makes {
+				// 指しているscenarioが読めるように、usecaseの名前を付けて書く。
+				m.errf(pr, "%s %q does not produce any state that scenario %q requires. only entity states count. screen states are not, because the steps of the scenario test spec reach them. write a scenario that ends with the entity state this scenario starts from", pr.Kind, cands[0].fullName(), sq.fullName())
+			}
+		}
+	}
+}

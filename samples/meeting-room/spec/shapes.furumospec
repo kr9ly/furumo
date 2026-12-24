@@ -1,0 +1,10 @@
+@note "会議室の予約。furumoの使い方を説明するための、見本のfurumospec"
+
+actor 社員
+
+shape ネットワーク越し {
+  fail 通信できない not applied
+  fail 成否が分からない maybe applied
+}
+
+shape 端末の中 { }

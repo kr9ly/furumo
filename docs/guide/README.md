@@ -1,0 +1,41 @@
+# furumo guide
+
+furumospecは、拡張子 `.furumospec` のファイル。利用者の操作とサーバーの処理について、どの状態のときに何が起きて、どの結果になるかを、起こりうる場合の全部について書く。画面、サーバー、外部のサービスは、それぞれ `system` として書く。利用者の操作（`on`）、画面が自分で始める処理（`do`）、外から呼び出される処理（`entry`）を、まとめてトリガーと呼ぶ。
+
+furumoは、furumospecを検査し、人が読む仕様書（シーケンス図、画面遷移図、テスト仕様書など）を生成する。コードのコメントに置いたマーカーとfurumospecの乖離も報告する。
+
+furumospecはAIが書き、人は生成した仕様書を読む。識別子は、仕様書を読む人の言葉（日本語なら日本語）で書く。
+
+## 作業の順番
+
+する側は3つ。エージェント（このページを読むAI）、人（エージェントに仕事を頼み、生成した仕様書を読む人）、furumo（コマンド）。furumoは、エージェントがfurumospecに書いた、操作ごとの動きと結果を、人が確かめるための道具。人が決めることを、エージェントが自分で片づけない。
+
+| 順 | エージェントがすること | 人に確かめること |
+|---|---|---|
+| 1 | furumospecを書く。furumoは、コマンドに渡したディレクトリの下の `.furumospec` を、全部まとめて読む | |
+| 2 | `furumo check <furumospecのディレクトリ>` を実行し、エラーを直す | 直し方で、利用者に見える動きが変わるエラーは、直し方を選んでもらう。指摘は、そのままにするか直すかを決めてもらう。そのままにするなら、理由をアノテーションに書く |
+| 3 | `furumo coverage <furumospecのディレクトリ>` を実行し、`scenario` も `untested` も無い分岐に、`scenario` を書く | テストしない分岐を決めてもらい、理由を `untested` に書く |
+| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確かめる | 仕様書を読んで、作りたいものと合っているかを確かめてもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
+| 5 | コードとテストを書き、マーカーを置く。`furumo drift -code <コードのディレクトリ> <furumospecのディレクトリ>` を実行し、報告が無くなるまで直す | |
+
+完了の条件は、次の4つ。
+
+- `furumo check` が、エラーを報告しない
+- `furumo coverage` の `neither` が、全部0
+- `furumo drift` が、何も報告しない
+- テストが通る
+
+## 話題
+
+エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。
+
+- `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この決まりで書いてある
+- `system`: `system`、`shape`、`actor`、`entry`、`operation`。ほかの全部を、この骨組みの中に書く
+- `state`: `entity`、`state`、値の入れ子、`many`、`given`、`external`、`invariant`。`system` の中に置き、`when` と `move` が使う
+- `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`）。`state` を使い、`call` の結果の受け取りも同じ形で書く
+- `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面のトリガーの中身になる
+- `screen`: 画面（`screen`、`on`、`do`、`show`、`go`、`ignore`、入れ子の画面、`cancel`）。`state`、`when`、`call` を使う
+- `usecase`: `usecase`、`from`、`case`、`scenario`、`untested`、`group`。書いた画面と `entry` の操作を、起点に選ぶ。テスト仕様書の手順がおかしいときにも読む
+- `e2e`: 通しのテスト（アプリとサーバーを通して動かす）で通すシナリオの選び方、`setup` で先に行う操作、通す経路の条件。`usecase` で `scenario` を書いたあとに読む
+- `check`: `check` と `coverage` の出力の読み方、指摘を意図どおりとして残す方法。書き終えて、検査を流すときに読む
+- `marker`: コードとテストのマーカー、`drift` の出力の読み方。コードを書くときに読む

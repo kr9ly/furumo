@@ -1,0 +1,988 @@
+package model
+
+import (
+	"fmt"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 通しのテスト（範囲を渡さないテスト仕様書）の手順を、テストケースのサーバーの記録と、つじつまが合うように導く。
+//
+// 手順の探索は、ほかのsystemの呼び出しの結果を、選べるものとして扱う。アプリだけのテストでは、それでよい。
+// サーバーが返す結果は、テストで用意するもの。通しのテストでは、サーバーも動かすので、サーバーが返す結果は、
+// サーバーの記録（stateの値）と、その先の、中身の無いsystem（データベース、決済）が返す結果で決まる。
+// 手順の探索が選んだ結果と、起点の操作の経路の事前条件（始める前の値）が、別々に選ばれると、
+// 「画面では支払い待ちと表示されたのに、事前条件では取り消された注文」という、通して作れない組み合わせになった。
+//
+// そこで、通しのときは、テストケース（経路）ごとに、手順の中の、範囲の中のentryの呼び出しが返しうる結果を、
+// 経路の始める前の値から求めて、その結果だけを選べるようにして、手順を探し直す（2026-12-24、ユーザーが決めた案A）。
+// entryを1回読んで、返す結果ごとに、その経路の始める前の値を集めておく。経路の始める前の値と重なる結果だけを選べる。
+// 導けない経路は、通して作れないので、通しのテストケースにしない。
+//
+// 手順の中で呼んだentryが変えた記録（ログインしたセッション）は、起点の経路がその値を読むなら、事前条件に書かない（stepWrites）。
+// 近似。手順の中の呼び出しが読むサーバーの記録を、起点の操作の時点の値と同じとみなす。手順の中に、記録を書く呼び出し
+// （カートに入れる、など）があると、それより前の読み込みの結果は、ずれうる。同じ種類のentityは、同じ1件とみなす。
+// 採らなかった案（手順の探索がサーバーのstateを持つ、手順は1つのまま合わない経路を外す）は、docs/views.md にある。
+
+// 通しのテストケース1つについて、手順の探索に渡すもの。
+type e2eCtx struct {
+	m *Model
+	// テストケースの始める前の値。stateの宣言ごと。同じ種類のentityの件は、区別しない
+	origin map[*syntax.State]map[int]bool
+	// setupで指したシナリオが終わった、アプリの状態。手順は、起動からではなく、ここから導く。nilなら、起動から
+	start *stepState
+}
+
+// entryを通る経路1本。返す結果と、始める前の値と、経路で起きたこと。
+type entryPath struct {
+	name   string
+	fail   bool
+	origin map[*syntax.State]map[int]bool
+	trace  []traceEvent
+	// 経路が、終わったときに変えてあるstateと、その値の番号。同じstateを続けて変えたときは、最後の値
+	writes map[*syntax.State]int
+}
+
+var entryPathsMu sync.Mutex
+
+// entryを通る経路の全部。entryごとに1回だけ読む。
+func (m *Model) entryPaths(sysName, entry string) []entryPath {
+	entryPathsMu.Lock()
+	defer entryPathsMu.Unlock()
+	key := sysName + "." + entry
+	if paths, ok := m.entryPathCache[key]; ok {
+		return paths
+	}
+	if m.entryPathCache == nil {
+		m.entryPathCache = map[string][]entryPath{}
+	}
+	m.entryPathCache[key] = nil
+	body, while, sc, ok := m.trigger([]string{sysName, entry})
+	if !ok {
+		return nil
+	}
+	facts := newFlowFacts()
+	f := &flow{m: m, vars: map[string]*fvar{}, quiet: 1, facts: &facts, origins: true, qualify: m.screenStateKeys()}
+	w := &walker{
+		f:         f,
+		subjects:  map[string]bool{},
+		caseHits:  map[*syntax.Case]int{},
+		scenHits:  map[*syntax.Scenario]int{},
+		loose:     map[string]bool{},
+		tracing:   true,
+		scenTrace: map[*syntax.Scenario]keptPath{},
+		inline:    true,
+	}
+	fc := fctx{sc: sc, alias: map[string]string{}}
+	var out []entryPath
+	w.walk(statements(body), 0, pstate{env: f.start(sc, while, fc)}, fc, nil, func(pstate) {}, func(name string, s pstate) {
+		if len(out) >= 2000 {
+			return
+		}
+		origin := map[*syntax.State]map[int]bool{}
+		for k, vals := range w.origins(s) {
+			v := f.vars[k]
+			if v == nil || v.many {
+				continue
+			}
+			if origin[v.st] == nil {
+				origin[v.st] = map[int]bool{}
+			}
+			for x := range vals {
+				origin[v.st][x] = true
+			}
+		}
+		out = append(out, entryPath{name: name, fail: s.failed, origin: origin, trace: s.trace, writes: traceWrites(s.trace, f.vars)})
+	})
+	m.entryPathCache[key] = out
+	return out
+}
+
+// 経路の始める前の値を、stateの宣言ごとにまとめる。skipのstate（meanwhileで、手順のあとに作るもの）は入れない。
+func originByState(p keptPath, skip map[string]bool) map[*syntax.State]map[int]bool {
+	out := map[*syntax.State]map[int]bool{}
+	for k, vals := range p.origin {
+		v := p.vars[k]
+		if v == nil || v.many || skip[k] {
+			continue
+		}
+		if out[v.st] == nil {
+			out[v.st] = map[int]bool{}
+		}
+		for x := range vals {
+			out[v.st][x] = true
+		}
+	}
+	return out
+}
+
+// entryの経路が、テストケースの始める前の値と重なるか。両方が見ているstateで、値が1つでも重なれば、重なる。
+func (e *e2eCtx) fits(ep entryPath) bool {
+	for st, need := range ep.origin {
+		have, ok := e.origin[st]
+		if !ok {
+			continue
+		}
+		hit := false
+		for x := range need {
+			if have[x] {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			return false
+		}
+	}
+	return true
+}
+
+// 範囲の中のentryの呼び出しか。中身のあるsystemのentry。
+func (m *Model) entryCall(c *syntax.Call) bool {
+	if len(c.Target) != 2 || c.Inline {
+		return false
+	}
+	sys := m.Systems[c.Target[0]]
+	return sys != nil && sys.Entries[c.Target[1]] != nil && m.hasContent(sys)
+}
+
+// 呼び出しの結果を、テストケースのサーバーの記録から決める。
+//
+// handledは、範囲の中のentryの結果として扱ったか。falseなら、手順の探索は、いままでどおりに結果の行を書く。
+// shapeのfail（通信できない）は、entryの中からは返らない。データでは起こせないので、いままでどおり事前条件に書く。
+// okがfalseなら、この結果にはならない。notesは、手順の行に足す、条件の行。entryの中で呼んだ、中身の無いsystemの結果と、
+// 結果の行（Silent）。passedは、entryの中で通ったつながり（最初の階層の呼び出しと、その成功の結果）。
+func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, handled bool, notes []stepLine, passed []string, writes map[*syntax.State]int) {
+	m := e.m
+	if !m.entryCall(c) {
+		return true, false, nil, nil, nil
+	}
+	best, returns := e.pick(c, wn)
+	if !returns && wn.Outcome == "fail" {
+		return true, false, nil, nil, nil // shapeのfail
+	}
+	if best == nil {
+		return false, true, nil, nil, nil
+	}
+	party, op := m.partyText(c.Target[0]), m.remoteText(c.Target)
+	// 選んだ経路が、externalの値（時間で切れる、など）を読んでいれば、その値のdescribeを、この行の事前条件に書く
+	// （2026-12-24、ナビが決めた）。externalの値は、データとして用意するものではなく、時間で変わるものなので、
+	// 手順の1行目ではなく、要る行に書く。前は、ログインし直すテストケースの事前条件が空で、ログインが切れていることを
+	// 用意しないので、ログインし直す画面にならなかった。
+	for _, st := range sortedStates(best.origin) {
+		set := best.origin[st]
+		if have, ok := e.origin[st]; ok && len(have) > 0 {
+			inside := true
+			for i := range have {
+				inside = inside && set[i]
+			}
+			if inside {
+				continue // テストケースの始める前の値（手順の1行目の事前条件）が、すでにこの経路に決めている
+			}
+		}
+		// 経路が、externalの値（時間で切れる）でしか通れないときだけ書く。ほかの値でも通れる経路（どの値からでも
+		// ログインできる）では、書かない（2026-12-24、ナビが決めた。前は、ログインの手順の行に「ログインが切れた」が出た）。
+		texts, only := e.externalNeed(st, set)
+		if !only {
+			continue
+		}
+		notes = append(notes, stepLine{Text: strings.Join(texts, "。または、"), Note: true, About: "external\x00" + st.Name})
+	}
+	if wn.Outcome == "fail" || results > 1 {
+		notes = append(notes, stepLine{Text: callText(party, op, 0, wn.Name, wn.Outcome == "fail", false), Note: true, Silent: true, About: callAbout(party, op), Result: wn.Name})
+	}
+	for _, x := range firstLayer(best.trace) {
+		passed = append(passed, x.keys...)
+		if x.ret == nil || m.hasContent(m.Systems[x.call.to]) || m.Systems[x.call.to] == nil {
+			continue
+		}
+		// 中身の無いsystem（データベース、決済）の結果は、用意するもの。失敗と、成功の結果が2つ以上ある場合に書く。
+		if x.ret.fail || x.call.results > 1 {
+			p, o := m.partyText(x.call.to), x.call.label
+			notes = append(notes, stepLine{Text: callText(p, o, 0, x.ret.label, x.ret.fail, x.ret.applied), Note: true, About: callAbout(p, o), Result: x.ret.label})
+		}
+	}
+	return true, true, notes, passed, best.writes
+}
+
+// 手順の中で、それまでに呼んだentryが書いた値（srv）を、始める前の値に重ねる。書いたあとの読み込みは、書いた値を読む。
+// 書いた値のほかに、externalの値（時間で切れる）にもなりうる。ログインしたあとで、ログインが切れていた、は、
+// 時間が経ったときにだけ起きる。前は、手順でログインしたあとの読み込みが、ログインしていない記録も読めるものとして、
+// ログインが切れる経路を、事前条件を書かずに選んでいた（2026-12-24）。
+func (e *e2eCtx) at(srv map[*syntax.State]int) *e2eCtx {
+	if len(srv) == 0 {
+		return e
+	}
+	origin := make(map[*syntax.State]map[int]bool, len(e.origin)+len(srv))
+	for st, set := range e.origin {
+		origin[st] = set
+	}
+	for st, i := range srv {
+		set := map[int]bool{i: true}
+		for j, v := range st.Values {
+			if externalValue(v) {
+				set[j] = true
+			}
+		}
+		origin[st] = set
+	}
+	out := *e
+	out.origin = origin
+	return &out
+}
+
+// 書いた値に、entryが書いた値を足したものを返す。もとの表は書き換えない。
+func mergeWrites(srv, writes map[*syntax.State]int) map[*syntax.State]int {
+	if len(writes) == 0 {
+		return srv
+	}
+	out := make(map[*syntax.State]int, len(srv)+len(writes))
+	for st, i := range srv {
+		out[st] = i
+	}
+	for st, i := range writes {
+		out[st] = i
+	}
+	return out
+}
+
+// 経路の中の、最初の階層の呼び出しと、その結果。entryの中を続けて読んだ呼び出しの、さらに中は、入れない。
+type layerCall struct {
+	call traceEvent
+	ret  *traceEvent
+	keys []string // 通ったつながりの鍵
+}
+
+func firstLayer(trace []traceEvent) []layerCall {
+	var out []layerCall
+	type open struct {
+		at    int // outでの位置。-1なら、数えない呼び出し
+		entry bool
+	}
+	var stack []open
+	depth := 0 // entryの中を続けて読んでいる深さ
+	for _, ev := range trace {
+		switch ev.kind {
+		case "call":
+			if ev.file == "" {
+				stack = append(stack, open{-1, ev.entry})
+				if ev.entry {
+					depth++
+				}
+				continue
+			}
+			o := open{-1, ev.entry}
+			if depth == 0 {
+				o.at = len(out)
+				out = append(out, layerCall{call: ev, keys: []string{posKey("call", ev.file, ev.line)}})
+			}
+			stack = append(stack, o)
+			if ev.entry {
+				depth++
+			}
+		case "return":
+			if len(stack) == 0 {
+				continue
+			}
+			o := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if o.entry {
+				depth--
+			}
+			if o.at >= 0 {
+				ev := ev
+				out[o.at].ret = &ev
+				if !ev.fail && ev.label != "" {
+					c := out[o.at].call
+					out[o.at].keys = append(out[o.at].keys, posKey("result", c.file, c.line)+"@"+ev.label)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func posKey(kind, file string, line int) string { return fmt.Sprintf("%s@%s:%d", kind, file, line) }
+
+func callKey(c *syntax.Call) string {
+	file, line := c.Pos()
+	return posKey("call", file, line)
+}
+
+func resultKey(c *syntax.Call, name string) string {
+	file, line := c.Pos()
+	return posKey("result", file, line) + "@" + name
+}
+
+func goStmtKey(g *syntax.Go) string {
+	file, line := g.Pos()
+	return posKey("go", file, line)
+}
+
+// テストケースの手順。通しで、手順を導ける画面の操作から始まるなら、テストケースのサーバーの記録に合わせて導き直す。
+// 2つ目の戻り値がfalseなら、このテストケースは、通して作れない。
+func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
+	r := m.stepResultOf(sq)
+	key, e := m.e2eKey(sq, p, r)
+	if e == nil {
+		return r, true
+	}
+	entryPathsMu.Lock()
+	cached, ok := m.e2eSteps[key]
+	entryPathsMu.Unlock()
+	if ok {
+		return cached, cached.ok
+	}
+	got := m.e2eCompute(sq, e)
+	entryPathsMu.Lock()
+	if m.e2eSteps == nil {
+		m.e2eSteps = map[string]stepResult{}
+	}
+	m.e2eSteps[key] = got
+	entryPathsMu.Unlock()
+	return got, got.ok
+}
+
+// テストケースの経路と手順を決める。通しで、scenarioに着いたあとの続きに候補があれば（戻った画面の読み込み直し）、
+// 手順を導けるものを選ぶ。続きの読み込みも、サーバーの記録を読むので、続きの選び方で、始める前の値が変わる。
+// 候補は、失敗の少ない順に試す。どれでも導けなければ、3つ目の戻り値がfalse。
+func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
+	sr, ok := m.caseSteps(sq, p)
+	if ok || len(p.alts) < 2 {
+		return p, sr, ok
+	}
+	alts := append([]keptPath(nil), p.alts...)
+	sort.SliceStable(alts, func(i, j int) bool { return betterTrace(alts[i].trace, alts[j].trace) })
+	for _, alt := range alts {
+		alt.alts, alt.setup = p.alts, p.setup
+		if r, ok := m.caseSteps(sq, alt); ok {
+			return alt, r, true
+		}
+	}
+	return p, sr, false
+}
+
+// 範囲を渡さない手順の探索（結果を選べるものとして扱ったもの）が選んだ結果が、全部、このテストケースの
+// サーバーの記録で起きるなら、探し直さずに、その手順を使う。結果の行だけを書き直す。
+// 探し直しても、探索がたどる順は同じで、選べない結果の先が抜けるだけなので、同じ長さの手順になる。
+func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
+	var lines []stepLine
+	var passed []string
+	li, pi := 0, 0
+	var srv map[*syntax.State]int
+	for _, ch := range r.choices {
+		ok, handled, notes, extra, writes := e.at(srv).resolve(ch.call, ch.when, ch.results)
+		if !ok {
+			return stepResult{}, false
+		}
+		srv = mergeWrites(srv, writes)
+		lines = append(lines, r.lines[li:ch.at]...)
+		if handled {
+			lines = append(lines, notes...)
+		} else {
+			lines = append(lines, r.lines[ch.at:ch.at+ch.notes]...)
+		}
+		li = ch.at + ch.notes
+		passed = append(append(passed, r.passed[pi:ch.passed]...), extra...)
+		pi = ch.passed
+	}
+	lines = append(lines, r.lines[li:]...)
+	passed = append(passed, r.passed[pi:]...)
+	return stepResult{lines: lines, back: r.back, ok: true, passed: passed, choices: r.choices, end: r.end}, true
+}
+
+// 手順を導き直す。先に、範囲を渡さない手順をそのまま使えるかを確かめる。
+func (m *Model) e2eCompute(sq sequence, e *e2eCtx) stepResult {
+	if e.start != nil {
+		return m.computeStepsWith(sq, e) // 起動からの手順は、使えない
+	}
+	if got, ok := m.reuse(m.stepResultOf(sq), e); ok {
+		return got
+	}
+	return m.computeStepsWith(sq, e)
+}
+
+// 導き直す手順を区別する鍵と、手順の探索に渡すもの。導き直さないテストケースなら、2つ目がnil。
+func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) {
+	if m.scope != nil || !m.inScope(sq.system) || len(sq.from.Path) < 3 || !r.ok {
+		return "", nil
+	}
+	// meanwhileで指したscenarioが作るstateは、手順のあと、起点の操作の直前にできる。手順の中の読み込みは、その前の値を読む。
+	skip := map[string]bool{}
+	for _, pr := range sq.scen.Priors {
+		if pr.Kind == "meanwhile" && m.performs(sq, pr) {
+			for k := range m.madeBy(pr, p) {
+				skip[k] = true
+			}
+		}
+	}
+	e := &e2eCtx{m: m, origin: originByState(p, skip), start: setupStart(p.setup)}
+	return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), e.signature()), e
+}
+
+// 通しのテストケースの手順を、全部、並列に求めて持っておく。手順の探索は、テストケースどうしで独立。
+func (m *Model) deriveE2ESteps(seqs []sequence) {
+	m.deriveAllSteps()
+	type job struct {
+		key string
+		sq  sequence
+		e   *e2eCtx
+	}
+	var jobs []job
+	seen := map[string]bool{}
+	for _, sq := range seqs {
+		r := m.stepResultOf(sq)
+		for _, p := range m.casePaths(sq) {
+			for _, q := range append([]keptPath{p}, p.alts...) {
+				q.setup = p.setup
+				key, e := m.e2eKey(sq, q, r)
+				if _, done := m.e2eSteps[key]; e == nil || seen[key] || done {
+					continue
+				}
+				seen[key] = true
+				jobs = append(jobs, job{key, sq, e})
+			}
+		}
+	}
+	results := make([]stepResult, len(jobs))
+	ch := make(chan int)
+	var wg sync.WaitGroup
+	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range ch {
+				results[j] = m.e2eCompute(jobs[j].sq, jobs[j].e)
+			}
+		}()
+	}
+	for j := range jobs {
+		ch <- j
+	}
+	close(ch)
+	wg.Wait()
+	if m.e2eSteps == nil {
+		m.e2eSteps = map[string]stepResult{}
+	}
+	for j, jb := range jobs {
+		m.e2eSteps[jb.key] = results[j]
+	}
+}
+
+// 手順の探索の結果を決めるものを、文字列にする。範囲の中のentryごとに、選べる結果と、選ぶ経路。
+func (e *e2eCtx) signature() string {
+	m := e.m
+	var b strings.Builder
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		if !m.hasContent(sys) {
+			continue
+		}
+		names := make([]string, 0, len(sys.Entries))
+		for n := range sys.Entries {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			paths := m.entryPaths(sname, n)
+			best := map[string]int{}
+			for i, ep := range paths {
+				if !e.fits(ep) {
+					continue
+				}
+				if j, ok := best[ep.name]; !ok || betterTrace(ep.trace, paths[j].trace) {
+					best[ep.name] = i
+				}
+			}
+			fmt.Fprintf(&b, "%s.%s:", sname, n)
+			for _, r := range sortedKeys(best) {
+				fmt.Fprintf(&b, "%s=%d,", r, best[r])
+			}
+			b.WriteString(";")
+		}
+	}
+	return b.String()
+}
+
+// 通しのテストで通すもの1つ（2026-12-24、ユーザーが決めた）。2種類だけ。
+//   - 呼び出しの文（systemの境界をまたぐcall）
+//   - 範囲の外（中身の無いsystem）から呼ばれるentry
+//
+// 画面の遷移と、結果の種類と、failは数えない。数える呼び出しは、利用者の操作か、外から呼ばれるentryのトリガーの中の文と、
+// そこから呼ばれるentryの中の、最初の階層だけ。アプリから呼ばれるentryの中の分岐は、サーバーの側のテスト仕様書が持つ。
+//
+// 前は、画面の遷移と結果の種類も数え、全部を通すいちばん少ないシナリオの組を、候補として出していた。
+// 選び方を3回変えても、書く側が選ぶもの（主な流れを、機能ごとに1つ）に近づききらなかった。書く側は意味で選ぶ。
+// いまは、通っていない呼び出しごとに、それを通すシナリオを添えるだけにしている。
+type E2ECall struct {
+	Key  string
+	Kind string // call、entry
+	Text string // 呼び出し先（「system.entryかoperation」）。entryなら「system.entry, called from 呼ぶsystem」
+	File string
+	Line int
+	// 通っていない呼び出しを通すシナリオ。起点の操作（と、そこから続くdo）で通るものを、失敗を含まないもの、
+	// 手順の短いものから3つまで。起点の操作で通るものが無ければ、起動からの手順の中で通るもの（InSteps）
+	Passers []E2EScenario
+	More    int  // Passersに入らなかった数
+	InSteps bool // Passersは、起動からの手順の中で通るもの
+}
+
+// 通しで通すシナリオ1つ。
+type E2EScenario struct {
+	Name  string // 「usecase名.scenario名」
+	File  string
+	Line  int
+	Cases int // 通しのテストケースの数
+}
+
+// 通しで通すシナリオについての報告。coverageの最後の節に出す。
+type E2EReport struct {
+	Total    int           // 呼び出しの文と、外から呼ばれるentryの数
+	Marked   []E2EScenario // e2eの印を付けたシナリオ
+	Unpassed []E2ECall     // 印を付けたシナリオのどれも通らないもの。どのシナリオでも通らないものを除く
+	Never    []E2ECall     // どのシナリオでも通らないもの
+	Empty    []E2EScenario // 印を付けたが、通して作れる経路が無いシナリオ
+}
+
+// 全部の呼び出しの文と、外から呼ばれるentry。furumospecに書いた順。
+func (m *Model) e2eCalls() []E2ECall {
+	var out []E2ECall
+	seen := map[string]bool{}
+	add := func(c E2ECall) {
+		if !seen[c.Key] {
+			seen[c.Key] = true
+			out = append(out, c)
+		}
+	}
+	var walk func(items []syntax.Item, sc scope, level int, procs map[*syntax.Process]bool)
+	walk = func(items []syntax.Item, sc scope, level int, procs map[*syntax.Process]bool) {
+		for _, it := range statements(items) {
+			switch it := it.(type) {
+			case *syntax.When:
+				walk(it.Body, sc, level, procs)
+			case *syntax.Tx:
+				walk(it.Body, sc, level, procs)
+			case *syntax.Call:
+				switch {
+				case it.Self:
+				case it.Inline:
+					walk(it.Body, sc, level, procs)
+				case len(it.Target) == 1:
+					var p *syntax.Process
+					for _, scr := range sc.sys.chain(sc.screen) {
+						if q := scr.Processes[it.Target[0]]; q != nil && p == nil {
+							p = q
+						}
+					}
+					if p == nil {
+						p = sc.sys.Processes[it.Target[0]]
+					}
+					if p != nil && !procs[p] {
+						procs[p] = true
+						walk(p.Body, sc, level, procs)
+					}
+					walk(it.Body, sc, level, procs)
+				case len(it.Target) == 2:
+					file, line := it.Pos()
+					add(E2ECall{Key: callKey(it), Kind: "call", Text: strings.Join(it.Target, "."), File: file, Line: line})
+					whens, rest := m.splitCall(it, sc)
+					if level == 0 && m.entryCall(it) {
+						if body, _, esc, ok := m.trigger(it.Target); ok {
+							walk(body, esc, 1, map[*syntax.Process]bool{})
+						}
+					}
+					for _, wn := range whens {
+						walk(wn.Body, sc, level, procs)
+					}
+					walk(rest, sc, level, procs)
+				}
+			}
+		}
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		if !m.hasContent(sys) {
+			continue
+		}
+		var starts [][]string
+		for _, n := range sortedKeys(sys.Triggers) {
+			starts = append(starts, []string{sname, n})
+		}
+		for _, scr := range sortedKeys(sys.Screens) {
+			for _, n := range sortedKeys(sys.Screens[scr].Triggers) {
+				starts = append(starts, []string{sname, scr, n})
+			}
+		}
+		for _, n := range sortedKeys(sys.Entries) {
+			e := sys.Entries[n]
+			if m.hasContent(m.Systems[e.By]) {
+				continue // 中身のあるsystemから呼ばれるentry。呼び出す側のトリガーから数える
+			}
+			starts = append(starts, []string{sname, n})
+			file, line := e.Pos()
+			add(E2ECall{Key: entryKey(sname, n), Kind: "entry", Text: sname + "." + n + ", called from " + e.By, File: file, Line: line})
+		}
+		for _, path := range starts {
+			if body, _, sc, ok := m.trigger(path); ok {
+				walk(body, sc, 0, map[*syntax.Process]bool{})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].File != out[j].File {
+			return out[i].File < out[j].File
+		}
+		return out[i].Line < out[j].Line
+	})
+	return out
+}
+
+func entryKey(sys, entry string) string { return "entry@" + sys + "." + entry }
+
+// 経路の中で、通った呼び出しの文と、その成功の結果と、画面への遷移の鍵。maxDepthは、entryの中を続けて読んだ深さの上限
+// （0なら、トリガーの文だけ）。通しの報告は、呼び出しの文の鍵だけを使う。
+func passedIn(trace []traceEvent, maxDepth int) []string {
+	var out []string
+	type open struct {
+		count bool
+		entry bool
+		ev    traceEvent
+	}
+	var stack []open
+	depth := 0
+	for _, ev := range trace {
+		switch ev.kind {
+		case "note":
+			if ev.file != "" {
+				out = append(out, posKey("go", ev.file, ev.line))
+			}
+		case "call":
+			o := open{count: ev.file != "" && depth <= maxDepth, entry: ev.entry, ev: ev}
+			if o.count {
+				out = append(out, posKey("call", ev.file, ev.line))
+			}
+			stack = append(stack, o)
+			if ev.entry {
+				depth++
+			}
+		case "return":
+			if len(stack) == 0 {
+				continue
+			}
+			o := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if o.entry {
+				depth--
+			}
+			if o.count && !ev.fail && ev.label != "" {
+				out = append(out, posKey("result", o.ev.file, o.ev.line)+"@"+ev.label)
+			}
+		}
+	}
+	return out
+}
+
+// シナリオ1つが、通しのテストケースで通るもの。passedは、起動からの手順も含めて通るもの。startは、起点の操作（と、そこから続くdo）で通るもの。
+type e2eScen struct {
+	sq     sequence
+	passed map[string]bool
+	start  map[string]bool
+	cases  int
+	steps  int // 手順の行の数（最初のテストケース）
+	fails  int // 失敗の数。テストケースのうち、いちばん少ないもの
+}
+
+// 通しのテスト仕様書に載りうるシナリオごとに、通るものを求める。
+// takeがfalseを返すシナリオは、求めない。
+func (m *Model) e2eScenarios(take func(sq sequence) bool) []e2eScen {
+	var out []e2eScen
+	seen := map[*syntax.Scenario]bool{}
+	var seqs []sequence
+	for _, sq := range m.seqs {
+		if take(sq) {
+			seqs = append(seqs, sq)
+		}
+	}
+	m.deriveE2ESteps(seqs)
+	for _, sq := range seqs {
+		if m.calledInside(sq.from) || seen[sq.scen] {
+			continue
+		}
+		seen[sq.scen] = true
+		es := e2eScen{sq: sq, passed: map[string]bool{}, start: map[string]bool{}}
+		if len(sq.from.Path) == 2 {
+			if sys := m.Systems[sq.from.Path[0]]; sys != nil && sys.Entries[sq.from.Path[1]] != nil {
+				k := entryKey(sq.from.Path[0], sq.from.Path[1])
+				es.passed[k], es.start[k] = true, true
+			}
+		}
+		// 数えるのは、通しの仕様書に載るテストケース（まとめたあとに残る経路）だけ。まとめて消えた経路で通った呼び出しを、
+		// 通ったと数えない（2026-12-24、ナビが決めた。前は、決済の代金の解放が、どのテストケースにも載らないのに、通ると数えた）。
+		for _, c := range m.casesOf(sq) {
+			p, sr, _ := m.casePath(sq, c.p)
+			es.cases++
+			for _, k := range sr.passed {
+				es.passed[k] = true
+			}
+			for _, k := range passedIn(p.trace, 1) {
+				es.passed[k], es.start[k] = true, true
+			}
+			fails := 0
+			for _, l := range sr.lines {
+				if l.Note && strings.Contains(l.Text, "エラー") {
+					fails++
+				}
+			}
+			for _, ev := range p.trace {
+				if ev.fail {
+					fails++
+				}
+			}
+			if es.cases == 1 {
+				es.steps, es.fails = len(sr.lines), fails
+			} else if fails < es.fails {
+				es.fails = fails
+			}
+		}
+		out = append(out, es)
+	}
+	return out
+}
+
+func (m *Model) e2eScenarioOf(es e2eScen) E2EScenario {
+	file, line := es.sq.scen.Pos()
+	return E2EScenario{Name: es.sq.usecase.Name + "." + es.sq.scen.Name, File: file, Line: line, Cases: es.cases}
+}
+
+// 通しで通すシナリオについての報告を作る。範囲を渡したときは、作らない（印は、通しのテスト仕様書にだけ効く）。
+func (m *Model) E2E() *E2EReport {
+	if m.scope != nil || len(m.seqs) == 0 {
+		return nil
+	}
+	calls := m.e2eCalls()
+	// 印のあるシナリオを先に求める。印の無いシナリオは、印のあるシナリオが通らない呼び出しを、通りうるものだけ求める
+	// （通っていない呼び出しを通すシナリオの名前を出すため）。通りうるかは、通しに合わせて導き直す前の経路と手順で見る。
+	// 前は、全部のシナリオについて、通しの手順を導き直していて、coverage が check の2倍かかった（2026-12-24）。
+	scens := m.e2eScenarios(func(sq sequence) bool { return sq.scen.E2E || e2eAll })
+	got := map[string]bool{}
+	for _, es := range scens {
+		if es.cases > 0 {
+			for k := range es.passed {
+				got[k] = true
+			}
+		}
+	}
+	scens = append(scens, m.e2eScenarios(func(sq sequence) bool {
+		if sq.scen.E2E || e2eAll {
+			return false
+		}
+		var keys []string
+		if len(sq.from.Path) == 2 {
+			keys = append(keys, entryKey(sq.from.Path[0], sq.from.Path[1]))
+		}
+		keys = append(keys, m.stepResultOf(sq).passed...)
+		for _, p := range sq.all {
+			keys = append(keys, passedIn(p.trace, 1)...)
+		}
+		for _, k := range keys {
+			if !got[k] {
+				return true
+			}
+		}
+		return false
+	})...)
+	r := &E2EReport{Total: len(calls)}
+	passable, marked := map[string]bool{}, map[string]bool{}
+	for _, es := range scens {
+		if es.cases == 0 {
+			if es.sq.scen.E2E {
+				r.Marked = append(r.Marked, m.e2eScenarioOf(es))
+				r.Empty = append(r.Empty, m.e2eScenarioOf(es))
+			}
+			continue
+		}
+		for k := range es.passed {
+			passable[k] = true
+			if es.sq.scen.E2E {
+				marked[k] = true
+			}
+		}
+		if es.sq.scen.E2E {
+			r.Marked = append(r.Marked, m.e2eScenarioOf(es))
+		}
+	}
+	// 通すシナリオの並び。失敗を含まないもの、手順の短いもの、furumospecに書いた順。
+	order := make([]int, len(scens))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		x, y := scens[order[a]], scens[order[b]]
+		if (x.fails == 0) != (y.fails == 0) {
+			return x.fails == 0
+		}
+		return x.steps < y.steps
+	})
+	for _, c := range calls {
+		switch {
+		case !passable[c.Key]:
+			r.Never = append(r.Never, c)
+		case !marked[c.Key]:
+			var start, steps []E2EScenario
+			for _, i := range order {
+				es := scens[i]
+				switch {
+				case es.cases == 0:
+				case es.start[c.Key]:
+					start = append(start, m.e2eScenarioOf(es))
+				case es.passed[c.Key]:
+					steps = append(steps, m.e2eScenarioOf(es))
+				}
+			}
+			list := start
+			if len(list) == 0 {
+				list, c.InSteps = steps, true
+			}
+			if len(list) > 3 {
+				c.More = len(list) - 3
+				list = list[:3]
+			}
+			c.Passers = list
+			r.Unpassed = append(r.Unpassed, c)
+		}
+	}
+	return r
+}
+
+// e2eの印を、通しのテスト仕様書に載らないscenarioに書いたら、エラーにする。
+// 中身のあるsystemから呼ばれるentryを起点にしたusecaseは、サーバーの側のテスト仕様書が持つ。通しでは、呼び出す側のusecaseが通る。
+func (m *Model) checkE2EMarks() {
+	for _, sq := range m.seqs {
+		if !sq.scen.E2E || !m.calledInside(sq.from) {
+			continue
+		}
+		e := m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]]
+		m.errf(sq.scen, "scenario %q is marked e2e, but its usecase starts from entry %q, which system %q calls. the e2e scenario-test spec does not list it: the usecases of %q pass through it. remove e2e, and mark a scenario of the caller instead", sq.scen.Name, strings.Join(sq.from.Path, "."), e.By, e.By)
+	}
+}
+
+// stateの宣言を、名前の順に並べる。出力の順を決めるのに使う。
+func sortedStates(m map[*syntax.State]map[int]bool) []*syntax.State {
+	out := make([]*syntax.State, 0, len(m))
+	for st := range m {
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// 呼び出しの結果wnを返すentryの経路のうち、テストケースの始める前の値と重なるものから、1本を選ぶ。
+// externalの値（時間で切れる）でしか通れない経路は、ほかに無いときだけ選ぶ。同じなら、betterTrace。
+// 2つ目の戻り値は、その結果を返す経路が、1本でもあるか。
+func (e *e2eCtx) pick(c *syntax.Call, wn *syntax.When) (*entryPath, bool) {
+	paths := e.m.entryPaths(c.Target[0], c.Target[1])
+	var best *entryPath
+	bestExt := false
+	returns := false
+	for i := range paths {
+		ep := &paths[i]
+		if ep.name != wn.Name {
+			continue
+		}
+		returns = true
+		if !e.fits(*ep) {
+			continue
+		}
+		ext := e.needsExternal(*ep)
+		if best == nil || bestExt && !ext || ext == bestExt && betterTrace(ep.trace, best.trace) {
+			best, bestExt = ep, ext
+		}
+	}
+	return best, returns
+}
+
+// 経路が、どれかのstateで、externalの値でしか通れないか。
+func (e *e2eCtx) needsExternal(ep entryPath) bool {
+	for st, set := range ep.origin {
+		if _, only := e.externalNeed(st, set); only {
+			return true
+		}
+	}
+	return false
+}
+
+// 経路の始める前の値setのうち、テストケースの始める前の値と重なるものが、全部externalの値か。
+// 全部externalなら、その値のdescribeを返す。
+func (e *e2eCtx) externalNeed(st *syntax.State, set map[int]bool) ([]string, bool) {
+	have, limited := e.origin[st]
+	var texts []string
+	for i, v := range st.Values {
+		if !set[i] || limited && len(have) > 0 && !have[i] {
+			continue
+		}
+		if !externalValue(v) {
+			return nil, false
+		}
+		texts = append(texts, orName(describeOf(v), v.Name))
+	}
+	return texts, len(texts) > 0
+}
+
+// 通しのテストケースで、手順の中で呼び出したentryが変えたサーバーの記録。stateの宣言ごとに、最後に変えた値の番号。
+// その値を、起点の経路が始める前の値として読むなら、手順が作るものなので、事前条件に書かない（2026-12-24、ナビが決めた）。
+func (m *Model) stepWrites(sq sequence, p keptPath, sr stepResult) map[*syntax.State]int {
+	_, e := m.e2eKey(sq, p, sr)
+	if e == nil {
+		return nil
+	}
+	out := map[*syntax.State]int{}
+	for _, ch := range sr.choices {
+		if !m.entryCall(ch.call) {
+			continue
+		}
+		if best, _ := e.at(out).pick(ch.call, ch.when); best != nil {
+			out = mergeWrites(out, best.writes)
+		}
+	}
+	return out
+}
+
+// 経路が、終わったときに変えてあるstateと、その値の番号。同じstateを続けて変えたときは、最後の値。
+// 値に入ると、その値の中のstateも決まる。moveに書いた値（{ 方法 = カード }）か、書いていなければ初期値（最初の値）。
+func traceWrites(trace []traceEvent, vars map[string]*fvar) map[*syntax.State]int {
+	out := map[*syntax.State]int{}
+	for _, ev := range trace {
+		if ev.kind != "move" || ev.many || ev.key == "" {
+			continue
+		}
+		v := vars[ev.key]
+		if v == nil || v.many {
+			continue
+		}
+		i := valueIndex(v.st, ev.moved)
+		if i == absent {
+			continue
+		}
+		out[v.st] = i
+		for _, it := range v.st.Values[i].Items {
+			inner, ok := it.(*syntax.State)
+			if !ok {
+				continue
+			}
+			init := 0
+			for _, in := range ev.inits {
+				if in.Name == inner.Name {
+					if x := valueIndex(inner, in.Value); x != absent {
+						init = x
+					}
+				}
+			}
+			out[inner] = init
+		}
+	}
+	return out
+}

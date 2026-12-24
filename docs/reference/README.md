@@ -1,0 +1,150 @@
+# furumo reference
+
+furumospecの構文を引くためのページ。構文ごとに、書ける場所と、形と、意味を1行で書く。furumospecがすでにあるリポジトリで、書き足すときと直すときに使う。書き方の例は、リポジトリのfurumospecを見る。
+
+- 作業の順番と、人に確かめることは、`furumo guide` の最初のページにある
+- furumospecが1つも無いときは、このページではなく、`furumo guide` の話題のページを読む。各節の見出しの話題が、そのページにあたる
+- エラーと指摘の読み方は `furumo guide check`、マーカーは `furumo guide marker`
+
+## 書ける場所
+
+`on`、`do`、`entry` を、まとめてトリガーと呼ぶ。表の「書ける場所」の列は、次のブロックの名前で書く。アノテーション（`@note` など）は、どのブロックにも書ける。
+
+| 場所 | ブロック |
+|---|---|
+| トップレベル | ファイルの直下 |
+| `shape` | `shape` の `{ }` |
+| `system` | `system` の `{ }` の直下 |
+| `system`の`fail` | `system` の直下の `fail` の `{ }` |
+| `entity` | `entity` と `many` の `{ }` |
+| 値 | `state` の値の `{ }` |
+| `screen` | `screen` の `{ }` の直下 |
+| `operation` | `operation` の `{ }` |
+| 結果 | `operation` の中の `result` と `fail` の `{ }` |
+| `policy` | `policy` の定義の `{ }` |
+| 本体 | `entry`、`on`、`do`、`process` の `{ }` と、その中の `when`、`call`、`tx` の `{ }` |
+| `group` | `group` の `{ }` |
+| `usecase` | `usecase`、`from`、`case` の `{ }` |
+| `scenario` | `scenario` の `{ }` |
+| `e2e` | `scenario` の中の `e2e` の `{ }` |
+
+## 構文
+
+形の中の日本語は、書く側が決める名前か文。`…` は、続きを書く箇所。
+
+### `files`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `describe` | `system`、`screen`、`operation`、値、本体、`group` | `describe "…"` | 仕様書を読む人に向けた説明。無ければ名前が仕様書に出る。本体では、`entry`、`on`、`do`、`process` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中には書けない |
+
+### `system`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `actor` | トップレベル | `actor 名前` | 操作を起こす人。人でないもの（決済、データベース、端末）は `system` にする |
+| `shape` | トップレベル | `shape 名前 { fail … }` | `system` を呼び出すときに起きうる `fail` の並び。空でもよい |
+| `fail` | `shape` | `fail 名前`、`fail 名前 not applied`、`fail 名前 maybe applied` | その `shape` の `system` のどれかに、`move` を持つ `entry` か `operation`、または `command` の `operation` があれば、全部の `fail` に `not applied` か `maybe applied` を書く。無ければ書かない |
+| `system` | トップレベル | `system 名前 as shape名 { … }` | 1つのシステム。`as` は省けない。同じ名前のブロックを複数のファイルに書くと1つにまとまり、`as` は全部に同じものを書く |
+| `fail` | `system` | `fail 名前 { never "理由" }` | `shape` の `fail` のうち、この `system` では起きないもの。黙って省けない |
+| `never` | `system`の`fail` | `never "理由"` | 上の `fail` が起きない理由 |
+| `entry` | `system` | `entry 名前 query by 発生元 { … }`、`entry 名前 command(引数: entity) by 発生元 idempotent { … }` | 外から呼び出される、自分たちの処理。本体まで書く。名前のすぐあとに `command`（データを変える。`state` として書いていないデータでもよい）か `query`（読むだけ）を必ず書く。`query` には `move`、`command` の呼び出し、`idempotent` を書けない。全部の経路を `result` か `fail` で終える。`by` は `actor` か `system`。引数は呼び出す側が渡す1件で、`given` は呼び出す側が渡さない（`given` の行）。`idempotent` は「2回受けても、1回受けたときに到達できる状態のどれかになる」という主張で、furumoが確かめる |
+| `operation` | `system` | `operation 名前 command { result … }`、`operation 名前 query(引数: entity) { … }` | 本体を書かない呼び出し先。返しうる `result` と `fail` だけを並べる。名前のすぐあとに `command`（呼び出すと相手の中の何かが変わる）か `query`（読むだけ）を必ず書く。`command` の呼び出しは、テスト仕様書の事後条件に「…の『…』を呼び出してある」と載る。`query` の `result` に `move` は書けない。引数が無ければ `( )` を書かない |
+| `result`、`fail` | `operation` | `result 名前`、`result 名前 { move … }`、`fail 名前` | `operation` が返すもの。`{ }` には、その結果のときに呼び出し先で起きる変化を書く。変化が無ければ `{ }` を書かない |
+
+### `state`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `entity` | `system` | `entity 名前 { state … }`、`entity 名前 exit keep { … }`、`entity 名前 exit reset { … }` | `state` を持つもの。`state` を変えられるのは、それを書いた `system` の中だけ。`go exit` がある `system` では、`state` を持つ `entity` に、閉じたあとに `state` が残るか（`exit keep`）、初期値に戻るか（`exit reset`）を必ず書く。画面を持たない `system` の `entity` には書けない |
+| `state` | `entity`、値、`screen` | `state 名前: 値 \| 値 { … } \| 値` | 同時に1つの値を取る。1つのブロックに、いくつでも並べてよく、並べた `state` は全部が同時にある（`screen` でも `entity` でも同じ）。名前は省けない。最初の値が初期値。値の `{ }` の中の `state` は、その値の間だけ存在する。`system` の直下には書けない |
+| `many` | `entity` | `many 名前 { state … }` | 同じ種類の子を複数持つ。件数は持たない。最初は1件も無い |
+| `external` | 値 | `external "理由"` | furumospecに書いていない処理で、いつでもその値になりうる。`many` の最初の値に書くと、子ができることを表す |
+| `given` | `screen`、本体 | `given 名前: entity "説明"`、`given 名前: system.entity "説明"` | トリガーに登場する `entity` の1件に名前を付ける。呼び出す側は渡さない。渡すときは、`entry` と `process` の引数にする。説明は省けない。`screen` の直下に書くと、その画面の全部のトリガーで使える。同じ `entity` に2つ書くと、同じ1件の場合と別の1件の場合を、どちらも探索する |
+| `leave` | 値 | `leave to 値` | 画面の `state` の値に書く。その値のまま `go push` で画面を離れると、`state` はその値になり、`go back` で戻ったときにもその値になっている。戻る先は同じ `state` の値で、その値に `leave to` は書けない。無い値は、離れたときのまま残る。`entity` の `state` には書けない。呼び出しを待っているあいだの値のまま `go push` で離れられるのに無いと、エラー（画面を離れると、待っている呼び出しは止まるため） |
+| `invariant` | `screen`、本体 | `invariant 条件 implies 条件` | トリガーが終わった時点で成り立つべき関係。本体では、`entry`、`on`、`do` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中と、`process` には書けない |
+
+### `when`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `when` | 本体 | `when 条件 { … }` | 条件の分岐。続けて並べた `when` が1つの分岐で、重ならず、全部の組み合わせを受けること。読み終えたら分岐の次の文へ進む。進むだけなら `{ }` |
+| `never` | 本体 | `never "理由"` | その組み合わせが起きないこと。同じブロックには、アノテーションしか書けない。`move` や呼び出しのあとに着くとエラー |
+| `move` | 本体、結果 | `move 名前: 元 \| 元 to 先`、`move all 名前: 元 to 先`、`move 名前: 元 to 先 { 中の名前 = 値 }` | `state` の遷移。遷移元は省けない。遷移元に遷移先と同じ値を並べてよい。`many` は `move all`。`{ }` で、中に `state` を持つ値の、中の値を決める。書かなければ初期値 |
+
+### `call`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `call` | 本体 | `call system.名前(引数) { … }`、`call process名() { … }`、`call 名前 { … }`、`call self` | 呼び出して、結果を待つ。`( )` の無い形は、その場に処理を書く。`call self` は、囲む `process` を最初から再実行する。`process` の最後の文にだけ書ける |
+| `when` | 本体、`policy` | `when result 名前 { … }`、`when fail 名前 { … }`、`when cancel { … }` | `call` の `{ }` の中で、結果を受け取る。`when cancel` は、ほかのトリガーの `cancel` の文でキャンセルされたときに読み、中には `move`、`show`、`when`、`never` だけを書ける。キャンセルされうるほかの `system` への `call` に無ければエラー。画面を離れて止まったときには読まない（`leave to`）。`entry` と `system` の直下の `process` には書けない。呼び出し先の `result` と `fail` と、その `shape` の `fail` を全部受ける。`when fail` があれば、成功にも `when result` を書く。`fail` が無く `result` が1つ以下なら、`call` に `{ }` を書かなくてよい。`result` と `fail` の文を書かない本体では、`when fail` のブロックを読み終えると、トリガーが終わる |
+| `result`、`fail` | 本体 | `result 名前`、`fail 名前` | 経路を終える。後ろに文を書けない。`entry` と `system` の直下の `process` は、全部の経路をこれで終える。画面の `on`、`do`、`process` と、`system` の直下の `on`、`do` には書かない |
+| `policy` | `system`、`screen` | `policy 名前 { when fail … }` | よくある `fail` の受け取り方に名前を付ける。中は `when fail` だけ |
+| `policy` | 本体 | `policy 名前` | `call` の `{ }` の中に書き、定義の `when fail` をそこに書いたものとして扱う。同じ `fail` を、じかに書いた `when` でも受けるとエラー |
+| `process` | `system`、`screen` | `process 名前() { … }`、`process 名前(引数: entity) { … }` | 複数のトリガーが使う処理。引数が無くても `()` を書く。`screen` の中の `process` は、その画面の `state` を使え、`result` と `fail` を書かない |
+| `send` | 本体 | `send system.名前(引数)` | 送るだけで、結果を待たない。`{ }` を書かない。送った先の `fail` は、送った側に影響しない |
+| `tx` | 本体 | `tx { … }` | トランザクションの範囲。中で `fail` になると、中の遷移は起きなかったことになる |
+| `cancel` | 本体 | `cancel トリガー名`、`cancel all` | 呼び出しを待っているトリガーをキャンセルする。`all` は、その `system` の画面とトリガーの全部で、`entry` は含まない。キャンセルされた呼び出しの `when cancel` は、キャンセルしたトリガーが終わったあとに読む。トリガーは、`cancel` を書いた画面と親の画面、中の画面、`system` の直下、ほかの画面の順に探し、2つ以上の画面にあって決まらなければエラー。`entry` と `system` の直下の `process` には書けない |
+
+### `screen`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `screen` | `system`、値 | `screen 名前 { … }`、`screen 名前(引数: entity) { … }`、`screen 名前` | 画面。値の `{ }` の中に書くと、その値の間だけ表示される入れ子の画面。値の中に名前だけ書くと、`system` の直下に定義した画面をそこで参照する（参照は1箇所だけ） |
+| `leave` | `system` | `leave { untested "理由" }` | 画面を離れたときの `state`（`leave to`）を、このfurumospecでは書かないと、人が決めたこと。書けば、`leave to` の書き落としを報告しない。画面を持つ `system` にだけ、1回書ける |
+| `on` | `system`、`screen` | `on 出来事 by 発生元 { … }` | 外から起こされる操作。名前は起きた出来事にする。全部の値で起きうるので、起きない値は `never`、受けて何もしない値は `ignore`。`system` の直下の `on` は、どの画面からでも起きる。アプリの起動はここに書く |
+| `do` | `system`、`screen` | `do すること while 条件 { … }` | 条件が成り立つ間、いつでも起きうる、自分で始める処理。表示されたときにすることは、初期値を条件にし、最初の文でその値から移す。`from` には書けない |
+| `show` | 値、`screen`、本体 | `show "…"` | 利用者に見えるもの。値の中は、その値の間。`screen` の直下は、表示されている間ずっと。本体の中は、その時点で1回だけ。見えることを述べる文で書く。`entry` と `system` の直下の `process` には書けない |
+| `go` | 本体 | `go push 画面`、`go replace 画面(引数)`、`go reset 画面`、`go 入れ子の画面`、`go back`、`go back 画面`、`go exit` | 画面の遷移。遷移先の `state` は初期値になる。`push` は離れた画面を残し、`go back` でそこへ戻れる。戻った画面の `state` は離れたときの値のまま（値に `leave to` があれば、その先の値）。`replace` は離れた画面だけを無くし、その下に積んだ画面は残る。`go back` は無くした画面の1つ下へ戻る。`reset` は積んだ画面を全部無くしてから積む。トップレベルの画面へ行く `go` には、`push`、`replace`、`reset` のどれかを必ず書く。アプリの起動は `replace`。同じトップレベルの画面の中の入れ子の画面へは、どれも書かずに `go 入れ子の画面` と書き、親の `state` をその値へ移す。入れ子の画面の `state` は、親がその値に入るたびに初期値から始まる。`back` は前の画面に戻る。`go back 画面` は、下にあるその画面まで、上の画面を全部閉じる。戻る先が1度も無い `go back` と `go back 画面` はエラー。`exit` はアプリを終える。画面を離れると、その画面のトリガーが待っている呼び出しは止まる。`entry` と `system` の直下の `process` には書けない |
+| `ignore` | 本体 | `ignore` | 受けて何もしないことの明示。押せないボタンを押しても何も起きない場合。`entry` と `system` の直下の `process` には書けない |
+
+### `usecase`
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `group` | トップレベル | `group 名前 { … }` | `usecase` のまとまり。テスト仕様書とシーケンス図を、`group` ごとのファイルに分ける。中には `describe` と `usecase` を書く。1つでも書いたら、全部の `usecase` をどれかの `group` に入れる。同じ名前の `group` は1つにまとまり、`describe` はどれか1つに書く。入れ子にはできない。仕様書の目次の並びは、ファイルの名前の順に読んで、最初に現れた順 |
+| `usecase` | トップレベル、`group` | `usecase 名前 by actor { … }`、`usecase 名前 { … }` | 利用者の目的の単位。`by` の `actor` が、仕様書で `show` を見る人になる。`by` は省いてよい。`actor` は人だけ。サーバーだけを書くときは、呼び出す側（アプリ）を中身の無い `system` として書き、`entry` の `by` に書く |
+| `from` | `usecase` | `from 起点`、`from 起点 { … }` | 起点のトリガー。`actor` の `on` か `entry`。`do` は書けない。1つなら、あとに `case` と `scenario` を並べてよい。複数なら、全部をブロックにする。`from` の中に `from` は書けない |
+| `case` | `usecase`、`e2e` | `case 名前 is 値 { … }`、`case 呼び出し is 結果名 { … }`、`case any 名前 is 値 { }`、`case 前 is 後 { }`、`case 呼び出し is cancel by トリガー { … }`、`case 画面.state is 値 by トリガー { … }` | 経路の分岐で、どの値の場合か。条件は、経路の中の `when` の `state` か、結果を受け取る `call`（`system.名前`、`process` は名前だけ）。`call` の値には、`result` か `fail` の名前を書く。同じ条件の `case` の並びが1つの分岐。`case` に無い分岐先は、どの `scenario` にも入らない。`case 呼び出し is cancel` は、`cancel` の文で止められた経路。`case 画面.state is 値` は、`go back` で戻る操作の `from` に書き、戻る先の画面が離れたときにその値だった経路。止める操作か離れる操作が2つ以上あれば、`by` で1つを決める。`e2e` の中では `case entity名.state is 値`、`case system名.operation is 結果名` と、ブロック無しで書き、通しのテスト仕様書に残すテストケースの条件になる（始める前の記録の値と、中身の無い `system` が返す結果。全部が成り立つものだけを残す） |
+| `scenario` | `usecase` | `scenario 名前`、`scenario 名前 { … }` | ここまでの場合の名前。テスト1つにあたる。`{ }` には `manual`、`e2e`、`setup`、`meanwhile` と、アノテーションだけを書く。書くものが無ければ `{ }` を書かない |
+| `untested` | `usecase` | `untested "理由"` | ここまでの場合をテストしないと、人が決めたこと |
+| `manual` | `scenario` | `manual "理由"` | 人が手で実施すると決めたテスト。1つまで |
+| `e2e` | `scenario` | `e2e`、`e2e { … }` | 通しのテスト（`-system` なし）で通すシナリオに選ぶ。`{ }` には `setup` と `case` を書け、どちらも通しのテスト仕様書にだけ効く。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。印の無いシナリオは、通しのテスト仕様書に載らない。候補は `furumo coverage` が出す |
+| `setup` | `scenario`、`e2e` | `setup シナリオ名`、`setup usecase名.シナリオ名` | 手順の最初に、そのシナリオを行う。名前だけで書けるのは、その名前の `scenario` が全体で1つのときだけ。別の `usecase` にもあれば、`usecase名.シナリオ名` と書く |
+| `meanwhile` | `scenario` | `meanwhile シナリオ名 by other actor`、`meanwhile usecase名.シナリオ名 by other actor` | 起点の操作の直前に、同じ `actor` の別の人がそのシナリオを行う。`by` は省けない。指し方は `setup` と同じ |
+
+## 名前と参照
+
+- 名前を一意にする範囲は、次のとおり。ファイルをまたいでも同じ。ほかの範囲では、同じ名前を使ってよい（画面ごとに「表示」という `state` を付けてよい）
+  - トップレベル: `actor`、`shape`。`system` と `group` は、同じ名前のブロックが1つにまとまる。`group` の名前は、`group` どうしでだけ区別する（`usecase` や `system` と同じ名前でよい）。`README` は使えない（全体の目次のファイルと重なる）
+  - `usecase` の中: `scenario`（`from` と `case` のブロックの中も含む）。2つの場合を1つのテストにするなら、`case` の値を `|` で並べる
+  - `system` の中: `entity`、`entry` と `operation`（名前を共有する）、`process`、`policy`、`fail`、直下の `on` と `do`、`screen`（値の中の `screen` も含む）。`screen` は、直下の `on`、`do`、`process` と同じ名前にできない
+  - `screen` の中: `on` と `do`、`process`、`policy`、`state`（値の中の `state` と、入れ子の画面の `state` も含む。親の画面の `state` と同じ名前にできない）
+  - `entity` の中: `state`（値の中の `state` も含む。`many` の中は、`many` ごとに別の範囲）。`state` の中: 値
+- 画面の `state` は、名前だけで参照する。入れ子の画面からは、親の `state` と `given` を名前だけで使える。親から子の `state` は使えない
+- `entity` の `state` は、`given` か引数の名前から `注文.状況`。値の中の `state` も `注文.発送`。`many` は `注文.明細.状態`
+- ほかの `system` のものは、`system名.名前`。`call 決済.請求する()`、`send 通知.知らせる()`、`given 注文: データベース.注文 "…"`
+- 自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
+- `from` の起点は、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
+- 引数は、`given` か引数の名前を `,` で区切って渡す
+- `actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
+
+## 条件の式
+
+- `名前 is 値`。同じ `state` の値は `名前 is 値 | 値`。`|` は `is` の右にだけ書ける
+- `and` と `or` でつなぐ。`and` のほうが強く結びつく。順序を変えるときは `( )`
+- `many` は、先頭に `none`（1件も無い）、`any`（1件以上）、`all`（全部。0件でも成り立つ）を付ける
+- `given` どうしは `前 is 後`（同じ1件）、`前 is not 後`（別の1件）
+- `invariant` だけ、`条件 implies 条件` と書ける。比べるのは `is`。`=` は、`move` の `{ }` で中の値を決めるときだけ
+
+## テスト仕様書の種類
+
+- `furumo views scenario-tests` は、`-system` が無ければ通しのテスト（中身の無い `system` が返す結果だけを用意し、`e2e` の印を付けたシナリオの経路を全部載せる。中身のある `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（範囲の外が返す結果を用意する）
+
+## 文の区切り、コメント、アノテーション
+
+- 文は、改行か `;` で終わる。`}` で終わった文のあとは、区切りが無くてもよい。インデントに意味は無い
+- `//` から行の終わりまでは、コメント。仕様書に残したいことは、アノテーションに書く
+- アノテーションは `@note "…"`、`@ref "…"`、`@todo "…"`、`@exclude "…"` の4つ。囲むブロックのものについての話になる。`@todo` は未決事項の一覧に載る。`scenario` の `{ }` の中に書いたものは、仕様書には載らず、`furumo check` がその `scenario` を指す指摘に添える
+- 文字列は `"` で囲む。途中で改行でき、2行目からの行頭の空白は取り除かれる。`"` は `\"` と書く

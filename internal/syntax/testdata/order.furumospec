@@ -1,0 +1,86 @@
+actor 利用者
+
+shape ネットワーク越し {
+  fail 通信できない not applied
+}
+
+shape 端末の中 { }
+
+system 決済 as ネットワーク越し {
+  operation 請求する command {
+    result 請求できた
+    fail カードが使えない
+    fail タイムアウト
+  }
+}
+
+system 注文サーバー as ネットワーク越し {
+  entity 注文 {
+    state 状況: 無い | 受付済み | 支払い済み | 取り消し済み
+  }
+
+  entry 注文を作る command by アプリ {
+    given 注文: 注文 "この要求で作る注文"
+
+    when 注文.状況 is 受付済み | 支払い済み | 取り消し済み {
+      result 作成済みだった
+    }
+
+    when 注文.状況 is 無い {
+      move 注文.状況: 無い to 受付済み
+      call 決済.請求する() {
+        when result 請求できた { }
+        when fail 通信できない {
+          move 注文.状況: 受付済み to 取り消し済み
+          fail 一時的に利用できない
+        }
+        when fail カードが使えない {
+          move 注文.状況: 受付済み to 取り消し済み
+          fail カードが使えない
+        }
+        when fail タイムアウト {
+          @todo "請求の成否が分からない。注文は受付済みのまま残る"
+          fail 成否不明
+        }
+      }
+      move 注文.状況: 受付済み to 支払い済み
+      result 作成できた
+    }
+  }
+}
+
+system アプリ as 端末の中 {
+  on 起動する by 利用者 { go replace 注文確認 }
+
+  screen 注文確認 {
+    state 表示: 入力中 { show "カートの内容と、確定のボタン" }
+              | 送信中 { show "送信中の表示。確定のボタンは押せない" }
+              | 失敗 {
+                  state 理由: オフライン { show "再試行の案内" }
+                            | 成否不明   { show "注文履歴への案内" }
+                }
+
+    on 確定を押す by 利用者 {
+      when 表示 is 送信中 | 失敗 { ignore }
+      when 表示 is 入力中 {
+        move 表示: 入力中 to 送信中
+        call 注文サーバー.注文を作る() {
+          when result 作成できた { }
+          when result 作成済みだった { }
+          when fail 通信できない { move 表示: 送信中 to 失敗 { 理由 = オフライン } }
+          when fail 一時的に利用できない { move 表示: 送信中 to 失敗 { 理由 = オフライン } }
+          when fail カードが使えない {
+            move 表示: 送信中 to 入力中
+            show "カードが使えなかったことを通知する"
+          }
+          when fail 成否不明 { move 表示: 送信中 to 失敗 { 理由 = 成否不明 } }
+        }
+        go replace 注文完了
+      }
+    }
+  }
+
+  screen 注文完了 {
+    on 閉じる by 利用者 { go exit }
+  }
+}

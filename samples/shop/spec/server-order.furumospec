@@ -1,0 +1,244 @@
+system データベース as サーバーの中 {
+  operation 在庫を押さえる command {
+    describe "カートの商品の在庫を、注文の分だけ押さえる"
+    result 押さえた
+    fail 在庫が足りない
+  }
+
+  operation 在庫を戻す command {
+    describe "押さえた在庫を戻す"
+    result 戻した
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entity 注文 {
+    state 状況: 無い { describe "注文が無い" }
+              | 確定中 { describe "注文を確定している途中" }
+              | 支払い待ち { describe "コンビニ払いで、払われるのを待っている注文" }
+              | 支払い済み {
+                  describe "支払いが済んで、発送を待っている注文"
+                  state 方法: カード { describe "カードで払った注文" }
+                            | コンビニ { describe "コンビニで払った注文" }
+                  state 出荷依頼: まだ { describe "配送のサービスに、まだ出荷を頼めていない注文" }
+                                | 頼んだ { describe "配送のサービスに出荷を頼んだ注文" }
+                  state 取り消し: 無し { describe "取り消しを受けていない注文" }
+                                | 取り消し中 { describe "購入者が取り消している途中の注文" }
+                }
+              | 発送済み { describe "発送した注文" }
+              | 不達の返金中 { describe "届けられなかったので、返金している途中の注文" }
+              | 届いた {
+                  describe "届いた注文"
+                  @note "届いた注文は、ほかの状況に移らない。返品は、中の返品の状態で表す"
+                  state 返品期間: 期間内 { describe "届いてから、返品を申し込める期間の中にある注文" }
+                                | 期間切れ {
+                                  describe "返品を申し込める期間を過ぎた注文"
+                                  external "届いてから一定の期間が過ぎる"
+                                  @note "期間を過ぎたあとは、期間の中に戻らない"
+                                }
+                  state 返品: 無し { describe "返品を申し込んでいない注文" }
+                            | 申し込み中 { describe "返品を申し込んでいる途中の注文" }
+                            | 集荷待ち { describe "返品の集荷を待っている注文" }
+                            | 集荷済み { describe "返品の商品を集荷した注文" }
+                            | 返金中 { describe "返品の代金を返金している途中の注文" }
+                            | 返金済み {
+                              describe "返品の代金を返金した注文"
+                              @note "返金したあとは、変わらない"
+                            }
+                }
+              | 取り消し済み {
+                  describe "取り消された注文"
+                  @note "取り消した注文は、もとに戻らない"
+                }
+    @note "注文の番号は、アプリが注文の手続きを始めるときに決めて送る。送り直したときは同じ番号なので、注文は1つしかできない"
+  }
+
+  process 出荷を頼む(注文: 注文) {
+    call 配送.出荷を頼む() {
+      when result 頼んだ {
+        when 注文.状況 is 支払い済み {
+          when 注文.出荷依頼 is まだ | 頼んだ { move 注文.出荷依頼: まだ | 頼んだ to 頼んだ }
+        }
+        when 注文.状況 is 無い | 確定中 | 支払い待ち | 発送済み | 不達の返金中 | 届いた | 取り消し済み { }
+      }
+      when fail 通信できない { result 頼めなかった }
+      when fail 応答が無い {
+        @note "頼めたかどうかが分からないので、頼めなかったものとして、あとで頼み直す。配送のサービスは、同じ注文の依頼を2回受けても、出荷を1回にする前提"
+        result 頼めなかった
+      }
+    }
+    result 頼んだ
+  }
+
+  process 注文を始める(注文: 注文, カート: カート, 届け先: 届け先) {
+    when 注文.状況 is 確定中 { fail 確定の途中 }
+    when 注文.状況 is 支払い待ち | 支払い済み | 発送済み | 不達の返金中 | 届いた | 取り消し済み { result 確定済みだった }
+    when 注文.状況 is 無い {
+      when カート.中身 is 空 { fail カートが空 }
+      when カート.中身 is 有る {
+        when 届け先.登録 is 無い { fail 届け先が無い }
+        when 届け先.登録 is 登録済み {
+          move 注文.状況: 無い to 確定中
+          call データベース.在庫を押さえる() {
+            when result 押さえた { }
+            when fail 在庫が足りない {
+              move 注文.状況: 確定中 to 無い
+              fail 在庫が無くなった
+            }
+          }
+          result 在庫を押さえた
+        }
+      }
+    }
+  }
+
+  process 注文をやめる(注文: 注文) {
+    call データベース.在庫を戻す()
+    move 注文.状況: 確定中 to 無い
+    result やめた
+  }
+
+  entry カードで注文を確定する command by アプリ idempotent {
+    describe "カードで払う注文を確定する。在庫を押さえ、カードの代金を押さえ、カートを空にして、出荷を頼む"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+    given 届け先: 届け先 "注文の届け先"
+    given 注文: 注文 "確定する注文"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    call 注文を始める(注文, カート, 届け先) {
+      when result 在庫を押さえた { }
+      when result 確定済みだった { result 確定済みだった }
+      when fail 確定の途中 { fail 確定の途中 }
+      when fail カートが空 { fail カートが空 }
+      when fail 届け先が無い { fail 届け先が無い }
+      when fail 在庫が無くなった { fail 在庫が無くなった }
+    }
+    call 決済.代金を押さえる() {
+      when result 押さえた { }
+      when fail カードが使えない {
+        call 注文をやめる(注文)
+        fail カードが使えない
+      }
+      when fail 限度額を超えている {
+        call 注文をやめる(注文)
+        fail カードが使えない
+      }
+      when fail 通信できない {
+        call 注文をやめる(注文)
+        fail 決済できない
+      }
+      when fail 応答が無い {
+        @note "代金を押さえたかどうかが分からないので、解放を頼んでおく"
+        send 決済.代金を解放する()
+        call 注文をやめる(注文)
+        fail 決済できない
+      }
+    }
+    move 注文.状況: 確定中 to 支払い済み { 方法 = カード }
+    move カート.中身: 空 | 有る to 空
+    call 出荷を頼む(注文) {
+      when result 頼んだ { }
+      when result 頼めなかった { @note "定期処理が、あとで頼み直す" }
+    }
+    result 確定した
+  }
+
+  entry コンビニ払いで注文を確定する command by アプリ idempotent {
+    describe "コンビニ払いの注文を確定する。在庫を押さえ、支払い番号を発行してもらい、カートを空にする"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+    given 届け先: 届け先 "注文の届け先"
+    given 注文: 注文 "確定する注文"
+
+    call ログインを確かめる(セッション) {
+      when result ログインしている { }
+      when fail ログインが切れた { fail ログインが切れた }
+    }
+    call 注文を始める(注文, カート, 届け先) {
+      when result 在庫を押さえた { }
+      when result 確定済みだった { result 確定済みだった }
+      when fail 確定の途中 { fail 確定の途中 }
+      when fail カートが空 { fail カートが空 }
+      when fail 届け先が無い { fail 届け先が無い }
+      when fail 在庫が無くなった { fail 在庫が無くなった }
+    }
+    call 決済.支払い番号を発行する() {
+      when result 発行した { }
+      when fail 通信できない {
+        call 注文をやめる(注文)
+        fail 決済できない
+      }
+      when fail 応答が無い {
+        @note "発行された番号は、払われずに期限が過ぎる"
+        call 注文をやめる(注文)
+        fail 決済できない
+      }
+    }
+    move 注文.状況: 確定中 to 支払い待ち
+    move カート.中身: 空 | 有る to 空
+    result 確定した
+  }
+
+  entry 支払われた command by 決済 idempotent {
+    describe "コンビニで代金が払われたことを受け取る。出荷を頼む"
+    @note "受け付けられなかったときは、決済のサービスが知らせを送り直す前提"
+    given 注文: 注文 "払われた注文"
+
+    when 注文.状況 is 無い | 確定中 { fail まだ受け付けられない }
+    when 注文.状況 is 支払い済み | 発送済み | 不達の返金中 | 届いた { result 受け付けた }
+    when 注文.状況 is 取り消し済み {
+      @note "期限が過ぎるか取り消したあとに払われたので、返金する"
+      call 決済.返金する() {
+        when result 返金した { result 受け付けた }
+        when fail 通信できない { fail まだ受け付けられない }
+        when fail 応答が無い { fail まだ受け付けられない }
+      }
+    }
+    when 注文.状況 is 支払い待ち {
+      move 注文.状況: 支払い待ち to 支払い済み { 方法 = コンビニ }
+      call 出荷を頼む(注文) {
+      when result 頼んだ { }
+      when result 頼めなかった { @note "定期処理が、あとで頼み直す" }
+    }
+      result 受け付けた
+    }
+  }
+
+  entry 支払いの期限が過ぎた command by 決済 idempotent {
+    describe "コンビニ払いの期限までに払われなかったことを受け取る。注文を取り消し、購入者に知らせる"
+    @note "受け付けられなかったときは、決済のサービスが知らせを送り直す前提"
+    given 注文: 注文 "期限が過ぎた注文"
+
+    when 注文.状況 is 無い | 確定中 { fail まだ受け付けられない }
+    when 注文.状況 is 支払い済み | 発送済み | 不達の返金中 | 届いた | 取り消し済み { result 受け付けた }
+    when 注文.状況 is 支払い待ち {
+      move 注文.状況: 支払い待ち to 取り消し済み
+      call データベース.在庫を戻す()
+      send 通知.期限切れの取り消しを知らせる()
+      result 受け付けた
+    }
+  }
+
+  entry 出荷を頼み直す command by 定期処理 idempotent {
+    describe "出荷を頼めていない注文について、配送のサービスに頼み直す"
+    given 注文: 注文 "出荷を頼めていない注文"
+
+    when 注文.状況 is 支払い済み {
+      when 注文.取り消し is 取り消し中 { result 頼むものが無かった }
+      when 注文.取り消し is 無し {
+        when 注文.出荷依頼 is まだ {
+          call 出荷を頼む(注文) {
+            when result 頼んだ { result 頼み直した }
+            when result 頼めなかった { result 頼めなかった }
+          }
+        }
+        when 注文.出荷依頼 is 頼んだ { result 頼むものが無かった }
+      }
+    }
+    when 注文.状況 is 無い | 確定中 | 支払い待ち | 発送済み | 不達の返金中 | 届いた | 取り消し済み { result 頼むものが無かった }
+  }
+}
