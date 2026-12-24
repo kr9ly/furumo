@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -12,10 +13,23 @@ import (
 )
 
 // 見本のfurumospecが、検査を通ること。見本に置いた文書が、いまのfurumoの出力と同じであること。
+// 見本の docs/ と change/docs/ に、いまの出力に無いファイルがあれば、それも失敗にする。
 // furumoを変えて、出力が変わったら、見本の文書を出し直す。出し方は、見本のREADMEにある。
 func TestSamples(t *testing.T) {
 	opts := view.Options{Table: "md", Graph: "mermaid", Seq: "mermaid"}
-	for _, dir := range []string{"../../samples/meeting-room", "../../samples/order-payment", "../../samples/order-payment-app"} {
+	// systemsは、-system を付けて出したシナリオテスト仕様書の置き場所。キーは -system に渡す名前、値は docs/ からのパス。
+	// groupを書いた見本では、置き場所はディレクトリになる。キーが空の行は、-system を付けない仕様書の置き場所。
+	samples := []struct {
+		dir     string
+		systems map[string]string
+	}{
+		{"../../samples/meeting-room", map[string]string{"アプリ": "scenario-tests.app.md", "予約サーバー": "scenario-tests.server.md"}},
+		{"../../samples/order-payment", map[string]string{"注文サーバー": "scenario-tests.server.md"}},
+		{"../../samples/order-payment-app", map[string]string{"アプリ": "scenario-tests.app.md"}},
+		{"../../samples/shop", map[string]string{"": "scenario-tests/通し", "アプリ": "scenario-tests/アプリ", "サーバー": "scenario-tests/サーバー"}},
+	}
+	for _, s := range samples {
+		dir := s.dir
 		build := func(sub string) *model.Model {
 			files, failed, code := load(filepath.Join(dir, sub))
 			if code != 0 || failed > 0 {
@@ -29,31 +43,103 @@ func TestSamples(t *testing.T) {
 			}
 			return m
 		}
-		compare := func(docs []view.Doc, sub string) {
-			for _, d := range docs {
-				_, data, err := view.Render(d, opts)
-				if err != nil {
-					t.Fatal(err)
-				}
-				path := filepath.Join(dir, sub, strings.TrimSuffix(d.ID, ".diff")+".md")
-				want, err := os.ReadFile(path)
-				if err != nil {
-					t.Errorf("%s: 見本に、文書が無い。出し直す", path)
-					continue
-				}
-				if string(want) != string(data) {
-					t.Errorf("%s: 見本の文書が、いまの出力と違う。出し直す", path)
+		render := func(d view.Doc) []byte {
+			_, data, err := view.Render(d, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		}
+		before := build("spec")
+		want := map[string][]byte{}
+		// 1つの種類の文書を、置き場所に入れる。groupで分ける種類は、置き場所のディレクトリに、groupごとのファイルと目次。
+		put := func(d view.Doc, place string) {
+			if !before.SplitKind(d.ID) {
+				want[place] = render(d)
+				return
+			}
+			for _, sd := range before.SplitViews(d.ID) {
+				want[filepath.Join(place, sd.File)] = render(sd.Doc)
+			}
+		}
+		for _, d := range before.Views() {
+			place := d.ID + ".md"
+			if before.SplitKind(d.ID) {
+				place = d.ID
+			}
+			if d.ID == "scenario-tests" && s.systems[""] != "" {
+				place = s.systems[""]
+			}
+			put(d, place)
+		}
+		for name, place := range s.systems {
+			if name == "" {
+				continue
+			}
+			if err := before.SetScope([]string{name}); err != nil {
+				t.Fatalf("%s: %v", dir, err)
+			}
+			for _, d := range before.Views() {
+				if d.ID == "scenario-tests" {
+					put(d, place)
 				}
 			}
 		}
-		before := build("spec")
-		compare(before.Views(), "docs")
+		before.SetScope(nil)
+		compareDir(t, filepath.Join(dir, "docs"), want)
 		// 変更の例（change/spec）がある見本だけ、変更点の仕様書も確かめる。
 		if _, err := os.Stat(filepath.Join(dir, "change", "spec")); err != nil {
 			continue
 		}
 		after := build("change/spec")
-		compare(model.DiffViews(before, after), "change/docs")
+		changes := map[string][]byte{}
+		for _, d := range model.DiffViews(before, after) {
+			changes[strings.TrimSuffix(d.ID, ".diff")+".md"] = render(d)
+		}
+		compareDir(t, filepath.Join(dir, "change", "docs"), changes)
+	}
+}
+
+// compareDir は、dirの下に置いたファイルが、wantと同じであることを確かめる。wantのキーは、dirからのパス。
+// 置いていないファイルも、wantに無いファイルも、失敗にする。
+func compareDir(t *testing.T, dir string, want map[string][]byte) {
+	t.Helper()
+	have := map[string]bool{}
+	err := filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		have[rel] = true
+		data, ok := want[rel]
+		if !ok {
+			t.Errorf("%s: 見本にあるが、いまの出力に無い。消すか、出し直す", path)
+			return nil
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, data) {
+			t.Errorf("%s: 見本の文書が、いまの出力と違う。出し直す", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for rel := range want {
+		keys = append(keys, rel)
+	}
+	sort.Strings(keys)
+	for _, rel := range keys {
+		if !have[rel] {
+			t.Errorf("%s: 見本に、文書が無い。出し直す", filepath.Join(dir, rel))
+		}
 	}
 }
 

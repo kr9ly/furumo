@@ -83,7 +83,7 @@ type stepWait struct {
 type stepState struct {
 	stack []stepFrame
 	wait  *stepWait
-	lines []stepLine
+	lines *lineList
 	acts  int // アクターの操作の数
 	fails int // 通ってきたfailの数
 	races int // 応答を待つ間にした、アクターの操作の数
@@ -137,8 +137,7 @@ func (s stepState) clone() stepState {
 		f.own = false
 		out.stack[i] = f
 	}
-	// 行の並びは共有する。足すときは、容量を超えるので、新しい並びになる。行を書き換えるときは、showが写してから書く。
-	out.lines = s.lines[:len(s.lines):len(s.lines)]
+	// 行の並びは共有する。足した行は書き換えないので、写さない。
 	if s.ents != nil {
 		out.ents = make(map[string]string, len(s.ents))
 		for k, v := range s.ents {
@@ -150,6 +149,43 @@ func (s stepState) clone() stepState {
 
 func (s stepState) key() string {
 	return s.keyWith(false)
+}
+
+// 行の並び。最後の行から、前の行を指す連結リストで持つ。nilは、行が無い並び。
+// 状態を写すたびに、ほかの経路と共有したまま、行を1つ足せる。並びの容器で持っていたころは、操作を1つ足すたびに、
+// 前の行を全部写していた。それが、手順の探索の割り当ての1割を占めていた（2026-12-25）。
+// 足した行は書き換えない。書き換えるときは、showのように、その行から後ろを写し直す。
+type lineList struct {
+	l    stepLine
+	prev *lineList
+	n    int // この行までの行の数
+}
+
+func (p *lineList) len() int {
+	if p == nil {
+		return 0
+	}
+	return p.n
+}
+
+// linesを後ろに足した並びを返す。pは変えない。
+func (p *lineList) add(lines ...stepLine) *lineList {
+	for _, l := range lines {
+		p = &lineList{l: l, prev: p, n: p.len() + 1}
+	}
+	return p
+}
+
+// 前から順の並びにする。行が無ければnil。
+func (p *lineList) slice() []stepLine {
+	if p == nil {
+		return nil
+	}
+	out := make([]stepLine, p.n)
+	for q := p; q != nil; q = q.prev {
+		out[q.n-1] = q.l
+	}
+	return out
 }
 
 // 状態を区別するキー。leftがtrueなら、画面を離れたときの値と、離れた操作も区別する。
@@ -201,28 +237,40 @@ func (s stepState) keyWith(left bool) string {
 	return b.String()
 }
 
-// 見えるものを、最後の操作の行に記録する。ほかの経路と行を共有しないように、行の並びを写してから書く。
+// 見えるものを、最後の操作の行に記録する。ほかの経路と行を共有しているので、最後の操作の行から後ろを写し直して書く。
 func (s *stepState) show(texts ...string) {
-	at := -1
-	for i, l := range s.lines {
-		if !l.Note {
-			at = i
-		}
+	var after []*lineList // 最後の操作の行より後ろの行。後ろから順
+	at := s.lines
+	for at != nil && at.l.Note {
+		after = append(after, at)
+		at = at.prev
 	}
-	if at < 0 {
+	if at == nil {
 		return
 	}
-	s.lines = append([]stepLine(nil), s.lines...)
-	shows := append([]string(nil), s.lines[at].Shows...)
+	shows := at.l.Shows
+	copied := false
 	// 同じ行の中で、すでに出た文は書かない。起点の操作の行（testCaseのuniq）と同じ決まり。
 	// 前は、直前と同じ文だけを省いていたので、画面にstateが2つある商品の詳しい説明では、2つのstateの初期値の文が、
 	// 読み込みを始めたあとにもう1度並んだ。起点の操作の行では1回なので、同じ画面を開く行が、テストによって違って見えた。
 	for _, t := range texts {
 		if !contains(shows, t) {
+			if !copied {
+				shows, copied = append([]string(nil), shows...), true
+			}
 			shows = append(shows, t)
 		}
 	}
-	s.lines[at].Shows = shows
+	if !copied {
+		return // 足す文が無い。行を写さない
+	}
+	l := at.l
+	l.Shows = shows
+	p := &lineList{l: l, prev: at.prev, n: at.n}
+	for i := len(after) - 1; i >= 0; i-- {
+		p = &lineList{l: after[i].l, prev: p, n: after[i].n}
+	}
+	s.lines = p
 }
 
 type stepper struct {
@@ -729,7 +777,7 @@ func (sp *stepper) launches(cur stepState) []stepState {
 		st := cur.clone()
 		st.exited = false
 		st.acts++
-		st.lines = append(st.lines, sp.act(on, false))
+		st.lines = st.lines.add(sp.act(on, false))
 		out = append(out, sp.fire(on.Body, st, scope{sys: sp.sys})...)
 	}
 	return out
@@ -780,7 +828,7 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 		if cur.wait != nil {
 			st.races++
 		}
-		st.lines = append(st.lines, sp.act(t.on, cur.wait != nil))
+		st.lines = st.lines.add(sp.act(t.on, cur.wait != nil))
 		sp.acting = t.on.Name
 		out = append(out, sp.fire(t.on.Body, st, t.sc)...)
 	}
@@ -849,17 +897,17 @@ func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (st
 					s.pass(resultKey(w.call, wn.Name))
 				}
 				s.pass(passed...)
-				before := len(s.lines)
+				before := s.lines.len()
 				choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed)}
 				// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
 				if handled {
-					s.lines = append(s.lines, notes...)
+					s.lines = s.lines.add(notes...)
 				} else if wn.Outcome == "fail" {
-					s.lines = append(s.lines, stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+					s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
 				} else if results > 1 {
-					s.lines = append(s.lines, stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+					s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
 				}
-				choice.notes = len(s.lines) - before
+				choice.notes = s.lines.len() - before
 				s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)
 				for _, x := range sp.resume(w, wn, s) {
 					push(x)
@@ -1028,7 +1076,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		if !ok {
 			return nil, "", nil, nil, false, stepState{}
 		}
-		return append(st.lines, sp.act(t, st.wait != nil)), sp.backText(st.stack), st.passed, st.choices, true, st
+		return st.lines.add(sp.act(t, st.wait != nil)).slice(), sp.backText(st.stack), st.passed, st.choices, true, st
 	case *syntax.Do:
 		// 画面が自分で始める処理。条件が成り立つ状態に至った時点で、始まる。最後のアクターの操作が、始まりの操作になる。
 		st, ok := sp.searchBack(func(s stepState) bool {
@@ -1041,7 +1089,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		if !ok {
 			return nil, "", nil, nil, false, stepState{}
 		}
-		return st.lines, sp.backText(st.stack), st.passed, st.choices, true, st
+		return st.lines.slice(), sp.backText(st.stack), st.passed, st.choices, true, st
 	}
 	return nil, "", nil, nil, false, stepState{}
 }
@@ -1336,7 +1384,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx) ([]stepLine, string, []str
 		if !found {
 			return nil, "", nil, nil, false, stepState{}
 		}
-		return append(st.lines, sp.act(on, false)), backUnknown, st.passed, st.choices, true, st
+		return st.lines.add(sp.act(on, false)).slice(), backUnknown, st.passed, st.choices, true, st
 	}
 	if len(path) < 3 {
 		return nil, "", nil, nil, false, stepState{}
@@ -1759,7 +1807,7 @@ func (sp *stepper) closes(on *syntax.On) bool {
 		return v
 	}
 	// 画面が1つあるものとして本体を読み、全部の行き先が、閉じたあとの状態かを見る。
-	probe := stepState{stack: []stepFrame{{scr: "", vals: map[string]string{}, on: map[string]bool{}}}, lines: []stepLine{{}}}
+	probe := stepState{stack: []stepFrame{{scr: "", vals: map[string]string{}, on: map[string]bool{}}}, lines: (*lineList)(nil).add(stepLine{})}
 	saved := sp.sink
 	outs := sp.fire(on.Body, probe, scope{sys: sp.sys})
 	sp.sink = saved
