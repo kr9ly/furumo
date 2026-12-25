@@ -7,6 +7,14 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
+// 題材の decision「空きを確かめる」の、値の条件。decision は、値の条件があってはじめて正しい furumospec になる。
+const decisionValues = `item 空き部屋の数: int 0.. of environment { describe "空いている部屋の数"; example 1 }
+values 空き {
+  サーバー.空きを確かめる is 空いている when 空き部屋の数 >= 1
+  サーバー.空きを確かめる is 満室 when 空き部屋の数 is 0
+}
+`
+
 // decisionの宣言と、呼び出しの名前の解決、受けていない結果の検査。
 func TestDecisionResolve(t *testing.T) {
 	const head = `shape 中 { }
@@ -37,7 +45,7 @@ system サーバー as 中 {
 		{"全部の結果を受ける", entry(`      call 空きを確かめる() {
         when result 空いている { move 予約.状況: 仮 to 確定; result 確定した }
         when fail 満室 { fail 満室 }
-      }`), nil},
+      }`) + decisionValues, nil},
 		{"受けていない結果", entry(`      call 空きを確かめる() {
         when result 空いている { move 予約.状況: 仮 to 確定; result 確定した }
       }`), []string{`call 空きを確かめる() does not handle the fail "満室"`}},
@@ -129,7 +137,7 @@ system サーバー as 中 {
 		name, src string
 		want      []string
 	}{
-		{"結果ごとのcase", srv + `usecase U { from サーバー.確定する
+		{"結果ごとのcase", srv + decisionValues + `usecase U { from サーバー.確定する
 			case 予約.状況 is 仮 {
 				case サーバー.空きを確かめる is 空いている { scenario 確定する }
 				case サーバー.空きを確かめる is 満室 { scenario 満室 }
@@ -191,13 +199,16 @@ usecase U { from アプリ.入力.送る
     case アプリ.入力を確かめる is 足りない { scenario 足りない }
   }
   case 表示 is 送った | 足りない { scenario 何もしない } }
+item 入力した文字の数: int 0.. by 利用者 { untested under "画面は負の数を作らない"; example 3 }
+values 入力 {
+  アプリ.入力を確かめる is 正しい when 入力した文字の数 >= 1
+  アプリ.入力を確かめる is 足りない when 入力した文字の数 is 0
+}
 `
+	// 結果だけが違う2つのテストケースは、値の層の条件の文（入力した文字の数）で見分けられる
 	var msgs []string
 	for _, d := range build(t, src) {
-		// 結果だけが違う2つのテストケースは、値の層が条件の文を足すまで、仕様書の上で同じになる。
-		if !strings.Contains(d.Msg, "same in every column") {
-			msgs = append(msgs, d.Error())
-		}
+		msgs = append(msgs, d.Error())
 	}
 	if all := strings.Join(msgs, "\n"); all != "" {
 		t.Errorf("報告がある:\n%s", all)

@@ -49,7 +49,7 @@ usecase U { from アプリ.予約.確定する
     case サーバー.確定する is 満室 { scenario 満室 }
   }
   case 表示 is 送信中 | 確定した | 満室 { scenario 何もしない } }
-`
+` + decisionValues
 	f, errs := syntax.Parse("a.furumospec", src)
 	if len(errs) > 0 {
 		t.Fatal(errs[0])

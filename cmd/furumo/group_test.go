@@ -263,6 +263,11 @@ usecase U { from サーバー.確定する
     case サーバー.空きを確かめる is 満室 { scenario 満室 }
   }
   case 予約.状況 is 確定 { scenario 確定済み } }
+item 空き部屋の数: int 0.. of environment { describe "空いている部屋の数"; example 1 }
+values 空き {
+  サーバー.空きを確かめる is 空いている when 空き部屋の数 >= 1
+  サーバー.空きを確かめる is 満室 when 空き部屋の数 is 0
+}
 `), 0o644)
 	for _, args := range [][]string{{"views", "sequences", dir}, {"views", "scenario-tests", "-system", "サーバー", dir}, {"views", "scenario-tests", dir}} {
 		kind := strings.Join(args[1:len(args)-1], " ")

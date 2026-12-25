@@ -541,9 +541,8 @@ func (m *Model) tailResults(trace []traceEvent) [][2]string {
 }
 
 // decision（systemの中の判断）が結果resultになる、値の条件の文。置き換えないならokが偽。
-// 値の層が m.decisionCondTexts を用意したら、本体を「return m.decisionCondTexts(system, name, result)」に差し替える。
 func (m *Model) decisionTexts(system, name, result string) ([]condText, bool) {
-	return nil, false
+	return m.decisionCondTexts(system, name, result)
 }
 
 // 呼び出しの結果の事前条件の文。「注文サーバーの「支払う」の呼び出しがエラー「通信できない」を返す」。

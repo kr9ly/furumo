@@ -170,6 +170,8 @@ type vPoint struct {
 	prio  []int32 // priority の行き先の番号の並び
 	prioX string  // priority … external の理由
 	prioD *syntax.Priority
+	// 自分の system の中の判断（decision）。結果は値で決まると宣言したもの
+	decision bool
 }
 
 type vRow struct {
@@ -257,6 +259,7 @@ func (m *Model) addTopValue(it syntax.Item) {
 // 名前の解決と番号づけ。トップレベルを先に解決し、ブロックはトップレベルの名前も引く。
 func (m *Model) resolveValues() {
 	if m.vals == nil {
+		m.checkDecisions()
 		return
 	}
 	vl := m.vals
@@ -274,6 +277,7 @@ func (m *Model) resolveValues() {
 		r.top = top
 		r.resolve()
 	}
+	m.checkDecisions()
 	m.collectValueUses()
 	m.compileValues()
 	vl.joinBlocks()
@@ -520,13 +524,13 @@ func (r *vResolver) resolveItem(i int) {
 					r.errf(d, "an item takes its value either from entities or from one call, not both")
 				}
 				it.src = srcEntity
-			case sys.Operations[ref[1]] != nil || sys.Entries[ref[1]] != nil:
+			case sys.Operations[ref[1]] != nil || sys.Entries[ref[1]] != nil || sys.Decisions[ref[1]] != nil:
 				if len(d.Of) > 1 {
 					r.errf(d, "an item takes its value either from entities or from one call, not both")
 				}
 				it.src = srcCall
 			default:
-				names := append(sortedKeys(sys.Entities), append(sortedKeys(sys.Operations), sortedKeys(sys.Entries)...)...)
+				names := append(sortedKeys(sys.Entities), append(append(sortedKeys(sys.Operations), sortedKeys(sys.Entries)...), sortedKeys(sys.Decisions)...)...)
 				r.errf(d, "%q is neither an entity nor a call of system %q%s", ref[1], ref[0], nearName(ref[1], names))
 				continue
 			}
@@ -737,6 +741,10 @@ func (r *vResolver) addRow(row *syntax.ValueRow) {
 		r.errf(row, "%q is not a destination of %q%s", row.Dest, pt.label, nearName(row.Dest, pt.dests))
 		return
 	}
+	if pt.decision && row.External != "" {
+		r.errf(row, "decision %q is decided by values, so it cannot have an external row. write the factor as an item, or make the decision an operation of the system that knows it", pt.call[1])
+		return
+	}
 	vr := vRow{dest: d, external: row.External, decl: row}
 	if row.Expr != nil {
 		vr.expr = r.expr(row, row.Expr)
@@ -756,6 +764,10 @@ func (r *vResolver) addPriority(pr *syntax.Priority) {
 	}
 	if pt.prioD != nil {
 		r.errf(pr, "priority for %q is written twice", pt.label)
+		return
+	}
+	if pt.decision && pr.External != "" {
+		r.errf(pr, "decision %q is decided by values, so the order of its results is written as priority %s: <result>, <result>, not external", pt.call[1], pt.label)
 		return
 	}
 	pt.prioD, pt.prioX = pr, pr.External
@@ -806,6 +818,15 @@ func (r *vResolver) lookupPoint(at syntax.Item, path []string) (*vPoint, bool) {
 				}
 				return pt, true
 			}
+			if d := sys.Decisions[path[1]]; d != nil {
+				pt := &vPoint{key: "call\x00" + label, call: [2]string{path[0], path[1]}, decision: true}
+				for _, it := range d.Items {
+					if o, ok := it.(*syntax.Outcome); ok {
+						pt.dests = append(pt.dests, o.Name)
+					}
+				}
+				return pt, true
+			}
 			if e := sys.Entries[path[1]]; e != nil {
 				pt := &vPoint{key: "call\x00" + label, call: [2]string{path[0], path[1]}}
 				r.m.collectReturns(e.Body, scope{sys: sys}, func(ret *syntax.Return) {
@@ -815,7 +836,7 @@ func (r *vResolver) lookupPoint(at syntax.Item, path []string) (*vPoint, bool) {
 				})
 				return pt, true
 			}
-			names := append(sortedKeys(sys.Operations), sortedKeys(sys.Entries)...)
+			names := append(append(sortedKeys(sys.Operations), sortedKeys(sys.Entries)...), sortedKeys(sys.Decisions)...)
 			r.errf(at, "%q is not a call of system %q%s", path[1], path[0], nearName(path[1], names))
 			return nil, false
 		}

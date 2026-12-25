@@ -56,6 +56,10 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 			if callee != "" {
 				stack = append(stack, open{e.to, callee})
 			}
+		case "decision":
+			// 自分の system の中の判断は、呼び出しと結果が1つの記録にある。積んで、すぐ結果として読む
+			stack = append(stack, open{e.from, e.callee})
+			fallthrough
 		case "return":
 			for j := len(stack) - 1; j >= 0; j-- {
 				if stack[j].sys != e.from {

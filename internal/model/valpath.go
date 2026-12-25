@@ -133,6 +133,19 @@ func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []path
 			if callee != "" {
 				stack = append(stack, open{e.to, callee})
 			}
+		case "decision":
+			// 自分の system の中の判断。呼び出しと返りの組は無く、記録1つに system、名前、結果がある
+			key := e.from + "\x00" + e.callee
+			for _, ar := range pm.afterAt[key] {
+				if vl.blocks[ar.block].afters[ar.idx].result == e.label {
+					reached = append(reached, ar)
+				}
+			}
+			if pi, ok := pm.callPt[key]; ok {
+				if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
+					hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+				}
+			}
 		case "return":
 			if e.fail {
 				success = false
