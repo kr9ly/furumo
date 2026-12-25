@@ -1241,6 +1241,21 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 			deep = deep || g.Screen != ""
 		}
 	}
+	// 離れて戻る経路の case に by が無いとき、離れる操作は、経路の検査（checkStopCases）が by を求めないことから、
+	// 戻る先の画面を、起点の画面へ go push で離れる操作の1つ（leavingTriggers。go back 画面 で戻るなら、行き先を問わない）。
+	// 手順も、その操作で離れたものだけを受ける。受けないと、起点の画面へ直接離れない操作（policyの中の go push で
+	// ほかの画面へ離れる、など）を経由した手順を選び、経路の検査が見ている離れ方と食い違う。
+	if ret != nil && ret.by == "" && sp.returning {
+		to := sys.topOf(scr)
+		if deep {
+			to = nil
+		}
+		if names := m.leavingTriggers(sys, sys.topOf(sys.Screens[ret.screen]), to); len(names) == 1 {
+			r := *ret
+			r.by = names[0]
+			ret = &r
+		}
+	}
 	matches := func(s stepState) bool {
 		top := s.top()
 		if top == nil || !top.shows(name) {
@@ -1684,26 +1699,12 @@ func (m *Model) stepGoalOf(sq sequence, sys *System) stepGoal {
 type returnNeed struct {
 	screen, state string
 	values        []string
-	by            string // 離れる操作の名前。caseにbyが無ければ""
-	c             *syntax.Case
+	by            string // 離れる操作の名前。caseにbyが無ければ""（stepsTo が、離れる操作が1つなら、その名前にする）
 }
 
-// 画面fが、離れて戻る経路の離れた操作で離れたか。caseにbyがあれば、その操作。無ければ、経路の検査が離れた操作を
-// 1つに決めるとき（systemLeaver が名前を返すとき）は、その操作。決めないとき（画面の操作で離れる）は、どれでもよい。
-// 経路の検査と同じ関数で決めるので、経路が通知を開いて離れるのに、手順が別の操作（policyの中の go push）で離れる、
-// のような食い違いが起きない。
+// 画面fが、離れて戻る経路の離れた操作で離れたか。byが無ければ（離れる操作を決めていなければ）、どれでもよい。
 func (sp *stepper) leftByOK(ret *returnNeed, f stepFrame) bool {
-	if ret.by != "" {
-		return f.leftBy == ret.by
-	}
-	scr := sp.sys.Screens[ret.screen]
-	if scr == nil || ret.c == nil {
-		return true
-	}
-	if by := sp.m.systemLeaver(sp.sys, scr, scr.States[ret.state], f.left[valKey(ret.screen, ret.state)], ret.c); by != "" {
-		return f.leftBy == by
-	}
-	return true
+	return ret.by == "" || f.leftBy == ret.by
 }
 
 // scenarioに至るまでのcaseのうち、離れて戻る経路のものを返す。無ければnil。
@@ -1723,7 +1724,7 @@ func returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scenario) *retu
 				continue
 			}
 			if a := it.Cond; r.screen == "" && a != nil && len(a.Path) == 2 && !it.Cancel && sys.Screens[a.Path[0]] != nil {
-				r.screen, r.state, r.values, r.c = a.Path[0], a.Path[1], a.Values, it
+				r.screen, r.state, r.values = a.Path[0], a.Path[1], a.Values
 				if len(it.By) > 0 {
 					r.by = it.By[len(it.By)-1]
 				}
