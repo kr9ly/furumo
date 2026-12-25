@@ -23,6 +23,9 @@ import (
 // 値の層の全体。Model が1つ持つ。
 type valueLayer struct {
 	*vShared
+	// 名前の解決か、式を葉の木に直す処理で、エラーがあった。漏れ、重なり、経路から見た検査を飛ばす
+	// （書き誤った式を読み飛ばした残りで調べると、偽の指摘が続く）
+	broken bool
 	blocks []*vBlock
 	points []*vPoint // 分岐点。全部のブロックを通した番号
 	// トップレベルの宣言。条件の行と分岐点は持たない。検査では、宣言した項目と rule を1回だけ調べる
@@ -197,6 +200,8 @@ type vRow struct {
 	external string
 	decl     *syntax.ValueRow
 	f        *fNode // 条件を葉の木に直したもの（compileValues）
+	// 名前の解決でエラーがあった。葉の木に直さない
+	bad bool
 }
 
 type vBlock struct {
@@ -292,6 +297,7 @@ func (m *Model) resolveValues() {
 	newResolver := func(b *vBlock, bi int32) *vResolver {
 		return &vResolver{m: m, b: b, bi: bi, names: map[string]int32{}, rules: map[string]int32{}, ranges: map[string]int32{}, seen: seen}
 	}
+	n0 := m.errCount()
 	top := newResolver(vl.top, -1)
 	top.resolve()
 	for bi, b := range vl.blocks {
@@ -300,11 +306,18 @@ func (m *Model) resolveValues() {
 		r.top = top
 		r.resolve()
 	}
-	m.checkDecisions()
+	n1 := m.errCount()
+	if n1 == n0 {
+		// 名前の解決でエラーがあれば、行の無い decision を言わない（書き誤った分岐点や行き先の行を、読み飛ばしたため）
+		m.checkDecisions()
+	}
+	vl.broken = n1 > n0
 	m.collectValueUses()
 	m.compileValues()
 	vl.joinBlocks()
-	m.checkValueBlocks()
+	if !vl.broken {
+		m.checkValueBlocks()
+	}
 	// まだ検査しない構文を使うブロックに、その構文の名前を並べて知らせる。黙って通すと、検査されたと読み違えるため。
 	for _, b := range m.vals.blocks {
 		if names := b.uncheckedSyntax(); len(names) > 0 {
@@ -440,7 +453,13 @@ func (r *vResolver) resolve() {
 		switch it := it.(type) {
 		case *syntax.Assume:
 			r.inAssume = true
+			n := r.m.errCount()
 			x := r.expr(it, it.Expr)
+			if r.m.errCount() > n {
+				// 書き誤った assume は、葉の木に直さない
+				r.inAssume = false
+				continue
+			}
 			b.assumes = append(b.assumes, x)
 			if r.b.assumeAt == nil {
 				r.b.assumeAt = map[*vExpr]syntax.Item{}
@@ -710,6 +729,17 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 	return &vExpr{kind: exAnd}
 }
 
+// いままでに書いたエラーの数（指摘を除く）。値の層で、書き誤った式の残りを読まないために数える。
+func (m *Model) errCount() int {
+	n := 0
+	for _, d := range m.diags {
+		if !d.Note {
+			n++
+		}
+	}
+	return n
+}
+
 // 名前が見つからないときの、探した場所。
 func (r *vResolver) whereLooked() string {
 	if r.top == nil {
@@ -793,7 +823,9 @@ func (r *vResolver) addRow(row *syntax.ValueRow) {
 	}
 	vr := vRow{dest: d, external: row.External, decl: row}
 	if row.Expr != nil {
+		n := r.m.errCount()
 		vr.expr = r.expr(row, row.Expr)
+		vr.bad = r.m.errCount() > n
 	}
 	pt.rows = append(pt.rows, vr)
 }
@@ -952,19 +984,21 @@ func (r *vResolver) resolveAfter(a *syntax.After) {
 	for _, it := range a.Items {
 		switch it := it.(type) {
 		case *syntax.AfterTo:
+			n := r.m.errCount()
 			x := r.operand(it, &syntax.Operand{Path: it.Item})
 			v := r.operand(it, it.Value)
-			if x.item >= 0 {
+			if x.item >= 0 && r.m.errCount() == n {
 				va.tos = append(va.tos, vAfterTo{decl: it, item: x.item, val: v})
 			}
 		case *syntax.AfterIs:
+			n := r.m.errCount()
 			x := r.operand(it, &syntax.Operand{Path: it.Item})
 			v := vOperand{item: -1}
 			if it.Value != nil {
 				v = r.operand(it, it.Value)
 			}
 			e := r.expr(it, it.Expr)
-			if x.item >= 0 {
+			if x.item >= 0 && r.m.errCount() == n {
 				va.iss = append(va.iss, vAfterIs{decl: it, item: x.item, val: v, expr: e})
 			}
 		}

@@ -39,6 +39,8 @@ func (m *Model) compileValues() {
 	for _, b := range m.vals.blocks {
 		c := &compiler{b: b}
 		flush := func(at syntax.Item) {
+			// 式を葉の木に直せなかった（型の誤りなど）。残りで漏れや重なりを調べると、偽の指摘になる
+			m.vals.broken = m.vals.broken || len(c.errs) > 0
 			for _, msg := range c.errs {
 				m.errf(at, "%s", msg)
 			}
@@ -48,7 +50,7 @@ func (m *Model) compileValues() {
 			pt := m.vals.points[pi]
 			for i := range pt.rows {
 				r := &pt.rows[i]
-				if r.expr != nil {
+				if r.expr != nil && !r.bad {
 					c.at = r.decl
 					b.rowExprs = append(b.rowExprs, r.expr)
 					c.divisors = nil

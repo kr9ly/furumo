@@ -300,7 +300,7 @@ func (m *Model) pathTwoGivens(sq *sequence, p *keptPath) []twoGivens {
 // 並びの鍵ごとの解は、鍵を分けて並行に求める。通れないシナリオは、全部の解を読んで、並行でない処理で決める。
 // 例の値、after、同じ entity の given が2つある経路は、ブロックごとに並行に調べる。
 func (m *Model) checkValuePaths() {
-	if m.vals == nil || len(m.vals.blocks) == 0 {
+	if m.vals == nil || len(m.vals.blocks) == 0 || m.vals.broken {
 		return
 	}
 	vl := m.vals

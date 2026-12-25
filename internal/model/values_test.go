@@ -255,3 +255,21 @@ values b {
 		}
 	}
 }
+
+// 1つの書き誤りに、エラーは1つ。書き誤った式の残りを読んで、偽の漏れや重なりや、行の無い結果を言わない。
+func TestValuesOneErrorPerMistake(t *testing.T) {
+	head := "values カートの数 {\n  item 在庫数: int 0.. of サーバー.商品 { example 10 }\n  item 種類: ふつう | 予約 of サーバー.商品 { example ふつう }\n  rule 少ない(v: int) { v < 3 }\n"
+	for _, c := range []struct{ rows, want string }{
+		{"  商品.在庫 is 無い when 在庫 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `item "在庫" is not declared`},
+		{"  商品.在庫 is 無い when 在庫数 is 0\n  商品.在庫 is 有るx when 在庫数 >= 1\n", `"有るx" is not a destination`},
+		{"  商品.在庫 is 無い when 在庫数 is 0 and 種類 is 取り寄せ\n  商品.在庫 is 有る when 在庫数 >= 1\n", `"取り寄せ" is not a value of "種類"`},
+		{"  商品.在庫 is 無い when 少ない(在庫数, 在庫数) and 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `rule "少ない" takes 1 parameter(s)`},
+		{"  商品.在庫 is 無い when 種類 > ふつう and 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `"種類" is an enumeration without order`},
+		{"  assume 在庫x >= 0\n  商品.在庫 is 無い when 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `item "在庫x" is not declared`},
+	} {
+		got := valuesDiags(t, head+c.rows+"}")
+		if len(got) != 1 || !strings.HasPrefix(got[0], c.want) {
+			t.Errorf("%s: diags = %q", c.rows, got)
+		}
+	}
+}
