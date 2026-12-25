@@ -109,4 +109,23 @@ func TestTestDesignText(t *testing.T) {
 	if strings.Contains(doc, "[0-9]") {
 		t.Errorf("正規表現が出力にある:\n%s", doc)
 	}
+	// 日をまたぐ時間帯（範囲2つを or でつなぐ）は、境界が2つ。同じ期待結果の無効同値パーティションには番号
+	night := strings.NewReplacer(
+		"  range 夜間: 00:00 ..< 06:00", "  range 夜の前半: 22:00 .. 23:59\n  range 夜の後半: 00:00 ..< 06:00",
+		"通る時刻 in 夜間", "通る時刻 in 夜の前半 or 通る時刻 in 夜の後半",
+		"通る時刻 not in 夜間", "通る時刻 not in 夜の前半 and 通る時刻 not in 夜の後半").Replace(src)
+	f, perrs = syntax.Parse("parking.furumospec", night)
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	m, _ = Build([]*syntax.File{f})
+	doc = renderTestDesign(t, m, []string{"駐車場"})
+	for _, want := range []string{
+		"| 通る時刻 | 通る時刻が21:59 | 有効: 通る時刻 | 通る時刻が22:00 | 無効: 通る時刻（夜間は出られない、1） |",
+		"| 通る時刻 | 通る時刻が06:00 | 有効: 通る時刻 | 通る時刻が05:59 | 無効: 通る時刻（夜間は出られない、2） |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
 }

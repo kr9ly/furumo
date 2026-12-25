@@ -120,6 +120,8 @@ type vPartition struct {
 	tcase       int
 	// 同じ名前の同値パーティションを見分ける、期待結果の名前（「（車が見つからない）」）。重ならなければ空
 	suffix string
+	// 条件の式。範囲の組は nil
+	expr *vExpr
 }
 
 func (p *vPartition) label() string {
@@ -214,7 +216,27 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			succ, fail := through(pi, r.dest)
 			switch {
 			case succ >= 0:
+				// and で分ける。同じデータ項目の条件どうし（06:00以後で、22:00より前）は、1つの同値パーティションに戻す
+				var groups [][]*vExpr
+				var keys []string
 				for _, x := range conjuncts(r.expr) {
+					k := m.partitionOf(w, x).key
+					found := false
+					for gi := range groups {
+						if keys[gi] == k {
+							groups[gi] = append(groups[gi], x)
+							found = true
+						}
+					}
+					if !found {
+						groups, keys = append(groups, []*vExpr{x}), append(keys, k)
+					}
+				}
+				for _, g := range groups {
+					x := g[0]
+					for _, y := range g[1:] {
+						x = &vExpr{kind: exAnd, a: x, b: y}
+					}
 					p := m.partitionOf(w, x)
 					p.valid, p.expect = true, s.cases[succ].expect
 					p.point, p.dest, p.tcase = pi, r.dest, succ
@@ -298,6 +320,23 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			}
 		}
 	}
+	// それでも重なる（同じ期待結果の無効同値パーティションが、下と上に2つ）なら、番号を足す
+	count = map[string]int{}
+	for i := range list {
+		count[list[i].label()]++
+	}
+	nth := map[string]int{}
+	for i := range list {
+		l := list[i].label()
+		if count[l] > 1 {
+			nth[l]++
+			if list[i].suffix != "" {
+				list[i].suffix = strings.TrimSuffix(list[i].suffix, "）") + fmt.Sprintf("、%d）", nth[l])
+			} else {
+				list[i].suffix = fmt.Sprintf("（%d）", nth[l])
+			}
+		}
+	}
 	return list, order
 }
 
@@ -344,7 +383,7 @@ func (m *Model) partitionOf(w *condWriter, x *vExpr) vPartition {
 		}
 		refs = append(refs, r)
 	})
-	return vPartition{key: refKey(refs), name: m.refsName(refs), items: refs, text: w.sentence(x, false), rng: -1}
+	return vPartition{key: refKey(refs), name: m.refsName(refs), items: refs, text: w.sentence(x, false), rng: -1, expr: x}
 }
 
 // 項目の集まりの鍵（並びに依らない）。
@@ -447,6 +486,13 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			if r.aim != aimBound || r.model == nil || s.cases[r.tcase].succ != p.valid || s.cases[r.tcase].expect != p.expect {
 				continue
 			}
+			// 行の値が、この同値パーティションの条件を満たさなければ、この同値パーティションの境界値ではない
+			// （同じ期待結果の無効同値パーティションが、下と上に2つあるとき）
+			if p.expr != nil {
+				if h, ok := m.simpleHolds(p.expr, r.model); ok && !h {
+					continue
+				}
+			}
 			for _, c := range r.cites {
 				if c.kind != citeAtom || c.atom.text != "" || m.litKey(c.atom.l) != p.key {
 					continue
@@ -509,11 +555,24 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 		return v.text
 	}
-	// 同じ鍵の、隣り合う2つの同値パーティションのあいだが、1つの境界
-	for i := 0; i+1 < len(parts); i++ {
-		p, inv := &parts[i], &parts[i+1]
-		if p.key != inv.key {
-			continue
+	// 同じ鍵の2つの同値パーティションのあいだが、境界。無効どうしの組は、隣り合わない（あいだに有効がある）
+	type pairIdx struct{ a, b int }
+	var cand []pairIdx
+	for i := range parts {
+		for j := i + 1; j < len(parts); j++ {
+			if parts[i].key != parts[j].key || !parts[i].valid && !parts[j].valid {
+				continue
+			}
+			cand = append(cand, pairIdx{i, j})
+		}
+	}
+	for _, pi := range cand {
+		p, inv := &parts[pi.a], &parts[pi.b]
+		single := 0
+		for _, q := range parts {
+			if q.key == p.key {
+				single++
+			}
 		}
 		if p.rng >= 0 {
 			it := &vl.items[p.rng]
@@ -547,6 +606,10 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			}
 		}
 		if len(pairs) == 0 {
+			// 隣り合う点が無い。組の同値パーティションが2つだけなら、最初の点どうし。3つ以上なら、この組は隣り合わない
+			if single > 2 {
+				continue
+			}
 			pairs = [][2]int{{0, 0}}
 		}
 		for _, pr := range pairs {
@@ -995,4 +1058,77 @@ func insideValues(s vSectionRows, ids map[[2]int]string) []string {
 		}
 	}
 	return out
+}
+
+// 式が、値の組で成り立つか。比べる式（データ項目と定数か、データ項目どうし。足し引きの無いもの）と、
+// and、or、範囲だけを読む。ほかの形は ok が偽。
+func (m *Model) simpleHolds(x *vExpr, md *vModel) (holds, ok bool) {
+	vl := m.vals
+	val := func(o vOperand, of *vItem) (int64, bool) {
+		if o.arith != nil || len(o.terms) > 0 || o.str != nil {
+			return 0, false
+		}
+		if o.item >= 0 {
+			if vl.items[o.item].parent >= 0 {
+				return 0, false
+			}
+			return modelInt(md, vref{item: o.item, count: o.count})
+		}
+		if of == nil {
+			return 0, false
+		}
+		v, msg := parseConst(o.lit, of.kind, of.unit)
+		return v, msg == ""
+	}
+	switch x.kind {
+	case exAnd, exOr:
+		a, ok1 := m.simpleHolds(x.a, md)
+		b, ok2 := m.simpleHolds(x.b, md)
+		if !ok1 || !ok2 {
+			return false, false
+		}
+		if x.kind == exAnd {
+			return a && b, true
+		}
+		return a || b, true
+	case exCompare:
+		if x.quant != "" || x.l.item < 0 {
+			return false, false
+		}
+		of := &vl.items[x.l.item]
+		l, ok1 := val(x.l, of)
+		r, ok2 := val(x.r, of)
+		if !ok1 || !ok2 {
+			return false, false
+		}
+		switch x.op {
+		case "<":
+			return l < r, true
+		case "<=":
+			return l <= r, true
+		case ">":
+			return l > r, true
+		case ">=":
+			return l >= r, true
+		case "is":
+			return l == r, true
+		case "is not":
+			return l != r, true
+		}
+	case exIn:
+		if x.quant != "" || x.l.item < 0 || x.rng < 0 || int(x.rng) >= len(vl.ranges) {
+			return false, false
+		}
+		of := &vl.items[x.l.item]
+		v, ok1 := val(x.l, of)
+		rg := vl.ranges[x.rng]
+		lo, ok2 := val(rg.low, of)
+		hi, ok3 := val(rg.high, of)
+		if !ok1 || !ok2 || !ok3 {
+			return false, false
+		}
+		in := v >= lo && (v < hi || !rg.decl.Exclusive && v == hi)
+		return in != x.not, true
+	}
+	return false, false
 }
