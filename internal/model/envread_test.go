@@ -128,13 +128,14 @@ var allowedEnvAccess = map[string]string{
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）
 	"graph.intern envData.v":        "ノードの表を、組み合わせの値の並びで引く",
 	"graph.normalizeVals envData.v": "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
-	"graph.initialIdx envData.v":    "入っていないstateの値を、親の値から決める（initialと同じ）",
+	"Model.summarize vartab.ids":    "グラフを作り終えたあとの要約。入っていないstateに、名前の番号がもうあるかを見る（無ければ前と同じくensureで振る）",
 	// 覚え書きそのもの
-	"rawAt envData.v":            "記録したキーの値を、木の枝と差分に、そのまま使う",
-	"memoNode.value vartab.ids":  "木の枝の、番号の無い名前の値を引く",
-	"restKeys vartab.ids":        "記録した名前に、実行のあいだに番号が付いたかを見る",
-	"graph.parents vartab.ids":   "入れ子のstateの、親の番号を引く",
-	"graph.toMemo envData.v":     "結果を、開始の組み合わせとの差分にする",
-	"graph.fromMemo envData.v":   "差分を当てる。値が変わったstateの入れ子のstateを消す",
-	"graph.verifyMemo envData.v": "確かめのモードで、開始の組み合わせの違いを報告する",
+	"rawAt envData.v":               "記録したキーの値を、木の枝と差分に、そのまま使う",
+	"memoNode.value vartab.ids":     "木の枝の、番号の無い名前の値を引く",
+	"restKeys vartab.ids":           "記録した名前に、実行のあいだに番号が付いたかを見る",
+	"graph.parents vartab.ids":      "入れ子のstateの、親の番号を引く",
+	"graph.initialNamed vartab.ids": "番号の無いstateの、親の番号を引く",
+	"graph.toMemo envData.v":        "結果を、開始の組み合わせとの差分にする",
+	"graph.fromMemo envData.v":      "差分を当てる。値が変わったstateの入れ子のstateを消す",
+	"graph.verifyMemo envData.v":    "確かめのモードで、開始の組み合わせの違いを報告する",
 }

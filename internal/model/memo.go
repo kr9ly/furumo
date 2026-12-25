@@ -199,23 +199,35 @@ func buildChain(e env, keys []memoKey, leaf *memoLeaf) *memoNode {
 type varParent struct {
 	parent int // 親のstateの番号。無ければ-1
 	pidx   int // 親が、どの値のときに存在するか
-	// 親のstateがあるのに、表を作った時点で、まだ番号が無かった。名前で引く（initial）
+	// 親のstateがあるのに、まだ番号が無い。親の値は、どの組み合わせにも入っていないので、初期値として名前で引く
 	unresolved bool
 }
 
 func (g *graph) parents() []varParent {
 	tab := g.f.tab
+	if len(g.vparents) == len(tab.names) {
+		return g.vparents
+	}
 	for i := len(g.vparents); i < len(tab.names); i++ {
 		vp := varParent{parent: -1}
 		if v := g.f.vars[tab.names[i]]; v != nil && v.parent != "" {
-			if p, ok := tab.ids[v.parent]; ok {
-				vp.parent, vp.pidx = p, v.parentIdx
-			} else {
-				vp.unresolved = true
-			}
+			vp.pidx = v.parentIdx
+			vp.unresolved = true
+			g.vunres = append(g.vunres, i)
 		}
 		g.vparents = append(g.vparents, vp)
 	}
+	// 親の番号は、子より後に振られることがある（件の入れ替えで、入れ子のstateの名前だけを先に登録したとき）。
+	// 名前が増えるたびに、まだ番号の無い親を引き直す。
+	keep := g.vunres[:0]
+	for _, i := range g.vunres {
+		if p, ok := tab.ids[g.f.vars[tab.names[i]].parent]; ok {
+			g.vparents[i].parent, g.vparents[i].unresolved = p, false
+		} else {
+			keep = append(keep, i)
+		}
+	}
+	g.vunres = keep
 	return g.vparents
 }
 
@@ -236,18 +248,49 @@ func (g *graph) insideIdx(i, p int) bool {
 // 組み合わせに入っていないstateの値（初期値か、親の値が違うためにabsent）。
 func (g *graph) initialAt(v []int16, i int) int16 {
 	ps := g.parents()
-	if i >= len(ps) || ps[i].parent < 0 {
+	if i >= len(ps) {
 		return 0
 	}
-	p := ps[i].parent
-	var pv int16 = unset
-	if p < len(v) {
-		pv = v[p]
-	}
-	if pv == unset {
-		pv = g.initialAt(v, p)
+	var pv int16
+	switch p := ps[i].parent; {
+	case ps[i].unresolved:
+		pv = g.initialNamed(v, g.f.vars[g.f.tab.names[i]].parent)
+	case p < 0:
+		return 0
+	default:
+		pv = unset
+		if p < len(v) {
+			pv = v[p]
+		}
+		if pv == unset {
+			pv = g.initialAt(v, p)
+		}
 	}
 	if int(pv) != ps[i].pidx {
+		return absent
+	}
+	return 0
+}
+
+// 番号の無いstateの値。どの組み合わせにも入っていないので、初期値（親の値によってはabsent）。
+func (g *graph) initialNamed(v []int16, name string) int16 {
+	fv := g.f.vars[name]
+	if fv == nil || fv.parent == "" {
+		return 0
+	}
+	var pv int16
+	if p, ok := g.f.tab.ids[fv.parent]; ok {
+		pv = unset
+		if p < len(v) {
+			pv = v[p]
+		}
+		if pv == unset {
+			pv = g.initialAt(v, p)
+		}
+	} else {
+		pv = g.initialNamed(v, fv.parent)
+	}
+	if int(pv) != fv.parentIdx {
 		return absent
 	}
 	return 0

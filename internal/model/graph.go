@@ -83,6 +83,7 @@ type graph struct {
 	// キーの前半は、トリガー、givenの関連づけ、ほかに呼び出しが進んでいるかどうか（invariantを調べるか）。
 	memo     map[string]*memoNode
 	vparents []varParent
+	vunres   []int // 親の番号がまだ無い、vparentsの番号
 	batch    int32
 	// 確かめのモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
 	events    *[]string
@@ -101,6 +102,8 @@ type graph struct {
 	byEntry   map[*syntax.Entry]*unit
 	nodes     []gnode
 	nodes2    nodeIndex
+	envSeen   map[*Screen]bool
+	keysAt    map[*Screen][]stateKey
 	screenIDs map[*Screen]int32
 	kbuf      []int32
 	vbuf      []int16
@@ -281,6 +284,8 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		called:    map[*syntax.Entry]bool{},
 		byEntry:   map[*syntax.Entry]*unit{},
 		screenIDs: map[*Screen]int32{},
+		envSeen:   map[*Screen]bool{},
+		keysAt:    map[*Screen][]stateKey{},
 		outSeen:   map[outKey]struct{}{},
 		resNames:  map[string]int32{"": 0},
 		lateSelf:  map[int32]bool{},
@@ -1581,7 +1586,6 @@ func (g *graph) activate(active *Screen, e env, sys *System, target *Screen) env
 func (g *graph) environment(id int) {
 	n := g.nodes[id]
 	f := g.f
-	infos := g.m.stateInfos()
 	for _, t := range g.targets {
 		e := g.activate(n.active, n.env, t.sys, t.scr)
 		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits}, g.left(n.active, t.sys, t.scr), nil, g.id(labelActive+t.scr.Def.Name), "")
@@ -1599,7 +1603,50 @@ func (g *graph) environment(id int) {
 	if n.active != nil {
 		g.settle(id, gnode{nil, g.dropScreen(n.env), n.waits}, nil, nil, g.id(labelLeave), "")
 	}
-	for _, st := range g.statesOf(n) {
+	// externalの値への変化。stateとキーの並びは、アクティブなscreenごとに1回だけ作る（stateKeys）。
+	// externalの値を持たないstateは、エッジを作らないので飛ばす。ただし、アクティブなscreenごとの最初のノードでは、
+	// 全部のstateを読む。読むときに組み合わせの名前に番号が振られ（ensure）、番号の順は組み合わせに効くので、
+	// 振る時点を前と同じにする。2回目からは、どのキーにも番号がある。
+	first := !g.envSeen[n.active]
+	g.envSeen[n.active] = true
+	for _, sk := range g.stateKeys(n.active) {
+		if !first && len(sk.ext) == 0 {
+			continue
+		}
+		e := f.ensure(n.env, sk.key)[0]
+		cur := e.val(sk.key)
+		if cur == absent {
+			continue
+		}
+		for j, i := range sk.ext {
+			if sk.many {
+				if cur&(1<<i) == 0 {
+					g.link(id, gnode{n.active, e.with(sk.key, cur|1<<i), n.waits}, g.id(sk.labels[j]), "")
+				}
+			} else if cur != i {
+				g.link(id, gnode{n.active, g.set(e, sk.key, i), n.waits}, g.id(sk.labels[j]), "")
+			}
+		}
+	}
+}
+
+// ノードに存在しうるstateの、組み合わせのキー。statesOfの順に、entityのstateは件の順に並べる。
+type stateKey struct {
+	st     *syntax.State
+	key    string
+	many   bool
+	ext    []int    // externalの値の番号
+	labels []string // externalの値へ変わるエッジのラベル
+}
+
+// アクティブなscreenがactiveのノードの、stateのキーの並び。初めて求めるときに、キーを登録する（register）。
+func (g *graph) stateKeys(active *Screen) []stateKey {
+	if sks, ok := g.keysAt[active]; ok {
+		return sks
+	}
+	infos := g.m.stateInfos()
+	var sks []stateKey
+	for _, st := range g.statesOf(gnode{active: active}) {
 		info := infos[st]
 		var prefixes []string
 		switch {
@@ -1611,31 +1658,23 @@ func (g *graph) environment(id int) {
 				}
 				prefixes = append(prefixes, p)
 			}
-		case info.top == n.active:
+		case info.top == active:
 			prefixes = []string{""}
 		}
 		for _, p := range prefixes {
-			key, _ := f.register(p, st, info.many != "")
-			e := f.ensure(n.env, key)[0]
-			cur := e.val(key)
-			if cur == absent {
-				continue
-			}
-
+			key, _ := g.f.register(p, st, info.many != "")
+			sk := stateKey{st: st, key: key, many: info.many != ""}
 			for i, v := range st.Values {
-				if !isExternal(v) {
-					continue
-				}
-				if info.many != "" {
-					if cur&(1<<i) == 0 {
-						g.link(id, gnode{n.active, e.with(key, cur|1<<i), n.waits}, g.id(labelExt+key+"が"+v.Name), "")
-					}
-				} else if cur != i {
-					g.link(id, gnode{n.active, g.set(e, key, i), n.waits}, g.id(labelExt+key+"が"+v.Name), "")
+				if isExternal(v) {
+					sk.ext = append(sk.ext, i)
+					sk.labels = append(sk.labels, labelExt+key+"が"+v.Name)
 				}
 			}
+			sks = append(sks, sk)
 		}
 	}
+	g.keysAt[active] = sks
+	return sks
 }
 
 // そのノードに存在しうるstateを返す。entityのstateと、アクティブなscreenのstate。
@@ -1754,7 +1793,6 @@ func (g *graph) intern(n gnode) int {
 // 初期値と同じstateを除いた、組み合わせの値の並び（normalizeと同じ）。g.vbufに作って返す。
 // ノードを登録するときに使う。経路を読み終えたあとなので、読んだキーを記録しなくてよい。
 func (g *graph) normalizeVals(e env) []int16 {
-	ps := g.parents()
 	out := g.vbuf[:0]
 	last := 0
 	for i, val := range e.v {
@@ -1762,7 +1800,7 @@ func (g *graph) normalizeVals(e env) []int16 {
 			out = append(out, unset)
 			continue
 		}
-		if int(val) == g.initialIdx(e, ps, i) {
+		if int(val) == int(g.initialAt(e.v, i)) {
 			out = append(out, unset)
 			continue
 		}
@@ -1771,28 +1809,6 @@ func (g *graph) normalizeVals(e env) []int16 {
 	}
 	g.vbuf = out
 	return out[:last]
-}
-
-// 組み合わせに入っていないときのstateの値（initialと同じ）。親を番号で引く。
-func (g *graph) initialIdx(e env, ps []varParent, i int) int {
-	if i >= len(ps) || ps[i].unresolved {
-		return g.initial(e, e.tab.names[i])
-	}
-	p := ps[i].parent
-	if p < 0 {
-		return 0
-	}
-	pv := int(unset)
-	if p < len(e.v) {
-		pv = int(e.v[p])
-	}
-	if pv == unset {
-		pv = g.initialIdx(e, ps, p)
-	}
-	if pv != ps[i].pidx {
-		return absent
-	}
-	return 0
 }
 
 // ノードを足す。
@@ -1889,7 +1905,6 @@ func (m *Model) Graphs() []GraphSummary {
 
 func (m *Model) summarize(sl *slice) GraphSummary {
 	labels, _ := m.stateLabels()
-	infos := m.stateInfos()
 	{
 		g := m.graphOf(sl)
 		s := GraphSummary{Nodes: len(g.nodes), Edges: g.nedges, Partial: g.partial}
@@ -1903,31 +1918,22 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 		}
 		reached := map[*syntax.State]int{}
 		for _, n := range g.nodes {
-			for _, st := range g.statesOf(n) {
-				info := infos[st]
-				var prefixes []string
-				switch {
-				case info.entity != nil:
-					for i := 0; i < g.count[info.entity]; i++ {
-						p := g.inst(info.entity, i) + "."
-						if info.many != "" {
-							p += info.many + "."
-						}
-						prefixes = append(prefixes, p)
+			for _, sk := range g.stateKeys(n.active) {
+				cur, ok := n.env.get(sk.key)
+				if !ok {
+					if _, known := n.env.tab.ids[sk.key]; known {
+						// 入っていないstateは初期値（ensureと同じ値。組み合わせを作らずに求める）
+						cur = g.initial(n.env, sk.key)
+					} else {
+						cur = g.f.ensure(n.env, sk.key)[0].val(sk.key)
 					}
-				case info.top == n.active:
-					prefixes = []string{""}
 				}
-				for _, p := range prefixes {
-					key, _ := g.f.register(p, st, info.many != "")
-					cur := g.f.ensure(n.env, key)[0].val(key)
-					switch {
-					case cur == absent:
-					case info.many != "":
-						reached[st] |= cur
-					default:
-						reached[st] |= 1 << cur
-					}
+				switch {
+				case cur == absent:
+				case sk.many:
+					reached[sk.st] |= cur
+				default:
+					reached[sk.st] |= 1 << cur
 				}
 			}
 		}

@@ -1041,3 +1041,72 @@ system A as 中 {
 		t.Fatalf("件の入れ替えで代表にしたノードを遡る例が無い")
 	}
 }
+
+// 入れ子のstateの名前に、親より先に番号が振られても、入っていないときの値（initialAt）は、名前で引く値（initial）と同じ。
+// 件の入れ替えは、入れ子のstateの名前だけを先に登録することがある（perm.v）。
+func TestGraphInitialAtParentNumberedLater(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system A as 中 {
+  entity 注文 { state s: a { state c: x { state d: m | n } | y } | b }
+  entry 上げる command by 利用者 {
+    given o: 注文 "指定した注文"
+    when o.s is b { fail できない }
+    when o.s is a and o.c is y { fail できない }
+    when o.s is a and o.c is x and o.d is n { fail できない }
+    when o.s is a and o.c is x and o.d is m { move o.d: m to n
+      result 進めた }
+  }
+  entry 移す command by 利用者 {
+    given o: 注文 "指定した注文"
+    when o.s is b { fail できない }
+    when o.s is a and o.c is y { fail できない }
+    when o.s is a and o.c is x { move o.c: x to y
+      result 移した }
+  }
+  entry 閉じる command by 利用者 {
+    given o: 注文 "指定した注文"
+    when o.s is b { fail できない }
+    when o.s is a { move o.s: a to b
+      result 閉じた }
+  }
+  entry 比べる command by 利用者 {
+    given p: 注文 "1つ目"
+    given q: 注文 "2つ目"
+    when p.s is b and q.s is b { move p.s: b to a
+      result 戻した }
+    when p.s is a or q.s is a { fail できない }
+  }
+}`
+	f, errs := syntax.Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	m.buildGraphs()
+	for _, g := range m.graphs {
+		d := g.f.vars["<A.注文#1>.d"]
+		if d == nil {
+			continue
+		}
+		// まだどこにも出ていない件の、いちばん内側のstateにだけ、番号を振る
+		key, _ := g.f.register("<A.注文#9>.", d.st, false)
+		e := g.f.newEnv()
+		e.put(key, 1)
+		i := e.tab.ids[key]
+		g.parents()
+		// 親と、その親に番号を振る。親は入れずに、外のstateを、入れ子のstateが無い値（b）にする
+		outer := g.f.vars[g.f.vars[key].parent].parent
+		e.tab.id(g.f.vars[key].parent)
+		e.put(outer, 1)
+		g.parents()
+		if got, want := int(g.initialAt(e.v, i)), g.initial(e, key); got != want {
+			t.Errorf("initialAt が %d、initial が %d", got, want)
+		}
+		if want := absent; g.initial(e, key) != want {
+			t.Errorf("外のstateが b のとき、%s は absent のはず: %d", key, g.initial(e, key))
+		}
+		return
+	}
+	t.Fatalf("題材のグラフが無い")
+}
