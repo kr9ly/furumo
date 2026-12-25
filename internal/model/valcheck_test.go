@@ -72,6 +72,23 @@ func TestValuesCheck(t *testing.T) {
 		{"範囲の外を受ける", `  item 数: int 1..99 by 購入者 { untested over "欄が99まで" }
   データベース.在庫と数を比べる is 足りる when 数 >= 1
   データベース.在庫と数を比べる is 在庫が足りない when 数 < 1`, nil},
+		{"ほかの項目との比較では受けない", `  item 数: int 1..99 by 購入者
+  データベース.確かめる is 変えられる when 変える商品 is カートに有る and 数 <= 在庫数
+  データベース.確かめる is 在庫が足りない when 数 > 在庫数
+  データベース.確かめる is カートに無い when 変える商品 is カートに無い
+  priority データベース.確かめる: カートに無い, 在庫が足りない`,
+			[]string{`item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch receives it`}},
+		{"or の枝で受ける", `  item 数: int 1..99 by 購入者
+  データベース.在庫と数を比べる is 足りる when 数 >= 1 and 数 <= 99 and 在庫数 >= 1
+  データベース.在庫と数を比べる is 在庫が足りない when 数 < 1 or 在庫数 is 0 or 数 > 99`, nil},
+		{"式の中の or の枝で受ける", `  item 数: int 1..99 by 購入者
+  データベース.在庫と数を比べる is 足りる when 数 >= 1 and 数 <= 99 and 在庫数 >= 1
+  データベース.在庫と数を比べる is 在庫が足りない when (数 < 1 or 在庫数 is 0) and カートの数 >= 0
+  データベース.在庫と数を比べる is 在庫が足りない when 数 > 99`, nil},
+		{"片方だけ受ける", `  item 数: int 1..99 by 購入者
+  データベース.在庫と数を比べる is 足りる when 数 >= 1
+  データベース.在庫と数を比べる is 在庫が足りない when 数 < 1`,
+			[]string{`can be 100, outside 1..99`}},
 		{"値の分からない端", `  bound 上限: int of サーバー
   item 数: int 1..上限 by 購入者 { untested under "欄が1から" }
   データベース.在庫と数を比べる is 足りる when 数 >= 1

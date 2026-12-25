@@ -482,7 +482,7 @@ func hasAspect(it *vItem, a string) bool {
 }
 
 // 操作で入れる整数の項目について、範囲の1つ外の値を受ける行き先があるか。
-// 受けるとは、範囲の外の値で、範囲の端の値とは違う行き先の条件に入ること（ほかの項目の値は同じ）。
+// 受けるとは、項目が範囲の外のときにしか入らない、行き先の条件の枝があること（receives）。
 func (k *vChecker) outside() {
 	for i := range k.b.items {
 		it := &k.b.items[i]
@@ -562,43 +562,95 @@ func (k *vChecker) rangeText(it *vItem) string {
 	return s(it.low) + ".." + s(it.high)
 }
 
-// 項目 x を、範囲の端（ref + c）の外（delta）にしたとき、端のときと違う行き先の条件に入る分岐点があるか。
+// 項目 x を、範囲の端（ref + c）の外（delta）にした値を受ける枝があるか。
+// 枝は、行き先の条件を or で分けたもの（行き先の行どうしと、式の中の or の子）。
+// 受ける枝は、x が範囲の中では入れず、範囲の外の値では入れる枝。範囲の外だと分かって受ける分岐を探す。
 func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy) {
 	var why unknownWhy
 	var tmp []int32
+	// 端の値が範囲に入ること（端が bound のとき、範囲が空でないこと）
+	var rs []*fNode
+	for _, l := range k.b.prep.ranges[x] {
+		rs = append(rs, substItem(leaf(l), x, ref, c))
+	}
 	for _, pi := range k.b.points {
 		pt := k.vl.points[pi]
-		uses := false
 		for _, r := range pt.rows {
-			if r.f != nil && containsInt32(nodeItems(r.f, tmp[:0]), x) {
-				uses = true
-				break
-			}
-		}
-		if !uses {
-			continue
-		}
-		for _, cd := range k.conds(pt) {
-			if cd.f == nil {
+			if r.f == nil || !containsInt32(nodeItems(r.f, tmp[:0]), x) {
 				continue
 			}
-			out := substItem(cd.f, x, ref, c+delta)
-			in := substItem(cd.f, x, ref, c)
-			// 端の値が範囲に入ること（端が bound のとき、範囲が空でないこと）
-			var rs []*fNode
-			for _, l := range k.b.prep.ranges[x] {
-				rs = append(rs, substItem(leaf(l), x, ref, c))
-			}
-			res := solveFormula(k.b, fAndOf(append(rs, out, negNode(in, k.b))...))
-			switch res.status {
-			case solveSat:
-				return true, whyNone
-			case solveUnknown:
-				why = res.why
+			for _, br := range branches(r.f) {
+				if !containsInt32(nodeItems(br, tmp[:0]), x) {
+					continue
+				}
+				in := solveFormula(k.b, br)
+				if in.status == solveUnknown {
+					why = in.why
+					continue
+				}
+				if in.status == solveSat {
+					continue
+				}
+				out := solveFormula(k.b, fAndOf(append(append([]*fNode(nil), rs...), substItem(br, x, ref, c+delta))...))
+				switch out.status {
+				case solveSat:
+					return true, whyNone
+				case solveUnknown:
+					why = out.why
+				}
 			}
 		}
 	}
 	return false, why
+}
+
+// 枝の数の上限。超えたら、一番上の or の子だけを枝にする。
+const maxBranches = 64
+
+// 式を or で分けた枝の並び（選言標準形）。
+func branches(n *fNode) []*fNode {
+	if bs, ok := dnf(n); ok {
+		return bs
+	}
+	if n.op == fOr {
+		return n.kids
+	}
+	return []*fNode{n}
+}
+
+func dnf(n *fNode) ([]*fNode, bool) {
+	switch n.op {
+	case fOr:
+		var out []*fNode
+		for _, k := range n.kids {
+			bs, ok := dnf(k)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, bs...)
+			if len(out) > maxBranches {
+				return nil, false
+			}
+		}
+		return out, true
+	case fAnd:
+		out := []*fNode{nTrue}
+		for _, k := range n.kids {
+			bs, ok := dnf(k)
+			if !ok || len(out)*len(bs) > maxBranches {
+				return nil, false
+			}
+			var next []*fNode
+			for _, a := range out {
+				for _, b := range bs {
+					next = append(next, fAndOf(a, b))
+				}
+			}
+			out = next
+		}
+		return out, true
+	}
+	return []*fNode{n}, true
 }
 
 // 式の中の項目 x を、ref + c に置き換える。
