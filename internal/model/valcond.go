@@ -706,10 +706,10 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		texts = append(texts, strings.Join(parts, "で、"))
 	}
 	if len(texts) == 0 {
-		return "値の条件からは起きない"
+		return "実行不可能"
 	}
 	if len(texts) == 1 {
-		return "値の条件からは起きない（" + texts[0] + "は、成り立たない）"
+		return "実行不可能（" + texts[0] + "は、成り立たない）"
 	}
-	return "値の条件からは起きない（" + strings.Join(texts, "と、") + "は、両立しない）"
+	return "実行不可能（" + strings.Join(texts, "と、") + "は、両立しない）"
 }

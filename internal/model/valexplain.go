@@ -68,7 +68,7 @@ func newRowWriter(vl *valueLayer) *rowWriter {
 // 行の値の条件の文。
 func (rw *rowWriter) rowCondition(r *vValRow) string {
 	if r.aim == aimNever {
-		return "値の条件からは起きない"
+		return "実行不可能"
 	}
 	var parts []string
 	add := func(s string) {
@@ -489,7 +489,7 @@ func (rw *rowWriter) afterEndSentence(c vCite) string {
 	if end == nil {
 		return ""
 	}
-	subj := "結果のあとの" + it.name
+	subj := "期待値の" + it.name
 	if end.item >= 0 {
 		return subj + "が、" + rw.w.operand(*end, it, false) + "と同じ"
 	}

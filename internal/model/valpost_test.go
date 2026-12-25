@@ -38,7 +38,7 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	posts := postTexts(m)
 	for _, want := range [][2]string{
 		{"カートに商品が入っている", "カートの数が1増える"},
-		{"カートの数が、新しい数になる", "サーバーが持つ記録の「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
+		{"カートの数が、新しい数になる", "データベースの「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
 	} {
 		if !hasPostPair(posts, want[0], want[1]) {
 			t.Errorf("%q のあとに %q が続く事後条件が無い:\n%s", want[0], want[1], strings.Join(posts, "\n"))
@@ -69,7 +69,7 @@ func TestValueTestsAfterReturned(t *testing.T) {
 	}
 	doc := string(data)
 	for _, want := range []string{
-		"| 延滞している冊数 | 会員の種類 | 借りる冊数 | 結果のあと: 借りている冊数 | 結果のあと: 返却までの日数 |",
+		"| 延滞している冊数 | 会員の種類 | 借りる冊数 | 期待値: 借りている冊数 | 期待値: 返却までの日数 |",
 		"| 1 | 1-a | 借りている冊数に借りる冊数を足した数が、貸し出しの上限と同じ。延滞している冊数が0。借りる冊数が5 | 10 | 5 | 0 | 学生 | 5 | 10 | 21 |",
 	} {
 		if !strings.Contains(doc, want) {

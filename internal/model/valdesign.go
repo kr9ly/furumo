@@ -19,7 +19,7 @@ import (
 //
 // -system を付けたときだけ出す（同値分割は、操作を受ける system の側で決まる）。
 
-const designIntro = "操作ごとに、値のテスト条件を、同値分割と境界値分析で示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータ」の列は、境界値を持つテストデータの行（テストデータの「行」の列の値）"
+const designIntro = "操作ごとに、値のテスト条件を、同値分割と境界値分析で示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータID」の列は、境界値を持つテストデータの行（テストデータのID）"
 
 func (m *Model) testDesignDoc() view.Doc {
 	d, _ := m.testDesignDocOf(nil)
@@ -364,7 +364,7 @@ type vBoundVal struct {
 // 境界値分析の表。組ごとに1行（範囲の組は、下の端と上の端で2行）。
 func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter, ids map[[2]int]string) *view.Table {
 	vl := m.vals
-	t := &view.Table{Columns: []string{"境界", "境界値", "同値パーティション", "境界値", "同値パーティション", "テストデータ"}}
+	t := &view.Table{Columns: []string{"境界", "境界値", "同値パーティション", "境界値", "同値パーティション", "テストデータID"}}
 	// 行を、テストケースの順、記号の順に並べる
 	type ref struct{ g, i int }
 	var refs []ref

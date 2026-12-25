@@ -150,7 +150,7 @@ func TestUnreachableCase(t *testing.T) {
 	}
 	for _, want := range []string{
 		"在庫数が0",
-		"値の条件からは起きない（在庫数が1以上と、在庫数が0は、両立しない）",
+		"実行不可能（在庫数が1以上と、在庫数が0は、両立しない）",
 		"在庫数が1以上",
 	} {
 		if !strings.Contains(doc, want) {

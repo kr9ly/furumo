@@ -134,7 +134,7 @@ func TestValueRowsAfterOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "| 1 | 1-a | 結果のあとの使った回数が0 | 1 | 0 |"; !strings.Contains(string(data), want) {
+	if want := "| 1 | 1-a | 期待値の使った回数が0 | 1 | 0 |"; !strings.Contains(string(data), want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }

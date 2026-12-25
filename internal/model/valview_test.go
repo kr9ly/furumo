@@ -24,8 +24,8 @@ func renderValueTests(t *testing.T, m *Model) string {
 func TestValueTestsDoc(t *testing.T) {
 	doc := renderValueTests(t, loadRowsShop(t, nil))
 	for _, want := range []string{
-		"| 番号 | 行 | 値の条件 | カートの上限 | 在庫数 | カートの数 |",
-		"| 項目 | 説明 | 出どころ | 範囲 | 例 |",
+		"| 番号 | ID | テスト条件 | カートの上限 | 在庫数 | カートの数 |",
+		"| データ項目 | 説明 | データソース | 範囲 | 例 |",
 		"| カートの数 |  | カートと商品 | 0からカートの上限 | 1 |",
 		"| 2-a | 明細が1件 | 10 | 1件 | カートに有る | 3 |",
 		// 境界の点は、書いた式の形で差を書く
@@ -52,7 +52,7 @@ func TestValueTestsDoc(t *testing.T) {
 func TestValueTestsDocAfter(t *testing.T) {
 	doc := renderValueTests(t, loadShopSample(t, nil))
 	for _, want := range []string{
-		"| 番号 | 行 | 値の条件 | カートの上限 | 在庫数 | カートの数 | 結果のあと: カートの数 |",
+		"| 番号 | ID | テスト条件 | カートの上限 | 在庫数 | カートの数 | 期待値: カートの数 |",
 		"| 4-a | 在庫数が1。カートの数に1を足した数が、在庫数と同じ。カートの数が0 | 99 | 1 | 0 | 1 |",
 		"| 5-a | カートの数に1を足した数が、在庫数より1大きい | 99 | 10 | 10 | - |",
 		"| 1-c | 新しい数が1 | - | 10 | (3, 10) (3, 10) | カートに有る | 1 | 1 |",
@@ -141,11 +141,11 @@ values 冊数 {
 		return string(data)
 	}
 	app := render([]string{"アプリ"})
-	if !strings.Contains(app, "| 番号 | 行 | 値の条件 | 冊数 |") {
+	if !strings.Contains(app, "| 番号 | ID | テスト条件 | 冊数 |") {
 		t.Errorf("アプリの側に、冊数だけの列が無い:\n%s", app)
 	}
 	all := render(nil)
-	if !strings.Contains(all, "| 番号 | 行 | 値の条件 | 残り | 冊数 |") && !strings.Contains(all, "| 番号 | 行 | 値の条件 | 冊数 | 残り |") {
+	if !strings.Contains(all, "| 番号 | ID | テスト条件 | 残り | 冊数 |") && !strings.Contains(all, "| 番号 | ID | テスト条件 | 冊数 | 残り |") {
 		t.Errorf("E2Eテストに、冊数と残りの列が無い:\n%s", all)
 	}
 }

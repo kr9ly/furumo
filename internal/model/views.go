@@ -166,7 +166,7 @@ func (m *Model) navigationDoc() view.Doc {
 			}
 		}
 		if len(rows[start]) > 0 {
-			g.Nodes = append(g.Nodes, view.Node{ID: start, Label: "画面の外（起動など）", Kind: "initial", Rows: rows[start]})
+			g.Nodes = append(g.Nodes, view.Node{ID: start, Label: "開始", Kind: "initial", Rows: rows[start]})
 		}
 		for _, name := range sortedKeys(sys.Screens) {
 			scr := sys.Screens[name]
@@ -305,7 +305,7 @@ func (m *Model) scenariosDocOf(g *Group) view.Doc {
 			group[sq.usecase] = i
 			top := view.Block{Title: sq.usecase.Name}
 			if sq.usecase.By != "" {
-				top.Text = []string{"利用者: " + sq.usecase.By}
+				top.Text = []string{"アクター: " + sq.usecase.By}
 			}
 			d.Blocks = append(d.Blocks, top)
 		}

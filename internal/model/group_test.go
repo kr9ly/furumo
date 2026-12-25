@@ -112,7 +112,7 @@ func TestGroupSplit(t *testing.T) {
 		}
 	}
 	// untested は、E2Eテストの仕様書には並べない。範囲を渡した仕様書には並べる。
-	untested := "    - テストしない: 応答が届く前に通信が切れる状況を、テスト環境で起こせない\n"
+	untested := "    - テスト対象外: 応答が届く前に通信が切れる状況を、テスト環境で起こせない\n"
 	if strings.Contains(body, untested) {
 		t.Errorf("E2Eテストの仕様書に untested がある:\n%s", body)
 	}

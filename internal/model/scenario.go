@@ -945,9 +945,9 @@ func (w *walker) atomEvent(s pstate, wn *syntax.When, a *syntax.Atom, fc fctx, a
 	path := append([]string{fc.norm(a.Path[0])}, a.Path[1:]...)
 	value := strings.Join(a.Values, " | ")
 	if identity(a, fc.sc) {
-		value = fc.norm(a.Values[0]) + "と同じ1件"
+		value = fc.norm(a.Values[0]) + "と同じレコード"
 		if a.Not {
-			value = fc.norm(a.Values[0]) + "とは別の1件"
+			value = fc.norm(a.Values[0]) + "とは別のレコード"
 		}
 	}
 	text, missing := w.describeCond(a, fc)
@@ -1953,9 +1953,9 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 				other = t
 			}
 			if e.Not {
-				return "「" + subject + "」が「" + other + "」とは別の1件"
+				return "「" + subject + "」が「" + other + "」とは別のレコード"
 			}
-			return "「" + subject + "」が「" + other + "」と同じ1件"
+			return "「" + subject + "」が「" + other + "」と同じレコード"
 		}
 		return pathCond{subject: subject, value: strings.Join(e.Values, " | "), quant: e.Quant}.sentence()
 	case *syntax.Binary:

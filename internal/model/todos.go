@@ -18,7 +18,7 @@ func (m *Model) todosDoc() view.Doc {
 		ID:      "open-issues",
 		Title:   "未決事項の一覧",
 		Readers: "PdM、設計者",
-		Purpose: "設計で、まだ決まっていない点を確かめて、上から決めていく",
+		Purpose: "設計の未決事項を確認して、上から決めていく",
 	}
 	files := append([]*syntax.File(nil), m.files...)
 	sort.SliceStable(files, func(i, j int) bool { return files[i].Path < files[j].Path })
@@ -29,7 +29,7 @@ func (m *Model) todosDoc() view.Doc {
 	add := func(top, text string, place []string) {
 		tbl := tables[top]
 		if tbl == nil {
-			tbl = &view.Table{Columns: []string{"番号", "決まっていない点", "箇所"}}
+			tbl = &view.Table{Columns: []string{"番号", "未決事項", "箇所"}}
 			tables[top] = tbl
 			order = append(order, top)
 		}

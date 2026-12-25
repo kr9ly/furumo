@@ -204,8 +204,6 @@ func (textGraph) Render(g *Graph) string {
 	for _, n := range g.Nodes {
 		mark := ""
 		switch n.Kind {
-		case "initial":
-			mark = "（始まり）"
 		case "external":
 			mark = "（外部の要因で起きる）"
 		case "exit":
@@ -288,8 +286,6 @@ func GraphTable(g *Graph) *Table {
 		}
 		name := n.Label
 		switch n.Kind {
-		case "initial":
-			name += "（始まり）"
 		case "external":
 			name += "（外部の要因で起きる）"
 		}

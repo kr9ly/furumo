@@ -95,7 +95,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		// untestedは、分岐の網羅についての宣言。E2Eテストは網羅しないので、E2Eテストの仕様書には並べない。
 		if m.scope != nil {
 			for _, reason := range untestedOf(from, seqs[0].usecase) {
-				toc = append(toc, view.TocEntry{Label: "テストしない: " + reason})
+				toc = append(toc, view.TocEntry{Label: "テスト対象外: " + reason})
 			}
 		}
 		// シナリオの名前は、テストケースの見出しの下に、番号なしで並べる。見出しの番号と、テストケースの番号が、
@@ -202,7 +202,7 @@ func (m *Model) testsKind() (kind, intro string) {
 	}
 	prepare := ""
 	if len(outside) > 0 {
-		prepare = strings.Join(outside, "、") + "が返す結果は、事前条件として用意する。"
+		prepare = strings.Join(outside, "、") + "が返す結果は、事前条件として準備する。"
 	}
 	if m.scope == nil {
 		// E2Eテストであることは、題が言う。

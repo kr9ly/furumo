@@ -40,7 +40,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	d := view.Doc{
 		ID:      "test-data",
 		Title:   "テストデータ（" + kind + "）",
-		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、値の条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。値をどこで決めるかは、項目の表の出どころの列にある"},
+		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、テスト条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。値をどこで決めるかは、データ項目の表のデータソースの列にある"},
 		Readers: "テストを書く人とAI、テスター",
 		Purpose: "テストを書くときに、テストケースごとに、境界と範囲の端と組み合わせの値を、そのまま写す",
 	}
@@ -73,7 +73,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		for _, c := range s.cases {
 			links[c.scen] = true
 		}
-		blocks := []view.Block{{Title: "項目", Table: items}, {Title: "値の行", Table: tbl}}
+		blocks := []view.Block{{Title: "データ項目", Table: items}, {Title: "テストデータ", Table: tbl}}
 		u := sq.usecase
 		i, ok := group[u]
 		if !ok {
@@ -286,8 +286,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			kids[p] = append(kids[p], int32(i))
 		}
 	}
-	items = &view.Table{Columns: []string{"項目", "説明", "出どころ", "範囲", "例"}}
-	tbl = &view.Table{Columns: []string{"番号", "行", "値の条件"}}
+	items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
+	tbl = &view.Table{Columns: []string{"番号", "ID", "テスト条件"}}
 	for _, c := range cols {
 		it := &vl.items[c]
 		name := it.name
@@ -314,7 +314,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	}
 	afterCols := sortedIDs(hasAfter)
 	for _, c := range afterCols {
-		tbl.Columns = append(tbl.Columns, "結果のあと: "+vl.items[c].name)
+		tbl.Columns = append(tbl.Columns, "期待値: "+vl.items[c].name)
 	}
 
 	// 行は、テストケースの順、記号の順
@@ -407,7 +407,7 @@ func itemDescribe(it *vItem) string {
 func (m *Model) sourceText(it *vItem) string {
 	switch it.src {
 	case srcEnv:
-		return "実施する環境"
+		return "テスト環境"
 	case srcBy:
 		return m.partyText(it.srcBy)
 	case srcSystem:
