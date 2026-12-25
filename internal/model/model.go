@@ -221,6 +221,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		m.resolveUsecase(u)
 		m.checkUsecase(u)
 	}
+	m.collectCallers()
 	m.checkValuePaths()
 	m.checkSteps()
 	m.checkPriors()

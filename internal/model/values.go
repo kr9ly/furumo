@@ -33,7 +33,8 @@ type valueLayer struct {
 	// ほかとつながらないブロックは、そのブロック自身。groupOf は、ブロックの番号ごとのまとまりの番号
 	groups   []*vBlock
 	groupOf  []int32
-	shifted  map[[2]int32]bool // 足し引きして比べる項目の組（shiftedPairs）。値の表を導く前に作る
+	shifted  map[[2]int32]bool       // 足し引きして比べる項目の組（shiftedPairs）。値の表を導く前に作る
+	callers  map[[2]string]*vCallers // 呼び出し先ごとの、呼び出す system（collectCallers）。範囲によらない
 	topDecls []syntax.Item
 }
 

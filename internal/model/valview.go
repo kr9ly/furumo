@@ -132,7 +132,28 @@ func (m *Model) providable(it *vItem, calls map[[2]string]bool) bool {
 }
 
 // 見ている範囲の中から、範囲の外へ呼ぶ呼び出し（system と呼び出し先の名前）。経路の記録から集める。
+// 呼び出し元の一覧（collectCallers）があれば、それから作る。
 func (m *Model) outgoingCalls() map[[2]string]bool {
+	out := map[[2]string]bool{}
+	if vl := m.vals; vl != nil && vl.callers != nil {
+		for key, c := range vl.callers {
+			if c.entry && m.inScope(key[0]) {
+				continue
+			}
+			for _, from := range c.from {
+				if m.inScope(from) {
+					out[key] = true
+					break
+				}
+			}
+		}
+		return out
+	}
+	return m.outgoingCallsScan()
+}
+
+// 範囲の中から外へ呼ぶ呼び出しを、全部の経路の記録を読んで集める。呼び出し元の一覧を使う形と、同じ結果になる（テストで比べる）。
+func (m *Model) outgoingCallsScan() map[[2]string]bool {
 	out := map[[2]string]bool{}
 	for _, sq := range m.seqs {
 		for _, p := range sq.all {

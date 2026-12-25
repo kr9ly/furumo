@@ -1104,6 +1104,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
+	state = append(state, m.afterTexts(&sq, trace)...)
 	state = append(state, outward...)
 	if len(state) == 0 {
 		state = []string{unchangedText}

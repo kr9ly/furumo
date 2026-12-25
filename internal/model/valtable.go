@@ -115,8 +115,16 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		errDests := sectionErrDests(all)
 		for ci, in := range ins {
 			prio := m.prioCandidates(pm, all, ci, in.hits[0], in.paths[0].trace, errDests)
+			ownCond := false
+			if !in.succ {
+				for _, h := range in.hits[0] {
+					if e := errDests[h.point] & h.dests; e != 0 {
+						ownCond = destHasCond(vl.points[h.point], e)
+					}
+				}
+			}
 			for bi := range vl.groups {
-				rc := vRowCase{success: in.succ, own: pathHit{point: -1}}
+				rc := vRowCase{success: in.succ, own: pathHit{point: -1}, ownCond: ownCond}
 				if !in.succ {
 					for _, h := range groupHits(vl, in.hits[0], bi) {
 						if e := errDests[h.point] & h.dests; e != 0 {
@@ -380,4 +388,14 @@ func (m *Model) valueRanks() ([][]int32, []bool) {
 		hint[bi] = !inside
 	}
 	return ranks, hint
+}
+
+// 行き先の集まり dests のどれかに、値の条件の行（external でない行）があるか。
+func destHasCond(pt *vPoint, dests uint64) bool {
+	for _, r := range pt.rows {
+		if dests&(1<<uint(r.dest)) != 0 && r.expr != nil {
+			return true
+		}
+	}
+	return false
 }

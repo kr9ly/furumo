@@ -116,6 +116,8 @@ type vRowCase struct {
 	afters [][]afterRef
 	// 誤りで終わるテストケースの、誤りの行き先を通った分岐（このまとまりの、最後のもの）。無ければ point が -1
 	own pathHit
+	// テストケースが誤りで終わった分岐（全部のまとまりで、最後のもの）の行き先に、値の条件があるか
+	ownCond bool
 }
 
 // 導いた結果。
@@ -160,7 +162,21 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 	}
 	d.conds = conds
 	var out vRowsOut
+	// 成功のテストケースを先に調べる。境界の点と範囲の端は、節の中で最初に含んだテストケースに出るので、
+	// 成功のテストケースが含む点は、成功のテストケースに出る
+	order := make([]int, 0, len(cases))
 	for ci, c := range cases {
+		if c.success {
+			order = append(order, ci)
+		}
+	}
+	for ci, c := range cases {
+		if !c.success {
+			order = append(order, ci)
+		}
+	}
+	for _, ci := range order {
+		c := cases[ci]
 		d.unknown = false
 		var rows []vValRow
 		if hintOnly {
@@ -181,6 +197,9 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			out.unsolved = append(out.unsolved, ci)
 		}
 	}
+	// 行と解けなかったテストケースは、テストケースの順に戻す（テストケースの中の順は、導いた順のまま）
+	sort.SliceStable(out.rows, func(i, j int) bool { return out.rows[i].tcase < out.rows[j].tcase })
+	sort.Ints(out.unsolved)
 	return out
 }
 
@@ -396,6 +415,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, hits []pathHit, rows []vValRow
 			eq := eqNode(a)
 			if i := d.satisfiedBy(rows[n0:], a); i >= 0 {
 				rows[n0+i].cites = append(rows[n0+i].cites, vCite{kind: citeAtom, atom: a})
+				d.alsoHolds(rows[n0+i].model, eq)
 				d.seen[key] = true
 				continue
 			}
@@ -415,6 +435,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, hits []pathHit, rows []vValRow
 			}
 			if i := d.satisfiedBy(rows[n0:], e.atom); i >= 0 {
 				rows[n0+i].cites = append(rows[n0+i].cites, e)
+				d.alsoHolds(rows[n0+i].model, eqNode(e.atom))
 				d.seen[key] = true
 				continue
 			}
@@ -480,7 +501,12 @@ func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []path
 }
 
 // 優先順位の行。候補を順に、経路の条件と誤りの行き先の条件を合わせて解き、最初に満たせたもの。
+// テストケースが誤りで終わった分岐に値の条件があるときだけ出す。state の値だけで決まる誤りと、値の誤りの
+// どちらを先に返すかは、振る舞いの層の when の順が決めていて、値の組を選んで確かめるものではない
 func (d *rowDeriver) prioRow(ci int, c vRowCase, f *fNode) (vValRow, bool) {
+	if !c.ownCond {
+		return vValRow{}, false
+	}
 	for at, h := range c.prio {
 		if d.k.vl.groupOf[d.k.vl.points[h.point].block] != d.k.b.gid {
 			continue
@@ -725,6 +751,11 @@ func refLess(a, b vref) bool {
 
 // すでにある行のうち、点（等号）を満たすもの。無ければ -1。
 func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
+	// 例の無い境界を含む式の点は、重ねない。行の値の組で成り立っても、境界の値は道具が選んだもので、
+	// テストする環境の境界では成り立たないことがある
+	if d.freeBound(a.l.x) || d.freeBound(a.l.y) {
+		return -1
+	}
 	for i, r := range rows {
 		if r.model == nil || r.aim != aimBound && r.aim != aimEnd {
 			continue
@@ -744,6 +775,21 @@ func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
 		}
 	}
 	return -1
+}
+
+// 行に重ねた点の式を、行を導いた式に足す。例の無い境界からの差（boundRels）と結果のあとの値は、この式から求めるので、
+// 足さないと、重ねた点が成り立たない境界の値まで、行の条件に含めてしまう（境界の上限 - 数 = 1 の点を重ねた行が、
+// 「上限が1以上」とだけ書かれる）。
+func (d *rowDeriver) alsoHolds(m *vModel, eq *fNode) {
+	if g := d.formulas[m]; g != nil {
+		d.formulas[m] = fAndOf(g, eq)
+	}
+}
+
+// 例の無い境界の項目か。
+func (d *rowDeriver) freeBound(r vref) bool {
+	b := d.k.b
+	return r.item >= 0 && int(r.item) < len(b.items) && b.items[r.item].bound && !b.prep.exHas[r.item]
 }
 
 // 値の組で、x - y <= c が成り立つか。値の無い変数があれば偽。
