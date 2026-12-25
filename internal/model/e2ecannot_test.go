@@ -134,3 +134,50 @@ func TestE2ECannotFromPaths(t *testing.T) {
 		t.Errorf("アプリの側の仕様書に、断られた経路が無い:\n%s", doc)
 	}
 }
+
+// 起点の画面に、画面のstateの値を求めないシナリオ（返品の画面の申し込むを押す、とだけ書く）。
+// 返品の画面へ行くgoは、注文の画面が「返品できる」のときだけ起きる。その値が作れない記録（届いていない注文）では、
+// 返品の画面に行けないので、探す前に作れないと判定する。前は、求める値が無いので判定せず、探し尽くしていた。
+func TestE2ECannotScreen(t *testing.T) {
+	src := strings.Replace(e2eCannotSrc, "case 注文.表示 is 返品できる { scenario 返品を申し込む { e2e } }", "scenario 返品を申し込む { e2e }", 1)
+	f, errs := syntax.Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("エラー: %v", d)
+		}
+	}
+	var sq *sequence
+	for i := range m.seqs {
+		if m.seqs[i].scen.Name == "返品を申し込む" {
+			sq = &m.seqs[i]
+		}
+	}
+	if sq == nil {
+		t.Fatal("シナリオが無い")
+	}
+	var st *syntax.State
+	for _, e := range m.Systems["サーバー"].Decl.Items {
+		if ent, ok := e.(*syntax.Entity); ok {
+			for _, it := range ent.Items {
+				if s, ok := it.(*syntax.State); ok && s.Name == "状況" {
+					st = s
+				}
+			}
+		}
+	}
+	for i, v := range st.Values {
+		e := &e2eCtx{m: m, origin: map[*syntax.State]map[int]bool{st: {i: true}}, limit: 1 << 20}
+		cannot := m.e2eCannot(*sq, e)
+		r := m.computeStepsWith(*sq, e)
+		if r.capped != 0 {
+			t.Fatalf("%s: 探し尽くせなかった", v.Name)
+		}
+		if cannot == r.ok || cannot != (v.Name == "未着") {
+			t.Errorf("%s: 判定は作れない=%v、探索は見つけた=%v。作れないのは、届いていない注文だけのはず", v.Name, cannot, r.ok)
+		}
+	}
+}

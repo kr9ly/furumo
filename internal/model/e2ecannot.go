@@ -48,6 +48,10 @@ func (m *Model) e2eCannot(sq sequence, e *e2eCtx) bool {
 	if scr == nil {
 		return false
 	}
+	c := &e2eReach{m: m, sys: sys, wide: m.widenOrigin(sys, e)}
+	if !c.screenMade(scr) {
+		return true
+	}
 	g := m.stepGoalOf(sq, sys)
 	type want struct {
 		st     *syntax.State
@@ -79,7 +83,6 @@ func (m *Model) e2eCannot(sq sequence, e *e2eCtx) bool {
 	if len(wants) == 0 {
 		return false
 	}
-	c := &e2eReach{m: m, sys: sys, wide: m.widenOrigin(sys, e)}
 	for _, w := range wants {
 		made := false
 		for _, v := range w.values {
@@ -96,10 +99,67 @@ func (m *Model) e2eCannot(sq sequence, e *e2eCtx) bool {
 }
 
 type e2eReach struct {
-	m    *Model
-	sys  *System
-	wide *e2eCtx
-	made map[*syntax.State]map[string]bool
+	m       *Model
+	sys     *System
+	wide    *e2eCtx
+	made    map[*syntax.State]map[string]bool
+	screens map[string]bool // 行けるトップレベルの画面。nilなら、まだ求めていない
+	// 本体を1回だけ歩いて集めたもの（collect）。歩くたびに、呼び出しの結果ごとに記録を選び直すので、1回にする。
+	walked  bool
+	moves   map[*syntax.State][]reachMove
+	anyMove bool // 解決できないmove。どのstateのどの値も作れるものとする
+	gos     []reachGo
+	anyGo   bool // 行き先の画面を解決できないgo。どの画面にも行けるものとする
+}
+
+// 値へのmove。fromが空なら、どこからでも。
+type reachMove struct {
+	from []string
+	to   string
+}
+
+// 画面へのgo。fromは、goを書いた画面（systemの直下ならnil）。whensは、goを囲む、画面の中のwhen（外側から）。
+type reachGo struct {
+	from  *Screen
+	to    *Screen
+	whens []*syntax.When
+}
+
+// 作れない結果の分岐の外にあるmoveとgoを、1回の歩きで集める。
+func (c *e2eReach) collect() {
+	if c.walked {
+		return
+	}
+	c.walked = true
+	c.moves = map[*syntax.State][]reachMove{}
+	c.walkOutside(func(scr *Screen, it syntax.Item, whens []*syntax.When) {
+		switch it := it.(type) {
+		case *syntax.Move:
+			if len(it.Target) != 1 {
+				return
+			}
+			if scr != nil {
+				for _, s := range c.sys.chain(scr) {
+					if s.Def != nil && s.States[it.Target[0]] != nil {
+						st := s.States[it.Target[0]]
+						c.moves[st] = append(c.moves[st], reachMove{it.From, it.To})
+						return
+					}
+				}
+			}
+			c.anyMove = true
+		case *syntax.Go:
+			if it.To != "screen" {
+				return
+			}
+			to := c.sys.Screens[it.Screen]
+			if to == nil {
+				c.anyGo = true
+				return
+			}
+			c.gos = append(c.gos, reachGo{scr, to, append([]*syntax.When(nil), whens...)})
+		}
+	})
 }
 
 // 手順の中の記録が取りうる値の範囲。1の繰り返し。
@@ -235,56 +295,8 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 		return got[v]
 	}
 	// 値ごとの、そこへのmove（遷移元の値。空なら、どこからでも）。作れない結果の分岐の中のものは数えない。
-	type edge struct {
-		from []string
-		to   string
-	}
-	var edges []edge
-	anyMade := false // 解決できないmove。どの値も作れるものとする
-	var walk func(scr *Screen, items []syntax.Item, blocked bool)
-	walk = func(scr *Screen, items []syntax.Item, blocked bool) {
-		for _, it := range items {
-			switch it := it.(type) {
-			case *syntax.Move:
-				if len(it.Target) != 1 || blocked {
-					continue
-				}
-				resolved := false
-				if scr != nil {
-					for _, s := range c.sys.chain(scr) {
-						if s.Def != nil && s.States[it.Target[0]] != nil {
-							resolved = true
-							if s.States[it.Target[0]] == st {
-								edges = append(edges, edge{it.From, it.To})
-							}
-							break
-						}
-					}
-				}
-				anyMade = anyMade || !resolved
-			case *syntax.When:
-				walk(scr, it.Body, blocked)
-			case *syntax.Tx:
-				walk(scr, it.Body, blocked)
-			case *syntax.Call:
-				for _, b := range it.Body {
-					switch w := b.(type) {
-					case *syntax.When:
-						walk(scr, w.Body, blocked || c.unpickable(it, w))
-					case *syntax.PolicyUse:
-						if p := c.m.policy(w.Name, scope{sys: c.sys, screen: scr}); p != nil {
-							walk(scr, p.Items, blocked)
-						}
-					default:
-						walk(scr, []syntax.Item{b}, blocked)
-					}
-				}
-			}
-		}
-	}
-	c.m.eachSystemBody(c.sys, func(scr *Screen, items []syntax.Item) {
-		walk(scr, items, false)
-	})
+	c.collect()
+	edges, anyMade := c.moves[st], c.anyMove
 	made := map[string]bool{st.Values[0].Name: true}
 	for _, x := range st.Values {
 		if anyMade {
@@ -308,6 +320,109 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 	}
 	c.made[st] = made
 	return made[v]
+}
+
+// systemの本体の、作れない結果の分岐（unpickable）の外にあるmoveとgoを、全部 fn に渡す。scrは、その文を書いた画面
+// （systemの直下のトリガー、process、policyならnil）。whensは、その文を囲む、stateの条件のwhen（外側から）。
+func (c *e2eReach) walkOutside(fn func(scr *Screen, it syntax.Item, whens []*syntax.When)) {
+	var walk func(scr *Screen, items []syntax.Item, whens []*syntax.When)
+	walk = func(scr *Screen, items []syntax.Item, whens []*syntax.When) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Move, *syntax.Go:
+				fn(scr, it, whens)
+			case *syntax.When:
+				walk(scr, it.Body, append(whens[:len(whens):len(whens)], it))
+			case *syntax.Tx:
+				walk(scr, it.Body, whens)
+			case *syntax.Call:
+				for _, b := range it.Body {
+					switch w := b.(type) {
+					case *syntax.When:
+						if !c.unpickable(it, w) {
+							walk(scr, w.Body, whens)
+						}
+					case *syntax.PolicyUse:
+						if p := c.m.policy(w.Name, scope{sys: c.sys, screen: scr}); p != nil {
+							walk(scr, p.Items, whens)
+						}
+					default:
+						walk(scr, []syntax.Item{b}, whens)
+					}
+				}
+			}
+		}
+	}
+	c.m.eachSystemBody(c.sys, func(scr *Screen, items []syntax.Item) {
+		walk(scr, items, nil)
+	})
+}
+
+// whenが、画面のstateを1つだけ見る条件で、書いた値がどれも作れないか。分からなければ偽。
+func (c *e2eReach) unmade(scr *Screen, w *syntax.When) bool {
+	a, ok := w.Cond.(*syntax.Atom)
+	if !ok || scr == nil || len(a.Path) != 1 || a.Not || a.Quant != "" {
+		return false
+	}
+	for _, s := range c.sys.chain(scr) {
+		if s.Def != nil && s.States[a.Path[0]] != nil {
+			for _, v := range a.Values {
+				if c.mayMake(s.States[a.Path[0]], v) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// 画面 scr に、手順の中で行けるか。トップレベルの画面ごとに、行ける画面の集合を不動点で1回求めて覚える。
+// systemの直下のトリガー、process、policyの中のgoは、どこからでも起きるものとする（processを呼ぶ画面を見ない。
+// 行ける画面を多めに数えるので、誤らない側）。画面の中のgoは、その画面に行けるときだけ数える。
+// 作れない結果の分岐の中のgoと、作れない画面のstateの値だけを見るwhenの中のgoは数えない（返品を申し込める注文を
+// 表示しているときだけ、返品の申し込みの画面へ行ける。その値が作れなければ、返品の申し込みの画面にも行けない）。入れ子の画面は、トップレベルの親で見る（値で決まる入れ子は、mayMakeが見ない
+// のと同じく、親に行ければ行けるものとする）。行き先の画面を解決できないgoがあれば、全部の画面に行けるものとする。
+func (c *e2eReach) screenMade(scr *Screen) bool {
+	top := func(s *Screen) string {
+		for s != nil && s.Parent != "" && c.sys.Screens[s.Parent] != nil {
+			s = c.sys.Screens[s.Parent]
+		}
+		if s == nil || s.Def == nil {
+			return ""
+		}
+		return s.Def.Name
+	}
+	if c.screens == nil {
+		c.collect()
+		type edge struct{ from, to string } // fromが""なら、どこからでも
+		var edges []edge
+		all := c.anyGo
+		for _, g := range c.gos {
+			blocked := false
+			for _, w := range g.whens {
+				blocked = blocked || c.unmade(g.from, w)
+			}
+			if !blocked {
+				edges = append(edges, edge{top(g.from), top(g.to)})
+			}
+		}
+		c.screens = map[string]bool{}
+		for changed := true; changed; {
+			changed = false
+			for _, e := range edges {
+				if !c.screens[e.to] && (e.from == "" || c.screens[e.from]) {
+					c.screens[e.to], changed = true, true
+				}
+			}
+		}
+		if all {
+			for name := range c.sys.Screens {
+				c.screens[name] = true
+			}
+		}
+	}
+	return c.screens[top(scr)]
 }
 
 // 範囲の中のentryの呼び出しが、結果 w を、広げた範囲のどの記録でも返さないか（e2eCtx.resolve が ok=false にするか）。
