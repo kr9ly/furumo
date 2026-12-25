@@ -286,6 +286,10 @@ type stepper struct {
 	e2e *e2eCtx
 	// systemの直下の操作が、アプリを閉じるものか（closes）。stepperごとに覚える
 	closers map[*syntax.On]bool
+	// 起動から探すふつうの探索の記録（steplog.go）。nilなら、記録を使わずに探す
+	logs *stepLogs
+	// 離れて戻る経路の、1つ目の段階を探している。記録を使わない
+	backFirst bool
 }
 
 // 画面を表示した時点の、stateの値。最初に書いた値が、初期値。
@@ -762,6 +766,17 @@ func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
 		return sp.searchFrom([]stepState{sp.e2e.start.clone()}, goal)
 	}
 	// 始まりは、systemの直下の、アクターの操作。アプリの起動にあたる。
+	if sp.logs != nil && sp.e2e == nil && !sp.returning && !sp.backFirst {
+		st, ok := sp.logs.of(sp.m, sp.sys).find(goal)
+		if verifyStepLog {
+			fresh := &stepper{m: sp.m, sys: sp.sys}
+			want, wok := fresh.searchFrom(fresh.launches(stepState{}), goal)
+			if a, b := stepStateText(st, ok), stepStateText(want, wok); a != b {
+				sp.logs.noteFail(fmt.Sprintf("step log differs from a fresh search in system %q:\n  log:   %s\n  fresh: %s", sp.sys.Name, a, b))
+			}
+		}
+		return st, ok
+	}
 	return sp.searchFrom(sp.launches(stepState{}), goal)
 }
 
@@ -837,108 +852,147 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 
 // startsから、goalに至る、いちばん短い手順を探す。
 func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (stepState, bool) {
-	// アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないものから、たどる。
-	// 並びが同じものは、足した順。前は、取り出すたびに全体を並べ直していた。取り出す順は同じ。
-	queue := &stepQueue{}
-	seen := map[string]bool{}
-	push := func(s stepState) {
-		queue.seq++
-		heap.Push(queue, queuedStep{s, queue.seq})
-	}
-	for _, s := range starts {
-		push(s)
-	}
-	for n := 0; queue.Len() > 0 && n < 5000; n++ {
-		cur := heap.Pop(queue).(queuedStep).s
-		if key := cur.keyWith(sp.returning); seen[key] {
-			continue
-		} else {
-			seen[key] = true
+	x := sp.newSearch(starts)
+	for {
+		cur, ok := x.next()
+		if !ok {
+			return stepState{}, false
 		}
 		if goal(cur) {
 			return cur, true
 		}
-		top := cur.top()
-		if top == nil {
-			// go exit で閉じたアプリを、systemの直下の操作で起動し直す。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
-			if cur.exited && cur.wait == nil {
-				for _, s := range sp.launches(cur) {
-					push(s)
-				}
-			}
+	}
+}
+
+// 探索の上限。取り出した状態の数（同じキーで捨てたものも数える）。
+const maxStepPops = 5000
+
+// 探索1つ。取り出す順は、アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないもの。
+// 並びが同じものは、足した順。next は、同じキーの状態を捨てて、次の状態を返す。返した状態を広げるのは、次に next を
+// 呼んだとき（goal に合って止まるなら、広げない。前と同じ）。
+type stepSearch struct {
+	sp      *stepper
+	queue   *stepQueue
+	seen    map[string]bool
+	n       int        // 取り出した数
+	pending *stepState // 返したが、まだ広げていない状態
+}
+
+func (sp *stepper) newSearch(starts []stepState) *stepSearch {
+	x := &stepSearch{sp: sp, queue: &stepQueue{}, seen: map[string]bool{}}
+	for _, s := range starts {
+		x.push(s)
+	}
+	return x
+}
+
+func (x *stepSearch) push(s stepState) {
+	x.queue.seq++
+	heap.Push(x.queue, queuedStep{s, x.queue.seq})
+}
+
+func (x *stepSearch) next() (stepState, bool) {
+	if x.pending != nil {
+		cur := *x.pending
+		x.pending = nil
+		x.expand(cur)
+	}
+	for x.queue.Len() > 0 && x.n < maxStepPops {
+		cur := heap.Pop(x.queue).(queuedStep).s
+		x.n++
+		key := cur.keyWith(x.sp.returning)
+		if x.seen[key] {
 			continue
 		}
-		trigs := sp.trigsAt(top, sp.returning)
-		if cur.wait != nil {
-			// 応答が届く。受け取りうる結果ごとに、続きをたどる。
-			w := cur.wait
-			results := 0
-			for _, wn := range w.whens {
-				if wn.Outcome == "result" {
-					results++
-				}
-			}
-			for _, wn := range w.whens {
-				var notes []stepLine
-				var passed []string
-				var writes map[*syntax.State]int
-				handled := false
-				if sp.e2e != nil {
-					var ok bool
-					ok, handled, notes, passed, writes = sp.e2e.at(cur.srv).resolve(w.call, wn, results)
-					if !ok {
-						continue // テストケースのサーバーの記録では、この結果にならない
-					}
-				}
-				s := cur.clone()
-				s.srv = mergeWrites(cur.srv, writes)
-				s.wait = nil
-				if wn.Outcome == "result" {
-					s.pass(resultKey(w.call, wn.Name))
-				}
-				s.pass(passed...)
-				before := s.lines.len()
-				choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed)}
-				// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
-				if handled {
-					s.lines = s.lines.add(notes...)
-				} else if wn.Outcome == "fail" {
-					s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
-				} else if results > 1 {
-					s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
-				}
-				choice.notes = s.lines.len() - before
-				s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)
-				for _, x := range sp.resume(w, wn, s) {
-					push(x)
-				}
+		x.seen[key] = true
+		x.pending = &cur
+		return cur, true
+	}
+	return stepState{}, false
+}
+
+// 状態1つから、次の状態を全部、待ち行列に足す。
+func (x *stepSearch) expand(cur stepState) {
+	sp := x.sp
+	top := cur.top()
+	if top == nil {
+		// go exit で閉じたアプリを、systemの直下の操作で起動し直す。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
+		if cur.exited && cur.wait == nil {
+			for _, s := range sp.launches(cur) {
+				x.push(s)
 			}
 		}
-		// 画面が自分で始める処理が、いまの状態から始まって、状態を変えるなら、アクターが操作する前に、それが起きる。
-		// 状態を変えない処理は、一定の間隔で繰り返すもの。その状態のまま、アクターが操作できる。
-		pending := false
-		if cur.wait == nil {
-			// 画面が自分で始める処理。条件が成り立っていれば、始まる。
-			for _, t := range trigs {
-				if t.do == nil {
-					continue
-				}
-				if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
-					for _, s := range sp.fire(t.do.Body, cur, t.sc) {
-						pending = pending || s.key() != cur.key()
-						push(s)
-					}
-				}
+		return
+	}
+	trigs := sp.trigsAt(top, sp.returning)
+	if cur.wait != nil {
+		// 応答が届く。受け取りうる結果ごとに、続きをたどる。
+		w := cur.wait
+		results := 0
+		for _, wn := range w.whens {
+			if wn.Outcome == "result" {
+				results++
 			}
 		}
-		// アクターの操作。応答を待つ間にも、起こせる。
-		if !pending {
-			for _, s := range sp.actorMoves(cur, trigs) {
-				push(s)
+		for _, wn := range w.whens {
+			var notes []stepLine
+			var passed []string
+			var writes map[*syntax.State]int
+			handled := false
+			if sp.e2e != nil {
+				var ok bool
+				ok, handled, notes, passed, writes = sp.e2e.at(cur.srv).resolve(w.call, wn, results)
+				if !ok {
+					continue // テストケースのサーバーの記録では、この結果にならない
+				}
+			}
+			s := cur.clone()
+			s.srv = mergeWrites(cur.srv, writes)
+			s.wait = nil
+			if wn.Outcome == "result" {
+				s.pass(resultKey(w.call, wn.Name))
+			}
+			s.pass(passed...)
+			before := s.lines.len()
+			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed)}
+			// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
+			if handled {
+				s.lines = s.lines.add(notes...)
+			} else if wn.Outcome == "fail" {
+				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+			} else if results > 1 {
+				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+			}
+			choice.notes = s.lines.len() - before
+			s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)
+			for _, r := range sp.resume(w, wn, s) {
+				x.push(r)
 			}
 		}
 	}
-	return stepState{}, false
+	// 画面が自分で始める処理が、いまの状態から始まって、状態を変えるなら、アクターが操作する前に、それが起きる。
+	// 状態を変えない処理は、一定の間隔で繰り返すもの。その状態のまま、アクターが操作できる。
+	pending := false
+	if cur.wait == nil {
+		// 画面が自分で始める処理。条件が成り立っていれば、始まる。
+		for _, t := range trigs {
+			if t.do == nil {
+				continue
+			}
+			if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
+				for _, s := range sp.fire(t.do.Body, cur, t.sc) {
+					pending = pending || s.key() != cur.key()
+					x.push(s)
+				}
+			}
+		}
+	}
+	// アクターの操作。応答を待つ間にも、起こせる。
+	if !pending {
+		for _, s := range sp.actorMoves(cur, trigs) {
+			x.push(s)
+		}
+	}
 }
 
 // 画面が自分で始める処理が、いまの状態から始まって、状態を変えるか。そのあいだは、アクターは操作しない。
@@ -974,7 +1028,7 @@ func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep b
 	topName := sp.sys.topOf(sp.sys.Screens[ret.screen]).Def.Name
 	key := valKey(ret.screen, ret.state)
 	var leaves []stepState
-	sp.returning = false
+	sp.returning, sp.backFirst = false, true
 	_, found := sp.search(func(s stepState) bool {
 		top := s.top()
 		if top == nil || top.scr != topName || !contains(ret.values, top.vals[key]) {
@@ -997,7 +1051,7 @@ func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep b
 		}
 		return len(leaves) > 0
 	})
-	sp.returning = true
+	sp.returning, sp.backFirst = true, false
 	if !found {
 		return stepState{}, false
 	}
@@ -1008,7 +1062,7 @@ func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep b
 //
 // pathは、usecaseのfromに書いたトリガー。needは、始まりの時点で、画面のstateが取っている必要のある値。
 // 手順を導けないトリガーでは、2つ目の戻り値がfalse。entryと、systemの直下のトリガーと、入れ子のscreenのトリガーが、これにあたる。
-func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entityNeed, ret *returnNeed, e2e *e2eCtx) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
+func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entityNeed, ret *returnNeed, e2e *e2eCtx, logs *stepLogs) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
 	sys := m.Systems[path[0]]
 	if sys == nil || len(path) < 3 {
 		return nil, "", nil, nil, false, stepState{}
@@ -1019,7 +1073,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 	if scr == nil {
 		return nil, "", nil, nil, false, stepState{}
 	}
-	sp := &stepper{m: m, sys: sys, returning: ret != nil && ret.screen != "" && sys.Screens[ret.screen] != nil, e2e: e2e}
+	sp := &stepper{m: m, sys: sys, returning: ret != nil && ret.screen != "" && sys.Screens[ret.screen] != nil, e2e: e2e, logs: logs}
 	sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
 	trigger := scr.Triggers[path[len(path)-1]]
 	deep := false // 起点の操作が、go back 画面 で戻る
@@ -1247,6 +1301,8 @@ func (m *Model) deriveAllSteps() {
 		todo = append(todo, sq)
 	}
 	results := make([]stepResult, len(todo))
+	// 起動から探すふつうの探索は、どのシナリオも同じ状態の並びをたどるので、記録を1つ作って使い回す
+	logs := newStepLogs()
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
@@ -1254,7 +1310,7 @@ func (m *Model) deriveAllSteps() {
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				results[j] = m.computeSteps(todo[j])
+				results[j] = m.computeStepsIn(todo[j], nil, logs)
 			}
 		}()
 	}
@@ -1263,6 +1319,12 @@ func (m *Model) deriveAllSteps() {
 	}
 	close(jobs)
 	wg.Wait()
+	if verifyStepLog {
+		logs.checkUnchanged()
+	}
+	if logs.fail != "" {
+		panic(logs.fail)
+	}
 	for j, sq := range todo {
 		m.steps[sq.scen] = results[j]
 	}
@@ -1305,7 +1367,12 @@ func (m *Model) computeSteps(sq sequence) stepResult {
 
 // 手順を求める。e2eがあれば、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。
 func (m *Model) computeStepsWith(sq sequence, e2e *e2eCtx) stepResult {
-	lines, back, passed, choices, ok, end := m.deriveSteps(sq, e2e)
+	return m.computeStepsIn(sq, e2e, nil)
+}
+
+// 手順を求める。logsがあれば、起動から探すふつうの探索に、その記録を使う。
+func (m *Model) computeStepsIn(sq sequence, e2e *e2eCtx, logs *stepLogs) stepResult {
+	lines, back, passed, choices, ok, end := m.deriveSteps(sq, e2e, logs)
 	// 持っておく状態は、表を共有する印を付けておく。あとで並列に写しても、写すときに印を書き換えない。
 	end = end.clone()
 	if !ok {
@@ -1359,7 +1426,7 @@ func (m *Model) priorStepsOf(sq sequence, r stepResult) ([]stepLine, string, boo
 	return steps, "", true
 }
 
-func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
+func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
 	path := sq.from.Path
 	sys := m.Systems[path[0]]
 	if sys == nil {
@@ -1371,7 +1438,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx) ([]stepLine, string, []str
 		if !ok || m.Actors[on.By] == nil {
 			return nil, "", nil, nil, false, stepState{}
 		}
-		sp := &stepper{m: m, sys: sys, e2e: e2e}
+		sp := &stepper{m: m, sys: sys, e2e: e2e, logs: logs}
 		// 起点の経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、起動し直す。
 		// 画面が無く、その値を取る状態を探して、起点の操作をつなぐ。見つからなければ、導けない。
 		needs := entityNeeds(sq, sys)
@@ -1416,7 +1483,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx) ([]stepLine, string, []str
 		}
 		need[state] = values
 	}
-	return m.stepsTo(path, need, entityNeeds(sq, sys), returnNeedOf(sys, items, sq.scen), e2e)
+	return m.stepsTo(path, need, entityNeeds(sq, sys), returnNeedOf(sys, items, sq.scen), e2e, logs)
 }
 
 // 離れて戻る経路のcase（case 画面.state is 値）が求める、1つ下の画面の、離れたときの値。

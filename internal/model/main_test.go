@@ -9,5 +9,6 @@ import (
 // 違えば、グラフを作り終えたところでpanicする。覚え書きの結果を出力に使うのは同じなので、ふだんの道も通る。
 func TestMain(m *testing.M) {
 	VerifyGraphMemo(true)
+	VerifyStepLog(true)
 	os.Exit(m.Run())
 }
