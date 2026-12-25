@@ -36,33 +36,148 @@ type blockPath struct {
 	from    string
 }
 
-// 経路を、ブロックごとの分岐の並びにする。並行でない処理。
-func (m *Model) valuePaths() [][]blockPath {
+// 経路から分岐を読むための表。値のブロックの分岐点と after を、名前から引く。
+type pathMaps struct {
+	callPt  map[string]int32
+	statePt map[*syntax.State]int32
+	afterAt map[string][]afterRef
+	// 同じ state を2つの given で読んだ分岐点と、その given の名前（報告のため）
+	sharedPts   []int32
+	sharedNames []string
+}
+
+type afterRef struct{ block, idx int32 }
+
+func (m *Model) newPathMaps() *pathMaps {
 	vl := m.vals
-	callPt := map[string]int32{}
-	statePt := map[*syntax.State]int32{}
+	pm := &pathMaps{callPt: map[string]int32{}, statePt: map[*syntax.State]int32{}, afterAt: map[string][]afterRef{}}
 	for i, pt := range vl.points {
 		if pt.state != nil {
-			statePt[pt.state] = int32(i)
+			pm.statePt[pt.state] = int32(i)
 		} else {
-			callPt[pt.call[0]+"\x00"+pt.call[1]] = int32(i)
+			pm.callPt[pt.call[0]+"\x00"+pt.call[1]] = int32(i)
 		}
 	}
-	type afterRef struct{ block, idx int32 }
-	afterAt := map[string][]afterRef{}
 	for bi, b := range vl.blocks {
 		for ai, a := range b.afters {
 			key := a.call[0] + "\x00" + a.call[1]
-			afterAt[key] = append(afterAt[key], afterRef{int32(bi), int32(ai)})
+			pm.afterAt[key] = append(pm.afterAt[key], afterRef{int32(bi), int32(ai)})
 		}
 	}
+	return pm
+}
+
+// 経路1本が通った値の層の分岐（全部のブロック）と、着いた after と、fail を返さずに終わったか。並行でない処理。
+// 分岐の並びは、state の始める前の値（キーの順）のあとに、呼び出しの結果（経路の順）。
+func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []pathHit, reached []afterRef, success bool) {
+	vl := m.vals
+	// state の始める前の値。キーの順に並べる（map の順にしない）
+	keys := make([]string, 0, len(p.origin))
+	for k := range p.origin {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for ki, k := range keys {
+		fv := p.vars[k]
+		if fv == nil {
+			continue
+		}
+		pi, ok := pm.statePt[fv.st]
+		if !ok {
+			continue
+		}
+		// 同じ state を、別の given（同じ entity の2件）で読んでいれば、項目がどちらの1件の値か決まらない。条件にしない
+		shared := false
+		for kj, k2 := range keys {
+			if kj != ki && p.vars[k2] != nil && p.vars[k2].st == fv.st {
+				shared = true
+			}
+		}
+		if shared {
+			if !containsInt32(pm.sharedPts, pi) {
+				pm.sharedPts = append(pm.sharedPts, pi)
+				var names []string
+				for _, k2 := range keys {
+					if p.vars[k2] != nil && p.vars[k2].st == fv.st {
+						names = append(names, fmt.Sprintf("%q", strings.TrimSuffix(p.vars[k2].prefix, ".")))
+					}
+				}
+				pm.sharedNames = append(pm.sharedNames, strings.Join(names, ", "))
+			}
+			continue
+		}
+		var bits uint64
+		for v := range p.origin[k] {
+			if v < 64 {
+				bits |= 1 << uint(v)
+			}
+		}
+		hits = append(hits, pathHit{point: pi, dests: bits})
+	}
+	// 呼び出しと、返った結果。呼び出しを積み、返った結果で取り出す
+	type open struct{ sys, callee string }
+	var stack []open
+	success = true
+	fromEntry := sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
+	for ei, e := range p.trace {
+		switch e.kind {
+		case "call":
+			callee := e.callee
+			// 起点の entry の呼び出しは、呼び出し先の名前を持たない。起点の名前で読む（アプリから呼ぶ経路と同じ分岐にする）
+			if callee == "" && fromEntry && ei == 0 && e.to == sq.from.Path[0] {
+				callee = sq.from.Path[1]
+			}
+			if callee != "" {
+				stack = append(stack, open{e.to, callee})
+			}
+		case "return":
+			if e.fail {
+				success = false
+			}
+			for j := len(stack) - 1; j >= 0; j-- {
+				if stack[j].sys != e.from {
+					continue
+				}
+				top := stack[j]
+				stack = stack[:j]
+				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
+					if vl.blocks[ar.block].afters[ar.idx].result == e.label {
+						reached = append(reached, ar)
+					}
+				}
+				pi, ok := pm.callPt[top.sys+"\x00"+top.callee]
+				if ok {
+					if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
+						hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+					}
+				}
+				break
+			}
+		}
+	}
+	return hits, reached, success
+}
+
+// 分岐の並びのうち、1つのブロックのもの。
+func blockHits(vl *valueLayer, hits []pathHit, bi int) []pathHit {
+	var bh []pathHit
+	for _, h := range hits {
+		if vl.points[h.point].block == int32(bi) {
+			bh = append(bh, h)
+		}
+	}
+	return bh
+}
+
+// 経路を、ブロックごとの分岐の並びにする。並行でない処理。
+func (m *Model) valuePaths() [][]blockPath {
+	vl := m.vals
+	pm := m.newPathMaps()
 	out := make([][]blockPath, len(vl.blocks))
-	var sharedPts []int32
-	var sharedNames []string
 	defer func() {
-		for i, pi := range sharedPts {
+		for i, pi := range pm.sharedPts {
 			pt := vl.points[pi]
-			m.notef(pt.at, "%q is read for two givens (%s) on a path of a usecase, so the values cannot tell which one its items belong to. the conditions of %q are not used on that path", pt.label, sharedNames[i], pt.label)
+			m.notef(pt.at, "%q is read for two givens (%s) on a path of a usecase, so the values cannot tell which one its items belong to. the conditions of %q are not used on that path", pt.label, pm.sharedNames[i], pt.label)
 		}
 	}()
 	for si := range m.seqs {
@@ -71,105 +186,15 @@ func (m *Model) valuePaths() [][]blockPath {
 		if len(paths) == 0 {
 			paths = []keptPath{sq.path}
 		}
-		for _, p := range paths {
-			var hits []pathHit
-			// state の始める前の値。キーの順に並べる（map の順にしない）
-			keys := make([]string, 0, len(p.origin))
-			for k := range p.origin {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for ki, k := range keys {
-				fv := p.vars[k]
-				if fv == nil {
-					continue
-				}
-				pi, ok := statePt[fv.st]
-				if !ok {
-					continue
-				}
-				// 同じ state を、別の given（同じ entity の2件）で読んでいれば、項目がどちらの1件の値か決まらない。条件にしない
-				shared := false
-				for kj, k2 := range keys {
-					if kj != ki && p.vars[k2] != nil && p.vars[k2].st == fv.st {
-						shared = true
-					}
-				}
-				if shared {
-					if !containsInt32(sharedPts, pi) {
-						sharedPts = append(sharedPts, pi)
-						var names []string
-						for _, k2 := range keys {
-							if p.vars[k2] != nil && p.vars[k2].st == fv.st {
-								names = append(names, fmt.Sprintf("%q", strings.TrimSuffix(p.vars[k2].prefix, ".")))
-							}
-						}
-						sharedNames = append(sharedNames, strings.Join(names, ", "))
-					}
-					continue
-				}
-				var bits uint64
-				for v := range p.origin[k] {
-					if v < 64 {
-						bits |= 1 << uint(v)
-					}
-				}
-				hits = append(hits, pathHit{point: pi, dests: bits})
-			}
-			// 呼び出しと、返った結果。呼び出しを積み、返った結果で取り出す
-			type open struct{ sys, callee string }
-			var stack []open
-			success := true
-			var reached []afterRef
-			fromEntry := sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
-			for ei, e := range p.trace {
-				switch e.kind {
-				case "call":
-					callee := e.callee
-					// 起点の entry の呼び出しは、呼び出し先の名前を持たない。起点の名前で読む（アプリから呼ぶ経路と同じ分岐にする）
-					if callee == "" && fromEntry && ei == 0 && e.to == sq.from.Path[0] {
-						callee = sq.from.Path[1]
-					}
-					if callee != "" {
-						stack = append(stack, open{e.to, callee})
-					}
-				case "return":
-					if e.fail {
-						success = false
-					}
-					for j := len(stack) - 1; j >= 0; j-- {
-						if stack[j].sys != e.from {
-							continue
-						}
-						top := stack[j]
-						stack = stack[:j]
-						for _, ar := range afterAt[top.sys+"\x00"+top.callee] {
-							if vl.blocks[ar.block].afters[ar.idx].result == e.label {
-								reached = append(reached, ar)
-							}
-						}
-						pi, ok := callPt[top.sys+"\x00"+top.callee]
-						if ok {
-							if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
-								hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
-							}
-						}
-						break
-					}
-				}
-			}
+		for pi := range paths {
+			hits, reached, success := m.pathHitsOf(pm, sq, &paths[pi])
 			from := ""
 			if sq.from != nil {
 				from = strings.Join(sq.from.Path, ".")
 			}
 			// ブロックごとに分ける
 			for bi := range vl.blocks {
-				var bh []pathHit
-				for _, h := range hits {
-					if vl.points[h.point].block == int32(bi) {
-						bh = append(bh, h)
-					}
-				}
+				bh := blockHits(vl, hits, bi)
 				var ba []int32
 				for _, ar := range reached {
 					if ar.block == int32(bi) && !containsInt32(ba, ar.idx) {

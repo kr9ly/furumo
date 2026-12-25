@@ -302,6 +302,8 @@ type tsolver struct {
 	// 文字の数を決めた text の項目（範囲の外の検査）。fixItem が -1 なら無し
 	fixItem int32
 	fixLen  int64
+	// 値の組を決める順（項目ごとの順位）。nil なら項目の番号の順。値の表で、動かしにくい値から決めるのに使う
+	rank []int32
 }
 
 // 式が成り立つ値があるかを調べる。b.prepareSolve を済ませてから呼ぶ。ブロックを読むだけ。
@@ -320,11 +322,20 @@ func solveFormulaWith(b *vBlock, f *fNode, limit int, tc *textCache) solveResult
 
 // text の項目 fix の文字の数を n に決めて解く（項目の範囲の代わりに使う）。
 func solveFormulaFix(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64) solveResult {
+	return solveFormulaOpts(b, f, limit, tc, fix, n, nil)
+}
+
+// rank の順で値の組を決めて解く。
+func solveFormulaRank(b *vBlock, f *fNode, limit int, tc *textCache, rank []int32) solveResult {
+	return solveFormulaOpts(b, f, limit, tc, -1, 0, rank)
+}
+
+func solveFormulaOpts(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64, rank []int32) solveResult {
 	if f.op == fFalse {
 		return solveResult{status: solveUnsat}
 	}
 	groups := b.components(f)
-	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n}
+	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank}
 	model := &vModel{}
 	unknown := false
 	for _, g := range groups {
@@ -435,12 +446,15 @@ func nodeItems(n *fNode, out []int32) []int32 {
 	case fLit:
 		l := n.lit
 		switch l.kind {
-		case lDiff, lEnum:
+		case lDiff:
 			for _, r := range []vref{l.x, l.y} {
 				if r.item >= 0 {
 					out = append(out, r.item)
 				}
 			}
+		case lEnum:
+			// 列挙の葉は x だけを使う（y は使わない欄で、項目0を指してしまう）
+			out = append(out, l.x.item)
 		case lOpaque:
 			k := l.key
 			switch k.kind {
@@ -986,6 +1000,9 @@ func (s *tsolver) pick(st *tstate) *vModel {
 	}
 	sort.Slice(order, func(a, c int) bool {
 		x, y := st.vars[order[a]], st.vars[order[c]]
+		if s.rank != nil && x.item >= 0 && y.item >= 0 && s.rank[x.item] != s.rank[y.item] {
+			return s.rank[x.item] < s.rank[y.item]
+		}
 		if x.item != y.item {
 			return x.item < y.item
 		}

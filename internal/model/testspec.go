@@ -327,7 +327,14 @@ type caseOf struct {
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
 // coverage の通しの節も、これで数える。仕様書に載らない経路で通った呼び出しを、通ったと数えない（2026-12-24）。
 func (m *Model) casesOf(sq sequence) []caseOf {
+	rows, _ := m.casesWithPaths(sq)
+	return rows
+}
+
+// casesOf と同じ。テストケースごとに、まとめた経路の全部も返す（値の表が読む）。
+func (m *Model) casesWithPaths(sq sequence) ([]caseOf, [][]keptPath) {
 	var rows []caseOf
+	var merged [][]keptPath
 	dup := map[string]int{}
 	for _, p := range m.casePaths(sq) {
 		conds, cells := m.testCase(sq, p)
@@ -351,12 +358,14 @@ func (m *Model) casesOf(sq sequence) []caseOf {
 			if betterTrace(p.trace, rows[i].p.trace) {
 				rows[i] = caseOf{p, conds, cells}
 			}
+			merged[i] = append(merged[i], p)
 			continue
 		}
 		dup[key] = len(rows)
 		rows = append(rows, caseOf{p, conds, cells})
+		merged = append(merged, []keptPath{p})
 	}
-	return rows
+	return rows, merged
 }
 
 // テストケース1つの、番号と事前条件。rowsは、テストケースの行の数。

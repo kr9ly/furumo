@@ -1,0 +1,784 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// 値の表の行を導く（views のときだけ）。
+//
+// テスト仕様書の節（起点）1つと、値のブロック1つについて、テストケースごとに、値の組の行を導く。
+// 1行が、テストを1回行うときの値の組。行は、どの値を、なぜ選んだか（ねらいと、元になった条件）を持つ。
+// 表の形（列の分け方、記号の書き方）は、ここでは決めない。
+//
+// 行の選び方:
+//   - 境界: 経路の条件の、比べる式（x - y <= c）ごとに、等号の点。1つ外の点は、隣の行き先のテストケースの等号の点になる
+//   - 範囲の端: 経路が読む項目の範囲の下端と上端。untested で外した観点は出さない
+//   - 境界と範囲の端は、節の中で、その条件を含む最初のテストケースにだけ出す。すでにある行が満たす点は、行を足さず、その行の元に足す
+//   - 組み合わせ: 境界の行が3つ以上あるテストケースで、境界どうしの組を、決まった手順の貪欲法で覆う（最小の組は求めない）
+//   - 優先順位: fail で終わるテストケースで、後ろで調べる誤りの条件も満たす値。最初に満たせたもの1つ
+//   - 外の要因: external の行を持つ行き先を通るテストケースに1行
+//   - 代表: 行が1つも無いテストケースに1行（例の値に近い値）
+//   - 起きない: 経路の条件が、どの経路でも成り立たないテストケースに1行
+//
+// 値の組は、rank の順（動かしにくい値から）に、例の値に近い値に決める。
+
+// 行のねらい。並びは、テストケースの中の行の順。
+type vAim uint8
+
+const (
+	aimRep vAim = iota
+	aimBound
+	aimEnd
+	aimAspect
+	aimCombo
+	aimPrio
+	aimInvalid
+	aimExternal
+	aimNever
+)
+
+var aimWords = [...]string{"代表", "境界", "範囲の端", "観点", "組み合わせ", "優先順位", "無効な値", "外の要因", "起きない"}
+
+func (a vAim) String() string { return aimWords[a] }
+
+// 行の元になったもの。
+type vCiteKind uint8
+
+const (
+	citeAtom  vCiteKind = iota // 比べる式の等号の点
+	citeEnd                    // 項目の範囲の端
+	citePrio                   // 後ろで調べる誤りの条件
+	citeExt                    // external の行
+	citeCombo                  // 組み合わせ。atoms と levels
+)
+
+// 比べる式 x - y <= c。quant が0以上なら、その一覧のどれかの要素についての式。
+type vAtom struct {
+	l     lit
+	quant int32
+}
+
+type vCite struct {
+	kind   vCiteKind
+	atom   vAtom
+	end    string // citeEnd: 観点の名前（min、max、none）
+	item   int32  // citeEnd: 項目
+	point  int32  // citePrio、citeExt
+	dest   int32
+	atoms  []vAtom // citeCombo
+	levels []bool  // citeCombo: 等号の点か（偽なら、条件の内側の点）
+}
+
+// 値の行。
+type vValRow struct {
+	tcase int // 節の中のテストケースの番号（入力の順）
+	path  int // 手がかりの行で、まとめた経路の番号。ほかは -1
+	aim   vAim
+	model *vModel // 起きない行は nil
+	reads []int32 // 経路が読む項目（番号の順）。ほかの項目は、値を決めなくてよい
+	cites []vCite
+	// 行の中身の鍵。元（cites）ごとに1つ、ねらいの語と元から作る。テストコードから、シナリオの名前と鍵の組で参照する。
+	// 境界の行の重ねで、1つの行が2つの元を持つと、鍵も2つ。重ね方が変わっても、鍵は変わらない（持つ行が変わるだけ）
+	keys []string
+	sub  int // テストケースの中の順。0から（記号の英小文字）。節の全部のブロックを通して振る
+	// 優先順位の行の、候補の番号。ブロックをまたいで、いちばん前の候補の行だけを残すのに使う
+	prioAt int
+}
+
+// テストケース1つの入力。
+type vRowCase struct {
+	paths   [][]pathHit // まとめた経路ごとの、このブロックの分岐の並び
+	success bool        // fail を返さずに終わったか
+	// 優先順位の行の候補。後ろで調べる分岐点と、その誤りの行き先（1つずつ）。調べる順。
+	// ほかのブロックの分岐点も含む（番号を、ブロックをまたいで比べる）
+	prio []pathHit
+}
+
+// 導いた結果。
+type vRowsOut struct {
+	rows     []vValRow
+	unsolved []int // 上限で解けなかった計算があったテストケース。行が欠けているかもしれない
+}
+
+// 組み合わせの行の、テストケースあたりの上限。
+const maxComboRows = 50
+
+// 値の行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
+// hintOnly は、範囲の中に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
+func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool) vRowsOut {
+	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}}
+	// 例のある境界は、その値に固めて解く（境界は、テストする環境で決まっていて、動かせない）
+	var fixed []*fNode
+	for i := range b.items {
+		it := &b.items[i]
+		if it.bound && b.prep.exHas[i] {
+			r := vref{item: int32(i)}
+			v := b.prep.ex[i]
+			fixed = append(fixed, leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
+		}
+	}
+	if len(fixed) > 0 {
+		d.fixed = fAndOf(fixed...)
+	}
+	d.conds = make([][]vDestCond, len(vl.points))
+	for _, pi := range b.points {
+		d.conds[pi] = d.k.conds(vl.points[pi])
+	}
+	var out vRowsOut
+	for ci, c := range cases {
+		d.unknown = false
+		var rows []vValRow
+		if hintOnly {
+			rows = d.hintRows(ci, c)
+		} else {
+			rows = d.caseRows(ci, c)
+		}
+		for i := range rows {
+			rows[i].keys = d.rowKeys(&rows[i])
+		}
+		out.rows = append(out.rows, rows...)
+		if d.unknown {
+			out.unsolved = append(out.unsolved, ci)
+		}
+	}
+	return out
+}
+
+type vAtomKey struct {
+	x, y  vref
+	c     int64
+	quant int32
+	end   bool
+}
+
+type rowDeriver struct {
+	k       *vChecker
+	conds   [][]vDestCond
+	rank    []int32
+	seen    map[vAtomKey]bool // 節の中で、行を出した点
+	fixed   *fNode            // 例のある境界を、その値に固める条件
+	unknown bool
+}
+
+func (d *rowDeriver) solve(f *fNode) solveResult {
+	g := d.k.withAssumes(f)
+	if d.fixed != nil {
+		g = fAndOf(g, d.fixed)
+	}
+	r := solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
+	if r.status == solveUnknown {
+		d.unknown = true
+	}
+	return r
+}
+
+// 分岐1つの条件。priority で先に調べる行き先の条件の否定を足す。値で決まらない分岐は nil。
+// ext は、通った行き先に external の行があるか。
+func (d *rowDeriver) hitCond(h pathHit) (f *fNode, ext bool) {
+	cs := d.conds[h.point]
+	pt := d.k.vl.points[h.point]
+	var ors []*fNode
+	n := 0
+	for i := range cs {
+		if h.dests&(1<<uint(i)) == 0 {
+			continue
+		}
+		n++
+		if cs[i].ext {
+			ext = true
+		}
+		if !cs[i].hasRow {
+			return nil, ext
+		}
+		if cs[i].f == nil {
+			continue
+		}
+		g := cs[i].f
+		// priority で前にある行き先の条件を満たさないこと（相手が順を決める priority … external は足さない）
+		if n == 1 && pt.prioX == "" {
+			var negs []*fNode
+			for _, p := range pt.prio {
+				if p == int32(i) {
+					break
+				}
+				if cs[p].f != nil {
+					negs = append(negs, negNode(cs[p].f, d.k.b))
+				}
+			}
+			if len(negs) > 0 {
+				g = fAndOf(append([]*fNode{g}, negs...)...)
+			}
+		}
+		ors = append(ors, g)
+	}
+	// 全部の行き先を通る分岐（state のどの値でもよい）は、条件にしない。
+	// 2つ以上の行き先を通る分岐には、priority の否定を足さない（上の n == 1）
+	if len(ors) == 0 || n == len(cs) {
+		return nil, ext
+	}
+	return fOrOf(ors...), ext
+}
+
+// 経路の条件。分岐を番号の順に並べ（furumospecに書いた順）、条件の and にする。
+func (d *rowDeriver) pathCond(hits []pathHit) (f *fNode, parts []*fNode, exts []pathHit) {
+	hs := append([]pathHit(nil), hits...)
+	sort.SliceStable(hs, func(i, j int) bool { return hs[i].point < hs[j].point })
+	for _, h := range hs {
+		g, ext := d.hitCond(h)
+		if ext {
+			exts = append(exts, h)
+		}
+		if g != nil {
+			parts = append(parts, g)
+		}
+	}
+	if len(parts) == 0 {
+		return nil, nil, exts
+	}
+	return fAndOf(parts...), parts, exts
+}
+
+func (d *rowDeriver) readsOf(f *fNode) []int32 {
+	if f == nil {
+		return nil
+	}
+	its := nodeItems(d.k.withAssumes(f), nil)
+	sort.Slice(its, func(i, j int) bool { return its[i] < its[j] })
+	out := its[:0]
+	for i, it := range its {
+		if i == 0 || it != its[i-1] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// 手がかりの行だけ。まとめた経路ごとに1行。
+func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
+	var rows []vValRow
+	for pi, hits := range c.paths {
+		if len(hits) == 0 {
+			continue
+		}
+		f, _, exts := d.pathCond(hits)
+		if f == nil {
+			if len(exts) > 0 {
+				rows = append(rows, vValRow{tcase: ci, path: pi, aim: aimExternal, model: &vModel{}, cites: []vCite{{kind: citeExt, point: exts[0].point, dest: firstBit(exts[0].dests)}}})
+			}
+			continue
+		}
+		r := d.solve(f)
+		if r.status != solveSat {
+			continue
+		}
+		rows = append(rows, vValRow{tcase: ci, path: pi, aim: aimRep, model: r.model, reads: d.readsOf(f)})
+	}
+	return rows
+}
+
+func firstBit(x uint64) int32 {
+	for i := int32(0); i < 64; i++ {
+		if x&(1<<uint(i)) != 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// テストケース1つの行。
+func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
+	var rows []vValRow
+	anySat, anyCond := false, false
+	var firstF *fNode
+	for _, hits := range c.paths {
+		f, parts, exts := d.pathCond(hits)
+		if f == nil {
+			if len(exts) > 0 {
+				rows = d.extRows(ci, rows, exts, hits)
+			}
+			continue
+		}
+		anyCond = true
+		base := d.solve(f)
+		if base.status != solveSat {
+			continue
+		}
+		anySat = true
+		if firstF == nil {
+			firstF = f
+		}
+		n0 := len(rows)
+		// 境界: 比べる式ごとの等号の点
+		var atoms []vAtom
+		for _, p := range parts {
+			atoms = collectAtoms(p, -1, atoms)
+		}
+		var boundRows []int
+		for _, a := range atoms {
+			key := atomKey(a, false)
+			if d.seen[key] {
+				continue
+			}
+			eq := eqNode(a)
+			if i := d.satisfiedBy(rows[n0:], a); i >= 0 {
+				rows[n0+i].cites = append(rows[n0+i].cites, vCite{kind: citeAtom, atom: a})
+				d.seen[key] = true
+				continue
+			}
+			r := d.solve(fAndOf(f, eq))
+			if r.status != solveSat {
+				continue
+			}
+			d.seen[key] = true
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimBound, model: r.model, reads: d.readsOf(f), cites: []vCite{{kind: citeAtom, atom: a}}})
+			boundRows = append(boundRows, len(rows)-1)
+		}
+		// 範囲の端
+		for _, e := range d.ends(d.readsOf(f)) {
+			key := atomKey(e.atom, true)
+			if d.seen[key] {
+				continue
+			}
+			if i := d.satisfiedBy(rows[n0:], e.atom); i >= 0 {
+				rows[n0+i].cites = append(rows[n0+i].cites, e)
+				d.seen[key] = true
+				continue
+			}
+			r := d.solve(fAndOf(f, eqNode(e.atom)))
+			if r.status != solveSat {
+				continue
+			}
+			d.seen[key] = true
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.readsOf(f), cites: []vCite{e}})
+		}
+		// 組み合わせ（成功の経路だけ）
+		if c.success {
+			rows = d.combos(ci, rows, f, boundRows)
+		}
+		if len(exts) > 0 {
+			rows = d.extRows(ci, rows, exts, hits)
+		}
+	}
+	if anyCond && !anySat {
+		return []vValRow{{tcase: ci, path: -1, aim: aimNever}}
+	}
+	// 優先順位: fail で終わるテストケース
+	if !c.success {
+		if r, ok := d.prioRow(ci, c, firstF); ok {
+			rows = append(rows, r)
+		}
+	}
+	if len(rows) == 0 && firstF != nil {
+		if r := d.solve(firstF); r.status == solveSat {
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimRep, model: r.model, reads: d.readsOf(firstF)})
+		}
+	}
+	return rows
+}
+
+// external の行を持つ行き先ごとに1行。値は、その行き先に値で入る条件を満たさない値（値は正しいが、相手が断る）。
+// 満たさない値が無ければ、ほかの分岐の条件だけ。
+func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []pathHit) []vValRow {
+	for _, h := range exts {
+		var others []pathHit
+		for _, x := range hits {
+			if x.point != h.point {
+				others = append(others, x)
+			}
+		}
+		f, _, _ := d.pathCond(others)
+		var m *vModel
+		var g *fNode
+		if own, _ := d.hitCond(h); own != nil {
+			g = fAndOf(nonNil(f), negNode(own, d.k.b))
+			if r := d.solve(g); r.status == solveSat {
+				m = r.model
+			}
+		}
+		if m == nil {
+			g = nonNil(f)
+			if r := d.solve(g); r.status == solveSat {
+				m = r.model
+			}
+		}
+		if m == nil {
+			continue
+		}
+		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimExternal, model: m, reads: d.readsOf(g), cites: []vCite{{kind: citeExt, point: h.point, dest: firstBit(h.dests)}}})
+	}
+	return rows
+}
+
+// 優先順位の行。候補を順に、経路の条件と誤りの行き先の条件を合わせて解き、最初に満たせたもの。
+func (d *rowDeriver) prioRow(ci int, c vRowCase, f *fNode) (vValRow, bool) {
+	for at, h := range c.prio {
+		if d.k.vl.points[h.point].block != d.blockIdx() {
+			continue
+		}
+		cs := d.conds[h.point]
+		di := firstBit(h.dests)
+		if di < 0 || int(di) >= len(cs) || cs[di].f == nil {
+			continue
+		}
+		g := cs[di].f
+		if f != nil {
+			g = fAndOf(f, g)
+		}
+		r := d.solve(g)
+		if r.status != solveSat {
+			continue
+		}
+		return vValRow{tcase: ci, path: -1, aim: aimPrio, model: r.model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di}}, prioAt: at}, true
+	}
+	return vValRow{}, false
+}
+
+// 組み合わせ。境界の点を因子にし（一覧の中の式は除く）、2つの因子の水準の組（等号の点か、内側か）を、決まった手順で覆う。
+func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) []vValRow {
+	var fs []vAtom
+	for _, i := range boundRows {
+		for _, c := range rows[i].cites {
+			if c.kind == citeAtom && c.atom.quant < 0 {
+				fs = append(fs, c.atom)
+			}
+		}
+	}
+	n := len(fs)
+	if n < 3 {
+		return rows
+	}
+	// covered[i][li][j][lj]
+	idx := func(i, li, j, lj int) int { return ((i*2+li)*n+j)*2 + lj }
+	covered := make([]bool, n*2*n*2)
+	mark := func(lv []int8) {
+		for i := 0; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				if lv[i] >= 0 && lv[j] >= 0 {
+					covered[idx(i, int(lv[i]), j, int(lv[j]))] = true
+				}
+			}
+		}
+	}
+	levelsOf := func(m *vModel) []int8 {
+		lv := make([]int8, n)
+		for i, a := range fs {
+			lv[i] = 0
+			if atomHolds(m, eqLit(a.l)) {
+				lv[i] = 1
+			}
+		}
+		return lv
+	}
+	for _, r := range rows {
+		if r.tcase == ci && r.model != nil && (r.aim == aimBound || r.aim == aimEnd) {
+			mark(levelsOf(r.model))
+		}
+	}
+	levelNode := func(i int, l int) *fNode {
+		if l == 1 {
+			return eqNode(fs[i])
+		}
+		a := fs[i].l
+		return leaf(lit{kind: lDiff, x: a.x, y: a.y, c: a.c - 1})
+	}
+	made := 0
+	for made < maxComboRows {
+		// 覆っていない最初の組
+		pi, pj, pli, plj := -1, -1, 0, 0
+		for i := 0; i < n && pi < 0; i++ {
+			for li := 0; li < 2 && pi < 0; li++ {
+				for j := i + 1; j < n && pi < 0; j++ {
+					for lj := 0; lj < 2; lj++ {
+						if !covered[idx(i, li, j, lj)] {
+							pi, pli, pj, plj = i, li, j, lj
+							break
+						}
+					}
+				}
+			}
+		}
+		if pi < 0 {
+			break
+		}
+		lv := make([]int8, n)
+		for i := range lv {
+			lv[i] = -1
+		}
+		lv[pi], lv[pj] = int8(pli), int8(plj)
+		cur := []*fNode{f, levelNode(pi, pli), levelNode(pj, plj)}
+		if d.solve(fAndOf(cur...)).status != solveSat {
+			covered[idx(pi, pli, pj, plj)] = true
+			continue
+		}
+		// ほかの因子は、覆っていない組をいちばん多く覆う水準。同じ数なら等号の点
+		for k := 0; k < n; k++ {
+			if lv[k] >= 0 {
+				continue
+			}
+			best, bestN := -1, -1
+			for _, l := range []int{1, 0} {
+				cnt := 0
+				for j := 0; j < n; j++ {
+					if lv[j] < 0 {
+						continue
+					}
+					a, la, b, lb := k, l, j, int(lv[j])
+					if a > b {
+						a, la, b, lb = b, lb, a, la
+					}
+					if !covered[idx(a, la, b, lb)] {
+						cnt++
+					}
+				}
+				if cnt <= bestN {
+					continue
+				}
+				if d.solve(fAndOf(append(append([]*fNode(nil), cur...), levelNode(k, l))...)).status == solveSat {
+					best, bestN = l, cnt
+				}
+			}
+			if best >= 0 {
+				lv[k] = int8(best)
+				cur = append(cur, levelNode(k, best))
+			}
+		}
+		r := d.solve(fAndOf(cur...))
+		if r.status != solveSat {
+			covered[idx(pi, pli, pj, plj)] = true
+			continue
+		}
+		got := levelsOf(r.model)
+		mark(got)
+		covered[idx(pi, pli, pj, plj)] = true
+		cite := vCite{kind: citeCombo, atoms: fs, levels: make([]bool, n)}
+		for i := range got {
+			cite.levels[i] = got[i] == 1
+		}
+		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimCombo, model: r.model, reads: d.readsOf(f), cites: []vCite{cite}})
+		made++
+	}
+	return rows
+}
+
+// 範囲の端。項目の範囲の式を、観点ごとに。一覧の中の項目は、どれかの要素についての式。
+func (d *rowDeriver) ends(items []int32) []vCite {
+	b := d.k.b
+	var out []vCite
+	for _, it := range items {
+		item := &b.items[it]
+		if item.bound || item.kind == vEnum || item.kind == vText {
+			continue
+		}
+		quant := int32(-1)
+		if item.parent >= 0 {
+			quant = item.parent
+		}
+		for _, l := range b.prep.ranges[it] {
+			ref := vref{item: it, count: item.kind == vMany}
+			var aspect string
+			switch {
+			case l.y == ref:
+				aspect = "min"
+				if item.kind == vMany {
+					aspect = "none"
+				}
+			case l.x == ref:
+				aspect = "max"
+			default:
+				continue
+			}
+			if hasAspect(item, aspect) {
+				continue
+			}
+			out = append(out, vCite{kind: citeEnd, atom: vAtom{l: l, quant: quant}, end: aspect, item: it})
+		}
+	}
+	return out
+}
+
+// 式の中の比べる式を集める。一覧の中は、その一覧の要素についての式にする。
+func collectAtoms(f *fNode, quant int32, out []vAtom) []vAtom {
+	switch f.op {
+	case fAnd, fOr:
+		for _, k := range f.kids {
+			out = collectAtoms(k, quant, out)
+		}
+	case fLit:
+		switch f.lit.kind {
+		case lDiff:
+			a := vAtom{l: f.lit, quant: quant}
+			for _, x := range out {
+				if atomKey(x, false) == atomKey(a, false) {
+					return out
+				}
+			}
+			out = append(out, a)
+		case lQuant:
+			out = collectAtoms(f.lit.q, f.lit.many, out)
+		}
+	}
+	return out
+}
+
+func eqLit(l lit) lit { return lit{kind: lDiff, x: l.y, y: l.x, c: -l.c} }
+
+// 等号の点（x - y = c）。一覧の中の式なら、どれかの要素で。
+func eqNode(a vAtom) *fNode {
+	n := fAndOf(leaf(a.l), leaf(eqLit(a.l)))
+	if a.quant < 0 {
+		return n
+	}
+	return leaf(lit{kind: lQuant, many: a.quant, q: n})
+}
+
+// x - y = c と y - x = -c を同じ鍵にする。
+func atomKey(a vAtom, end bool) vAtomKey {
+	l := a.l
+	if refLess(l.y, l.x) {
+		// 向きを揃える。x - y <= c の等号の点は、y - x = -c と同じ点
+		return vAtomKey{x: l.y, y: l.x, c: -l.c, quant: a.quant, end: end}
+	}
+	return vAtomKey{x: l.x, y: l.y, c: l.c, quant: a.quant, end: end}
+}
+
+func refLess(a, b vref) bool {
+	if a.item != b.item {
+		return a.item < b.item
+	}
+	if a.count != b.count {
+		return !a.count
+	}
+	return a.copy < b.copy
+}
+
+// すでにある行のうち、点（等号）を満たすもの。無ければ -1。
+func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
+	for i, r := range rows {
+		if r.model == nil || r.aim != aimBound && r.aim != aimEnd {
+			continue
+		}
+		if a.quant < 0 {
+			if atomHolds(r.model, a.l) && atomHolds(r.model, eqLit(a.l)) {
+				return i
+			}
+			continue
+		}
+		// 一覧の中の式: どれかの写しで成り立つか
+		for cp := int16(1); cp <= maxCopies; cp++ {
+			l := instLit(a.l, a.quant, cp, d.k.b)
+			if atomHolds(r.model, l) && atomHolds(r.model, eqLit(l)) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// 値の組で、x - y <= c が成り立つか。値の無い変数があれば偽。
+func atomHolds(m *vModel, l lit) bool {
+	x, okx := modelInt(m, l.x)
+	y, oky := modelInt(m, l.y)
+	return okx && oky && x-y <= l.c
+}
+
+func modelInt(m *vModel, r vref) (int64, bool) {
+	if r.item < 0 {
+		return 0, true
+	}
+	for _, a := range m.ints {
+		if a.ref == r {
+			return a.v, true
+		}
+	}
+	return 0, false
+}
+
+// 行の中身の鍵。元ごとに、ねらいの語と元を、項目の名前で書く（番号に依らない）。
+// 元のねらいは、元の種類で決まる（重ねた範囲の端は、境界の行に重なっても「範囲の端」）。
+func (d *rowDeriver) rowKeys(r *vValRow) []string {
+	if len(r.cites) == 0 {
+		k := r.aim.String()
+		if r.path >= 0 {
+			k += fmt.Sprintf("|path %d", r.path)
+		}
+		return []string{k}
+	}
+	var out []string
+	for _, c := range r.cites {
+		aim := r.aim
+		switch c.kind {
+		case citeAtom:
+			aim = aimBound
+		case citeEnd:
+			aim = aimEnd
+		}
+		out = append(out, aim.String()+"|"+d.citeText(c))
+	}
+	return out
+}
+
+func (d *rowDeriver) citeText(c vCite) string {
+	b := d.k.b
+	switch c.kind {
+	case citeAtom:
+		return atomText(b, c.atom)
+	case citeEnd:
+		return b.items[c.item].name + " " + c.end
+	case citePrio, citeExt:
+		pt := d.k.vl.points[c.point]
+		dest := ""
+		if c.dest >= 0 && int(c.dest) < len(pt.dests) {
+			dest = pt.dests[c.dest]
+		}
+		return pt.label + " is " + dest
+	case citeCombo:
+		var ps []string
+		for i, a := range c.atoms {
+			t := atomText(b, a)
+			if !c.levels[i] {
+				t += " inside"
+			}
+			ps = append(ps, t)
+		}
+		return strings.Join(ps, ", ")
+	}
+	return ""
+}
+
+// 等号の点を、項目の名前で書く。向きは名前の順に揃える。
+func atomText(b *vBlock, a vAtom) string {
+	x, y, c := refText(b, a.l.x), refText(b, a.l.y), a.l.c
+	if y != "0" && (x == "0" || y < x) {
+		x, y, c = y, x, -c
+	}
+	s := x
+	if y != "0" {
+		s += " - " + y
+	}
+	s += fmt.Sprintf(" = %d", c)
+	if a.quant >= 0 {
+		s = "any " + b.items[a.quant].name + ": " + s
+	}
+	return s
+}
+
+func refText(b *vBlock, r vref) string {
+	if r.item < 0 {
+		return "0"
+	}
+	it := &b.items[r.item]
+	if r.count {
+		return "count " + it.name
+	}
+	return it.name // 一覧の中の項目の名前は、一覧の名前を含む（明細.数）
+}
+
+// このブロックの番号。
+func (d *rowDeriver) blockIdx() int32 {
+	if len(d.k.b.points) > 0 {
+		return d.k.vl.points[d.k.b.points[0]].block
+	}
+	return -1
+}

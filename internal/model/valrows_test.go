@@ -1,0 +1,480 @@
+package model
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 見本のfurumospecを読む。置き換えがあれば、ファイルの中身を変えてから読む。
+func loadShop(t *testing.T, edit func(name, src string) string) *Model {
+	t.Helper()
+	paths, _ := filepath.Glob("../../samples/shop/spec/*.furumospec")
+	sort.Strings(paths)
+	var files []*syntax.File
+	for _, p := range paths {
+		src, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(src)
+		if edit != nil {
+			s = edit(filepath.Base(p), s)
+		}
+		f, errs := syntax.Parse(filepath.Base(p), s)
+		if len(errs) > 0 {
+			t.Fatalf("%s: %v", p, errs[0])
+		}
+		files = append(files, f)
+	}
+	m, diags := Build(files)
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("検査のエラー: %v", d)
+		}
+	}
+	return m
+}
+
+// 値の行を、テストで比べる文にする。1行に1つ。
+func rowsText(m *Model, secs []vSectionRows) []string {
+	var out []string
+	for _, s := range secs {
+		for bi, bo := range s.blocks {
+			b := m.vals.blocks[bi]
+			k := &vChecker{vl: m.vals, b: b}
+			for _, r := range bo.rows {
+				c := s.cases[r.tcase]
+				vals := "-"
+				if r.model != nil {
+					vals = k.modelText(r.model)
+				}
+				out = append(out, fmt.Sprintf("%s|%s|%s-%c|%s|%s", strings.Join(s.from.Path, "."), b.decl.Name, c.num, 'a'+r.sub, strings.Join(r.keys, ";"), vals))
+			}
+		}
+	}
+	return out
+}
+
+func TestValueRowsDump(t *testing.T) {
+	if os.Getenv("VALROWS_DUMP") == "" {
+		t.Skip()
+	}
+	m := loadShop(t, nil)
+	if err := m.SetScope([]string{os.Getenv("VALROWS_DUMP")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range rowsText(m, m.valueRows(nil)) {
+		fmt.Println(l)
+	}
+}
+
+// 見本の「サーバーでカートに入れる」の節の行。境界の点、範囲の端、優先順位、境界の行の重ね、例のある境界を固めること。
+func TestValueRowsShopCart(t *testing.T) {
+	m := loadShop(t, nil)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range rowsText(m, m.valueRows(nil)) {
+		if strings.HasPrefix(l, "サーバー.カートに入れる|") {
+			got = append(got, strings.TrimPrefix(l, "サーバー.カートに入れる|"))
+		}
+	}
+	want := []string{
+		`カートの数|1-a|優先順位|商品.在庫 is 無い|"在庫数" is 0 and "カートの上限" is 99`,
+		`カートの数|2-a|境界|在庫数 = 0;範囲の端|在庫数 min|"在庫数" is 0 and "カートの上限" is 99`,
+		`カートの数|2-b|優先順位|データベース.カートの上限を確かめる is 上限に達している|"在庫数" is 0 and "カートの上限" is 99 and "カートの数" is 99`,
+		`カートの数|3-a|境界|在庫数 = 1;境界|カートの上限 - カートの数 = 0;範囲の端|カートの数 max|"在庫数" is 1 and "カートの上限" is 99 and "カートの数" is 99`,
+		`カートの数|3-b|優先順位|データベース.在庫と数を比べる is 在庫が足りない|"カートの上限" is 99 and "在庫数" is 10 and "カートの数" is 99`,
+		`カートの数|4-a|境界|カートの上限 - カートの数 = 1;境界|カートの数 - 在庫数 = -1|"カートの上限" is 99 and "在庫数" is 99 and "カートの数" is 98`,
+		`カートの数|4-b|範囲の端|カートの数 min|"カートの上限" is 99 and "在庫数" is 10 and "カートの数" is 0`,
+		`カートの数|5-a|境界|カートの数 - 在庫数 = 0|"カートの上限" is 99 and "在庫数" is 10 and "カートの数" is 10`,
+		`カートの数|6-a|優先順位|商品.在庫 is 無い|"在庫数" is 0 and "カートの上限" is 99`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("行が違う:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// 同じ入力からは、同じ行が出る（並行に導いても、実行のたびに同じ）。
+func TestValueRowsDeterministic(t *testing.T) {
+	m := loadShop(t, nil)
+	for _, scope := range [][]string{nil, {"アプリ"}, {"サーバー"}} {
+		if err := m.SetScope(scope); err != nil {
+			t.Fatal(err)
+		}
+		a := strings.Join(rowsText(m, m.valueRows(nil)), "\n")
+		for i := 0; i < 3; i++ {
+			if b := strings.Join(rowsText(m, m.valueRows(nil)), "\n"); a != b {
+				t.Fatalf("範囲 %v: 2回目の行が違う", scope)
+			}
+		}
+		if a == "" {
+			t.Errorf("範囲 %v: 行が無い", scope)
+		}
+	}
+}
+
+// 行の鍵は、関係の無い変更では変わらない。変えた条件に関わる鍵だけが変わる。
+// テストコードは、シナリオの名前と鍵の組で参照するので、その組で比べる。
+func TestValueRowKeysStable(t *testing.T) {
+	// 節ごとの、ブロックとシナリオと鍵の組
+	keys := func(edit func(name, src string) string) map[string]map[string]bool {
+		m := loadShop(t, edit)
+		if err := m.SetScope([]string{"サーバー"}); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]map[string]bool{}
+		for _, s := range m.valueRows(nil) {
+			sec := strings.Join(s.from.Path, ".")
+			if out[sec] == nil {
+				out[sec] = map[string]bool{}
+			}
+			for bi, bo := range s.blocks {
+				for _, r := range bo.rows {
+					for _, k := range r.keys {
+						out[sec][m.vals.blocks[bi].decl.Name+"|"+s.cases[r.tcase].scen.Name+"|"+k] = true
+					}
+				}
+			}
+		}
+		return out
+	}
+	diff := func(a, b map[string]bool) []string {
+		var out []string
+		for k := range a {
+			if !b[k] {
+				out = append(out, "-"+k)
+			}
+		}
+		for k := range b {
+			if !a[k] {
+				out = append(out, "+"+k)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	replace := func(file, old, new string) func(name, src string) string {
+		return func(name, src string) string {
+			if name != file {
+				return src
+			}
+			if !strings.Contains(src, old) {
+				t.Fatalf("%s に %q が無い", file, old)
+			}
+			return strings.Replace(src, old, new, 1)
+		}
+	}
+	base := keys(nil)
+	// 使われない項目を足す: どの鍵も変わらない
+	added := keys(replace("values-cart.furumospec", "  example 在庫数 is 10", "  item 備考の数: int 0..5 of サーバー.カート\n  example 在庫数 is 10"))
+	for sec := range base {
+		if d := diff(base[sec], added[sec]); len(d) > 0 {
+			t.Errorf("項目を足すと、%s の鍵が変わった: %v", sec, d)
+		}
+	}
+	// ほかのブロックの例を変える: カートの数のブロックの鍵は変わらない
+	other := keys(replace("values-order.furumospec", "example 使える額 is 100000", "example 使える額 is 200000"))
+	for sec := range base {
+		for _, k := range diff(base[sec], other[sec]) {
+			if strings.Contains(k, "カートの数|") {
+				t.Errorf("ほかのブロックを変えると、%s の鍵が変わった: %s", sec, k)
+			}
+		}
+	}
+	// 境界の定数を変える: 変えた比べる式を通らない節の鍵は、変わらない。通る節でも、変わるのは、
+	// 変えた式を元に持つ鍵と、その式で置き場所の変わった鍵（同じ節の、ほかのシナリオへ移る）だけ
+	changed := keys(func(name, src string) string {
+		if name != "values-cart.furumospec" {
+			return src
+		}
+		src = strings.Replace(src, "when カートの数 + 1 <= 在庫数", "when カートの数 + 2 <= 在庫数", 1)
+		return strings.Replace(src, "when カートの数 + 1 > 在庫数", "when カートの数 + 2 > 在庫数", 1)
+	})
+	touches := func(k string) bool {
+		return strings.Contains(k, "カートの数 - 在庫数") || strings.Contains(k, "在庫と数を比べる")
+	}
+	n := 0
+	for sec := range base {
+		d := diff(base[sec], changed[sec])
+		affected := false
+		for k := range base[sec] {
+			affected = affected || touches(k)
+		}
+		if !affected {
+			if len(d) > 0 {
+				t.Errorf("変えた式を通らない節 %s の鍵が変わった: %v", sec, d)
+			}
+			continue
+		}
+		// シナリオを外した鍵の集合で、変えた式に関わらない鍵が、消えたり増えたりしない
+		strip := func(m map[string]bool) map[string]bool {
+			out := map[string]bool{}
+			for k := range m {
+				parts := strings.SplitN(k, "|", 3)
+				out[parts[0]+"|"+parts[2]] = true
+			}
+			return out
+		}
+		for _, k := range diff(strip(base[sec]), strip(changed[sec])) {
+			n++
+			if !touches(k) {
+				t.Errorf("%s で、変えた式に関わらない鍵が消えたか増えた: %s", sec, k)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("定数を変えても、鍵が変わらない")
+	}
+}
+
+// 行の値の組を、等号の条件の and にする。
+func modelNode(m *vModel) *fNode {
+	var parts []*fNode
+	for _, a := range m.ints {
+		parts = append(parts, leaf(lit{kind: lDiff, x: a.ref, y: zeroRef, c: a.v}), leaf(lit{kind: lDiff, x: zeroRef, y: a.ref, c: -a.v}))
+	}
+	for _, a := range m.enums {
+		parts = append(parts, leaf(lit{kind: lEnum, x: a.ref, set: 1 << uint(a.v)}))
+	}
+	return fAndOf(parts...)
+}
+
+// 行の値は、そのテストケースの経路の条件を満たす。境界の行の1つ外の点は、ほかのテストケースの行に出る。
+// 題材は、見本のブロック「カートの数」の分岐点で作ったテストケースの組（分岐点ごとに、行き先を分け尽くす）。
+func TestValueRowsSatisfyAndNeighbor(t *testing.T) {
+	m := loadShop(t, nil)
+	vl := m.vals
+	var b *vBlock
+	bi := -1
+	for i, x := range vl.blocks {
+		if x.decl.Name == "カートの数" {
+			b, bi = x, i
+		}
+	}
+	hit := func(label, dest string) pathHit {
+		for i, pt := range vl.points {
+			if pt.label == label && int(pt.block) == bi {
+				d := indexOf(pt.dests, dest)
+				if d < 0 {
+					t.Fatalf("%s に %s が無い", label, dest)
+				}
+				return pathHit{point: int32(i), dests: 1 << uint(d)}
+			}
+		}
+		t.Fatalf("分岐点 %s が無い", label)
+		return pathHit{}
+	}
+	sets := [][]vRowCase{
+		{
+			{paths: [][]pathHit{{hit("商品.在庫", "無い")}}},
+			{paths: [][]pathHit{{hit("商品.在庫", "有る"), hit("データベース.カートの上限を確かめる", "上限に達している")}}},
+			{paths: [][]pathHit{{hit("商品.在庫", "有る"), hit("データベース.カートの上限を確かめる", "まだ入る"), hit("データベース.在庫と数を比べる", "足りる")}}, success: true},
+			{paths: [][]pathHit{{hit("商品.在庫", "有る"), hit("データベース.カートの上限を確かめる", "まだ入る"), hit("データベース.在庫と数を比べる", "在庫が足りない")}}},
+		},
+		{
+			{paths: [][]pathHit{{hit("カート.中身", "空")}}},
+			{paths: [][]pathHit{{hit("カート.中身", "有る"), hit("データベース.カートの数を確かめる", "変えられる")}}, success: true},
+			{paths: [][]pathHit{{hit("カート.中身", "有る"), hit("データベース.カートの数を確かめる", "在庫が足りない")}}},
+			{paths: [][]pathHit{{hit("カート.中身", "有る"), hit("データベース.カートの数を確かめる", "カートに無い")}}},
+		},
+	}
+	rank, _ := m.valueRanks()
+	for si, cases := range sets {
+		out := deriveValueRows(vl, b, cases, rank[bi], false)
+		if len(out.unsolved) > 0 {
+			t.Fatalf("組 %d: 解けなかった", si)
+		}
+		d := &rowDeriver{k: &vChecker{vl: vl, b: b}}
+		d.conds = make([][]vDestCond, len(vl.points))
+		for _, p := range b.points {
+			d.conds[p] = d.k.conds(vl.points[p])
+		}
+		for _, r := range out.rows {
+			if r.model == nil {
+				continue
+			}
+			f, _, _ := d.pathCond(cases[r.tcase].paths[0])
+			if f != nil && d.k.solve(d.k.withAssumes(fAndOf(f, modelNode(r.model)))).status != solveSat {
+				t.Errorf("組 %d: テストケース %d の行 %s の値が、経路の条件を満たさない", si, r.tcase, strings.Join(r.keys, ";"))
+			}
+		}
+		// 境界の行の1つ外
+		for _, r := range out.rows {
+			if r.aim != aimBound {
+				continue
+			}
+			for _, c := range r.cites {
+				if c.kind != citeAtom || c.atom.quant >= 0 {
+					continue
+				}
+				l := c.atom.l
+				out1 := lit{kind: lDiff, x: l.y, y: l.x, c: -l.c - 1} // x - y = c + 1
+				// 項目の範囲の外の点（カートの数が上限より1大きい）は、どのテストケースにも入らない
+				if d.k.solve(d.k.withAssumes(fAndOf(leaf(out1), leaf(eqLit(out1))))).status != solveSat {
+					continue
+				}
+				found := false
+				for _, o := range out.rows {
+					if o.tcase != r.tcase && o.model != nil && atomHolds(o.model, out1) && atomHolds(o.model, eqLit(out1)) {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("組 %d: %s の1つ外の点の行が、ほかのテストケースに無い", si, atomText(b, c.atom))
+				}
+			}
+		}
+	}
+}
+
+func buildModel(t *testing.T, srcs ...string) *Model {
+	t.Helper()
+	var files []*syntax.File
+	for i, src := range srcs {
+		f, errs := syntax.Parse(string(rune('a'+i))+".furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		files = append(files, f)
+	}
+	m, _ := Build(files)
+	return m
+}
+
+// 境界の点が3つ以上ある成功の経路では、境界どうしの組を、組み合わせの行で覆う。
+func TestValueRowsCombos(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item a: int 0..9 by 購入者 { untested under "欄"; untested over "欄" }
+  item b: int 0..9 by 購入者 { untested under "欄"; untested over "欄" }
+  item c: int 0..9 by 購入者 { untested under "欄"; untested over "欄" }
+  item x: int 0..9 of サーバー.商品
+  item y: int 0..9 of サーバー.商品
+  item z: int 0..9 of サーバー.商品
+  example a is 1
+  example b is 1
+  example c is 1
+  example x is 5
+  example y is 5
+  example z is 5
+  データベース.在庫と数を比べる is 足りる when a <= x and b <= y and c <= z
+  データベース.在庫と数を比べる is 在庫が足りない when a > x or b > y or c > z
+}`)
+	vl := m.vals
+	b := vl.blocks[0]
+	var ok pathHit
+	for i, pt := range vl.points {
+		if pt.label == "データベース.在庫と数を比べる" {
+			ok = pathHit{point: int32(i), dests: 1}
+		}
+	}
+	out := deriveValueRows(vl, b, []vRowCase{{paths: [][]pathHit{{ok}}, success: true}}, nil, false)
+	var bounds, combos int
+	type lv struct{ a, b, c bool }
+	var seen []lv
+	for _, r := range out.rows {
+		v := func(name string) int64 {
+			for _, a := range r.model.ints {
+				if b.items[a.ref.item].name == name {
+					return a.v
+				}
+			}
+			return -1
+		}
+		seen = append(seen, lv{v("a") == v("x"), v("b") == v("y"), v("c") == v("z")})
+		switch r.aim {
+		case aimBound:
+			bounds++
+		case aimCombo:
+			combos++
+		}
+	}
+	if bounds != 3 || combos == 0 {
+		t.Fatalf("境界 %d、組み合わせ %d", bounds, combos)
+	}
+	// 2つの因子の、等号の点どうしの組が、どれかの行にある
+	pairs := [][2]int{{0, 1}, {0, 2}, {1, 2}}
+	for _, p := range pairs {
+		found := false
+		for _, s := range seen {
+			l := []bool{s.a, s.b, s.c}
+			if l[p[0]] && l[p[1]] {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("因子 %v の等号の点どうしの組が無い", p)
+		}
+	}
+	// 同じ入力から、同じ行
+	again := deriveValueRows(vl, b, []vRowCase{{paths: [][]pathHit{{ok}}, success: true}}, nil, false)
+	text := func(rs []vValRow) string {
+		var ss []string
+		k := &vChecker{vl: vl, b: b}
+		for _, r := range rs {
+			ss = append(ss, strings.Join(r.keys, ";")+" "+k.modelText(r.model))
+		}
+		return strings.Join(ss, "\n")
+	}
+	if text(again.rows) != text(out.rows) {
+		t.Error("2回目の行が違う")
+	}
+}
+
+// 値の行を導く時間を測る（VALROWS_TIME にfurumospecのディレクトリ）。検査を除き、導く処理だけ。
+func TestValueRowsTime(t *testing.T) {
+	dir := os.Getenv("VALROWS_TIME")
+	if dir == "" {
+		t.Skip()
+	}
+	paths, _ := filepath.Glob(filepath.Join(dir, "*.furumospec"))
+	sort.Strings(paths)
+	var files []*syntax.File
+	for _, p := range paths {
+		src, _ := os.ReadFile(p)
+		f, errs := syntax.Parse(filepath.Base(p), string(src))
+		if len(errs) > 0 {
+			t.Fatal(errs[0])
+		}
+		files = append(files, f)
+	}
+	m, _ := Build(files)
+	var scopes [][]string
+	scopes = append(scopes, nil)
+	for _, name := range sortedKeys(m.Systems) {
+		if m.hasContent(m.Systems[name]) {
+			scopes = append(scopes, []string{name})
+		}
+	}
+	for _, sc := range scopes {
+		if err := m.SetScope(sc); err != nil {
+			t.Fatal(err)
+		}
+		// テスト仕様書を作るときにも行う処理（テストケースにまとめる）の時間を、別に測る
+		start := time.Now()
+		for _, sq := range m.seqs {
+			if !m.calledInside(sq.from) && m.listed(sq.scen) {
+				m.casesWithPaths(sq)
+			}
+		}
+		base := time.Since(start)
+		start = time.Now()
+		secs := m.valueRows(nil)
+		el := time.Since(start)
+		rows := 0
+		for _, s := range secs {
+			for _, b := range s.blocks {
+				rows += len(b.rows)
+			}
+		}
+		fmt.Printf("scope %v: %d sections, %d rows, total %v, of which grouping test cases %v\n", sc, len(secs), rows, el, base)
+	}
+}

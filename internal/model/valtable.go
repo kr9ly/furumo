@@ -1,0 +1,356 @@
+package model
+
+import (
+	"fmt"
+	"runtime"
+	"sort"
+	"sync"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 値の表の行を、テスト仕様書の節（起点）ごとに導く。見る範囲（SetScope）は、テスト仕様書と同じ。
+//
+// 経路を読む処理と、テストケースの番号を振る処理は、並行でない。値の行を導く処理は、ブロックごとに並行に動き、
+// 結果を配列で返す（Modelに書かない）。
+
+// テストケース1つ。番号は、テスト仕様書の番号と同じ振り方。
+type vTestCase struct {
+	scen *syntax.Scenario
+	num  string
+}
+
+// 節1つの値の行。
+type vSectionRows struct {
+	from   *syntax.From
+	cases  []vTestCase
+	blocks []vRowsOut // ブロックごと。行の tcase は cases の番号
+}
+
+// 節ごとの値の行。g が nil なら、全部の usecase。
+func (m *Model) valueRows(g *Group) []vSectionRows {
+	vl := m.vals
+	if vl == nil || len(vl.blocks) == 0 {
+		return nil
+	}
+	if m.scope == nil {
+		if !m.anyE2E() {
+			return nil
+		}
+		var listed []sequence
+		for _, sq := range m.seqs {
+			if m.listed(sq.scen) && (g == nil || m.groupOf[sq.usecase] == g) {
+				listed = append(listed, sq)
+			}
+		}
+		m.deriveE2ESteps(listed)
+	}
+	var froms []*syntax.From
+	byFrom := map[*syntax.From][]sequence{}
+	for _, sq := range m.seqs {
+		if g != nil && m.groupOf[sq.usecase] != g {
+			continue
+		}
+		if m.calledInside(sq.from) || !m.listed(sq.scen) {
+			continue
+		}
+		if byFrom[sq.from] == nil {
+			froms = append(froms, sq.from)
+		}
+		byFrom[sq.from] = append(byFrom[sq.from], sq)
+	}
+	pm := m.newPathMaps()
+	rank, hint := m.valueRanks()
+	type job struct {
+		sec   int
+		block int
+		cases []vRowCase
+	}
+	var secs []vSectionRows
+	var jobs []job
+	for _, from := range froms {
+		sec := vSectionRows{from: from, blocks: make([]vRowsOut, len(vl.blocks))}
+		perBlock := make([][]vRowCase, len(vl.blocks))
+		var all []sectionPath // 節の全部の経路（優先順位の候補を探す）
+		type caseIn struct {
+			paths []keptPath
+			hits  [][]pathHit
+			succ  bool
+			sq    *sequence
+		}
+		var ins []caseIn
+		shown := 0
+		for n, sq := range byFrom[from] {
+			sq := sq
+			rows, merged := m.casesWithPaths(sq)
+			if m.scope == nil {
+				if len(rows) == 0 {
+					continue
+				}
+				shown++
+				n = shown - 1
+			}
+			for k := range rows {
+				num := fmt.Sprint(n + 1)
+				if len(rows) > 1 {
+					num = fmt.Sprintf("%d-%d", n+1, k+1)
+				}
+				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num})
+				ci := caseIn{paths: merged[k], sq: &sq}
+				for pi := range merged[k] {
+					hits, _, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
+					ci.hits = append(ci.hits, hits)
+					if pi == 0 {
+						ci.succ = succ
+					}
+					all = append(all, sectionPath{tcase: len(ins), trace: merged[k][pi].trace, hits: hits, success: succ})
+				}
+				ins = append(ins, ci)
+			}
+		}
+		errDests := sectionErrDests(all)
+		for ci, in := range ins {
+			prio := m.prioCandidates(pm, all, ci, in.hits[0], in.paths[0].trace, errDests)
+			for bi := range vl.blocks {
+				rc := vRowCase{success: in.succ}
+				for _, h := range in.hits {
+					rc.paths = append(rc.paths, blockHits(vl, h, bi))
+				}
+				rc.prio = prio
+				perBlock[bi] = append(perBlock[bi], rc)
+			}
+		}
+		for bi := range vl.blocks {
+			jobs = append(jobs, job{len(secs), bi, perBlock[bi]})
+		}
+		secs = append(secs, sec)
+	}
+	outs := make([]vRowsOut, len(jobs))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for i := range jobs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			j := jobs[i]
+			outs[i] = deriveValueRows(vl, vl.blocks[j.block], j.cases, rank[j.block], hint[j.block])
+		}(i)
+	}
+	wg.Wait()
+	for i, j := range jobs {
+		secs[j.sec].blocks[j.block] = outs[i]
+	}
+	for si := range secs {
+		secs[si].finish()
+	}
+	return secs
+}
+
+// 優先順位の行は、テストケースごとに、ブロックをまたいでいちばん前の候補の1行だけにする。
+// 行の記号の順（sub）を、テストケースごとに、ねらいの順、ブロックの順、導いた順で振る。
+func (s *vSectionRows) finish() {
+	best := make([]int, len(s.cases))
+	for i := range best {
+		best[i] = -1
+	}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			if r.aim == aimPrio && (best[r.tcase] < 0 || r.prioAt < best[r.tcase]) {
+				best[r.tcase] = r.prioAt
+			}
+		}
+	}
+	type ref struct{ block, idx int }
+	per := make([][]ref, len(s.cases))
+	for bi := range s.blocks {
+		rows := s.blocks[bi].rows[:0]
+		for _, r := range s.blocks[bi].rows {
+			if r.aim == aimPrio && r.prioAt != best[r.tcase] {
+				continue
+			}
+			rows = append(rows, r)
+		}
+		s.blocks[bi].rows = rows
+		for i, r := range rows {
+			per[r.tcase] = append(per[r.tcase], ref{bi, i})
+		}
+	}
+	for _, refs := range per {
+		sort.SliceStable(refs, func(a, b int) bool {
+			x, y := s.blocks[refs[a].block].rows[refs[a].idx], s.blocks[refs[b].block].rows[refs[b].idx]
+			if x.aim != y.aim {
+				return x.aim < y.aim
+			}
+			return refs[a].block < refs[b].block
+		})
+		for i, rf := range refs {
+			s.blocks[rf.block].rows[rf.idx].sub = i
+		}
+	}
+}
+
+// 節の中の経路1本。
+type sectionPath struct {
+	tcase   int
+	trace   []traceEvent
+	hits    []pathHit
+	success bool
+}
+
+// 分岐点ごとの、誤りの行き先のビット。fail で終わる経路だけが通る行き先。
+func sectionErrDests(all []sectionPath) map[int32]uint64 {
+	failed, ok := map[int32]uint64{}, map[int32]uint64{}
+	for _, p := range all {
+		for _, h := range p.hits {
+			if p.success {
+				ok[h.point] |= h.dests
+			} else {
+				failed[h.point] |= h.dests
+			}
+		}
+	}
+	out := map[int32]uint64{}
+	for pt, bits := range failed {
+		if e := bits &^ ok[pt]; e != 0 {
+			out[pt] = e
+		}
+	}
+	return out
+}
+
+// 優先順位の行の候補。テストケースの経路が fail で終わった位置から、後ろで調べる分岐点の誤りの行き先を、調べる順に並べる。
+//
+// 誤りで終わる経路には、その先の分岐点が無い。節の中で、経路の出来事の並びがいちばん長く同じ、ほかのテストケースの
+// 経路から、この経路が読まなかった分岐点を読む（state の分岐を先に、呼び出しは経路の順）。state を読んだ位置は
+// 経路に残らないので、呼び出しより先に調べたものとして並べる。
+// 経路が最後に通った分岐点に priority があれば、その次の行き先を先に置く。
+func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []pathHit, trace []traceEvent, errDests map[int32]uint64) []pathHit {
+	vl := m.vals
+	var out []pathHit
+	// 最後に通った呼び出しの分岐の、priority の次の行き先
+	if len(hits) > 0 {
+		last := hits[len(hits)-1]
+		pt := vl.points[last.point]
+		if pt.state == nil && pt.prioX == "" && len(pt.prio) > 0 {
+			d := firstBit(last.dests)
+			after := false
+			for _, p := range pt.prio {
+				if after {
+					out = append(out, pathHit{point: last.point, dests: 1 << uint(p)})
+				}
+				if p == d {
+					after = true
+				}
+			}
+			// priority に書いていない行き先が誤りの行き先なら、後ろに置く
+			for i := range pt.dests {
+				if after && errDests[last.point]&(1<<uint(i)) != 0 && !containsInt32(pt.prio, int32(i)) && int32(i) != d {
+					out = append(out, pathHit{point: last.point, dests: 1 << uint(i)})
+				}
+			}
+		}
+	}
+	// 読んだ分岐点と、呼んだ呼び出しの分岐点（値の層の行き先でない結果を返したものも）は、後ろではない
+	read := map[int32]bool{}
+	for _, h := range hits {
+		read[h.point] = true
+	}
+	for _, e := range trace {
+		if e.kind == "call" && e.callee != "" {
+			if pi, ok := pm.callPt[e.to+"\x00"+e.callee]; ok {
+				read[pi] = true
+			}
+		}
+	}
+	// ほかのテストケースの経路を、出来事の並びが同じ長さの長い順に読む
+	type cand struct{ i, n int }
+	var cs []cand
+	for i, p := range all {
+		if p.tcase != ci {
+			cs = append(cs, cand{i, commonPrefix(trace, p.trace)})
+		}
+	}
+	sort.SliceStable(cs, func(a, b int) bool { return cs[a].n > cs[b].n })
+	type pd struct {
+		point int32
+		dest  int
+	}
+	done := map[pd]bool{}
+	add := func(h pathHit) {
+		e := errDests[h.point]
+		for i := 0; i < 64; i++ {
+			if e&(1<<uint(i)) != 0 && !done[pd{h.point, i}] {
+				done[pd{h.point, i}] = true
+				out = append(out, pathHit{point: h.point, dests: 1 << uint(i)})
+			}
+		}
+	}
+	for _, c := range cs {
+		q := all[c.i].hits
+		for _, h := range q {
+			if !read[h.point] && vl.points[h.point].state != nil {
+				add(h)
+			}
+		}
+		for _, h := range q {
+			if !read[h.point] && vl.points[h.point].state == nil {
+				add(h)
+			}
+		}
+	}
+	return out
+}
+
+func commonPrefix(a, b []traceEvent) int {
+	n := 0
+	for n < len(a) && n < len(b) {
+		x, y := a[n], b[n]
+		if x.kind != y.kind || x.from != y.from || x.to != y.to || x.label != y.label || x.callee != y.callee || x.fail != y.fail {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// 項目ごとの、値を決める順位と、ブロックが手がかりの行だけになるか。
+// 順位: 実施する環境、境界、範囲の中の entity の値、範囲の外の値（呼び出しの結果を含む）、操作で入れる値。
+// 動かしにくい値から決めるので、境界の点で動くのは、操作で入れる値になる。
+// 手がかりの行だけになるのは、範囲の中の entity の値も、範囲の外から入れる値も無いブロック。
+func (m *Model) valueRanks() ([][]int32, []bool) {
+	vl := m.vals
+	ranks := make([][]int32, len(vl.blocks))
+	hint := make([]bool, len(vl.blocks))
+	for bi, b := range vl.blocks {
+		r := make([]int32, len(b.items))
+		inside := false
+		for i := range b.items {
+			it := &b.items[i]
+			root := it
+			if it.parent >= 0 {
+				root = &b.items[it.parent]
+			}
+			switch {
+			case root.bound:
+				r[i] = 1
+			case root.src == srcEnv:
+				r[i] = 0
+			case root.src == srcEntity && len(root.srcRefs) > 0 && m.inScope(root.srcRefs[0][0]):
+				r[i] = 2
+				inside = true
+			case root.src == srcBy:
+				r[i] = 4
+				if !m.inScope(root.srcBy) {
+					inside = true
+				}
+			default:
+				r[i] = 3
+			}
+		}
+		ranks[bi] = r
+		hint[bi] = !inside
+	}
+	return ranks, hint
+}
