@@ -297,8 +297,9 @@ type stepper struct {
 	returning bool
 	// 通しのテストで、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。nilなら、結果を選べるものとして扱う
 	e2e *e2eCtx
-	// systemの直下の操作が、アプリを閉じるものか（closes）。stepperごとに覚える
-	closers map[*syntax.On]bool
+	// systemの直下の操作が、アプリを閉じるものか（closes）、起動の操作か（launcher）。stepperごとに覚える
+	closers   map[*syntax.On]bool
+	launchers map[*syntax.On]bool
 	// 起動から探すふつうの探索の記録（steplog.go）。nilなら、記録を使わずに探す
 	logs *stepLogs
 	// 最後の探索が、見つからずに、上限で打ち切って終わったなら、その上限。そうでなければ0
@@ -948,6 +949,9 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 			st.races++
 		}
 		st.lines = st.lines.add(sp.act(t.on, cur.wait != nil))
+		if t.sc.screen == nil {
+			sp.relaunch(t.on, &st)
+		}
 		out = append(out, sp.fire(t.on.Name, t.on.Body, st, t.sc)...)
 	}
 	return out
@@ -2087,6 +2091,54 @@ func (sp *stepper) closeApp(st *stepState) {
 		ents[k] = v
 	}
 	st.ents = ents
+}
+
+// systemの直下の操作を、画面がある途中に起こすとき、それが起動の操作なら、アプリを終了させてから起こしたものとして読む。
+// systemの直下の on は、どのノードからでも起きる。使っている途中の起動は、アプリを終了させて起動し直す場合にあたる
+// （docs/vocabulary.md）。終了させるので、画面の重なりと、待っている呼び出しは無くなり、exit reset の entity は
+// 初期値に戻る。前は、重なりを残したまま、いちばん上の画面だけを go replace で替えていたので、離れて戻る経路の手順が、
+// アプリを閉じているときの操作（通知から起動する）のあとに、下の画面へ戻っていた。
+// furumoは、閉じる操作を手順に足さない（go exit で閉じたあとの起動と同じ）。
+func (sp *stepper) relaunch(on *syntax.On, st *stepState) {
+	if len(st.stack) == 0 || !sp.launcher(on) {
+		return
+	}
+	st.stack, st.wait, st.exited = nil, nil, false
+	sp.closeApp(st)
+}
+
+// systemの直下の操作が、起動の操作か。本体が go push で画面を積まず、go replace か go reset で画面を作るもの。
+// go push は、画面がある途中にだけ行える（プッシュ通知を開く、など）。閉じる操作（go exit）は、起動の操作ではない。
+func (sp *stepper) launcher(on *syntax.On) bool {
+	if v, ok := sp.launchers[on]; ok {
+		return v
+	}
+	push, creates := false, false
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Go:
+				if it.To == "screen" {
+					push = push || it.Mode == "push"
+					creates = creates || it.Mode == "replace" || it.Mode == "reset"
+				}
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Call:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			}
+		}
+	}
+	walk(on.Body)
+	v := creates && !push
+	if sp.launchers == nil {
+		sp.launchers = map[*syntax.On]bool{}
+	}
+	sp.launchers[on] = v
+	return v
 }
 
 // systemの直下の操作が、アプリを閉じるものか。本体の経路が、全部 go exit で終わる（画面が無くなる）もの。

@@ -247,6 +247,7 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 		if !ok {
 			return nil
 		}
+		sp.relaunch(on, &st) // 使っている途中の起動は、終了させて起動し直す
 		states = sp.fire(on.Name, on.Body, st, scope{sys: sys})
 	default:
 		scr := sys.Screens[path[len(path)-2]]

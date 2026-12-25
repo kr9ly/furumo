@@ -131,3 +131,63 @@ func TestReturnStepsLeaveInDo(t *testing.T) {
 		t.Errorf("%q がテスト仕様書に無い:\n%s", want, doc)
 	}
 }
+
+// アプリを閉じているときの操作（通知から起動する。go replace で画面を作る）を、使っている途中に起こすと、
+// アプリを終了させて起動し直したものとして読む。重なりが無くなるので、下の入力の画面へは戻れない。
+// 前は、重なりを残したまま、いちばん上の画面だけを替え、起動したあとに入力の画面へ戻る手順を導いていた。
+const relaunchSrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない not applied }
+system サーバー as 遠い {
+  entity 記録 { }
+  entry 保存する command() by アプリ {
+    given r: 記録 "保存する記録"
+    result 保存した
+  }
+}
+system アプリ as 端末の中 {
+  on 起動する by 人 { describe "アプリを起動する"; go replace 入力 }
+  on 通知から起動する by 人 { describe "アプリを閉じているときに、通知を開いて起動する"; go replace 詳細 }
+  on 通知を開く by 人 { describe "アプリを使っているときに、通知を開く"; go push 通知 }
+  screen 入力 {
+    describe "入力の画面"
+    state 表示: 入力中 { show "入力欄" } | 送信中 { show "送信中"; leave to 入力中 }
+    on 保存する by 人 {
+      describe "保存する"
+      when 表示 is 送信中 { ignore }
+      when 表示 is 入力中 {
+        move 表示: 入力中 to 送信中
+        call サーバー.保存する() {
+          when result 保存した { move 表示: 送信中 to 入力中 }
+          when fail 通信できない { move 表示: 送信中 to 入力中 }
+        }
+      }
+    }
+  }
+  screen 通知 { describe "通知の画面"; on 次へ by 人 { describe "次へ"; go push 中 } }
+  screen 中 { describe "中の画面"; on 詳細へ by 人 { describe "詳細へ"; go push 詳細 } }
+  screen 詳細 { describe "詳細の画面"; on 戻る by 人 { describe "戻る"; go back 入力 } }
+}
+usecase 戻る by 人 {
+  from アプリ.詳細.戻る {
+    case 入力.表示 is 送信中 by アプリ.通知を開く { scenario 送信中に通知を開いて戻る }
+  }
+}
+`
+
+func TestReturnStepsRelaunchDropsStack(t *testing.T) {
+	doc := leaveContDoc(t, relaunchSrc)
+	for _, want := range []string{
+		"| 3. 応答が届く前に、アプリを使っているときに、通知を開く | 通知の画面へ遷移する |  |",
+		"| 4. 次へ | 中の画面へ遷移する |  |",
+		"| 5. 詳細へ | 詳細の画面へ遷移する |  |",
+		"| 6. 戻る | 1. 入力の画面へ戻る<br>2. 入力欄 | 変わらない |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q がテスト仕様書に無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "通知を開いて起動する") {
+		t.Errorf("起動し直したあとに、前の重なりの画面へ戻った:\n%s", doc)
+	}
+}
