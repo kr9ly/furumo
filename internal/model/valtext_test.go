@@ -78,8 +78,8 @@ func TestTextAgainstEnumeration(t *testing.T) {
 		return negNode(fAndOf(ks...), b)
 	}
 	re := func(id int32, s string) bool {
-		if b.strKind[id]&strPattern != 0 && b.rx[id] != nil {
-			return b.rx[id].dfa.matches(b.alpha, s)
+		if g := b.tgroups[0]; b.strKind[id]&strPattern != 0 && g.rx[id] != nil {
+			return g.rx[id].dfa.matches(g.alpha, s)
 		}
 		return false
 	}

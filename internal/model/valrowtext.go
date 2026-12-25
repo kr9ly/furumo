@@ -59,13 +59,17 @@ func (d *rowDeriver) textCands(x int32) []textCand {
 	if p.thiHas[x] && p.thi[x] < limit {
 		limit = p.thi[x]
 	}
+	g := b.textGroup(x)
 	for _, id := range d.regexesOf(x) {
-		dfa := b.automaton(id)
-		if dfa == nil || b.alpha == nil || !hasEx || !dfa.matches(b.alpha, ex) {
+		if g == nil || g.alpha == nil || !g.usable(id) {
+			continue
+		}
+		dfa, alpha := g.automaton(id), g.alpha
+		if !hasEx || !dfa.matches(alpha, ex) {
 			continue
 		}
 		re := "/" + b.strs[id] + "/"
-		match := func(s string) bool { return dfa.matches(b.alpha, s) }
+		match := func(s string) bool { return dfa.matches(alpha, s) }
 		short := shrinkText(ex, match)
 		long := growText(ex, match, int(limit))
 		add(short, "len min "+re, aimEnd)
@@ -81,7 +85,7 @@ func (d *rowDeriver) textCands(x int32) []textCand {
 				add(s, "one more "+re, aimInvalid)
 			}
 		}
-		if s, ok := d.outOfClass(ex, match); ok {
+		if s, ok := outOfClass(alpha, ex, match); ok {
 			add(s, "other char "+re, aimInvalid)
 		}
 	}
@@ -223,8 +227,7 @@ func oneOff(s string, more bool, match func(string) bool) (string, bool) {
 }
 
 // 1文字を、当てはまらなくなる文字に替えた文字列。替える文字は、記号の代表の文字（読みやすい順）。
-func (d *rowDeriver) outOfClass(s string, match func(string) bool) (string, bool) {
-	a := d.k.b.alpha
+func outOfClass(a *vAlpha, s string, match func(string) bool) (string, bool) {
 	rs := []rune(s)
 	order := readableSyms(a)
 	for i := range rs {
@@ -298,8 +301,8 @@ func (d *rowDeriver) substText(n *fNode, x int32, s string) *fNode {
 		case lOpaque:
 			switch l.key.kind {
 			case 1:
-				if l.key.a == x {
-					return truth(b.automaton(l.key.b).matches(b.alpha, s))
+				if g := b.textGroup(x); l.key.a == x && g != nil && g.usable(l.key.b) {
+					return truth(g.automaton(l.key.b).matches(g.alpha, s))
 				}
 			case 3:
 				if l.key.a == x {

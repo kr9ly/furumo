@@ -53,10 +53,10 @@ func (b *vBlock) evalExpr(e *vExpr, args []exValue, params []vItem, depth int) (
 			return false, false
 		}
 		id := b.lookupStr(e.pattern)
-		if id < 0 || int(id) >= len(b.rx) || b.rx[id] == nil || b.rx[id].dfa == nil {
+		if id < 0 || int(id) >= len(b.regs) || b.regs[id] == nil || b.regs[id].solo == nil {
 			return false, false
 		}
-		return b.rx[id].dfa.matches(b.alpha, v.s), true
+		return b.regs[id].solo.matches(b.regs[id].soloAlpha, v.s), true
 	case exCompare:
 		if e.quant != "" {
 			return false, false

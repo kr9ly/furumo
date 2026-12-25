@@ -323,12 +323,13 @@ func commonPrefix(a, b []traceEvent) int {
 // 順位: 実施する環境、例のある境界、範囲の中の entity の値、範囲の外の値（呼び出しの結果を含む）、操作で入れる値、例の無い境界。
 // 動かしにくい値から決めるので、境界の点で動くのは、操作で入れる値になる。
 // 手がかりの行だけになるのは、範囲の中の entity の値も、範囲の外から入れる値も無いブロック。
+// 順位は項目だけで決まるので、値の層の全体で1つの表にし、どのブロックも同じ表を使う。
 func (m *Model) valueRanks() ([][]int32, []bool) {
 	vl := m.vals
 	ranks := make([][]int32, len(vl.blocks))
 	hint := make([]bool, len(vl.blocks))
+	r := make([]int32, len(vl.items))
 	for bi, b := range vl.blocks {
-		r := make([]int32, len(b.items))
 		inside := false
 		for _, i := range b.use {
 			it := &b.items[i]

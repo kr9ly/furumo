@@ -42,9 +42,10 @@ type vShared struct {
 	strKind []uint8
 	strAt   []syntax.Item
 	strRule []*vRule
-	rx      []*vRegex // 文字列の番号ごとの正規表現。作れなかったものと、正規表現でないものは nil
-	alpha   *vAlpha
-	cx      []*vDFA // 文字列の番号ごとの、文字列の定数の自動機械
+	regs    []*vRegex // 文字列の番号ごとの、読んだ正規表現。読めなかったものと、正規表現でないものは nil
+	// 文字列の項目のまとまり（buildTextGroups）。textOf は項目の番号ごとのまとまりの番号。無ければ -1
+	textOf  []int32
+	tgroups []*vTextGroup
 }
 
 // 項目の型の種類。
@@ -171,6 +172,9 @@ type vBlock struct {
 	*vShared
 	decl *syntax.Values
 	own  []int32 // このブロックで宣言した項目（一覧の中の項目を含む）
+	// このブロックで宣言した rule と range
+	ownRules  []int32
+	ownRanges []int32
 	// 条件で使う項目（own と、使うトップレベルの項目）、rule、range。番号の順
 	use       []int32
 	useRules  []int32
@@ -351,6 +355,7 @@ func (r *vResolver) resolve() {
 				continue
 			}
 			r.rules[it.Name] = int32(len(b.rules))
+			b.ownRules = append(b.ownRules, int32(len(b.rules)))
 			b.rules = append(b.rules, &vRule{decl: it})
 		case *syntax.ValueRange:
 			if _, ok := r.ranges[it.Name]; ok {
@@ -361,6 +366,7 @@ func (r *vResolver) resolve() {
 				continue
 			}
 			r.ranges[it.Name] = int32(len(b.ranges))
+			b.ownRanges = append(b.ownRanges, int32(len(b.ranges)))
 			b.ranges = append(b.ranges, &vRange{decl: it})
 		case *syntax.ValueRow:
 			rows = append(rows, it)

@@ -21,14 +21,9 @@ func (m *Model) collectValueUses() {
 	usedRange := make([]bool, len(vl.ranges))
 	top := vl.top
 	top.use = append([]int32(nil), top.own...)
-	for ri := range vl.rules {
-		top.useRules = append(top.useRules, int32(ri))
-	}
-	for ri := range vl.ranges {
-		top.useRanges = append(top.useRanges, int32(ri))
-	}
+	top.useRules, top.useRanges = top.ownRules, top.ownRanges
 	for _, b := range vl.blocks {
-		u := &useWalk{vl: vl, kids: kids, item: make([]bool, n), rule: make([]bool, len(vl.rules)), rng: make([]bool, len(vl.ranges))}
+		u := &useWalk{vl: vl, kids: kids, item: map[int32]bool{}, rule: map[int32]bool{}, rng: map[int32]bool{}}
 		for _, i := range b.own {
 			u.addItem(i)
 		}
@@ -52,15 +47,11 @@ func (m *Model) collectValueUses() {
 			}
 		}
 		// ブロックで宣言した rule と range は、使っていなくても、ブロックのものとして調べる
-		for ri, rl := range vl.rules {
-			if ruleIn(b, rl) {
-				u.addRule(int32(ri))
-			}
+		for _, ri := range b.ownRules {
+			u.addRule(ri)
 		}
-		for ri, rg := range vl.ranges {
-			if rangeIn(b, rg) {
-				u.addRange(int32(ri))
-			}
+		for _, ri := range b.ownRanges {
+			u.addRange(ri)
 		}
 		// トップレベルの assume は、使う項目に関わるものを足す。足すと使う項目が増えるので、増えなくなるまで回す
 		added := make([]bool, len(top.assumes))
@@ -75,7 +66,7 @@ func (m *Model) collectValueUses() {
 				u.expr(a)
 			}
 		}
-		b.use, b.useRules, b.useRanges = u.list(u.item), u.list(u.rule), u.list(u.rng)
+		b.use, b.useRules, b.useRanges = sortedIDs(u.item), sortedIDs(u.rule), sortedIDs(u.rng)
 		for _, i := range b.use {
 			usedItem[i] = true
 		}
@@ -108,31 +99,13 @@ func (m *Model) collectValueUses() {
 	}
 }
 
-func ruleIn(b *vBlock, rl *vRule) bool {
-	for _, d := range b.decl.Items {
-		if d == rl.decl {
-			return true
-		}
-	}
-	return false
-}
-
-func rangeIn(b *vBlock, rg *vRange) bool {
-	for _, d := range b.decl.Items {
-		if d == rg.decl {
-			return true
-		}
-	}
-	return false
-}
-
-// 使うものをたどる。
+// 使うものをたどる。値の層の全体の数に比例しないよう、たどったものだけを map で持つ。
 type useWalk struct {
 	vl   *valueLayer
 	kids [][]int32
-	item []bool
-	rule []bool
-	rng  []bool
+	item map[int32]bool
+	rule map[int32]bool
+	rng  map[int32]bool
 }
 
 func (u *useWalk) addItem(i int32) {
@@ -207,23 +180,21 @@ func (u *useWalk) touches(x *vExpr) bool {
 	if x == nil {
 		return false
 	}
-	if x.l.item >= 0 && u.item[x.l.item] || x.r.item >= 0 && u.item[x.r.item] {
+	if u.item[x.l.item] || u.item[x.r.item] {
 		return true
 	}
 	for _, a := range x.args {
-		if a.item >= 0 && u.item[a.item] {
+		if u.item[a.item] {
 			return true
 		}
 	}
 	return u.touches(x.a) || u.touches(x.b)
 }
 
-func (u *useWalk) list(on []bool) []int32 {
-	var out []int32
-	for i, v := range on {
-		if v {
-			out = append(out, int32(i))
-		}
+func sortedIDs(on map[int32]bool) []int32 {
+	out := make([]int32, 0, len(on))
+	for i := range on {
+		out = append(out, i)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out

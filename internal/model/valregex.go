@@ -75,7 +75,10 @@ func (d *vDFA) matches(a *vAlpha, s string) bool {
 type vRegex struct {
 	src string
 	re  *syntax.Regexp // Simplify したもの
-	dfa *vDFA
+	dfa *vDFA          // まとまりのアルファベットの自動機械
+	// この正規表現だけで作ったアルファベットの自動機械。rule の例（項目に結びつかない文字列）を調べるのに使う
+	solo      *vDFA
+	soloAlpha *vAlpha
 }
 
 // 文字列に、正規表現として使ったことを書く。最初に書いた位置と rule を覚える。
@@ -102,24 +105,72 @@ func (b *vBlock) growStrs() {
 	}
 }
 
-// 正規表現を読み、アルファベットと自動機械を作る。読めない書き方はエラー、上限は指摘で返す。
-// 作れなかった正規表現は、中身の分からない条件のまま扱う（b.rx の値が nil）。
-// 文字列の番号は値の層の全体で1つなので、どのブロックから呼んでも、全部の正規表現を作る。
+// 文字列の項目のまとまり。同じ式（正規表現の当てはまり、文字列どうしと定数との比較）でつながった文字列の項目。
+// アルファベットと自動機械は、まとまりごとに、まとまりの項目に使う正規表現と定数だけで作る。
+// 関係の無い正規表現の文字の分け方が重ならないので、記号の数が上限に当たりにくい。
+type vTextGroup struct {
+	alpha *vAlpha   // 作れなかったら nil
+	rx    []*vRegex // 文字列の番号ごと。このまとまりで使わないもの、作れなかったものは nil
+	cx    []*vDFA   // 文字列の定数の自動機械。文字列の番号ごと
+}
+
+// 文字列の項目どうしと、項目と文字列のつながり。str が真なら b は文字列の番号、偽なら項目の番号。
+type textLink struct {
+	a, b int32
+	str  bool
+}
+
+// 自動機械の番号の正規表現が、このまとまりで使えるか。
+func (g *vTextGroup) usable(id int32) bool {
+	if id&constMark != 0 {
+		return g.cx[id&^constMark] != nil
+	}
+	return g.rx[id] != nil && g.rx[id].dfa != nil
+}
+
+func (g *vTextGroup) automaton(id int32) *vDFA {
+	if id&constMark != 0 {
+		return g.cx[id&^constMark]
+	}
+	return g.rx[id].dfa
+}
+
+// 項目のまとまり。文字列の項目でない、どの式にも出ない項目は nil。
+func (b *vBlock) textGroup(item int32) *vTextGroup {
+	if item < 0 || int(item) >= len(b.textOf) || b.textOf[item] < 0 {
+		return nil
+	}
+	return b.tgroups[b.textOf[item]]
+}
+
+// 正規表現を読み、まとまりごとにアルファベットと自動機械を作る（テスト用）。全部の文字列の項目と全部の文字列を、1つのまとまりにする。
 func (b *vBlock) buildRegexes() []vDiag {
-	var first fsyntax.Item // 最初に書いた正規表現の位置。アルファベットを作れなかったときの指摘に使う
-	b.growStrs()
-	b.rx = make([]*vRegex, len(b.strs))
-	var diags []vDiag
-	var classes [][]rune // 文字の集合（区間の組の並び）
-	for i, s := range b.strs {
-		if b.strKind[i]&strConst != 0 {
-			for _, r := range s {
-				classes = append(classes, []rune{r, r})
-			}
-		}
-		if b.strKind[i]&strPattern == 0 {
+	var links []textLink
+	var first int32 = -1
+	for i := range b.items {
+		if b.items[i].kind != vText {
 			continue
 		}
+		if first < 0 {
+			first = int32(i)
+		} else {
+			links = append(links, textLink{a: first, b: int32(i)})
+		}
+		for s := range b.strs {
+			links = append(links, textLink{a: int32(i), b: int32(s), str: true})
+		}
+	}
+	return b.buildTextGroups(links)
+}
+
+// 正規表現を読み、まとまりごとにアルファベットと自動機械を作る。読めない書き方はエラー、上限は指摘で返す。
+// 作れなかった正規表現は、中身の分からない条件のまま扱う（まとまりの rx の値が nil）。
+// rule の例を調べるための、正規表現ごとの自動機械（vRegex の solo）も作る。
+func (b *vBlock) buildTextGroups(links []textLink) []vDiag {
+	b.growStrs()
+	regs := make([]*vRegex, len(b.strs))
+	var diags []vDiag
+	posOf := func(i int) fsyntax.Item {
 		at := b.strAt[i]
 		if b.strRule[i] != nil {
 			at = b.strRule[i].decl
@@ -127,67 +178,223 @@ func (b *vBlock) buildRegexes() []vDiag {
 		if at == nil {
 			at = b.decl
 		}
-		if first == nil {
-			first = at
+		return at
+	}
+	for i, s := range b.strs {
+		if b.strKind[i]&strPattern == 0 {
+			continue
 		}
 		re, msg := parseRegex(s)
 		if msg != "" {
-			diags = append(diags, vDiag{at: at, msg: msg})
+			diags = append(diags, vDiag{at: posOf(i), msg: msg})
 			continue
 		}
-		b.rx[i] = &vRegex{src: s, re: re}
-		classes = regexClasses(re, classes)
+		regs[i] = &vRegex{src: s, re: re}
 	}
-	used := false
-	for _, k := range b.strKind {
-		used = used || k != 0
-	}
-	if !used {
-		return diags
-	}
-	alpha, ok := buildAlphabet(classes)
-	if !ok {
-		diags = append(diags, vDiag{at: first, note: true, msg: fmt.Sprintf("could not use the regular expressions of values: their characters split into more than %d classes", maxAlphabet)})
-		for i := range b.rx {
-			b.rx[i] = nil
+	// rule の例を調べるのに使う正規表現だけ、正規表現ごとの自動機械を作る
+	for i := range b.soloPatterns() {
+		if x := regs[i]; x != nil {
+			if a, ok := buildAlphabet(regexClasses(x.re, nil)); ok {
+				if d, ok := buildDFA(x.re, a); ok {
+					x.solo, x.soloAlpha = d, a
+				}
+			}
 		}
-		return diags
 	}
-	b.alpha = alpha
-	for i, x := range b.rx {
-		if x == nil {
-			continue
-		}
-		d, ok := buildDFA(x.re, alpha)
+	b.regs = regs
+	// まとまりを作る（項目の番号の union-find。出てきた項目だけを map で持つ）
+	parent := map[int32]int32{}
+	var find func(int32) int32
+	find = func(x int32) int32 {
+		p, ok := parent[x]
 		if !ok {
-			at, of := b.strAt[i], ""
-			if b.strRule[i] != nil {
-				at, of = b.strRule[i].decl, fmt.Sprintf(" of rule %q", b.strRule[i].decl.Name)
-			}
-			if at == nil {
-				at = b.decl
-			}
-			diags = append(diags, vDiag{at: at, note: true, msg: fmt.Sprintf("could not use the regular expression %q%s: it needs more than %d states", x.src, of, maxRegexStates)})
-			b.rx[i] = nil
-			continue
+			parent[x] = x
+			return x
 		}
-		x.dfa = d
+		if p != x {
+			parent[x] = find(p)
+		}
+		return parent[x]
 	}
-	// 文字列の定数は、その文字列だけに当てはまる自動機械にする
-	b.cx = make([]*vDFA, len(b.strs))
-	for i, str := range b.strs {
-		if b.strKind[i]&strConst == 0 {
+	for _, l := range links {
+		ra := find(l.a)
+		if !l.str {
+			if rb := find(l.b); ra != rb {
+				parent[ra] = rb
+			}
+		}
+	}
+	b.textOf = make([]int32, len(b.items))
+	for i := range b.textOf {
+		b.textOf[i] = -1
+	}
+	b.tgroups = nil
+	var roots []int32
+	groupOf := map[int32]int32{}
+	var items []int32
+	for x := range parent {
+		items = append(items, x)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i] < items[j] })
+	for _, x := range items {
+		r := find(x)
+		gi, ok := groupOf[r]
+		if !ok {
+			gi = int32(len(roots))
+			groupOf[r] = gi
+			roots = append(roots, r)
+		}
+		if int(x) < len(b.textOf) {
+			b.textOf[x] = gi
+		}
+	}
+	strsOf := make([][]int32, len(roots))
+	for _, l := range links {
+		if l.str {
+			gi := groupOf[find(l.a)]
+			if !containsInt32(strsOf[gi], l.b) {
+				strsOf[gi] = append(strsOf[gi], l.b)
+			}
+		}
+	}
+	type noteKey struct {
+		at  fsyntax.Item
+		msg string
+	}
+	noted := map[noteKey]bool{}
+	note := func(at fsyntax.Item, msg string) {
+		if !noted[noteKey{at, msg}] {
+			noted[noteKey{at, msg}] = true
+			diags = append(diags, vDiag{at: at, note: true, msg: msg})
+		}
+	}
+	for gi := range roots {
+		sort.Slice(strsOf[gi], func(i, j int) bool { return strsOf[gi][i] < strsOf[gi][j] })
+		g := &vTextGroup{rx: make([]*vRegex, len(b.strs)), cx: make([]*vDFA, len(b.strs))}
+		b.tgroups = append(b.tgroups, g)
+		var classes [][]rune // 文字の集合（区間の組の並び）
+		var first fsyntax.Item
+		for _, i := range strsOf[gi] {
+			if b.strKind[i]&strConst != 0 {
+				for _, r := range b.strs[i] {
+					classes = append(classes, []rune{r, r})
+				}
+			}
+			if regs[i] != nil {
+				if first == nil {
+					first = posOf(int(i))
+				}
+				classes = regexClasses(regs[i].re, classes)
+			}
+		}
+		alpha, ok := buildAlphabet(classes)
+		if !ok {
+			var names []string
+			for _, x := range items {
+				if b.textOf[x] == int32(gi) && int(x) < len(b.items) {
+					names = append(names, fmt.Sprintf("%q", b.items[x].name))
+				}
+			}
+			note(first, fmt.Sprintf("could not use the regular expressions of %s: their characters split into more than %d classes", joinAnd(names), maxAlphabet))
 			continue
 		}
-		re, err := syntax.Parse(regexp.QuoteMeta(str), syntax.Perl)
-		if err != nil {
-			continue
-		}
-		if d, ok := buildDFA(re.Simplify(), alpha); ok {
-			b.cx[i] = d
+		g.alpha = alpha
+		for _, i := range strsOf[gi] {
+			if x := regs[i]; x != nil {
+				d, ok := buildDFA(x.re, alpha)
+				if !ok {
+					of := ""
+					if b.strRule[i] != nil {
+						of = fmt.Sprintf(" of rule %q", b.strRule[i].decl.Name)
+					}
+					note(posOf(int(i)), fmt.Sprintf("could not use the regular expression %q%s: it needs more than %d states", x.src, of, maxRegexStates))
+					continue
+				}
+				g.rx[i] = &vRegex{src: x.src, re: x.re, dfa: d}
+			}
+			// 文字列の定数は、その文字列だけに当てはまる自動機械にする
+			if b.strKind[i]&strConst != 0 {
+				re, err := syntax.Parse(regexp.QuoteMeta(b.strs[i]), syntax.Perl)
+				if err != nil {
+					continue
+				}
+				if d, ok := buildDFA(re.Simplify(), alpha); ok {
+					g.cx[i] = d
+				}
+			}
 		}
 	}
 	return diags
+}
+
+// 例を書いた rule の中身と前提（呼ぶ rule を含む）に出る正規表現の、文字列の番号。
+func (b *vBlock) soloPatterns() map[int32]bool {
+	out := map[int32]bool{}
+	seen := map[int32]bool{}
+	var walk func(e *vExpr)
+	var rule func(ri int32)
+	walk = func(e *vExpr) {
+		if e == nil {
+			return
+		}
+		walk(e.a)
+		walk(e.b)
+		switch e.kind {
+		case exMatches:
+			if id := b.lookupStr(e.pattern); id >= 0 {
+				out[id] = true
+			}
+		case exRule:
+			rule(e.rule)
+		}
+	}
+	rule = func(ri int32) {
+		if ri < 0 || seen[ri] {
+			return
+		}
+		seen[ri] = true
+		walk(b.rules[ri].body)
+		for _, q := range b.rules[ri].req {
+			walk(q)
+		}
+	}
+	for ri, rl := range b.rules {
+		for _, d := range rl.decl.Items {
+			if _, ok := d.(*fsyntax.ValueExample); ok {
+				rule(int32(ri))
+				break
+			}
+		}
+	}
+	return out
+}
+
+// 式の葉から、文字列の項目のつながりを集める。
+func textLinks(n *fNode, out []textLink) []textLink {
+	if n == nil {
+		return out
+	}
+	switch n.op {
+	case fAnd, fOr:
+		for _, k := range n.kids {
+			out = textLinks(k, out)
+		}
+	case fLit:
+		l := n.lit
+		switch l.kind {
+		case lOpaque:
+			switch l.key.kind {
+			case 1, 3:
+				out = append(out, textLink{a: l.key.a, b: l.key.b, str: true})
+			case 2:
+				out = append(out, textLink{a: l.key.a, b: l.key.b})
+			}
+			out = textLinks(l.req, out)
+		case lQuant:
+			out = textLinks(l.q, out)
+		}
+	}
+	return out
 }
 
 // 正規表現を読む。全体に当てはめるので、アンカーと単語の境界は書かない。非貪欲と (?m) も書かない。

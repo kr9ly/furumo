@@ -203,3 +203,18 @@ func TestValuesTopLevelNames(t *testing.T) {
 		}
 	}
 }
+
+// ブロックで宣言して使わない rule は、トップレベルの宣言の指摘に入らない。
+func TestValuesUnusedBlockRule(t *testing.T) {
+	got := valuesDiags(t, `values a {
+  item 在庫数: int 0..9 of サーバー.商品
+  rule 小さい(n: int) { n <= 3 }
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}`)
+	for _, g := range got {
+		if strings.Contains(g, "top level") {
+			t.Errorf("got %q", g)
+		}
+	}
+}

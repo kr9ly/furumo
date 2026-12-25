@@ -69,13 +69,44 @@ func (m *Model) compileValues() {
 		flush(b.decl)
 	}
 	// 正規表現と rule の例は、値の層の全体で1回だけ調べる
-	for _, d := range append(m.vals.top.buildRegexes(), m.vals.top.checkRuleExamples()...) {
+	for _, d := range append(m.vals.top.buildTextGroups(m.vals.textLinks()), m.vals.top.checkRuleExamples()...) {
 		if d.note {
 			m.notef(d.at, "%s", d.msg)
 		} else {
 			m.errf(d.at, "%s", d.msg)
 		}
 	}
+}
+
+// 文字列の項目のつながり。全部のブロックの条件の行、assume、after の式と、項目の例の文字列から集める。
+func (vl *valueLayer) textLinks() []textLink {
+	var out []textLink
+	for _, b := range vl.blocks {
+		for _, f := range b.rowF {
+			out = textLinks(f, out)
+		}
+		for _, f := range b.assumeF {
+			out = textLinks(f, out)
+		}
+		for _, a := range b.afters {
+			for _, t := range a.tos {
+				for _, f := range []*fNode{t.hiEq, t.hiGt, t.loEq, t.loLt} {
+					out = textLinks(f, out)
+				}
+			}
+			for _, x := range a.iss {
+				out = textLinks(x.f, out)
+			}
+		}
+	}
+	if p := vl.prep; p != nil {
+		for i, id := range p.texID {
+			if id >= 0 {
+				out = append(out, textLink{a: int32(i), b: id, str: true})
+			}
+		}
+	}
+	return out
 }
 
 // 値のブロックを検査する。ブロックごとに並行に動かす。
@@ -146,14 +177,15 @@ type vChecker struct {
 	b   *vBlock
 	out []vDiag
 	tc  textCache // 文字列の言語の結果。このブロックの検査の中だけで使う
-	// 項目ごとの、その項目が出る条件の行（分岐点の順、行の順）。rowsOf が最初に使うときに作る
-	itemRows [][]*vRow
+	// 項目ごとの、その項目が出る条件の行（分岐点の順、行の順）。rowsOf が最初に使うときに作る。
+	// 値の層の全体の項目の数に比例しないよう、map で持つ
+	itemRows map[int32][]*vRow
 }
 
 // 項目 x が出る条件の行。項目ごとに全部の行を回らないよう、ブロックで1回だけ表を作る。
 func (k *vChecker) rowsOf(x int32) []*vRow {
 	if k.itemRows == nil {
-		k.itemRows = make([][]*vRow, len(k.b.items))
+		k.itemRows = map[int32][]*vRow{}
 		var tmp []int32
 		for _, pi := range k.b.points {
 			pt := k.vl.points[pi]
@@ -164,8 +196,8 @@ func (k *vChecker) rowsOf(x int32) []*vRow {
 				}
 				tmp = nodeItems(r.f, tmp[:0])
 				for i, it := range tmp {
-					// rule の引数の番号は、ブロックの項目の番号のあとに続くので、表に入れない
-					if it >= 0 && int(it) < len(k.itemRows) && !containsInt32(tmp[:i], it) {
+					// rule の引数の番号は負の数なので、表に入れない
+					if it >= 0 && !containsInt32(tmp[:i], it) {
 						k.itemRows[it] = append(k.itemRows[it], r)
 					}
 				}
@@ -216,7 +248,7 @@ func (k *vChecker) withAssumes(f *fNode) *fNode {
 	if len(k.b.assumeF) == 0 {
 		return f
 	}
-	have := make([]bool, len(k.b.items))
+	have := map[int32]bool{}
 	var tmp []int32
 	for _, it := range nodeItems(f, tmp) {
 		have[it] = true
@@ -350,7 +382,7 @@ func (k *vChecker) modelText(m *vModel) string {
 		}
 		parts = append(parts, fmt.Sprintf("%q is %s", it.name, it.enum[a.v]))
 	}
-	texted := make([]bool, len(k.b.items))
+	texted := map[int32]bool{}
 	for _, x := range m.texts {
 		if texted[x.item] {
 			continue
@@ -903,7 +935,7 @@ func (k *vChecker) receivesText(x int32, n int64) (bool, unknownWhy) {
 func (k *vChecker) requiresNotes() {
 	b := k.b
 	ruleItems := make([][]int32, len(b.rules)) // rule ごとの、渡された項目
-	pats := make([][]int32, len(b.items))      // 項目ごとの、正規表現の文字列の番号
+	pats := map[int32][]int32{}                // 項目ごとの、正規表現の文字列の番号
 	var visit func(n *fNode)
 	visit = func(n *fNode) {
 		if n == nil {
@@ -950,7 +982,7 @@ func (k *vChecker) requiresNotes() {
 		done := false
 		for _, it := range ruleItems[ri] {
 			for _, pi := range pats[it] {
-				if done || b.rx[pi] == nil {
+				if g := b.textGroup(it); done || g == nil || g.rx[pi] == nil {
 					continue
 				}
 				done = true

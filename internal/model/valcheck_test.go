@@ -637,3 +637,38 @@ func TestValuesPathMany(t *testing.T) {
 		t.Fatalf("diags = %q", got)
 	}
 }
+
+// アルファベットは、文字列の項目のまとまりごとに作る。別の項目の正規表現の文字は、記号の数に入らない。
+func TestTextAlphabetPerGroup(t *testing.T) {
+	chars := func(from rune) string {
+		var sb strings.Builder
+		for i := 0; i < 300; i++ {
+			sb.WriteRune(from + rune(2*i))
+		}
+		return sb.String() // 文字ごとに別の記号になる
+	}
+	p1, p2 := chars(0x4E00), chars(0x5200)
+	src := func(second string) string {
+		return `values V {
+  item a: text 1..5 by 購入者 { untested under "x"; untested over "x"; untested empty "x"; example "一" }
+  item b: text 1..5 by 購入者 { untested under "x"; untested over "x"; untested empty "x"; example "刀" }
+  商品.在庫 is 有る when a matches "` + p1 + `"
+  商品.在庫 is 無い when not a matches "` + p1 + `"
+  データベース.在庫と数を比べる is 足りる when ` + second + ` matches "` + p2 + `"
+  データベース.在庫と数を比べる is 在庫が足りない when not ` + second + ` matches "` + p2 + `"
+}`
+	}
+	note := "could not use the regular expressions of \"a\""
+	for _, d := range valuesDiags(t, src("b")) {
+		if strings.Contains(d, note) {
+			t.Errorf("別の項目なのに、記号が上限を超えた: %s", d)
+		}
+	}
+	found := false
+	for _, d := range valuesDiags(t, src("a")) {
+		found = found || strings.Contains(d, note)
+	}
+	if !found {
+		t.Errorf("同じ項目の2つの正規表現で、記号が上限を超えない")
+	}
+}

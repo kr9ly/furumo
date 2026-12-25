@@ -49,15 +49,10 @@ func (c *textCache) put(key []uint64, v *textLang) {
 // 自動機械の番号。正規表現は文字列の番号、定数は文字列の番号に印を付けたもの。
 const constMark = 1 << 30
 
-func (b *vBlock) automaton(id int32) *vDFA {
-	if id&constMark != 0 {
-		return b.cx[id&^constMark]
-	}
-	return b.rx[id].dfa
-}
-
 // まとまりの条件。
 type textClass struct {
+	g     *vTextGroup // 項目のまとまり
+	gi    int32       // まとまりの番号
 	items []int32
 	lo    int64
 	hi    int64 // -1 なら上の端が無い
@@ -70,15 +65,13 @@ type textClass struct {
 // pick が真なら、まとまりごとに選んだ文字列も返す。
 func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string) {
 	b := s.b
-	if b.alpha == nil {
+	if len(b.tgroups) == 0 {
 		return true, nil, nil
 	}
 	// 項目どうしの is でまとまりを作る
 	var items []int32
-	parent := make([]int32, len(b.items))
-	for i := range parent {
-		parent[i] = -1
-	}
+	// 値の層の全体の項目の数に比例しないよう、出てきた項目だけを map で持つ
+	parent := map[int32]int32{}
 	find := func(x int32) int32 {
 		for parent[x] != x {
 			x = parent[x]
@@ -86,7 +79,7 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		return x
 	}
 	add := func(x int32) {
-		if parent[x] < 0 {
+		if _, ok := parent[x]; !ok {
 			parent[x] = x
 			items = append(items, x)
 		}
@@ -97,12 +90,12 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		k := o.key
 		switch k.kind {
 		case 1:
-			if b.rx[k.b] == nil || b.rx[k.b].dfa == nil {
+			if g := b.textGroup(k.a); g == nil || !g.usable(k.b) {
 				continue
 			}
 			add(k.a)
 		case 3:
-			if b.cx[k.b] == nil {
+			if g := b.textGroup(k.a); g == nil || !g.usable(k.b|constMark) {
 				continue
 			}
 			add(k.a)
@@ -124,14 +117,20 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i] < items[j] })
 	var classes []textClass
-	classOf := make([]int, len(b.items))
+	classOf := map[int32]int{}
 	for _, it := range items {
 		r := find(it)
 		ci := classOf[r] - 1
 		if ci < 0 {
 			ci = len(classes)
 			classOf[r] = ci + 1
-			classes = append(classes, textClass{lo: 0, hi: -1})
+			// 同じ is でつながった項目は、同じ文字列の項目のまとまりにある
+			g := b.textGroup(it)
+			if g == nil || g.alpha == nil {
+				// アルファベットを作れなかったまとまり。文字列の条件は調べない
+				return true, nil, nil
+			}
+			classes = append(classes, textClass{lo: 0, hi: -1, g: g, gi: b.textOf[it]})
 		}
 		c := &classes[ci]
 		c.items = append(c.items, it)
@@ -159,12 +158,12 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		var id int32
 		switch k.kind {
 		case 1:
-			if b.rx[k.b] == nil || b.rx[k.b].dfa == nil {
+			if g := b.textGroup(k.a); g == nil || !g.usable(k.b) {
 				continue
 			}
 			id = k.b
 		case 3:
-			if b.cx[k.b] == nil {
+			if g := b.textGroup(k.a); g == nil || !g.usable(k.b|constMark) {
 				continue
 			}
 			id = k.b | constMark
@@ -212,7 +211,7 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		c := &classes[i]
 		// is not の相手の数より多い文字列があれば、必ず割り当てられる。覚えた数で足りなければ、求め直す
 		if need := len(adj[i]) + 1; need > len(c.lang.samples) && !c.lang.complete {
-			c.lang = s.b.productLanguageN(c.pos, c.neg, c.lo, c.hi, need)
+			c.lang = c.g.productLanguageN(c.pos, c.neg, c.lo, c.hi, need)
 			if c.lang.unknown {
 				s.why = whyText
 				return false, nil, nil
@@ -323,12 +322,12 @@ func (s *tsolver) inClass(c *textClass, str string) bool {
 		return false
 	}
 	for _, id := range c.pos {
-		if !s.b.automaton(id).matches(s.b.alpha, str) {
+		if !c.g.automaton(id).matches(c.g.alpha, str) {
 			return false
 		}
 	}
 	for _, id := range c.neg {
-		if s.b.automaton(id).matches(s.b.alpha, str) {
+		if c.g.automaton(id).matches(c.g.alpha, str) {
 			return false
 		}
 	}
@@ -342,7 +341,7 @@ func (s *tsolver) language(c *textClass) *textLang {
 	sort.Slice(pos, func(i, j int) bool { return pos[i] < pos[j] })
 	sort.Slice(neg, func(i, j int) bool { return neg[i] < neg[j] })
 	pos, neg = uniqInt32(pos), uniqInt32(neg)
-	key := []uint64{uint64(c.lo), uint64(c.hi), uint64(len(pos))}
+	key := []uint64{uint64(c.gi), uint64(c.lo), uint64(c.hi), uint64(len(pos))}
 	for _, x := range pos {
 		key = append(key, uint64(x))
 	}
@@ -354,7 +353,7 @@ func (s *tsolver) language(c *textClass) *textLang {
 			return v
 		}
 	}
-	v := s.b.productLanguage(pos, neg, c.lo, c.hi)
+	v := c.g.productLanguage(pos, neg, c.lo, c.hi)
 	if s.tc != nil {
 		s.tc.put(key, v)
 	}
@@ -372,12 +371,12 @@ func uniqInt32(a []int32) []int32 {
 }
 
 // 真の自動機械と、偽の自動機械（補）の積の言語。文字の数は lo から hi（hi が負なら上の端が無い）。
-func (b *vBlock) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
+func (b *vTextGroup) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
 	return b.productLanguageN(pos, neg, lo, hi, maxTextSamples)
 }
 
 // want 個まで文字列を作る。
-func (b *vBlock) productLanguageN(pos, neg []int32, lo, hi int64, want int) *textLang {
+func (b *vTextGroup) productLanguageN(pos, neg []int32, lo, hi int64, want int) *textLang {
 	var dfas []*vDFA
 	var isNeg []bool
 	for _, id := range pos {
