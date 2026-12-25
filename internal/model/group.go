@@ -84,7 +84,7 @@ type SplitDoc struct {
 }
 
 // groupを書いたときに、groupごとのファイルに分ける文書の種類。
-var splitKinds = map[string]bool{"scenario-tests": true, "test-data": true, "sequences": true}
+var splitKinds = map[string]bool{"scenario-tests": true, "test-data": true, "test-design": true, "sequences": true}
 
 // SplitKind は、その種類の文書を、groupごとのファイルに分けるかどうかを返す。groupを書いていなければfalse。
 func (m *Model) SplitKind(kind string) bool {
@@ -115,6 +115,12 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 			counts.usecases, counts.scenarios = len(d.Blocks), len(links)
 			kind, _ := m.testsKind()
 			index.Title = "テストデータ（" + kind + "）"
+		case "test-design":
+			d, counts.cases = m.testDesignDocOf(g)
+			d.ID, d.Title = groupFile(g.Name), g.Name
+			counts.usecases = len(d.Blocks)
+			kind, _ := m.testsKind()
+			index.Title = "テスト設計仕様書（" + kind + "）"
 		case "sequences":
 			d, counts = m.groupSequencesDoc(g)
 			index.Title = "シーケンス図"
@@ -127,6 +133,13 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 		tbl.Rows = append(tbl.Rows, []string{g.Name, g.Describe, fmt.Sprint(counts.usecases), fmt.Sprint(counts.scenarios), fmt.Sprint(counts.cases)})
 		out = append(out, SplitDoc{file, d})
 	}
+	if kind == "test-design" {
+		// シナリオの列は無い。テストケースの列には、同値パーティションの数が入っている
+		tbl.Columns = []string{"group", "説明", "ユースケース", "同値パーティション"}
+		for i := range tbl.Rows {
+			tbl.Rows[i] = append(tbl.Rows[i][:3], tbl.Rows[i][4])
+		}
+	}
 	if kind == "sequences" {
 		tbl.Columns = tbl.Columns[:4]
 		for i := range tbl.Rows {
@@ -134,7 +147,7 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 		}
 	}
 	// テストデータは、載せるものが1つも無ければ、目次も作らない
-	if kind == "test-data" && len(out) == 0 {
+	if (kind == "test-data" || kind == "test-design") && len(out) == 0 {
 		return nil
 	}
 	if kind == "scenario-tests" && m.scope == nil && !m.anyE2E() {

@@ -19,6 +19,10 @@ import (
 type vTestCase struct {
 	scen *syntax.Scenario
 	num  string
+	// テスト設計仕様書が使う: 成功で終わるか、最初の経路の分岐の並び、手順1の期待結果の文
+	succ   bool
+	hits   []pathHit
+	expect string
 }
 
 // 節1つの値の行。
@@ -99,7 +103,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				if len(rows) > 1 {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
-				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num})
+				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: firstExpect(rows[k].cells)})
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
@@ -112,6 +116,11 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					all = append(all, sectionPath{tcase: len(ins), trace: merged[k][pi].trace, hits: hits, success: succ})
 				}
 				ins = append(ins, ci)
+				tc := &sec.cases[len(sec.cases)-1]
+				tc.succ = ci.succ
+				if len(ci.hits) > 0 {
+					tc.hits = ci.hits[0]
+				}
 			}
 		}
 		errDests := sectionErrDests(all)

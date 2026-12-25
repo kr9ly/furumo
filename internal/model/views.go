@@ -13,8 +13,26 @@ import (
 //
 // 中身の無いものは、出力しない。該当する行の無い節は、節ごと省く。節が1つも無い文書は、文書ごと省く。
 func (m *Model) Views() []view.Doc {
+	return m.ViewsOf("")
+}
+
+// ViewsOf は、種類 kind の文書だけを作る（ほかの種類を作る時間をかけない）。kind が空か、知らない種類なら、全部。
+func (m *Model) ViewsOf(kind string) []view.Doc {
+	makers := []struct {
+		id string
+		f  func() view.Doc
+	}{{"screens", m.screensDoc}, {"navigation", m.navigationDoc}, {"sequences", m.scenariosDoc}, {"scenario-tests", m.testsDoc},
+		{"test-data", m.valueTestsDoc}, {"test-design", m.testDesignDoc}, {"open-issues", m.todosDoc}}
+	known := false
+	for _, mk := range makers {
+		known = known || mk.id == kind
+	}
 	var out []view.Doc
-	for _, d := range []view.Doc{m.screensDoc(), m.navigationDoc(), m.scenariosDoc(), m.testsDoc(), m.valueTestsDoc(), m.todosDoc()} {
+	for _, mk := range makers {
+		if known && mk.id != kind {
+			continue
+		}
+		d := mk.f()
 		if len(d.Blocks) > 0 || d.ID == "scenario-tests" && len(m.seqs) > 0 && m.scope == nil && !m.anyE2E() {
 			out = append(out, d)
 		}
@@ -25,6 +43,9 @@ func (m *Model) Views() []view.Doc {
 // NothingReason は、文書に載せるものが無いときの、理由の文（". " で始まる）。理由を言えなければ ""。
 // -system を付けずに出すテストの文書は、e2eの印を付けたシナリオだけを載せる。
 func (m *Model) NothingReason(kind string) string {
+	if kind == "test-design" && m.scope == nil {
+		return ". the test design spec is made for the tests of one system. pass -system <name>"
+	}
 	if kind == "test-data" && m.noE2E() {
 		return ". without -system, it lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to list the values for that system's tests, or mark the scenarios to pass end to end with e2e"
 	}

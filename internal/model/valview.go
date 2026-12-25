@@ -65,7 +65,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		if sq == nil {
 			continue
 		}
-		items, tbl := m.valueTable(s, rw, calls, near)
+		items, tbl := m.valueTable(s, rw, calls, near, nil)
 		if tbl == nil || len(tbl.Rows) == 0 {
 			continue
 		}
@@ -232,7 +232,9 @@ func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 }
 
 // 節1つの、項目の表と、値の行の表。列にする項目が無ければ、tbl は nil。
-func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool) (items, tbl *view.Table) {
+// ids が nil でなければ、行（まとまりの番号と、行の番号）ごとに、表の行の記号を入れる（テスト設計仕様書が引く）。
+// 中身が同じで省いた行は、残した行の記号。
+func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, ids map[[2]int]string) (items, tbl *view.Table) {
 	vl := m.vals
 	root := func(i int32) int32 {
 		if p := vl.items[i].parent; p >= 0 {
@@ -331,7 +333,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		return x.sub < y.sub
 	})
 	// 値の条件の文も、値の組も同じ行は、テストケースの中で1つにする（記号は、残った行に振り直す）
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	nth := map[int]int{}
 	for _, rf := range refs {
 		r := s.blocks[rf.g].rows[rf.i]
@@ -372,11 +374,17 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			row = append(row, v)
 		}
 		key := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00")
-		if seen[key] {
+		if id, ok := seen[key]; ok {
+			if ids != nil {
+				ids[[2]int{rf.g, rf.i}] = id
+			}
 			continue
 		}
-		seen[key] = true
 		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[r.tcase])
+		seen[key] = row[1]
+		if ids != nil {
+			ids[[2]int{rf.g, rf.i}] = row[1]
+		}
 		nth[r.tcase]++
 		tbl.Rows = append(tbl.Rows, row)
 	}
