@@ -161,6 +161,35 @@ type vBlock struct {
 	rx      []*vRegex // 文字列の番号ごとの正規表現。作れなかったものと、正規表現でないものは nil
 	alpha   *vAlpha
 	cx      []*vDFA // 文字列の番号ごとの、文字列の定数の自動機械
+	afters  []*vAfter
+}
+
+// after の宣言。結果に着いた直後の値と、結果に付く値。
+type vAfter struct {
+	decl   *syntax.After
+	call   [2]string
+	result string
+	tos    []vAfterTo
+	iss    []vAfterIs
+}
+
+// 「項目 to 式」。範囲の外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
+type vAfterTo struct {
+	decl           *syntax.AfterTo
+	item           int32
+	val            vOperand
+	hiEq, hiGt     *fNode
+	loEq, loLt     *fNode
+	hiText, loText string
+}
+
+// 「項目 is 定数 when 条件」。
+type vAfterIs struct {
+	decl *syntax.AfterIs
+	item int32
+	val  vOperand
+	expr *vExpr
+	f    *fNode
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
@@ -700,16 +729,28 @@ func (r *vResolver) resolveAfter(a *syntax.After) {
 	if indexOf(pt.dests, a.Result) < 0 {
 		r.errf(a, "%q is not a result of %q%s", a.Result, strings.Join(a.Call, "."), nearName(a.Result, pt.dests))
 	}
+	va := &vAfter{decl: a, call: pt.call, result: a.Result}
 	for _, it := range a.Items {
 		switch it := it.(type) {
 		case *syntax.AfterTo:
-			r.operand(it, &syntax.Operand{Path: it.Item})
-			r.operand(it, it.Value)
+			x := r.operand(it, &syntax.Operand{Path: it.Item})
+			v := r.operand(it, it.Value)
+			if x.item >= 0 {
+				va.tos = append(va.tos, vAfterTo{decl: it, item: x.item, val: v})
+			}
 		case *syntax.AfterIs:
-			r.operand(it, &syntax.Operand{Path: it.Item})
-			r.expr(it, it.Expr)
+			x := r.operand(it, &syntax.Operand{Path: it.Item})
+			v := vOperand{item: -1}
+			if it.Value != nil {
+				v = r.operand(it, it.Value)
+			}
+			e := r.expr(it, it.Expr)
+			if x.item >= 0 {
+				va.iss = append(va.iss, vAfterIs{decl: it, item: x.item, val: v, expr: e})
+			}
 		}
 	}
+	r.b.afters = append(r.b.afters, va)
 }
 
 func (r *vResolver) resolveOwner(o *syntax.Owner) {

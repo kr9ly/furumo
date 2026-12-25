@@ -58,9 +58,9 @@ func TestValuesNotCheckedYet(t *testing.T) {
   商品.在庫 is 有る when 在庫数 >= 1
   データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
   データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
-  after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }
+  owner サーバー.商品: データベース.確かめる
 }`)
-	if len(got) != 1 || got[0] != `values "カートの数" uses after, which is read but not checked yet` {
+	if len(got) != 1 || got[0] != `values "カートの数" uses owner, which is read but not checked yet` {
 		t.Fatalf("diags = %q", got)
 	}
 }

@@ -53,6 +53,8 @@ func (m *Model) compileValues() {
 				}
 			}
 		}
+		c.compileAfters()
+		flush(b.decl)
 		b.assumeF = nil
 		c.at = b.decl
 		for _, a := range b.assumes {
@@ -110,6 +112,9 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	k.aspects()
 	k.outside()
 	k.requiresNotes()
+	for _, a := range k.b.afters {
+		k.afterIs(a)
+	}
 	return k.out
 }
 
@@ -738,11 +743,9 @@ func substItem(n *fNode, x int32, ref vref, c int64) *fNode {
 
 // まだ検査しない構文の名前。書いた順でなく、決まった順に並べる。
 func (b *vBlock) uncheckedSyntax() []string {
-	var after, owner, timeRange bool
+	var owner, timeRange bool
 	for _, d := range b.decl.Items {
 		switch d.(type) {
-		case *syntax.After:
-			after = true
 		case *syntax.Owner:
 			owner = true
 		}
@@ -761,7 +764,7 @@ func (b *vBlock) uncheckedSyntax() []string {
 	for _, x := range []struct {
 		on   bool
 		name string
-	}{{after, "after"}, {owner, "owner"}, {timeRange, "ranges of time"}} {
+	}{{owner, "owner"}, {timeRange, "ranges of time"}} {
 		if x.on {
 			out = append(out, x.name)
 		}

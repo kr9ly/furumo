@@ -447,3 +447,164 @@ func TestValuesTwoGivens(t *testing.T) {
 		t.Fatalf("diags = %q", got)
 	}
 }
+
+// after の式が、結果に着く経路の条件の中で、項目の範囲を出るか。
+func TestValuesAfter(t *testing.T) {
+	const head = `  item 在庫数: int 0.. of サーバー.商品
+  example 在庫数 is 10
+  example カートの数 is 1
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
+`
+	cases := []struct{ name, items, want string }{
+		{"定数の上限", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+  after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`,
+			`after "サーバー.入れる" is "入れた", "カートの数" can become 100, outside 0..99, when "在庫数" is 100 and "カートの数" is 99. add a branch that receives it, or narrow the condition that leads to "入れた"`},
+		{"名前を付けた上限", `  bound カートの上限: int of サーバー { example 99 }
+  item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品
+  after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`,
+			`after "サーバー.入れる" is "入れた", "カートの数" can become "カートの上限" + 1, outside 0..カートの上限, when "在庫数" is 10 and "カートの上限" is 9 and "カートの数" is 9.`},
+		{"範囲に収まる", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+  assume 在庫数 <= 99
+  after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`, ``},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := pathDiags(t, "values V {\n"+head+c.items+"\n}")
+			if c.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("diags = %q", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.HasPrefix(got[0], c.want) {
+				t.Fatalf("diags = %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
+// 結果に付く値の、条件の重なりと漏れ。
+func TestValuesAfterIs(t *testing.T) {
+	got := pathDiags(t, `values V {
+  item 在庫数: int 0..100 of サーバー.商品
+  item 送料: int 0..1000 of サーバー.入れる
+  example 在庫数 is 10
+  after サーバー.入れる is 入れた {
+    送料 is 0 when 在庫数 >= 50
+    送料 is 500 when 在庫数 >= 10 and 在庫数 <= 60
+  }
+}`)
+	want := []string{
+		`the conditions of "送料" after "サーバー.入れる" is "入れた" 0 and 500 overlap, for example when "在庫数" is 50. narrow the conditions`,
+		`the conditions of "送料" after "サーバー.入れる" is "入れた" do not cover every value, for example when "在庫数" is 9. write a condition that receives it`,
+	}
+	if len(got) != 2 || !containsString(got, want[0]) || !containsString(got, want[1]) {
+		t.Fatalf("diags = %q", got)
+	}
+}
+
+// 起点の entry の結果も、値の分岐として読む。一部の経路だけが通れないシナリオは指摘。
+func TestValuesFromEntryAndPartial(t *testing.T) {
+	const uc = `system アプリ as 中 {
+  entry 押す command by 購入者 {
+    call サーバー.入れる() {
+      when result 入れた { result 入れた }
+      when fail 販売を終えた { fail 販売を終えた }
+      when fail 在庫が足りない { fail 在庫が足りない }
+    }
+  }
+}
+usecase 押す {
+  from アプリ.押す
+  case サーバー.入れる is 入れた { scenario 入れた }
+  case サーバー.入れる is 販売を終えた { scenario 終了 }
+  case サーバー.入れる is 在庫が足りない { scenario 足りない }
+}
+`
+	diags := func(values string) []string {
+		var out []string
+		for _, d := range build(t, valuesShop+uc, values) {
+			if strings.Contains(d.Msg, "values") || strings.HasPrefix(d.Path, "b.") {
+				out = append(out, d.Msg)
+			}
+		}
+		return out
+	}
+	got := diags(`values V {
+  item 在庫数: int 0.. of サーバー.商品
+  example 在庫数 is 10
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+  サーバー.入れる is 入れた when 在庫数 >= 1
+  サーバー.入れる is 在庫が足りない when 在庫数 >= 1
+  サーバー.入れる is 販売を終えた external "販売の状態で決まる"
+  priority サーバー.入れる: external "数で決まる"
+  assume 在庫数 >= 1
+}`)
+	want := `scenario "足りない" has 1 test case(s) that no values reach: "商品.在庫" is 無い cannot happen together under values "V"`
+	if !containsString(got, want) {
+		t.Fatalf("diags = %q", got)
+	}
+}
+
+// 同じ entity の2件の given で読む state の分岐は、条件にせず、指摘で知らせる。
+func TestValuesSharedState(t *testing.T) {
+	spec := `actor 購入者
+shape 中 { }
+system サーバー as 中 {
+  entity 商品 { state 在庫: 有る { external "増える" } | 無い { external "減る" } }
+  entry 比べる query by 購入者 {
+    given 商品: 商品 "入れる商品"
+    given 前の商品: 商品 "前の商品"
+    when 商品.在庫 is 無い { fail 無い }
+    when 商品.在庫 is 有る {
+      when 前の商品.在庫 is 無い { result 前が無い }
+      when 前の商品.在庫 is 有る { result 両方有る }
+    }
+  }
+}
+usecase 比べる {
+  from サーバー.比べる
+  case 商品.在庫 is 無い { scenario 無い }
+  case 商品.在庫 is 有る {
+    case 前の商品.在庫 is 無い { scenario 前が無い }
+    case 前の商品.在庫 is 有る { scenario 両方有る }
+  }
+}
+`
+	var got []string
+	for _, d := range build(t, spec, `values V {
+  item 在庫数: int 0.. of サーバー.商品
+  example 在庫数 is 10
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}`) {
+		if strings.HasPrefix(d.Path, "b.") {
+			got = append(got, d.Msg)
+		}
+	}
+	want := `"商品.在庫" is read for two givens ("前の商品", "商品") on a path of a usecase, so the values cannot tell which one its items belong to. the conditions of "商品.在庫" are not used on that path`
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("diags = %q", got)
+	}
+}
+
+// サーバーの entry を起点にした経路で、起点の entry の結果の条件も、経路の条件に入る。
+func TestValuesFromEntryResult(t *testing.T) {
+	got := pathDiags(t, `values V {
+  item 在庫数: int 0.. of サーバー.商品
+  example 在庫数 is 10
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+  サーバー.入れる is 入れた when 在庫数 is 0
+  サーバー.入れる is 在庫が足りない when 在庫数 >= 1
+  サーバー.入れる is 販売を終えた external "販売の状態で決まる"
+}`)
+	want := `scenario "入れる" has no values that reach it: "商品.在庫" is 有る and "サーバー.入れる" returns 入れた cannot happen together under values "V"`
+	if !containsString(got, want) {
+		t.Fatalf("diags = %q", got)
+	}
+}

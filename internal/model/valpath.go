@@ -30,6 +30,7 @@ type pathHit struct {
 // ブロックごとの、経路の並び。
 type blockPath struct {
 	hits    []pathHit
+	afters  []int32 // 経路が着いた after（ブロックの afters の番号）
 	success bool
 	seq     int // m.seqs の番号
 	from    string
@@ -47,7 +48,23 @@ func (m *Model) valuePaths() [][]blockPath {
 			callPt[pt.call[0]+"\x00"+pt.call[1]] = int32(i)
 		}
 	}
+	type afterRef struct{ block, idx int32 }
+	afterAt := map[string][]afterRef{}
+	for bi, b := range vl.blocks {
+		for ai, a := range b.afters {
+			key := a.call[0] + "\x00" + a.call[1]
+			afterAt[key] = append(afterAt[key], afterRef{int32(bi), int32(ai)})
+		}
+	}
 	out := make([][]blockPath, len(vl.blocks))
+	var sharedPts []int32
+	var sharedNames []string
+	defer func() {
+		for i, pi := range sharedPts {
+			pt := vl.points[pi]
+			m.notef(pt.at, "%q is read for two givens (%s) on a path of a usecase, so the values cannot tell which one its items belong to. the conditions of %q are not used on that path", pt.label, sharedNames[i], pt.label)
+		}
+	}()
 	for si := range m.seqs {
 		sq := &m.seqs[si]
 		paths := sq.all
@@ -79,6 +96,16 @@ func (m *Model) valuePaths() [][]blockPath {
 					}
 				}
 				if shared {
+					if !containsInt32(sharedPts, pi) {
+						sharedPts = append(sharedPts, pi)
+						var names []string
+						for _, k2 := range keys {
+							if p.vars[k2] != nil && p.vars[k2].st == fv.st {
+								names = append(names, fmt.Sprintf("%q", strings.TrimSuffix(p.vars[k2].prefix, ".")))
+							}
+						}
+						sharedNames = append(sharedNames, strings.Join(names, ", "))
+					}
 					continue
 				}
 				var bits uint64
@@ -93,11 +120,18 @@ func (m *Model) valuePaths() [][]blockPath {
 			type open struct{ sys, callee string }
 			var stack []open
 			success := true
-			for _, e := range p.trace {
+			var reached []afterRef
+			fromEntry := sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
+			for ei, e := range p.trace {
 				switch e.kind {
 				case "call":
-					if e.callee != "" {
-						stack = append(stack, open{e.to, e.callee})
+					callee := e.callee
+					// 起点の entry の呼び出しは、呼び出し先の名前を持たない。起点の名前で読む（アプリから呼ぶ経路と同じ分岐にする）
+					if callee == "" && fromEntry && ei == 0 && e.to == sq.from.Path[0] {
+						callee = sq.from.Path[1]
+					}
+					if callee != "" {
+						stack = append(stack, open{e.to, callee})
 					}
 				case "return":
 					if e.fail {
@@ -109,6 +143,11 @@ func (m *Model) valuePaths() [][]blockPath {
 						}
 						top := stack[j]
 						stack = stack[:j]
+						for _, ar := range afterAt[top.sys+"\x00"+top.callee] {
+							if vl.blocks[ar.block].afters[ar.idx].result == e.label {
+								reached = append(reached, ar)
+							}
+						}
 						pi, ok := callPt[top.sys+"\x00"+top.callee]
 						if ok {
 							if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
@@ -131,10 +170,16 @@ func (m *Model) valuePaths() [][]blockPath {
 						bh = append(bh, h)
 					}
 				}
-				if len(bh) == 0 {
+				var ba []int32
+				for _, ar := range reached {
+					if ar.block == int32(bi) && !containsInt32(ba, ar.idx) {
+						ba = append(ba, ar.idx)
+					}
+				}
+				if len(bh) == 0 && len(ba) == 0 {
 					continue
 				}
-				out[bi] = append(out[bi], blockPath{hits: bh, success: success, seq: si, from: from})
+				out[bi] = append(out[bi], blockPath{hits: bh, afters: ba, success: success, seq: si, from: from})
 			}
 		}
 	}
@@ -300,6 +345,8 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 	type scenState struct {
 		any, sat, unknown bool
 		first             int
+		unsat             int // 成り立たない経路の数
+		firstUnsat        int
 	}
 	scen := map[int]*scenState{}
 	var order []int
@@ -316,11 +363,21 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 			st.sat = true
 		case solveUnknown:
 			st.unknown = true
+		case solveUnsat:
+			if st.unsat == 0 {
+				st.firstUnsat = i
+			}
+			st.unsat++
 		}
 	}
 	for _, si := range order {
 		st := scen[si]
 		if st.sat {
+			if st.unsat > 0 {
+				// 振る舞いの層は値を知らないので、値から見て起きない経路を作ることがある
+				sq := &seqs[si]
+				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s cannot happen together under values %q", sq.scen.Name, st.unsat, k.hitsText(k.conflictHits(paths[st.firstUnsat].hits, conds)), b.decl.Name)
+			}
 			continue
 		}
 		sq := &seqs[si]
@@ -356,6 +413,31 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 				k.notef(at, "could not decide whether the examples of values %q reach a result on a path", b.decl.Name)
 			} else {
 				k.errf(at, "the examples of values %q do not reach a result on any path. on the path from %q, %s. change an example", b.decl.Name, paths[first].from, k.exampleConflict(paths[first].hits, conds, ex))
+			}
+		}
+	}
+	// after: 結果に着く経路の条件の中で、式が項目の範囲を出るか。after ごとに、最初に見つかった1つを報告する
+	afterDone := make([]bool, len(b.afters))
+	type afterKey struct{ key, after int32 }
+	var seen []afterKey
+	for i, p := range paths {
+		for _, ai := range p.afters {
+			if afterDone[ai] || keyRes[pathRes[i]].status != solveSat {
+				continue
+			}
+			ak := afterKey{pathRes[i], ai}
+			dup := false
+			for _, x := range seen {
+				dup = dup || x == ak
+			}
+			if dup {
+				continue
+			}
+			seen = append(seen, ak)
+			n := len(k.out)
+			k.afterOut(b.afters[ai], keyNode[pathRes[i]])
+			if len(k.out) > n {
+				afterDone[ai] = true
 			}
 		}
 	}
