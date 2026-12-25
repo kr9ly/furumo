@@ -139,7 +139,7 @@ given 注文: 注文 "確定する注文"
 
 ### 同じ `entity` の `given` を2つ書くと、両方を探索する
 
-同じ `entity` の `given` を2つ書くと、furumoは、同じ1件の場合と、別の1件の場合の両方を探索する。分けるときは、どちらかの `given` の値で `when` を書く。
+同じ `entity` の `given` を2つ書くと、furumoは、同じレコードの場合と、別のレコードの場合の両方を探索する。分けるときは、どちらかの `given` の値で `when` を書く。
 
 ```furumospec excerpt
 when 前の鍵 is 送られた鍵 { never "同じ鍵を引き継ぐことは無い" }

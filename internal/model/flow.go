@@ -357,7 +357,7 @@ type flow struct {
 	facts   *flowFacts // 分かったことの置き場所。トリガーごとに持ち、あとで統合する
 	origins bool       // stateごとに、事前条件のデータを持つ。経路ごとに、事前条件のデータの条件を出すのに使う
 	label   string     // 読んでいるトリガーの名前
-	ctx     string     // 同じ1件にしたgivenの組み合わせ。報告に付ける
+	ctx     string     // 同じレコードにしたgivenの組み合わせ。報告に付ける
 	written map[*syntax.State]bool
 	called  map[*syntax.Entry]bool
 	top     *Screen // 読んでいるトリガーがあるscreenを含む、トップレベルのscreen
@@ -374,7 +374,7 @@ type fctx struct {
 	sc    scope
 	alias map[string]string // 引数の名前から、呼び出し元での名前へ
 	site  syntax.Item       // 呼び出し先の中を読んでいるときの、呼び出し元のcall
-	same  map[string]string // トリガーのgivenの名前から、同じ1件を指す代表の名前へ
+	same  map[string]string // トリガーのgivenの名前から、同じレコードを指す代表の名前へ
 }
 
 // givenか引数の名前を、どの1件を指すかを表す名前にする。
@@ -409,7 +409,7 @@ func (r returns) merge(other returns) {
 }
 
 // トリガー1つのフロー解析を行う。whileは、doの条件。
-// 同じentityのgivenが複数あれば、同じ1件にする組み合わせごとに読む。
+// 同じentityのgivenが複数あれば、同じレコードにする組み合わせごとに読む。
 //
 // ここでは、解析するトリガーを登録するだけにする。解析は、名前の解決が全部終わってから、並列に行う。
 func (m *Model) flowUnit(at syntax.Item, label string, body []syntax.Item, while syntax.Expr, sc scope) {

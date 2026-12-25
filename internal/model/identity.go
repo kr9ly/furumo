@@ -7,10 +7,10 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// givenどうしの比較。「a is b」は同じ1件、「a is not b」は別の1件を表す。
+// givenどうしの比較。「a is b」は同じレコード、「a is not b」は別のレコードを表す。
 //
-// 同じentityのgivenを2つ以上使うトリガーでは、別の名前のgivenが、同じ1件のことがある。
-// 検査は、同じ1件にする組み合わせの全部について、トリガーを読む。
+// 同じentityのgivenを2つ以上使うトリガーでは、別の名前のgivenが、同じレコードのことがある。
+// 検査は、同じレコードにする組み合わせの全部について、トリガーを読む。
 
 // 条件が、givenどうしの比較かどうかを返す。左も右もgivenの名前なら、stateについての条件としては読まない。
 func identity(a *syntax.Atom, sc scope) bool {
@@ -27,12 +27,12 @@ func pairKey(a *syntax.Atom) string {
 	return x + "=" + y
 }
 
-// 同じ1件にする組み合わせの数の上限。超えたら、全部が別の1件の場合だけを読む。
+// 同じレコードにする組み合わせの数の上限。超えたら、全部が別のレコードの場合だけを読む。
 const maxPartitions = 64
 
-// トリガーのgivenのうち、同じentityのものを、同じ1件にする組み合わせの全部を返す。
-// 組み合わせ1つは、givenの名前から、同じ1件を指す代表の名前への対応。最初の1つは、全部が別の1件の場合。
-// 2つ目の戻り値は、上限を超えたために、全部が別の1件の場合だけを返したかどうか。
+// トリガーのgivenのうち、同じentityのものを、同じレコードにする組み合わせの全部を返す。
+// 組み合わせ1つは、givenの名前から、同じレコードを指す代表の名前への対応。最初の1つは、全部が別のレコードの場合。
+// 2つ目の戻り値は、上限を超えたために、全部が別のレコードの場合だけを返したかどうか。
 func (m *Model) partitions(body []syntax.Item, sc scope) ([]map[string]string, bool) {
 	givens := m.unitGivens(body, sc)
 	groups := map[*syntax.Entity][]string{}
@@ -151,7 +151,7 @@ func setPartitions(names []string) []map[string]string {
 	return out
 }
 
-// 同じ1件にする組み合わせを、報告に付ける文にする。全部が別の1件なら""。
+// 同じレコードにする組み合わせを、報告に付ける文にする。全部が別のレコードなら""。
 func describeSame(same map[string]string) string {
 	blocks := map[string][]string{}
 	for _, name := range sortedKeys(same) {

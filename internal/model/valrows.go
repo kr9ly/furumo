@@ -82,7 +82,7 @@ type vCite struct {
 	shift int64
 }
 
-// 値の行。
+// テストデータの行。
 type vValRow struct {
 	tcase int // 節の中のテストケースの番号（入力の順）
 	path  int // 手がかりの行で、まとめた経路の番号。ほかは -1
@@ -144,7 +144,7 @@ type vRowsOut struct {
 // 組み合わせの行の、テストケースあたりの上限。
 const maxComboRows = 50
 
-// 値の行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
+// テストデータの行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
 // hintOnly は、テスト対象に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
 func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool) vRowsOut {
 	return deriveValueRowsWith(vl, b, cases, rank, hintOnly, blockConds(vl, b))
@@ -417,7 +417,7 @@ func sameOn(a, b *vModel, items []int32) bool {
 }
 
 // 経路の条件に、経路が読んだ state の値の葉を足す（assume に書いた state だけ）。条件が無ければ足さない
-// （state の値だけでは、値の行の元にならない）。
+// （state の値だけでは、テストデータの行の元にならない）。
 func (d *rowDeriver) withPins(f *fNode, c vRowCase, pi int) *fNode {
 	if f == nil || pi >= len(c.pins) {
 		return f

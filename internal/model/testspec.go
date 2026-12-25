@@ -803,7 +803,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 	}
 	// E2Eテストで、ユースケースのトリガーのあとの続き（戻った画面の読み込み直し）が読む値のうち、トリガーの経路が書いた値。同じ種類のentityは
-	// 同じ1件とみなすので、続きが読むのは、書いたあとの値。始める前に準備するものではない。
+	// 同じレコードとみなすので、続きが読むのは、書いたあとの値。始める前に準備するものではない。
 	if m.scope == nil && p.tailAt > 0 {
 		ws := m.contWrites(sq, p)
 		for key, set := range p.origin {

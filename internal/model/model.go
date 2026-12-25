@@ -646,7 +646,7 @@ func (m *Model) placeScreens(refs []screenRef) {
 }
 
 // Skipped は、組み合わせが多すぎて検査を省いたことを知らせる警告かどうかを返す。
-// グラフの検査、トリガーのフロー解析、usecaseの検査、同じ1件の検査の、4つ。
+// グラフの検査、トリガーのフロー解析、usecaseの検査、同じレコードの検査の、4つ。
 func Skipped(d *syntax.Error) bool {
 	return d.Note && strings.HasPrefix(d.Msg, "there are too many ") && strings.Contains(d.Msg, " was skipped")
 }

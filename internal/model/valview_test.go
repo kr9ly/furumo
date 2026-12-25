@@ -150,7 +150,7 @@ values 冊数 {
 	}
 }
 
-// 実施する環境の値だけのブロックも、境界の行を出す。時刻は0時からその日の最後までで、0時より前の値を作らない。
+// テスト環境の値だけのブロックも、境界の行を出す。時刻は0時からその日の最後までで、0時より前の値を作らない。
 func TestValueTestsDocTimeOfDay(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
   item 時刻: time minute of environment { example 10:00 }

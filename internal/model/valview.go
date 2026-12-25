@@ -10,7 +10,7 @@ import (
 	"github.com/kr9ly/furumo/internal/view"
 )
 
-// テストデータ（種類 test-data）。テスト仕様書と同じ節（ユースケースのトリガー）、同じ番号で、テストケースごとの値の行を表にする。
+// テストデータ（種類 test-data）。テスト仕様書と同じ節（ユースケースのトリガー）、同じ番号で、テストケースごとのテストデータの行を表にする。
 //
 // 1行が、テストを1回行うときの値の組。列は、番号、行、テスト条件（この行の値が満たす条件）、項目ごとの値、事後条件の値。
 // 列の見出しは項目の名前だけ。値をどこで決めるかは、節の冒頭の項目の表の「データソース」にある。事後条件の値だけは、
@@ -106,7 +106,7 @@ func (m *Model) roleOf(it *vItem) valueRole {
 }
 
 // 項目の値を、見ているテスト対象のテストで準備できるか。テスト対象の entity の値、テスト対象の system の値（bound を含む）、
-// 実施する環境の値、操作で入れる値（by）、テスト対象からテスト対象外へ呼ぶ呼び出しが返す値（calls）。
+// テスト環境の値、操作で入れる値（by）、テスト対象からテスト対象外へ呼ぶ呼び出しが返す値（calls）。
 // テスト対象外の entity と system の値と、テスト対象外どうしの呼び出しが返す値は、テスト仕様書がその分岐を
 // 「…の呼び出しが…を返す」のまま書くので、準備しない。
 func (m *Model) providable(it *vItem, calls map[[2]string]bool) bool {
@@ -231,7 +231,7 @@ func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 	return out
 }
 
-// 節1つの、項目の表と、値の行の表。列にする項目が無ければ、tbl は nil。
+// 節1つの、項目の表と、テストデータの行の表。列にする項目が無ければ、tbl は nil。
 // ids が nil でなければ、行（まとまりの番号と、行の番号）ごとに、表の行の記号を入れる（テスト設計仕様書が引く）。
 // 中身が同じで省いた行は、残した行の記号。
 func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, ids map[[2]int]string) (items, tbl *view.Table) {

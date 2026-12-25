@@ -441,7 +441,7 @@ type axis struct {
 	// 存在しないことは、valuesの次の番号で表す。
 	outer      int
 	outerValue int
-	// givenどうしの比較なら、比べる2つの名前。valuesは、同じ1件と、別の1件。
+	// givenどうしの比較なら、比べる2つの名前。valuesは、同じレコードと、別のレコード。
 	pair []string
 }
 

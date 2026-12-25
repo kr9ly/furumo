@@ -1134,8 +1134,8 @@ system サーバー as 中 {
 	}
 }
 
-// 2つのentryのgivenは、呼び出しごとに別の1件になりうる。作った鍵とは別の、まだ作っていない鍵を読む経路も探す。
-// 前は、グラフが、作るentryと読むentryのgivenを同じ1件にだけ結びつけ、「駄目」に着けないと警告した。
+// 2つのentryのgivenは、呼び出しごとに別のレコードになりうる。作った鍵とは別の、まだ作っていない鍵を読む経路も探す。
+// 前は、グラフが、作るentryと読むentryのgivenを同じレコードにだけ結びつけ、「駄目」に着けないと警告した。
 func TestGraphFreshInstance(t *testing.T) {
 	src := `actor 人
 shape 端末の中 { }

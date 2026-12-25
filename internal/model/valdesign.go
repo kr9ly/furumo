@@ -12,8 +12,8 @@ import (
 
 // テスト設計仕様書（種類 test-design）。操作ごとに、同値分割と境界値分析の表を出す。
 //
-// 同値パーティションは、値の条件の行から作る。成功で終わるテストケースが通る行き先の条件は、and で分けて、
-// 1つずつ有効同値パーティションにする。誤りで終わるテストケースだけが通る行き先の条件は、分けずに1つの
+// 同値パーティションは、テスト条件の行から作る。成功で終わるテストケースが通る分岐先の条件は、and で分けて、
+// 1つずつ有効同値パーティションにする。誤りで終わるテストケースだけが通る分岐先の条件は、分けずに1つの
 // 無効同値パーティションにする（and の片方だけでは、その誤りにならない）。名前は、条件に出る項目の名前。
 // 有効と無効の組は、同じ名前で並ぶ。並びは、操作が確かめる順（テストケースの経路の分岐の順）。
 //
@@ -148,7 +148,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			}
 		}
 	}
-	// 行き先を通るテストケース。成功で終わるものがあれば有効、誤りで終わるものだけなら無効
+	// 分岐先を通るテストケース。成功で終わるものがあれば有効、誤りで終わるものだけなら無効
 	through := func(p, d int32) (succ, fail int) {
 		succ, fail = -1, -1
 		for ci, c := range s.cases {
@@ -190,7 +190,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 	}
 	for _, pi := range order {
 		pt := vl.points[pi]
-		// 全部の行き先が有効で、期待結果も同じ分岐点は、値で振る舞いが分かれない（どの値でも同じ結果）。表に出さない
+		// 全部の分岐先が有効で、期待結果も同じ分岐点は、値で振る舞いが分かれない（どの値でも同じ結果）。表に出さない
 		same, exp := true, "\x00"
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
@@ -968,7 +968,7 @@ func (m *Model) designPreconds(s vSectionRows, parts []vPartition) []string {
 	return out
 }
 
-// state の値の条件の文（値の describe）。state の値の条件でなければ ok が偽。
+// state のテスト条件の文（値の describe）。state のテスト条件でなければ ok が偽。
 func (m *Model) stateText(x *vExpr) (string, bool) {
 	vl := m.vals
 	if x.kind != exEnum || x.l.item < 0 || vl.items[x.l.item].src != srcState {

@@ -25,7 +25,7 @@ import (
 //
 // 手順の中で呼んだentryが変えたデータ（ログインしたセッション）は、ユースケースのトリガーの経路がその値を読むなら、事前条件に書かない（stepWrites）。
 // 近似。手順の中の呼び出しが読むサーバーのデータを、ユースケースのトリガーの時点の値と同じとみなす。手順の中に、データを書く呼び出し
-// （カートに入れる、など）があると、それより前の読み込みの結果は、ずれうる。同じ種類のentityは、同じ1件とみなす。
+// （カートに入れる、など）があると、それより前の読み込みの結果は、ずれうる。同じ種類のentityは、同じレコードとみなす。
 // 採らなかった案（手順の探索がサーバーのstateを持つ、手順は1つのまま合わない経路を外す）は、docs/views.md にある。
 
 // E2Eテストのテストケース1つについて、手順の探索に渡すもの。
@@ -354,7 +354,7 @@ func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 // 手順を導けるものを選ぶ。続きの読み込みも、サーバーのデータを読むので、続きの選び方で、事前条件のデータが変わる。
 // 候補は、失敗の少ない順に試す。どれでも導けなければ、3つ目の戻り値がfalse。
 func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
-	// 続きの読み込みが、トリガーの経路が書いた値と合う候補を先に試す（同じ種類のentityは同じ1件とみなす）
+	// 続きの読み込みが、トリガーの経路が書いた値と合う候補を先に試す（同じ種類のentityは同じレコードとみなす）
 	if m.scope == nil && p.tailAt > 0 && len(p.alts) >= 2 && !m.contConsistent(sq, p) {
 		alts := append([]keptPath(nil), p.alts...)
 		sort.SliceStable(alts, func(i, j int) bool { return betterTrace(alts[i].trace, alts[j].trace) })
@@ -1050,7 +1050,7 @@ func (m *Model) checkCappedE2E() {
 
 // E2Eテストで、続き（戻った画面の読み込み直しなど。tailAt より後）が読む値が、どの値になっているはずか。stateごとの値と、
 // 書いたキー。トリガーの経路が続きより前に書いた値と、meanwhile で指したシナリオが書いた値（ユースケースのトリガーの直前に行う）。
-// 同じ種類のentityは、同じ1件とみなす（E2Eテストの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
+// 同じ種類のentityは、同じレコードとみなす（E2Eテストの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
 type contWrite struct {
 	idx int
 	key string

@@ -183,7 +183,7 @@ type pstate struct {
 	trace   []traceEvent
 	scen    *syntax.Scenario
 	failed  bool       // 最後に到達したのが、failの文
-	entered []string   // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別の1件にする
+	entered []string   // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別のレコードにする
 	hits    []covRef   // ここまでに通った、usecaseが聞いている分岐先。scenarioに到達したら、カバーしたと数える
 	went    *syntax.Go // トリガーの中で最後に通ったgo。トリガーが終わったあとに、遷移先の画面が自分で始める処理へ続けるのに使う
 	// go back で戻った画面。usecaseが、戻る先の画面の離れたときの値をcaseに書いたときだけ。
@@ -261,7 +261,7 @@ type walker struct {
 	tails map[*syntax.Scenario]map[string]int
 	// scenarioごとに、tailAtより前が同じ経路の、続きの候補の全部
 	tailAlts map[*syntax.Scenario]map[string][]keptPath
-	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じ1件かどうかの条件を、furumospecの名前を出さずに書くのに使う
+	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じレコードかどうかの条件を、furumospecの名前を出さずに書くのに使う
 	givenText map[string]string
 	// 別の画面から戻る経路と、cancelの文の経路のうち、scenarioかuntestedに到達したもの。
 	leaveHits  map[*syntax.Value]bool
@@ -1166,9 +1166,9 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 					efc.alias[prm.Name] = fc.norm(c.Args[i])
 				}
 			}
-			// entryのgivenは、その呼び出しに関わる1件。呼び出した側と同じ名前でも、別の1件。名前を分ける。
-			// 1本の経路で、同じentryを2回呼び出したときも、別の1件として読む。同じ1件かどうかは、furumospecから決まらない。
-			// 同じ1件に決めると、2回目の呼び出しが、1回目と同じ結果にしかならず、通れるはずの経路が無くなる。
+			// entryのgivenは、その呼び出しに関わる1件。呼び出した側と同じ名前でも、別のレコード。名前を分ける。
+			// 1本の経路で、同じentryを2回呼び出したときも、別のレコードとして読む。同じレコードかどうかは、furumospecから決まらない。
+			// 同じレコードに決めると、2回目の呼び出しが、1回目と同じ結果にしかならず、通れるはずの経路が無くなる。
 			times := 1
 			for _, name := range st.entered {
 				if name == target {
@@ -1387,7 +1387,7 @@ func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.I
 			first = append(m.originOf(from.Path), first...)
 		}
 	}
-	// 同じentityのgivenが複数あれば、同じ1件にする組み合わせごとに、経路を探索する。
+	// 同じentityのgivenが複数あれば、同じレコードにする組み合わせごとに、経路を探索する。
 	parts, _ := m.partitions(body, sc)
 	aborted := false
 	for _, same := range parts {
@@ -1943,7 +1943,7 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		}
 		subject := strings.Join(append([]string{fc.norm(e.Path[0])}, e.Path[1:]...), ".")
 		if identity(e, fc.sc) {
-			// givenの説明があれば、説明で書く。前は、furumospecの名前（「前のいつもの」が「届け先」とは別の1件）が、
+			// givenの説明があれば、説明で書く。前は、furumospecの名前（「前のいつもの」が「届け先」とは別のレコード）が、
 			// テスト仕様書の事前条件にそのまま出た（2026-12-24、ネットショップのE2Eテストの仕様書を読んで見つかった）。
 			other := fc.norm(e.Values[0])
 			if t := w.givenText[fc.norm(e.Path[0])]; t != "" && len(e.Path) == 1 {

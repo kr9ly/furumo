@@ -14,7 +14,7 @@ import (
 )
 
 // 見本のfurumospecを読む。置き換えがあれば、ファイルの中身を変えてから読む。
-// 見本のfurumospecを読む（値の行を書き出す、時間を測る、の手で流すテストだけが使う。モデルを作るのに数秒かかる）。
+// 見本のfurumospecを読む（テストデータの行を書き出す、時間を測る、の手で流すテストだけが使う。モデルを作るのに数秒かかる）。
 func loadShopSample(t *testing.T, edit func(name, src string) string) *Model {
 	t.Helper()
 	paths, _ := filepath.Glob("../../samples/shop/spec/*.furumospec")
@@ -44,7 +44,7 @@ func loadShopSample(t *testing.T, edit func(name, src string) string) *Model {
 	return m
 }
 
-// 値の行を、テストで比べる文にする。1行に1つ。
+// テストデータの行を、テストで比べる文にする。1行に1つ。
 func rowsText(m *Model, secs []vSectionRows) []string {
 	var out []string
 	for _, s := range secs {
@@ -430,7 +430,7 @@ func TestValueRowsCombos(t *testing.T) {
 	}
 }
 
-// 値の行を導く時間を測る（VALROWS_TIME にfurumospecのディレクトリ）。検査を除き、導く処理だけ。
+// テストデータの行を導く時間を測る（VALROWS_TIME にfurumospecのディレクトリ）。検査を除き、導く処理だけ。
 func TestValueRowsTime(t *testing.T) {
 	dir := os.Getenv("VALROWS_TIME")
 	if dir == "" {
@@ -689,7 +689,7 @@ func TestValueRowsOutside(t *testing.T) {
 	}
 }
 
-// 値の行のテストの題材を読む。edit は、値のブロックを "values-cart.furumospec" という名前で受け取る。
+// テストデータの行のテストの題材を読む。edit は、値のブロックを "values-cart.furumospec" という名前で受け取る。
 func loadShop(t *testing.T, edit func(name, src string) string) *Model {
 	t.Helper()
 	if edit == nil {

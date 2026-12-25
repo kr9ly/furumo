@@ -522,21 +522,21 @@ func (g *graph) bindings(givens map[string]*syntax.Entity) []map[string]string {
 	return out
 }
 
-// 「まだ何もしていない別の1件」の名前。ノードが持つ件（count）の次の番号。ノードには入れない。
+// 「まだ何もしていない別のレコード」の名前。ノードが持つ件（count）の次の番号。ノードには入れない。
 // トリガーがその件の state を読むと、組み合わせに無いので、初期値で入る（flow.split の initial）。
 func (g *graph) freshInst(e *syntax.Entity) string {
 	return g.inst(e, g.count[e])
 }
 
-// 呼び出しごとに別の1件として読む given を、ノードが持つ件のほかに、まだ何もしていない別の1件にも結びつける。
+// 呼び出しごとに別のレコードとして読む given を、ノードが持つ件のほかに、まだ何もしていない別のレコードにも結びつける。
 // 件を足すと、組み合わせの数が掛け算で増える（ネットショップの見本の check が、0.5秒から142秒になった）。
-// そこで、トリガーが変えない given だけ、別の1件に結びつけ、終わったところで、その件の値を組み合わせから外す。
+// そこで、トリガーが変えない given だけ、別のレコードに結びつけ、終わったところで、その件の値を組み合わせから外す。
 // 結びつけるのは、スライスの中のトリガーが呼んで、続けて読むentryだけ（deliver）。ノードから起きるトリガー
 // （呼び出し元がスライスの外のentry、画面の操作）にも結びつけると、サーバーだけの大きい題材の check の命令数が
 // 22%増えた。続けて読むentryだけなら、0.5%から1.5%。
-// 作った鍵とは別の鍵を読む、のような経路を探す。別の1件が初期値のほかの値を取る場合（ほかの利用者が作った鍵）は、
+// 作った鍵とは別の鍵を読む、のような経路を探す。別のレコードが初期値のほかの値を取る場合（ほかの利用者が作った鍵）は、
 // 探さない。待つ呼び出しがあるトリガーと、manyのstateを持つentityは、外す時点が決まらないので、結びつけない。
-// 1つの結びつけで、別の1件にするgivenは1つだけ（結びつけの数を、givenの数だけ増やす）。
+// 1つの結びつけで、別のレコードにするgivenは1つだけ（結びつけの数を、givenの数だけ増やす）。
 func (g *graph) withFresh(u *unit, binds []map[string]string) []map[string]string {
 	if !g.waitless(u) {
 		return binds
@@ -553,7 +553,7 @@ func (g *graph) withFresh(u *unit, binds []map[string]string) []map[string]strin
 			written[info.entity] = true
 		}
 	}
-	// スライスの中のほかのトリガーが値を変えないentityは、件がいつも初期値なので、別の1件と同じ経路になる。結びつけない。
+	// スライスの中のほかのトリガーが値を変えないentityは、件がいつも初期値なので、別のレコードと同じ経路になる。結びつけない。
 	changed := map[*syntax.Entity]bool{}
 	for _, o := range g.sl.units {
 		if o == u {
@@ -583,7 +583,7 @@ func (g *graph) withFresh(u *unit, binds []map[string]string) []map[string]strin
 	return out
 }
 
-// 結びつけ b が、別の1件にしたgivenの件の名前の頭（「<…#n>.」）。無ければ空。
+// 結びつけ b が、別のレコードにしたgivenの件の名前の頭（「<…#n>.」）。無ければ空。
 func (g *graph) freshPrefixes(u *unit, b map[string]string) []string {
 	var out []string
 	for name, e := range u.givens {
@@ -594,7 +594,7 @@ func (g *graph) freshPrefixes(u *unit, b map[string]string) []string {
 	return out
 }
 
-// 別の1件の値を、組み合わせから外す。
+// 別のレコードの値を、組み合わせから外す。
 func dropFresh(e env, prefixes []string) env {
 	for _, p := range prefixes {
 		e = e.without(p)

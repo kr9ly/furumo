@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 値の行のテストの題材。見本のカートの数の分岐点と同じ形を、値のブロックを通す usecase だけで書いたもの。
+// テストデータの行のテストの題材。見本のカートの数の分岐点と同じ形を、値のブロックを通す usecase だけで書いたもの。
 // 見本の全部を読むと、モデルを作るのに数秒かかる（手順の探索とE2Eテストの手順の導出）。
 const rowsShop = `actor 購入者
 shape 中 { }
