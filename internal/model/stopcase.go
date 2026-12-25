@@ -35,6 +35,88 @@ func (m *Model) fromTrigger(path []string) (*System, *trigInfo) {
 	return sys, nil
 }
 
+// cancelの文の経路のcaseで指せる呼び出し。fromのトリガーが持つ呼び出しと、そのあとに経路が続くdoが持つ呼び出し。
+// 普通の結果のcaseと同じく、fromのonのあと、画面が自分で始める処理まで、経路が続く（continueDo）。
+// 続くdoは、ここでは広めに集める。goで行く先の画面と、その画面が初めに表示する入れ子の画面のdo、
+// fromのトリガーがあるトップレベルの画面の中のdo。実際に経路がその呼び出しに着くかは、経路の検査が確かめる。
+func (m *Model) stopCalls(sys *System, t *trigInfo) []*syntax.Call {
+	out := append([]*syntax.Call(nil), t.calls...)
+	for _, d := range m.dosAfter(sys, t) {
+		out = append(out, d.calls...)
+	}
+	return out
+}
+
+// トリガーをfromに書くときのパス。
+func (m *Model) triggerPath(sys *System, t *trigInfo) string {
+	if t.screen != nil {
+		return sys.Name + "." + t.screen.Def.Name + "." + t.name
+	}
+	return sys.Name + "." + t.name
+}
+
+// doへ経路が続く、アクターのon。goでdoの画面へ行くonを、パスの順に返す。
+// 無ければ、doと同じトップレベルの画面のon（stateを変えて、doの条件を成り立たせるもの）を返す。
+func (m *Model) onsBefore(sys *System, do *trigInfo) []string {
+	var going, same []string
+	for _, t := range m.triggerInfos(sys) {
+		var on *syntax.On
+		if t.screen != nil {
+			on, _ = t.screen.Triggers[t.name].(*syntax.On)
+		} else {
+			on, _ = sys.Triggers[t.name].(*syntax.On)
+		}
+		if on == nil || m.Actors[on.By] == nil {
+			continue
+		}
+		for _, d := range m.dosAfter(sys, t) {
+			if d != do {
+				continue
+			}
+			if t.top == do.top {
+				same = append(same, m.triggerPath(sys, t))
+			} else {
+				going = append(going, m.triggerPath(sys, t))
+			}
+		}
+	}
+	if len(going) == 0 {
+		going = same
+	}
+	sort.Strings(going)
+	return going
+}
+
+// fromのトリガーのあとに経路が続きうるdo。
+func (m *Model) dosAfter(sys *System, t *trigInfo) []*trigInfo {
+	screens := map[*Screen]bool{}
+	for _, g := range t.gos {
+		if g.To != "screen" {
+			continue
+		}
+		for _, name := range initialScreens(sys, g.Screen) {
+			screens[sys.Screens[name]] = true
+		}
+	}
+	if t.top != nil {
+		for _, scr := range sys.Screens {
+			if sys.topOf(scr) == t.top {
+				screens[scr] = true
+			}
+		}
+	}
+	var out []*trigInfo
+	for _, d := range m.triggerInfos(sys) {
+		if d.screen == nil || !screens[d.screen] {
+			continue
+		}
+		if _, ok := d.screen.Triggers[d.name].(*syntax.Do); ok {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // 戻る先の画面を、離れる操作。fromの画面へ go push で行くトリガーの名前。
 // toがnilなら、行き先を問わない。
 func (m *Model) leavingTriggers(sys *System, below, to *Screen) []string {
@@ -81,7 +163,7 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 				target := strings.Join(c.Cond.Path, ".")
 				names := map[string]bool{}
 				called := false
-				for _, call := range t.calls {
+				for _, call := range m.stopCalls(sys, t) {
 					if strings.Join(call.Target, ".") != target {
 						continue
 					}
@@ -227,12 +309,23 @@ func (m *Model) Reminders() []Reminder {
 					continue
 				}
 				target := strings.Join(c.Target, ".")
-				path := sys.Name + "." + t.name
+				where := fmt.Sprintf("under \"from %s\"", m.triggerPath(sys, t))
+				// doはfromに書けない。そのdoへ経路が続くonを示す。2つ以上あれば、1つを例にする。
 				if t.screen != nil {
-					path = sys.Name + "." + t.screen.Def.Name + "." + t.name
+					if _, ok := t.screen.Triggers[t.name].(*syntax.Do); ok {
+						ons := m.onsBefore(sys, t)
+						switch len(ons) {
+						case 0:
+							where = "under the from of an on that leads to it"
+						case 1:
+							where = fmt.Sprintf("under \"from %s\", which leads to it", ons[0])
+						default:
+							where = fmt.Sprintf("under the from of an on that leads to it, such as \"from %s\"", ons[0])
+						}
+					}
 				}
 				file, line := c.Pos()
-				out = append(out, Reminder{file, line, fmt.Sprintf("when cancel of call %s() is not covered by any scenario. write \"case %s is cancel\" under \"from %s\", or untested with a reason", target, target, path)})
+				out = append(out, Reminder{file, line, fmt.Sprintf("when cancel of call %s() is not covered by any scenario. write \"case %s is cancel\" %s, or untested with a reason", target, target, where)})
 			}
 		}
 	}

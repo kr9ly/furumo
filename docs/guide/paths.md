@@ -36,9 +36,15 @@ case 一覧.表示 is 読み込み中 by アプリ.一覧.通知を開く { scen
 case サーバー.一覧を読む is cancel { scenario 読み込み中に止める }
 ```
 
-### 画面が自分で始める処理の呼び出しを止める経路は、まだ書けない
+### 画面が自分で始める処理の呼び出しは、その処理へ続く `on` を `from` にする
 
-`from` には `do` を書けない。表示されたときに読み込む `do` の呼び出しは、その `do` へ続く `on`（起動する、など）を `from` にしても、`case 呼び出し is cancel` がエラーになる（`… does not call …`）。`untested` も、同じ `case` の中に書くので、同じエラーになる。`coverage` の文は、`do` を `from` にする形を示すが、その形は `check` がエラーにする。エージェントは、この経路を `coverage` の報告に残したまま、人に伝える。
+`from` には `do` を書けない。表示されたときに読み込む `do` の呼び出しを止める経路は、エージェントが、その `do` へ続く `on`（起動する、など）を `from` にして、`case 呼び出し is cancel` を書く。`untested` も、同じ場所に書ける。離れて戻った画面で始まり直す `do` の呼び出しを止める経路は、まだ書けない。戻る操作を `from` にすると、furumoがエラーにする。
+
+```furumospec excerpt
+from アプリ.起動する {
+…
+case サーバー.一覧を読む is cancel { scenario 読み込みを止める }
+```
 
 ### 止める操作を、起点のあとの手順に入れる
 
@@ -161,6 +167,53 @@ usecase 通知を開く by 利用者 {
 usecase 戻る by 利用者 {
   from アプリ.通知.戻る {
     case 一覧.表示 is 読み込み中 by アプリ.一覧.通知を開く { scenario 読み込み中に通知を開いて戻ると読み込み直す }
+  }
+}
+```
+
+表示されたときに読み込む例。起動すると一覧へ行き、`読み込む` の `do` が読み込みを始める。`止める` が、その呼び出しを止める。furumoは、「止めた」から出る遷移が無いことと、一覧から出る `go` が無いことを指摘する。
+
+```furumospec
+actor 利用者
+
+shape ネットワーク越し { fail 届かない }
+shape 端末の中 { }
+
+system サーバー as ネットワーク越し {
+  operation 一覧を読む query { result 読めた }
+}
+
+system アプリ as 端末の中 {
+  on 起動する by 利用者 { go replace 一覧 }
+
+  screen 一覧 {
+    state 表示: まだ { show "読み込み中と表示される" }
+              | 読み込み中 { show "読み込み中と、止めるボタンが表示される" }
+              | 済み { show "一覧が表示される" }
+              | 読めない { show "読み込めなかったと表示される" }
+              | 止めた { show "読み込みを止めたと表示される" }
+
+    do 読み込む while 表示 is まだ {
+      move 表示: まだ to 読み込み中
+      call サーバー.一覧を読む() {
+        when result 読めた { move 表示: 読み込み中 to 済み }
+        when fail 届かない { move 表示: 読み込み中 to 読めない }
+        when cancel { move 表示: 読み込み中 to 止めた }
+      }
+    }
+
+    on 止める by 利用者 {
+      when 表示 is 読み込み中 { cancel 読み込む }
+      when 表示 is まだ | 済み | 読めない | 止めた { never "止めるボタンは、読み込み中だけ表示される" }
+    }
+  }
+}
+
+usecase 一覧を見る by 利用者 {
+  from アプリ.起動する {
+    case サーバー.一覧を読む is 読めた { scenario 起動して一覧を見る }
+    case サーバー.一覧を読む is 届かない { scenario 起動して読み込めない }
+    case サーバー.一覧を読む is cancel { scenario 読み込みを止める }
   }
 }
 ```
