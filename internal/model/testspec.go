@@ -92,7 +92,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 				toc = append(toc, view.TocEntry{Label: st.scen.Name, Self: true})
 			}
 		}
-		// untestedは、分岐の網羅についての宣言。通しは網羅しないので、通しの仕様書には並べない（2026-12-24、ナビが決めた）。
+		// untestedは、分岐の網羅についての宣言。通しは網羅しないので、通しの仕様書には並べない。
 		if m.scope != nil {
 			for _, reason := range untestedOf(from, seqs[0].usecase) {
 				toc = append(toc, view.TocEntry{Label: "テストしない: " + reason})
@@ -289,7 +289,7 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells})
 		}
 		// 通しでは、通して作れないテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
-		// 1から続けて振る（2026-12-24、ナビが決めた）。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
+		// 1から続けて振る。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
 		if m.scope == nil {
 			if len(rows) == 0 {
 				continue
@@ -993,8 +993,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		// 呼び出し先は見ている範囲の外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
 		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
 	}
-	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する
-	// （2026-12-24、ナビが決めた）。前は、指したscenarioが作る値を事前条件から外すだけで、指したscenarioが要る値を書かなかった。
+	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する。
+	// 指したscenarioが作る値を事前条件から外すだけでは、指したscenarioが要る値が、どこにも書かれない。
 	// 通しでは、手順の1行目に書く。アプリの中のデータは、手順が作るので書かない。
 	// 通しでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
 	// 前のsetupが書いたstateについての条件は、書かない。

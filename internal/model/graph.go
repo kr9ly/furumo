@@ -1731,6 +1731,10 @@ func (m *Model) buildGraphs() {
 	}
 	m.graphs = map[*slice]*graph{}
 	sls := m.slices()
+	// ここから並行の処理の前までは、グラフのために1回だけ作る索引（called、byEntry、waited、backs）と、
+	// unitのスコープへのgivenの追加（fillGivens）。並行に動くbuildGraphは、これを読むだけにする。
+	// 準備（prepareFlows）に移さないのは、fillGivensがunitのスコープを書き換えるため。準備に移すと、
+	// フロー解析のあと、グラフより前に動く検査（reportFlowなど）が、givenを足したあとのスコープを読むことになる。
 	m.called, m.byEntry = map[*syntax.Entry]bool{}, map[*syntax.Entry]*unit{}
 	// どれかのスライスで、呼び出し元と一緒に読まれるentry。そのスライスでは、中の呼び出しを待ちながら読み、
 	// ほかの処理の割り込みを探索する。

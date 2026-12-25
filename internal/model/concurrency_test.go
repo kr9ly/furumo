@@ -89,8 +89,6 @@ var allowedConcurrentWrites = map[string]string{
 	// 呼び出したentryの結果を返す経路。シーケンス図のための経路（walker.tracing）でだけ求める。
 	// グラフの探索はtracingを立てないので、実行では通らない。手順の探索では、entryPathsMu の中からだけ呼ぶ
 	"Model.entryTrace entryTraces": "グラフでは通らない。手順の探索では entryPathsMu の中",
-	// シナリオごとの手順。通しの手順を並行に求める前に、deriveE2EStepsがderiveAllStepsで全部作る。並行の中では読むだけ
-	"Model.stepResultOf steps": "deriveE2ESteps が、並行の前に deriveAllSteps で作る",
 }
 
 type fieldWrite struct {

@@ -170,9 +170,9 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 	}
 	party, op := m.partyText(c.Target[0]), m.remoteText(c.Target)
 	// 選んだ経路が、externalの値（時間で切れる、など）を読んでいれば、その値のdescribeを、この行の事前条件に書く
-	// （2026-12-24、ナビが決めた）。externalの値は、データとして用意するものではなく、時間で変わるものなので、
-	// 手順の1行目ではなく、要る行に書く。前は、ログインし直すテストケースの事前条件が空で、ログインが切れていることを
-	// 用意しないので、ログインし直す画面にならなかった。
+	// externalの値は、データとして用意するものではなく、時間で変わるものなので、手順の1行目ではなく、要る行に書く。
+	// 書かないと、ログインし直すテストケースの事前条件が空になる。ログインが切れていることを用意しないので、
+	// ログインし直す画面にならない。
 	for _, st := range sortedStates(best.origin) {
 		set := best.origin[st]
 		if have, ok := e.origin[st]; ok && len(have) > 0 {
@@ -185,7 +185,7 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 			}
 		}
 		// 経路が、externalの値（時間で切れる）でしか通れないときだけ書く。ほかの値でも通れる経路（どの値からでも
-		// ログインできる）では、書かない（2026-12-24、ナビが決めた。前は、ログインの手順の行に「ログインが切れた」が出た）。
+		// ログインできる）では、書かない。書くと、ログインの手順の行に「ログインが切れた」が出る。
 		texts, only := e.externalNeed(st, set)
 		if !only {
 			continue
@@ -337,7 +337,7 @@ func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 	if ok {
 		return cached, cached.ok
 	}
-	got := m.e2eCompute(sq, e)
+	got := m.e2eCompute(sq, e, r)
 	entryPathsMu.Lock()
 	if m.e2eSteps == nil {
 		m.e2eSteps = map[string]stepResult{}
@@ -395,12 +395,13 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 	return stepResult{lines: lines, back: r.back, ok: true, passed: passed, choices: r.choices, end: r.end}, true
 }
 
-// 手順を導き直す。先に、範囲を渡さない手順をそのまま使えるかを確かめる。
-func (m *Model) e2eCompute(sq sequence, e *e2eCtx) stepResult {
+// 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確かめる。
+// 並行に呼ばれるので、rは呼び出し元が求めて渡す。ここでm.stepsを引くと、無いときに書き込むことになる。
+func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
 	if e.start != nil {
 		return m.computeStepsWith(sq, e) // 起動からの手順は、使えない
 	}
-	if got, ok := m.reuse(m.stepResultOf(sq), e); ok {
+	if got, ok := m.reuse(r, e); ok {
 		return got
 	}
 	return m.computeStepsWith(sq, e)
@@ -431,6 +432,7 @@ func (m *Model) deriveE2ESteps(seqs []sequence) {
 		key string
 		sq  sequence
 		e   *e2eCtx
+		r   stepResult // 範囲を渡さない手順。並行の処理には、求めたものを渡す
 	}
 	var jobs []job
 	seen := map[string]bool{}
@@ -444,7 +446,7 @@ func (m *Model) deriveE2ESteps(seqs []sequence) {
 					continue
 				}
 				seen[key] = true
-				jobs = append(jobs, job{key, sq, e})
+				jobs = append(jobs, job{key, sq, e, r})
 			}
 		}
 	}
@@ -456,7 +458,7 @@ func (m *Model) deriveE2ESteps(seqs []sequence) {
 		go func() {
 			defer wg.Done()
 			for j := range ch {
-				results[j] = m.e2eCompute(jobs[j].sq, jobs[j].e)
+				results[j] = m.e2eCompute(jobs[j].sq, jobs[j].e, jobs[j].r)
 			}
 		}()
 	}
@@ -721,7 +723,7 @@ func (m *Model) e2eScenarios(take func(sq sequence) bool) []e2eScen {
 			}
 		}
 		// 数えるのは、通しの仕様書に載るテストケース（まとめたあとに残る経路）だけ。まとめて消えた経路で通った呼び出しを、
-		// 通ったと数えない（2026-12-24、ナビが決めた。前は、決済の代金の解放が、どのテストケースにも載らないのに、通ると数えた）。
+		// 通ったと数えない。数えると、どのテストケースにも載らない呼び出し（決済の代金の解放）を、通ったと報告する。
 		for _, c := range m.casesOf(sq) {
 			p, sr, _ := m.casePath(sq, c.p)
 			es.cases++
@@ -933,7 +935,7 @@ func (e *e2eCtx) externalNeed(st *syntax.State, set map[int]bool) ([]string, boo
 }
 
 // 通しのテストケースで、手順の中で呼び出したentryが変えたサーバーの記録。stateの宣言ごとに、最後に変えた値の番号。
-// その値を、起点の経路が始める前の値として読むなら、手順が作るものなので、事前条件に書かない（2026-12-24、ナビが決めた）。
+// その値を、起点の経路が始める前の値として読むなら、手順が作るものなので、事前条件に書かない。
 func (m *Model) stepWrites(sq sequence, p keptPath, sr stepResult) map[*syntax.State]int {
 	_, e := m.e2eKey(sq, p, sr)
 	if e == nil {
