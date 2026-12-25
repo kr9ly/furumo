@@ -652,3 +652,87 @@ system 端 as 中 { leave { untested "テストの題材" }
 		}
 	}
 }
+
+// 割り込みの食い違いに添えるトリガーが、初めて見つけたノードでは見つからず、あとのノードで見つかる。
+// 「a」の値は、初めは、呼び出しを待つ前から（初期値のまま）で、遡っても変えたトリガーが無い。あとで、戻すがcからaに
+// 戻した組み合わせ（yが1）でも同じ食い違いになり、そこで戻すが見つかる。経路の結果の覚え書きを使うノードでも、
+// 組み合わせの全体が初めてなら、求め直す。
+func TestGraphInterruptChangerFoundLater(t *testing.T) {
+	src := `shape 遠い { fail 届かない not applied }
+shape 中 { }
+actor 利用者
+system 定期処理 as 中 { }
+system サーバー as 遠い {
+  entity X {
+    state st: a | b | c
+    state y: 0 | 1
+  }
+  entry 進める command by A {
+    given x: X "対象"
+    move x.st: b to c
+    result 済
+  }
+  entry 上げる command by 定期処理 {
+    given x: X "対象"
+    when x.st is a { move x.st: a to b }
+    when x.st is b | c { }
+    result 済
+  }
+  entry 戻す command by 定期処理 {
+    given x: X "対象"
+    when x.st is c {
+      move x.st: c to a
+      move x.y: 0 | 1 to 1
+    }
+    when x.st is a | b { }
+    result 済
+  }
+}
+system A as 中 { leave { untested "テストの題材" }
+  on 起動 by 利用者 { go replace S }
+  screen S {
+    state p: 0 | 1
+    on 押す by 利用者 {
+      move p: 0 | 1 to 1
+      call サーバー.進める() {
+        when result 済 { }
+        when fail 届かない { }
+      }
+    }
+  }
+}`
+	var msgs []string
+	for _, d := range build(t, src) {
+		msgs = append(msgs, d.Error())
+	}
+	all := strings.Join(msgs, "\n")
+	want := `a.furumospec:12: "x.st" may be "a" at this point, which is not written as a source value. it happens when サーバー.戻す changes the state while waiting for the call to another system`
+	if !strings.Contains(all, want) {
+		t.Errorf("%q が報告されない。報告:\n%s", want, all)
+	}
+}
+
+// doの条件で読むstateも、経路の結果の覚え書きが読んだキーに入る。条件は、組み合わせに無いstateを初期値で足すので、
+// 読んだキーに入らないと、sがbのノードで、aのノードの結果（sがa）を使ってしまう。
+// テストは確かめのモード（VerifyGraphMemo）で流すので、使い回した結果が違えば、グラフを作るところで止まる。
+func TestGraphMemoReadsDoCondition(t *testing.T) {
+	src := `shape 中 { }
+actor 利用者
+system A as 中 { leave { untested "テストの題材" }
+  on 起動 by 利用者 { go replace S }
+  screen S {
+    state s: a | b | c
+    state t: 0 | 1
+    on 進める by 利用者 {
+      when s is a { move s: a to b }
+      when s is b | c { ignore }
+    }
+    do 印 while s is a | b {
+      move t: 0 | 1 to 1
+    }
+  }
+}`
+	for _, d := range build(t, src) {
+		t.Errorf("報告がある: %v", d)
+	}
+}

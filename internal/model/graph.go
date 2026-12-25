@@ -48,6 +48,8 @@ type gresult struct {
 	name   string // 到達したresultかfailの名前
 	pend   []int32
 	cancel []string
+	// 結果を出した箇所の番号。1か所は、組み合わせを文字列にしたものの順に、まとめて出す（memoRunが並びを再現する）
+	batch int32
 }
 
 type graph struct {
@@ -56,22 +58,30 @@ type graph struct {
 	// スライスの外のstateを、どの値でもよいものとして読んでいる間。invariantとneverを調べない。
 	// その組み合わせは、スライスの外のstateについて実際には起きないものを含む。呼び出し元のスライスで調べる。
 	freeing bool
-	// トリガーの経路と、待っている呼び出しの続きの、結果。同じトリガー、同じ関連づけ、同じ組み合わせから読めば、
-	// 同じ結果になる。待っている呼び出しの数だけが違うノードが多いので、読み直さずに使い回す。
-	// 結果が依存するのは、ほかに呼び出しが進んでいるかどうか（invariantを調べるか）だけなので、それもキーに入れる。
-	runs    map[string][]gresult
-	m       *Model
-	sl      *slice
-	f       *flow
-	w       *walker
-	count   map[*syntax.Entity]int // entityごとの、ノードが持つ件数
-	tops    map[*Screen]bool       // スライスのstateを持つ、トップレベルのscreen
-	called  map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry。自分からは起きない
-	byEntry map[*syntax.Entry]*unit
-	nodes   []gnode
-	index   map[string]int
-	edges   []gedge
-	seen    map[gedge]bool
+	// トリガーの経路と、待っている呼び出しの続きの、結果の覚え書き（memoRun）。キーの前半ごとに、読んだキーで枝分かれする木。
+	// キーの前半は、トリガー、givenの関連づけ、ほかに呼び出しが進んでいるかどうか（invariantを調べるか）。
+	memo     map[string]*memoNode
+	vparents []varParent
+	batch    int32
+	// 確かめのモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
+	events    *[]string
+	replaying bool
+	memoFail  string
+	// 覚え書きの実行のあいだの、結果を受け取ったあとの遷移元の食い違い。覚え書きを使うときに、添えるトリガーを求め直す
+	badLog    *[]badCall
+	wholeSeen map[string]bool
+	m         *Model
+	sl        *slice
+	f         *flow
+	w         *walker
+	count     map[*syntax.Entity]int // entityごとの、ノードが持つ件数
+	tops      map[*Screen]bool       // スライスのstateを持つ、トップレベルのscreen
+	called    map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry。自分からは起きない
+	byEntry   map[*syntax.Entry]*unit
+	nodes     []gnode
+	index     map[string]int
+	edges     []gedge
+	seen      map[gedge]bool
 	// 待っている呼び出しのキーと、エッジのラベルは、長い文字列になる。番号を振って、番号で扱う。0は使わない。
 	ids     map[string]int32
 	names   []string
@@ -252,12 +262,18 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		if g.freeing {
 			return
 		}
+		if g.events != nil {
+			*g.events = append(*g.events, fmt.Sprintf("never %p %s", wn, g.cur.label))
+		}
+		if g.replaying {
+			return
+		}
 		if g.nevers[wn] == nil {
 			g.nevers[wn] = map[string]string{}
 		}
 		if label := g.cur.label; g.nevers[wn][label] == "" {
 			for _, k := range sortedKeys(st.env) {
-				g.nevers[wn][label] = g.f.describe(st.env[k])
+				g.quietRead(func() { g.nevers[wn][label] = g.f.describe(st.env[k]) })
 				break
 			}
 		}
@@ -266,8 +282,9 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		if st.fin != nil {
 			st.fin(st)
 		}
+		b := g.nextBatch()
 		for _, k := range sortedKeys(st.env) {
-			*g.sink = append(*g.sink, gresult{env: st.env[k], name: st.name, pend: st.pend, cancel: st.cancel})
+			*g.sink = append(*g.sink, gresult{env: st.env[k], name: st.name, pend: st.pend, cancel: st.cancel, batch: b})
 		}
 	}
 	g.w.remote = g.remote
@@ -409,8 +426,7 @@ func (g *graph) expand(id int) {
 		for _, ub := range g.bindsOf(u) {
 			b, label := ub.b, ub.label
 			fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
-			start := g.start(u, n.env, fc)
-			if start == nil {
+			if g.start(u, n.env, fc) == nil {
 				continue
 			}
 			g.cur, g.resumed, g.busy = u, false, len(n.waits)
@@ -436,7 +452,14 @@ func (g *graph) expand(id int) {
 			if g.busy > 0 {
 				busy = 1
 			}
-			res := g.cached(ub.key[busy]+n.env.encode(), func() {
+			prefix := ub.key[busy]
+			res := g.memoRun(prefix, n.env, func() {
+				// 始まりの組み合わせは、覚え書きが読んだキーに入るように、記録しながら作り直す。
+				// 入れ子の画面の親のstateとdoの条件を読み、組み合わせに無いstateを初期値で足す。
+				freeFn := g.f.free
+				g.f.free = nil
+				start := g.start(u, n.env, fc)
+				g.f.free = freeFn
 				var tracks []invTrack
 				if !free {
 					tracks = g.track(nil, u, fc, start)
@@ -446,7 +469,7 @@ func (g *graph) expand(id int) {
 					s.name = name
 					g.w.end(s)
 				})
-			})
+			}, func() string { return prefix + n.env.encode() })
 			g.w.remote = saved
 			if free {
 				g.f.free, g.freeing = nil, false
@@ -466,7 +489,7 @@ func (g *graph) expand(id int) {
 			continue
 		}
 		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)-1
-		res := g.cached(fmt.Sprintf("w%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.conts) })
+		res := g.memoKey('w', key, n.env, g.conts)
 		lid := g.id("結果を受け取る: " + g.names[key])
 		for _, r := range res {
 			g.arrive(id, g.cur, lid, r, key)
@@ -489,7 +512,7 @@ func (g *graph) lateEdge(id int, key int32) {
 	g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)
 	saved := g.w.remote
 	g.w.remote = nil
-	res := g.cached(fmt.Sprintf("L%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.lates) })
+	res := g.memoKey('L', key, n.env, g.lates)
 	g.w.remote = saved
 	lid := g.id("呼び出し先が処理を実行する: " + g.names[key])
 	for _, r := range res {
@@ -582,20 +605,35 @@ func (g *graph) inSlice(e env) env {
 	return ne
 }
 
-// collectの結果を、キーごとに覚えておく。
-func (g *graph) cached(key string, run func()) []gresult {
-	if res, ok := g.runs[key]; ok {
+// 待っている呼び出しのキーの続き（tableに登録したもの）を、覚え書きで引くか、読む。
+// 続きが、入れ替えた件で登録してあれば、入れ替えた組み合わせで引き、結果を戻す。
+func (g *graph) memoKey(kind byte, key int32, e env, table map[int32]func(env)) []gresult {
+	orig, p := g.origin(key, table)
+	run := table[orig]
+	if run == nil {
+		return nil
+	}
+	x := e
+	if p != nil {
+		x = p.env(e)
+	}
+	res := g.memoRun(fmt.Sprintf("%c%d|%v|", kind, orig, g.busy > 0), x, func() { run(x) }, func() string {
+		return fmt.Sprintf("%c%d|%v|", kind, key, g.busy > 0) + e.encode()
+	})
+	if p == nil {
 		return res
 	}
-	// 経路の数の上限（maxPaths）は、1回の実行ごとに数える。グラフ全体で数えると、実行の回数が増えるだけで
-	// 打ち切られ、ノードの上限より先に効いていた。覚え書きが当たる回数で、打ち切られるかどうかが変わらないようにする。
-	g.w.paths = 0
-	res := g.collect(run)
-	if g.runs == nil {
-		g.runs = map[string][]gresult{}
+	out := make([]gresult, len(res))
+	for i, r := range res {
+		out[i] = p.inv.result(r)
 	}
-	g.runs[key] = res
-	return res
+	return out
+}
+
+// 結果を出す箇所の番号を、新しく振る。
+func (g *graph) nextBatch() int32 {
+	g.batch++
+	return g.batch
 }
 
 func (g *graph) collect(run func()) []gresult {
@@ -664,8 +702,9 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 				g.resumed = true
 				ft, _ := g.f.run(w.Body, set, fc)
 				g.resumed = resumed
+				b := g.nextBatch()
 				for _, k := range sortedKeys(ft) {
-					*g.sink = append(*g.sink, gresult{env: ft[k]})
+					*g.sink = append(*g.sink, gresult{env: ft[k], batch: b})
 				}
 			}
 		}
@@ -678,8 +717,9 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 			}
 		}
 	}
+	b := g.nextBatch()
 	for _, k := range sortedKeys(st.env) {
-		*g.sink = append(*g.sink, gresult{env: st.env[k], wait: key, pend: st.pend, cancel: st.cancel})
+		*g.sink = append(*g.sink, gresult{env: st.env[k], wait: key, pend: st.pend, cancel: st.cancel, batch: b})
 	}
 }
 
@@ -799,8 +839,9 @@ func (g *graph) late(c *syntax.Call, sys *System, e env, fc fctx, key string) {
 		octx, outcomes, _, _ := f.opInfo(sys, op, c, fc)
 		for _, name := range sortedKeys(outcomes) {
 			ft, _ := f.run(outcomes[name].Body, set, octx)
+			b := g.nextBatch()
 			for _, k := range sortedKeys(ft) {
-				*g.sink = append(*g.sink, gresult{env: ft[k]})
+				*g.sink = append(*g.sink, gresult{env: ft[k], batch: b})
 			}
 		}
 		return
@@ -833,33 +874,32 @@ units:
 		if !ok || !entry.Idempotent || g.readsOutside(u) {
 			continue
 		}
-		// 1回の実行の結果は、開始のenvとgivenの割り当てだけで決まる。fc.aliasは、実行の中で書き換えない。
-		// 2回目の実行の開始のenvは、ほかのノードのenvと同じことが多いので、割り当てごとに、開始のenvで覚えて使い回す。
+		// 1回の実行の結果は、開始のenvとgivenの割り当て、それにentryが読んだstateの値だけで決まる。fc.aliasは、
+		// 実行の中で書き換えない。2回目の実行の開始のenvは、ほかのノードのenvと同じことが多く、読むstateも少ないので、
+		// グラフの経路と同じ覚え書き（memoRun）で使い回す。
 		// 大きいスライスでは、この検査が、グラフを作る時間の半分を占めていた（2026-12-25）。
 		binds := g.bindings(u.givens)
-		memo := make([]map[string][]end, len(binds))
-		for i := range memo {
-			memo[i] = map[string][]end{}
-		}
 		once := func(e env, fc fctx, bi int) []end {
-			key := e.encode()
-			if out, ok := memo[bi][key]; ok {
-				return out
-			}
-			set := envSet{}
-			set.add(e)
-			g.resumed = false
-			ft, rets := g.f.run(u.body, set, fc)
-			var out []end
-			for _, k := range sortedKeys(ft) {
-				out = append(out, end{"", ft[k]})
-			}
-			for _, name := range sortedKeys(rets) {
-				for _, k := range sortedKeys(rets[name]) {
-					out = append(out, end{name, rets[name][k]})
+			res := g.memoRun(fmt.Sprintf("i%p|%d|", u, bi), e, func() {
+				set := envSet{}
+				set.add(e)
+				g.resumed = false
+				ft, rets := g.f.run(u.body, set, fc)
+				b := g.nextBatch()
+				for _, k := range sortedKeys(ft) {
+					*g.sink = append(*g.sink, gresult{env: ft[k], batch: b})
 				}
+				for _, name := range sortedKeys(rets) {
+					b := g.nextBatch()
+					for _, k := range sortedKeys(rets[name]) {
+						*g.sink = append(*g.sink, gresult{env: rets[name][k], name: name, batch: b})
+					}
+				}
+			}, func() string { return fmt.Sprintf("i%p|%d|", u, bi) + e.encode() })
+			out := make([]end, len(res))
+			for i, r := range res {
+				out[i] = end{r.name, r.env}
 			}
-			memo[bi][key] = out
 			return out
 		}
 		for _, n := range g.nodes {
@@ -1000,6 +1040,12 @@ func (g *graph) finish(st pstate, u *unit) {
 			continue
 		}
 		inv := t.ui.inv
+		if g.events != nil {
+			*g.events = append(*g.events, fmt.Sprintf("broken %p %s %s", inv, u.label, st.name))
+		}
+		if g.replaying {
+			continue
+		}
 		if g.broken[inv] == nil {
 			g.broken[inv] = map[string]string{}
 		}
@@ -1009,7 +1055,7 @@ func (g *graph) finish(st pstate, u *unit) {
 		}
 		if g.broken[inv][label] == "" {
 			for _, k := range sortedKeys(st.env) {
-				g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc)
+				g.quietRead(func() { g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc) })
 				break
 			}
 		}
@@ -1060,6 +1106,12 @@ func (g *graph) describeAtoms(e env, cond syntax.Expr, fc fctx) string {
 // 結果を受け取る前（トリガーの始まり）の食い違いは、別に、その時点の組み合わせとトリガーと一緒に記録する。
 // フロー解析が見つけたものを、実際に起きるかどうか確かめるのに使う（reportStartBads）。
 func (g *graph) mismatch(site syntax.Item, msg string, e env) {
+	if g.events != nil {
+		*g.events = append(*g.events, fmt.Sprintf("mismatch %p %v %s", site, g.resumed, msg))
+	}
+	if g.replaying {
+		return
+	}
 	if !g.resumed {
 		if g.cur == nil {
 			return
@@ -1070,18 +1122,34 @@ func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 		if _, ok := g.startBad[site][msg]; !ok {
 			ex := ""
 			if e != nil {
-				ex = g.f.describe(e)
+				g.quietRead(func() { ex = g.f.describe(e) })
 			}
 			g.startBad[site][msg] = g.cur.label + "\x00" + ex
 		}
 		return
 	}
-	if g.bads[site] == nil {
-		g.bads[site] = map[string]string{}
+	if g.badLog != nil {
+		*g.badLog = append(*g.badLog, badCall{site, msg, g.f.badKey})
 	}
-	if old, ok := g.bads[site][msg]; !ok || old == "" {
-		g.bads[site][msg] = g.changer(g.f.badKey)
+	g.noteBad(badCall{site, msg, g.f.badKey})
+}
+
+// 割り込みの遷移元の食い違いを、場所ごとの文ごとに覚える。添えるトリガー（changer）は、展開しているノードから遡って求める。
+// 見つからなかったら空にしておき、あとのノードで見つかれば書き直す。
+func (g *graph) noteBad(c badCall) {
+	if g.bads[c.site] == nil {
+		g.bads[c.site] = map[string]string{}
 	}
+	if old, ok := g.bads[c.site][c.msg]; !ok || old == "" {
+		g.quietRead(func() { g.bads[c.site][c.msg] = g.changer(c.key) })
+	}
+}
+
+// 結果を受け取ったあとの、遷移元の食い違い1つ。
+type badCall struct {
+	site syntax.Item
+	msg  string
+	key  string // 食い違ったstateのキー
 }
 
 // 経路の結果から、行き先のノードを作って、エッジを張る。
@@ -1762,6 +1830,9 @@ func (m *Model) buildGraphs() {
 	close(jobs)
 	wg.Wait()
 	for j, sl := range sls {
+		if built[j].memoFail != "" {
+			panic(built[j].memoFail)
+		}
 		m.graphs[sl] = built[j]
 	}
 }

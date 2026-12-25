@@ -34,6 +34,8 @@ type envData struct {
 type vartab struct {
 	ids   map[string]int
 	names []string
+	// 状態のグラフで、トリガーの経路を読むあいだ、読んだキーを記録する（memoRun）。
+	trace *readTrace
 }
 
 func (t *vartab) id(key string) int {
@@ -63,8 +65,12 @@ func (f *flow) newEnv() env {
 	return &envData{tab: f.tab}
 }
 
+// 組み合わせの値を読む。結果を決める読み方は、全部ここを通す（状態のグラフの覚え書きが、読んだキーを記録する）。
 func (e env) get(key string) (int, bool) {
 	i, ok := e.tab.ids[key]
+	if t := e.tab.trace; t != nil {
+		t.note(e.tab, key, i, ok)
+	}
 	if !ok || i >= len(e.v) || e.v[i] == unset {
 		return 0, false
 	}
