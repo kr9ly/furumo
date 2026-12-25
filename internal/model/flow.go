@@ -146,6 +146,24 @@ func (e env) del(key string) {
 	}
 }
 
+// 名前がprefixで始まる値を外した組み合わせを、新しく作って返す。外すものが無ければ、eをそのまま返す。
+// 読んだことにしない（状態のグラフの覚え書きが、読んだキーに数えない）。
+func (e env) without(prefix string) env {
+	var nv []int16
+	for i, v := range e.v {
+		if v != unset && strings.HasPrefix(e.tab.names[i], prefix) {
+			if nv == nil {
+				nv = append([]int16(nil), e.v...)
+			}
+			nv[i] = unset
+		}
+	}
+	if nv == nil {
+		return e
+	}
+	return &envData{tab: e.tab, v: nv}
+}
+
 type envSet map[string]env
 
 func (s envSet) add(e env) { s[e.encode()] = e }

@@ -277,7 +277,7 @@ system A as 中 {
       when s is r { move s: r to p }
     }
   }
-}`, `no node has "s" become "r". there is an incoming transition, but its source value is unreachable`},
+}`, `no node has "s" become "r". there is a transition into it, but no path reaches the branch that moves it there`},
 		{"出るエッジの無いノード", `system A as 中 {
   entity 注文 { state 状況: 受付 | 完了 }
   entry 終える command by 利用者 {
@@ -1128,8 +1128,66 @@ system サーバー as 中 {
   }
 }`
 	for _, d := range buildAll(t, src) {
-		if strings.Contains(d.Msg, "its source value is unreachable") {
+		if strings.Contains(d.Msg, "no path reaches the branch that moves it there") {
 			t.Errorf("件の無いentityの値を、着けない値として指摘した: %s", d.Error())
+		}
+	}
+}
+
+// 2つのentryのgivenは、呼び出しごとに別の1件になりうる。作った鍵とは別の、まだ作っていない鍵を読む経路も探す。
+// 前は、グラフが、作るentryと読むentryのgivenを同じ1件にだけ結びつけ、「駄目」に着けないと指摘した。
+func TestGraphFreshInstance(t *testing.T) {
+	src := `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない not applied }
+system サーバー as 遠い {
+  entity 鍵 { state 有無: 無い { describe "作っていない鍵" } | 有る { describe "作った鍵" } }
+  entry 作る command() by アプリ {
+    given 鍵: 鍵 "作る鍵"
+    when 鍵.有無 is 有る { fail 作ってある }
+    when 鍵.有無 is 無い { move 鍵.有無: 無い to 有る; result 作った }
+  }
+  entry 読む query() by アプリ {
+    given 鍵: 鍵 "読む鍵"
+    when 鍵.有無 is 有る { result 読めた }
+    when 鍵.有無 is 無い { fail 無かった }
+  }
+}
+system アプリ as 端末の中 { leave { untested "題材" }
+  on 起動する by 人 { go replace 画面 }
+  screen 画面 {
+    state 表示: 初め { show "初め" } | 作り中 { show "作り中" } | 作った { show "作った" } | 読み中 { show "読み中" } | 読めた { show "読めた" } | 駄目 { show "駄目" } | 失敗 { show "失敗" }
+    on 作るを押す by 人 {
+      when 表示 is 初め {
+        move 表示: 初め to 作り中
+        call サーバー.作る() {
+          when result 作った { move 表示: 作り中 to 作った }
+          when fail 作ってある { move 表示: 作り中 to 作った }
+          when fail 通信できない { move 表示: 作り中 to 失敗 }
+        }
+      }
+      when 表示 is 作り中 | 作った | 読み中 | 読めた | 駄目 | 失敗 { ignore }
+    }
+    on 読むを押す by 人 {
+      when 表示 is 作った {
+        move 表示: 作った to 読み中
+        call サーバー.読む() {
+          when result 読めた { move 表示: 読み中 to 読めた }
+          when fail 無かった { move 表示: 読み中 to 駄目 }
+          when fail 通信できない { move 表示: 読み中 to 失敗 }
+        }
+      }
+      when 表示 is 初め | 作り中 | 読み中 | 読めた | 駄目 | 失敗 { ignore }
+    }
+  }
+}
+`
+	for _, d := range buildAll(t, src) {
+		if !d.Note {
+			t.Errorf("エラーがある: %s", d.Error())
+		}
+		if strings.Contains(d.Msg, "become \"駄目\"") {
+			t.Errorf("別の鍵を読む経路を探していない: %s", d.Error())
 		}
 	}
 }

@@ -75,6 +75,7 @@ type gresult struct {
 type graph struct {
 	// unitごとの、givenの割り当てと、そこから作る文字列。ノードに依らないので、unitごとに1回だけ作る（unitBinds）
 	unitBinds map[*unit][]unitBind
+	noWait    map[*unit]bool // ほかのsystemを呼ばないトリガー（waitless）
 	// スライスの外のstateを、どの値でもよいものとして読んでいる間。invariantとneverを調べない。
 	// その組み合わせは、スライスの外のstateについて実際には起きないものを含む。呼び出し元のスライスで調べる。
 	freeing bool
@@ -519,6 +520,120 @@ func (g *graph) bindings(givens map[string]*syntax.Entity) []map[string]string {
 		}
 	}
 	return out
+}
+
+// 「まだ何もしていない別の1件」の名前。ノードが持つ件（count）の次の番号。ノードには入れない。
+// トリガーがその件の state を読むと、組み合わせに無いので、初期値で入る（flow.split の initial）。
+func (g *graph) freshInst(e *syntax.Entity) string {
+	return g.inst(e, g.count[e])
+}
+
+// 呼び出しごとに別の1件として読む given を、ノードが持つ件のほかに、まだ何もしていない別の1件にも結びつける。
+// 件を足すと、組み合わせの数が掛け算で増える（ネットショップの見本の check が、0.5秒から142秒になった）。
+// そこで、トリガーが変えない given だけ、別の1件に結びつけ、終わったところで、その件の値を組み合わせから外す。
+// 結びつけるのは、スライスの中のトリガーが呼んで、続けて読むentryだけ（deliver）。ノードから起きるトリガー
+// （呼び出し元がスライスの外のentry、画面の操作）にも結びつけると、サーバーだけの大きい題材の check の命令数が
+// 22%増えた。続けて読むentryだけなら、0.5%から1.5%。
+// 作った鍵とは別の鍵を読む、のような経路を探す。別の1件が初期値のほかの値を取る場合（ほかの利用者が作った鍵）は、
+// 探さない。待つ呼び出しがあるトリガーと、manyのstateを持つentityは、外す時点が決まらないので、結びつけない。
+// 1つの結びつけで、別の1件にするgivenは1つだけ（結びつけの数を、givenの数だけ増やす）。
+func (g *graph) withFresh(u *unit, binds []map[string]string) []map[string]string {
+	if !g.waitless(u) {
+		return binds
+	}
+	infos := g.m.stateInfos()
+	written := map[*syntax.Entity]bool{}
+	for st := range u.writes {
+		if e := infos[st].entity; e != nil {
+			written[e] = true
+		}
+	}
+	for st := range u.reads {
+		if info := infos[st]; info.entity != nil && info.many != "" {
+			written[info.entity] = true
+		}
+	}
+	// スライスの中のほかのトリガーが値を変えないentityは、件がいつも初期値なので、別の1件と同じ経路になる。結びつけない。
+	changed := map[*syntax.Entity]bool{}
+	for _, o := range g.sl.units {
+		if o == u {
+			continue
+		}
+		for st := range o.writes {
+			if e := infos[st].entity; e != nil {
+				changed[e] = true
+			}
+		}
+	}
+	out := binds
+	for _, name := range sortedKeys(u.givens) {
+		e := u.givens[name]
+		if written[e] || !changed[e] || g.count[e] == 0 {
+			continue
+		}
+		for _, b := range binds {
+			nb := make(map[string]string, len(b))
+			for k, v := range b {
+				nb[k] = v
+			}
+			nb[name] = g.freshInst(e)
+			out = append(out, nb)
+		}
+	}
+	return out
+}
+
+// 結びつけ b が、別の1件にしたgivenの件の名前の頭（「<…#n>.」）。無ければ空。
+func (g *graph) freshPrefixes(u *unit, b map[string]string) []string {
+	var out []string
+	for name, e := range u.givens {
+		if b[name] == g.freshInst(e) {
+			out = append(out, g.freshInst(e)+".")
+		}
+	}
+	return out
+}
+
+// 別の1件の値を、組み合わせから外す。
+func dropFresh(e env, prefixes []string) env {
+	for _, p := range prefixes {
+		e = e.without(p)
+	}
+	return e
+}
+
+// トリガーの本体（呼ぶprocessの中を含む）に、ほかのsystemの呼び出しが無いか。entryを呼ぶと、その中を読むので、呼び出しとして数える。
+func (g *graph) waitless(u *unit) bool {
+	if v, ok := g.noWait[u]; ok {
+		return v
+	}
+	ok := true
+	seen := map[*syntax.Process]bool{}
+	var walk func(items []syntax.Item, sc scope)
+	walk = func(items []syntax.Item, sc scope) {
+		walkItems(items, func(it syntax.Item) {
+			c, isCall := it.(*syntax.Call)
+			if !isCall || c.Self || c.Inline {
+				return
+			}
+			if len(c.Target) == 2 {
+				ok = false
+				return
+			}
+			if p, def := g.f.findProcess(c.Target[0], sc); p != nil && !seen[p] {
+				seen[p] = true
+				psc := sc
+				psc.screen = def
+				walk(p.Body, psc)
+			}
+		})
+	}
+	walk(u.body, u.sc)
+	if g.noWait == nil {
+		g.noWait = map[*unit]bool{}
+	}
+	g.noWait[u] = ok
+	return ok
 }
 
 // ノード1つから出るエッジを、全部作る。
@@ -974,7 +1089,8 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 		declared[r.Name] = true
 		fails[r.Name] = fails[r.Name] || r.Fail
 	})
-	for _, b := range g.bindings(u.givens) {
+	for _, b := range g.withFresh(u, g.bindings(u.givens)) {
+		fresh := g.freshPrefixes(u, b)
 		se := s
 		se.path = g.names[key] + "[" + bindingText(b) + "]"
 		ectx := fctx{sc: u.sc, alias: map[string]string{}, same: b}
@@ -985,6 +1101,13 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 			g.finish(s2, u)
 			s2.name, s2.tracks = "", untrack(s2.tracks, u)
 			s2.path = s.path
+			if len(fresh) > 0 {
+				dropped := envSet{}
+				for _, e := range s2.env {
+					dropped.add(dropFresh(e, fresh))
+				}
+				s2.env = dropped
+			}
 			s2.got = recv{name, fails[name]}
 			g.gotNow = s2.got
 			switch {
@@ -2257,7 +2380,7 @@ func (m *Model) reportGraphs() {
 			if reached[st]&(1<<i) != 0 || !(isExternal(v) || m.flow.entered[st][v.Name]) {
 				continue
 			}
-			m.notef(v, "no node has %q become %q. there is an incoming transition, but its source value is unreachable", st.Name, v.Name)
+			m.notef(v, "no node has %q become %q. there is a transition into it, but no path reaches the branch that moves it there", st.Name, v.Name)
 		}
 	}
 }

@@ -113,11 +113,12 @@ var allowedEnvAccess = map[string]string{
 	"env.get envData.v":  "記録する関数",
 	"env.get vartab.ids": "記録する関数",
 	// 書く関数。読まずに書くので、書いた値は結果の差分に入る
-	"env.with envData.v":   "値を1つ変えた写しを作る。写すだけの値は、読んだことにならない（変わらないので差分に入らない）",
-	"env.put envData.v":    "作ったばかりの組み合わせに書く",
-	"env.del envData.v":    "作ったばかりの組み合わせから外す",
-	"env.del vartab.ids":   "外す名前の番号を引く。値は読まない",
-	"vartab.id vartab.ids": "名前に番号を振る。値は読まない",
+	"env.with envData.v":    "値を1つ変えた写しを作る。写すだけの値は、読んだことにならない（変わらないので差分に入らない）",
+	"env.put envData.v":     "作ったばかりの組み合わせに書く",
+	"env.del envData.v":     "作ったばかりの組み合わせから外す",
+	"env.without envData.v": "別の1件（graph.withFresh）の値を外した写しを作る。外すのは、その経路の中で入った値だけで、始まりの組み合わせに無いので、差分に入らない",
+	"env.del vartab.ids":    "外す名前の番号を引く。値は読まない",
+	"vartab.id vartab.ids":  "名前に番号を振る。値は読まない",
 	// 存在や並びだけを見るもの
 	"env.keys envData.v": "入っている名前を返す。経路の中では、moveが入れ子のstateを消すときと、報告の文を作るときに使う。" +
 		"入れ子のstateを消すのは、memoRunが差分を当てる側で同じように消す（fromMemo）。報告の文は、記録を止めて作る（quietRead）",
