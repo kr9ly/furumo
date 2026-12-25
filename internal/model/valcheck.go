@@ -561,7 +561,7 @@ func (k *vChecker) constRange(it *vItem) (int64, int64, bool) {
 	return lo, hi, true
 }
 
-// 型ごとの観点の名前。
+// 型ごとの観点の名前。untested に書けるのは、値の一覧の行か検査を変えるものだけ（書いても効かない名前は、エラーにする）。
 func aspectsOf(it *vItem) []string {
 	switch it.kind {
 	case vInt:
@@ -569,15 +569,15 @@ func aspectsOf(it *vItem) []string {
 	case vText:
 		return []string{"min", "max", "under", "over", "empty"}
 	case vMany:
-		return []string{"none", "one", "max"}
+		return []string{"none", "max"}
 	case vMonth:
-		return []string{"same", "earlier", "later", "newyear"}
+		return []string{"newyear"}
 	case vDate:
-		return []string{"same", "earlier", "later", "monthend", "leapday", "newyear"}
+		return []string{"monthend", "leapday", "newyear"}
 	case vTime:
-		return []string{"same", "earlier", "later", "midnight"}
+		return []string{"midnight"}
 	case vDatetime:
-		return []string{"same", "earlier", "later", "monthend", "leapday", "newyear", "midnight"}
+		return []string{"monthend", "leapday", "newyear", "midnight"}
 	case vEnum:
 		return it.enum
 	}

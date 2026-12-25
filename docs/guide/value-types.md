@@ -134,12 +134,12 @@ bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引け
 
 ### 型ごとに、値の一覧に出す観点が決まっている。テストしないものは `untested` に書く
 
-`untested 観点 "理由"` を項目の `{ }` に書くと、その観点の行を出さず、入れる値の範囲の外を受ける分岐が無いことを `check` が言わない。
+`untested 観点 "理由"` を項目の `{ }` に書くと、その観点の行を出さず、入れる値の範囲の外を受ける分岐が無いことを `check` が言わない。表に無い名前は、エラーになる。
 
 | 型 | 観点 |
 |---|---|
 | `int` | `min`、`max`、`under`、`over`（`under` と `over` は入れる値だけ） |
-| `text` | `under`、`over`（文字の数）、`empty`（空の文字列）。どれも入れる値だけ |
+| `text` | `min`、`max`（文字の数の端の文字列）、`under`、`over`（文字の数の1つ外）、`empty`（空の文字列）。`under`、`over`、`empty` は入れる値だけ |
 | `many` | `none`（0件）、`max` |
 | `month` | `newyear` |
 | `date` | `monthend`、`leapday`、`newyear` |

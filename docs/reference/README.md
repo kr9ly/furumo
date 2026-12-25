@@ -139,7 +139,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `priority` | `values` | `priority 呼び出し: 行き先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの行き先の条件が重なるときの順。`external` は、相手が順を決めること |
 | `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に着いた直後の値と、結果に付く値 |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
-| `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点（`min`、`max`、`under`、`over`、`empty`、`none`、`one`、`monthend`、`leapday`、`newyear`、`midnight`）のうち、テストしないもの。`under` と `over` は入れる整数、`empty` は入れる文字列、`none` と `one` は一覧、`monthend`、`leapday`、`newyear`、`midnight` は、足し引きして比べる日付と時刻の項目に付く |
+| `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点のうち、テストしないもの。整数は `min`、`max`、`under`、`over`。文字列は `min`、`max`（文字の数の端の文字列）、`under`、`over`、`empty`。一覧は `none`、`max`。月は `newyear`、日は `monthend`、`leapday`、`newyear`、時刻は `midnight`、日時は日と時刻の4つ。`under`、`over`、`empty` は入れる値だけ。日付と時刻の観点は、足し引きして比べる項目に付く。ほかの名前はエラー |
 
 ### `paths`
 

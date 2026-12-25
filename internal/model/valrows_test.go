@@ -723,3 +723,33 @@ values b {
 		t.Fatalf("行が無い: %q", lines)
 	}
 }
+
+// 文字列の untested min と under は、文字の数の下の端の文字列と、1文字足りない文字列の行を外す。
+func TestValueRowsTextUntested(t *testing.T) {
+	spec := strings.Replace(rowsDeliverySpec, `item 氏名: text 0..200 by 購入者 { example "山田花子" }`, `item 氏名: text 0..200 by 購入者 { untested min "x"; untested under "y"; example "山田花子" }`, 1)
+	m := buildModel(t, spec)
+	vl := m.vals
+	var pt int32 = -1
+	for i, p := range vl.points {
+		if p.label == "入力の検査.届け先を確かめる" {
+			pt = int32(i)
+		}
+	}
+	var cases []vRowCase
+	for d := range vl.points[pt].dests {
+		cases = append(cases, vRowCase{paths: [][]pathHit{{{point: pt, dests: 1 << uint(d)}}}, success: d == 0})
+	}
+	var keys []string
+	for _, r := range deriveValueRows(vl, vl.blocks[0], cases, nil, false).rows {
+		keys = append(keys, r.keys...)
+	}
+	text := strings.Join(keys, "\n")
+	for _, bad := range []string{"氏名 len min", "氏名 one less"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("外した行 %q がある:\n%s", bad, text)
+		}
+	}
+	if !strings.Contains(text, "氏名 len max") {
+		t.Errorf("上の端の行が無い:\n%s", text)
+	}
+}

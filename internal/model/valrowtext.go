@@ -72,16 +72,21 @@ func (d *rowDeriver) textCands(x int32) []textCand {
 		match := func(s string) bool { return dfa.matches(alpha, s) }
 		short := shrinkText(ex, match)
 		long := growText(ex, match, int(limit))
-		add(short, "len min "+re, aimEnd)
-		add(long, "len max "+re, aimEnd)
+		// untested min と max は、文字の数の下の端と上の端の文字列の行を外す
+		if !hasAspect(it, "min") {
+			add(short, "len min "+re, aimEnd)
+		}
+		if !hasAspect(it, "max") {
+			add(long, "len max "+re, aimEnd)
+		}
 		if !input {
 			continue
 		}
-		if s, ok := oneOff(short, false, match); ok {
+		if s, ok := oneOff(short, false, match); ok && !hasAspect(it, "under") {
 			add(s, "one less "+re, aimInvalid)
 		}
 		if int64(utf8.RuneCountInString(long)) < limit {
-			if s, ok := oneOff(long, true, match); ok {
+			if s, ok := oneOff(long, true, match); ok && !hasAspect(it, "over") {
 				add(s, "one more "+re, aimInvalid)
 			}
 		}
