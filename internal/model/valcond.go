@@ -275,8 +275,8 @@ func walkOperands(vl *valueLayer, x *vExpr, f func(vOperand)) {
 	walkOperands(vl, x.b, f)
 	switch x.kind {
 	case exCompare:
-		f(x.l)
-		f(x.r)
+		walkArith(x.l, f)
+		walkArith(x.r, f)
 	case exEnum, exMatches, exIn:
 		f(x.l)
 	case exRule:
@@ -326,6 +326,8 @@ func (w *condWriter) name(o vOperand, inList bool) string {
 func (w *condWriter) operand(o vOperand, of *vItem, inList bool) string {
 	var s string
 	switch {
+	case o.arith != nil:
+		s = w.arith(o, inList)
 	case o.str != nil:
 		s = "「" + *o.str + "」"
 	case o.item >= 0:
@@ -355,6 +357,44 @@ func (w *condWriter) operand(o vOperand, of *vItem, inList bool) string {
 		}
 	}
 	return s
+}
+
+// 計算の文。「xにyを足した数」「xからyを引いた数」「xの3倍」「xにyを掛けた数」。足すだけの3つ以上は「xとyとzを足した数」。
+func (w *condWriter) arith(o vOperand, inList bool) string {
+	a := o.arith
+	sub := func(x vOperand) string { return w.operand(x, nil, inList) }
+	switch a.op {
+	case '+':
+		var parts []vOperand
+		var flat func(x vOperand) bool
+		flat = func(x vOperand) bool {
+			if x.arith != nil && x.arith.op == '+' && len(x.terms) == 0 {
+				return flat(x.arith.l) && flat(x.arith.r)
+			}
+			parts = append(parts, x)
+			return true
+		}
+		flat(o.arith.l)
+		flat(o.arith.r)
+		if len(parts) > 2 {
+			var ss []string
+			for _, p := range parts {
+				ss = append(ss, sub(p))
+			}
+			return strings.Join(ss, "と") + "を足した数"
+		}
+		return sub(a.l) + "に" + sub(a.r) + "を足した数"
+	case '-':
+		return sub(a.l) + "から" + sub(a.r) + "を引いた数"
+	}
+	isNum := func(x vOperand) bool { return x.item < 0 && x.arith == nil && x.str == nil && len(x.terms) == 0 }
+	switch {
+	case isNum(a.l) && !isNum(a.r):
+		return sub(a.r) + "の" + a.l.lit + "倍"
+	case isNum(a.r) && !isNum(a.l):
+		return sub(a.l) + "の" + a.r.lit + "倍"
+	}
+	return sub(a.l) + "に" + sub(a.r) + "を掛けた数"
 }
 
 // 主語と述語をつなぐ。step なら「主語は、」、右辺が項目なら「主語が、」、ほかは「主語が」。
@@ -476,15 +516,15 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	}
 	rhs := w.operand(r, of, inList)
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
-	isItem := r.item >= 0
+	isItem := r.item >= 0 || r.arith != nil
 	// 一覧の中の比べ方は、あとに「明細がある」が続くので、読点を打たない
-	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && !inList && w.isBy(l), !inList && (isItem || len(l.terms) > 0))
+	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && !inList && w.isBy(l), !inList && (isItem || len(l.terms) > 0 || l.arith != nil))
 	return w.quantify(x, s)
 }
 
 // is not の相手が、左の整数の項目の範囲の端と同じなら、不等式の向き。違えば "is not" のまま。
 func (w *condWriter) notAtEnd(l, r vOperand) string {
-	if l.item < 0 || l.count || len(l.terms) > 0 || r.str != nil || len(r.terms) > 0 {
+	if l.item < 0 || l.count || len(l.terms) > 0 || l.arith != nil || r.arith != nil || r.str != nil || len(r.terms) > 0 {
 		return "is not"
 	}
 	it := &w.vl.items[l.item]
@@ -492,7 +532,7 @@ func (w *condWriter) notAtEnd(l, r vOperand) string {
 		return "is not"
 	}
 	same := func(end *vOperand) bool {
-		if end == nil || len(end.terms) > 0 {
+		if end == nil || len(end.terms) > 0 || end.arith != nil {
 			return false
 		}
 		if end.item >= 0 || r.item >= 0 {

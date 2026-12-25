@@ -325,11 +325,23 @@ type enumAsg struct {
 	a, b, e, r int64
 	l          []int64
 	p0, p1     bool
+	blk        *vBlock // 補助の項目のつながりを読む
 }
 
 func (s *enumAsg) val(r vref, elem int64) int64 {
 	if r.item < 0 {
 		return 0
+	}
+	if it := &s.blk.items[r.item]; it.aux > 0 {
+		ln := &s.blk.links[it.aux-1]
+		if ln.kind == linkMul {
+			return s.val(ln.ts[0].ref, elem) * s.val(ln.ts[1].ref, elem)
+		}
+		v := ln.c
+		for _, t := range ln.ts {
+			v += t.k * s.val(t.ref, elem)
+		}
+		return v
 	}
 	switch r.item {
 	case eA:
@@ -408,7 +420,7 @@ func enumerateSat(b *vBlock, f *fNode) bool {
 			lists = append(lists, []int64{x, y})
 		}
 	}
-	s := &enumAsg{}
+	s := &enumAsg{blk: b}
 	for s.a = 0; s.a <= 3; s.a++ {
 		for s.b = 0; s.b <= 3; s.b++ {
 			for s.e = 0; s.e < 3; s.e++ {
@@ -434,7 +446,7 @@ func enumerateSat(b *vBlock, f *fNode) bool {
 
 // 解いた値の組を、並べて調べる形の値の組に直す。範囲の外の値があれば偽。
 func modelAssignment(b *vBlock, m *vModel) (*enumAsg, bool) {
-	s := &enumAsg{}
+	s := &enumAsg{blk: b}
 	copies := map[int16]int64{}
 	count := int64(-1)
 	in := func(v, lo, hi int64) bool { return v >= lo && v <= hi }

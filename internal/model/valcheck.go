@@ -76,6 +76,8 @@ func (m *Model) compileValues() {
 			m.errf(d.at, "%s", d.msg)
 		}
 	}
+	// 計算の補助の項目は、ここまでで全部作った。あとの処理（並行の処理を含む）は、引くだけにする
+	m.vals.auxFrozen = true
 }
 
 // 文字列の項目のつながり。全部のブロックの条件の行、assume、after の式と、項目の例の文字列から集める。
@@ -325,7 +327,7 @@ func (k *vChecker) point(pt *vPoint) {
 				}
 				k.errf(pt.at, "the conditions of %q and %q of %q overlap, for example when %s. %s", pt.dests[i], pt.dests[j], pt.label, k.modelText(res.model), fix)
 			case solveUnknown:
-				k.notef(pt.at, "could not decide whether the conditions of %q and %q of %q overlap: %s", pt.dests[i], pt.dests[j], pt.label, k.whyText(res.why))
+				k.notef(pt.at, "could not decide whether the conditions of %q and %q of %q overlap: %s", pt.dests[i], pt.dests[j], pt.label, k.whyOf(res))
 			}
 		}
 	}
@@ -344,7 +346,7 @@ func (k *vChecker) point(pt *vPoint) {
 	case solveSat:
 		k.errf(pt.at, "the conditions of %q do not cover every value, for example when %s. write a condition that receives it, or an assume that rules it out", pt.label, k.modelText(res.model))
 	case solveUnknown:
-		k.notef(pt.at, "could not decide whether the destinations of %q cover every value: %s", pt.label, k.whyText(res.why))
+		k.notef(pt.at, "could not decide whether the destinations of %q cover every value: %s", pt.label, k.whyOf(res))
 	}
 }
 
@@ -358,8 +360,27 @@ func (k *vChecker) whyText(w unknownWhy) string {
 		return fmt.Sprintf("comparing the regular expressions of a text item needs more than %d states", maxProductStates)
 	case whyBranches:
 		return fmt.Sprintf("a condition has more than %d branches joined by or, so not every branch was looked at", maxBranches)
+	case whyUnbounded:
+		return "the calculation multiplies or adds items without an upper end. give them an upper end in their range"
+	case whyLarge:
+		return fmt.Sprintf("a calculation reaches a value larger than %d", dMax)
 	}
 	return fmt.Sprintf("a many needs more than %d elements to be compared", maxCopies)
+}
+
+// 解けなかった理由の文。上の端の無い項目の計算は、端を書くべき項目を添える。
+func (k *vChecker) whyOf(res solveResult) string {
+	if res.why != whyUnbounded || len(res.unb) == 0 {
+		return k.whyText(res.why)
+	}
+	var names []string
+	for _, i := range res.unb {
+		names = append(names, fmt.Sprintf("%q", k.b.items[i].name))
+	}
+	if len(names) == 1 {
+		return fmt.Sprintf("%s has no upper end, and the condition calculates with it. give it an upper end in its range", names[0])
+	}
+	return fmt.Sprintf("%s have no upper end, and the condition calculates with them. give one of them an upper end in its range", strings.Join(names, " and "))
 }
 
 // 値の組を、文に出す形にする。

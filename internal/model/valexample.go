@@ -120,8 +120,33 @@ func (b *vBlock) evalExpr(e *vExpr, args []exValue, params []vItem, depth int) (
 	return false, false
 }
 
-// 項の値。rule の引数か、定数。項目は評価できない。
+// 項の値。rule の引数か、定数か、それらの計算。項目は評価できない。計算の項の足し引き（terms）は、呼ぶ側が足す。
 func operandValue(o vOperand, args []exValue) (exValue, bool) {
+	if o.arith != nil {
+		side := func(x vOperand) (int64, bool) {
+			v, ok := operandValue(x, args)
+			if !ok || v.isStr {
+				return 0, false
+			}
+			n := v.n
+			for _, t := range x.terms {
+				n += int64(t.Sign) * t.N
+			}
+			return n, true
+		}
+		l, ok1 := side(o.arith.l)
+		r, ok2 := side(o.arith.r)
+		if !ok1 || !ok2 {
+			return exValue{}, false
+		}
+		switch o.arith.op {
+		case '+':
+			return exValue{n: l + r}, true
+		case '-':
+			return exValue{n: l - r}, true
+		}
+		return exValue{n: l * r}, true
+	}
 	if o.item <= -2 {
 		i := int(-2 - o.item)
 		if i < len(args) {

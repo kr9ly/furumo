@@ -236,6 +236,10 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 		}
 		break
 	}
+	// 計算の式（補助の項目）は、書いた式の左右が引けない。計算の側を主語にする
+	if l.item == x.item && vl.items[y.item].aux > 0 && vl.items[x.item].aux == 0 {
+		l, r, delta = r, l, -c
+	}
 	of := rw.w.item(l)
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
 	if timeKind {
@@ -397,6 +401,9 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 			delta, less = -c+la-rb, false
 		}
 		break
+	}
+	if l.item == x.item && rw.vl.items[y.item].aux > 0 && rw.vl.items[x.item].aux == 0 {
+		l, r, delta, less = r, l, -c, false
 	}
 	of := rw.w.item(l)
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)

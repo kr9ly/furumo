@@ -57,9 +57,10 @@ type lit struct {
 	key  opaqueKey
 	pos  bool
 	all  bool
-	q    *fNode // lQuant: 要素についての条件
-	many int32  // lQuant: 一覧の項目の番号
-	req  *fNode // lOpaque: 真のときに成り立つ前提（rule の requires）。無ければnil
+	q    *fNode  // lQuant: 要素についての条件
+	many int32   // lQuant: 一覧の項目の番号
+	req  *fNode  // lOpaque: 真のときに成り立つ前提（rule の requires）。無ければnil
+	ops  []int32 // lDiff: x か y が補助の項目のとき、たどれる元の項目（valarith.go）。ほかはnil
 }
 
 // 中身の分からない条件の鍵。kind: 0=rule、1=正規表現、2=文字列の等しさ、3=文字列と定数の等しさ。
@@ -145,7 +146,7 @@ func negLit(l lit, b *vBlock) lit {
 	switch l.kind {
 	case lDiff:
 		// x - y <= c の否定は y - x <= -c - 1（整数）
-		return lit{kind: lDiff, x: l.y, y: l.x, c: -l.c - 1}
+		return lit{kind: lDiff, x: l.y, y: l.x, c: -l.c - 1, ops: l.ops}
 	case lEnum:
 		n := len(b.items[l.x.item].enum)
 		all := uint64(1)<<uint(n) - 1
@@ -237,6 +238,12 @@ func (c *compiler) errf(format string, a ...any) {
 
 // 項が指す項目。rule の引数なら、渡された項に置き換える。
 func (c *compiler) resolveArg(o vOperand) vOperand {
+	if o.arith != nil && c.args != nil {
+		a := *o.arith
+		a.l, a.r = c.resolveArg(a.l), c.resolveArg(a.r)
+		o.arith = &a
+		return o
+	}
 	if o.item <= -2 && c.args != nil {
 		i := int(-2 - o.item)
 		if i < len(c.args) {
@@ -297,6 +304,9 @@ func (c *compiler) termsValue(ts []syntaxTerm, k vKind, unit string, what string
 // 比べる式を、差の制約の葉に直す。l op r。
 func (c *compiler) compare(op string, l, r vOperand, quant string) *fNode {
 	l, r = c.resolveArg(l), c.resolveArg(r)
+	if l.arith != nil || r.arith != nil {
+		return c.arithCompare(op, l, r, quant)
+	}
 	lk, lu, lok := c.kindOf(l)
 	rk, ru, rok := c.kindOf(r)
 	if !lok && !rok {
@@ -423,6 +433,9 @@ func (c *compiler) name(o vOperand) string {
 	}
 	if o.str != nil {
 		return strconv.Quote(*o.str)
+	}
+	if o.arith != nil {
+		return c.name(o.arith.l) + " " + string(o.arith.op) + " " + c.name(o.arith.r)
 	}
 	return o.lit
 }
@@ -564,14 +577,22 @@ func sameStrings(a, b []string) bool {
 // any と all の比較。一覧の中の項目どうしか、一覧の中の項目と定数か、一覧の外の項目を比べる。
 func (c *compiler) quant(e *vExpr) *fNode {
 	many := int32(-1)
-	for _, o := range []vOperand{e.l, e.r} {
-		if it := c.itemOf(o); it != nil && it.parent >= 0 {
+	bad := false
+	visit := func(o vOperand) {
+		if it := c.itemOf(c.resolveArg(o)); it != nil && it.parent >= 0 && !o.count {
 			if many >= 0 && many != it.parent {
-				c.errf("%s compares items of one many. %q and the other side are in different many items", e.quant, it.name)
-				return nTrue
+				if !bad {
+					c.errf("%s compares items of one many. %q and the other side are in different many items", e.quant, it.name)
+				}
+				bad = true
 			}
 			many = it.parent
 		}
+	}
+	walkArith(e.l, visit)
+	walkArith(e.r, visit)
+	if bad {
+		return nTrue
 	}
 	if many < 0 {
 		c.errf("%s is written before a comparison of an item inside a many", e.quant)

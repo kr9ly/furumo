@@ -500,7 +500,7 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 			continue
 		}
 		if st.unknown {
-			k.notef(sq.scen, "could not decide whether values reach scenario %q: %s", sq.scen.Name, k.whyText(ps.keyRes[ps.pathRes[st.first]].why))
+			k.notef(sq.scen, "could not decide whether values reach scenario %q: %s", sq.scen.Name, k.whyOf(ps.keyRes[ps.pathRes[st.first]]))
 			continue
 		}
 		ch := k.conflictHits(paths[st.first].hits, ps.conds)

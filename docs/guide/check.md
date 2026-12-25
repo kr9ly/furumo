@@ -31,6 +31,8 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `call …() does not handle cancel` | ほかのトリガーの `cancel` で止められうる呼び出しに、`when cancel { … }` を書く（`furumo guide call`） |
 | `usecase … is not in any group` | `group` を1つでも書いたら、全部の `usecase` をどれかの `group` に入れる（`furumo guide usecase`） |
 | `the conditions of … do not cover every value, for example when …` | 値の条件の漏れ。例の値の組を受ける条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |
+| `an assume with state … must be written at the top level, not inside values …` | `state` を書いた `assume` を、`values` の外（ファイルの直下）に移す。どのブロックの経路でも、その `state` を読めば効く |
+| `… has no upper end, and the condition calculates with it` | 和や積を含む条件を、上の端の無い項目のせいで決めきれなかった。名前の出た項目の範囲に、上の端を書く |
 | `the conditions of … and … of … overlap, for example when …` | 値の条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
 | `item … is entered by … and can be …, outside …, but no branch receives it` | 入れる値の範囲の外を受ける分岐を足す。入れる画面が範囲の外を入れさせないなら、`untested under` / `over` に理由を書く |
 | `scenario … has no values that reach it: … cannot happen together under …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |

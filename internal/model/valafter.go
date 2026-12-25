@@ -107,7 +107,7 @@ func (k *vChecker) afterOut(a *vAfter, cond *fNode) {
 				k.errf(t.decl, "after %q is %q, %q can become %s, outside %s, when %s. add a branch that receives it, or narrow the condition that leads to %q", strings.Join(a.decl.Call, "."), a.result, it.name, what, k.rangeText(it), k.modelText(res.model), a.result)
 				return
 			case solveUnknown:
-				k.notef(t.decl, "could not decide whether %q stays in %s after %q is %q: %s", it.name, k.rangeText(it), strings.Join(a.decl.Call, "."), a.result, k.whyText(res.why))
+				k.notef(t.decl, "could not decide whether %q stays in %s after %q is %q: %s", it.name, k.rangeText(it), strings.Join(a.decl.Call, "."), a.result, k.whyOf(res))
 				return
 			}
 		}
@@ -145,7 +145,7 @@ func (k *vChecker) afterIs(a *vAfter) {
 				case solveSat:
 					k.errf(gy.decl, "the conditions of %s %s and %s overlap, for example when %s. narrow the conditions", label, operandText(b, gx.val), operandText(b, gy.val), k.modelText(res.model))
 				case solveUnknown:
-					k.notef(gy.decl, "could not decide whether the conditions of %s overlap: %s", label, k.whyText(res.why))
+					k.notef(gy.decl, "could not decide whether the conditions of %s overlap: %s", label, k.whyOf(res))
 				}
 			}
 		}
@@ -154,7 +154,7 @@ func (k *vChecker) afterIs(a *vAfter) {
 		case solveSat:
 			k.errf(a.iss[group[0]].decl, "the conditions of %s do not cover every value, for example when %s. write a condition that receives it", label, k.modelText(res.model))
 		case solveUnknown:
-			k.notef(a.iss[group[0]].decl, "could not decide whether the conditions of %s cover every value: %s", label, k.whyText(res.why))
+			k.notef(a.iss[group[0]].decl, "could not decide whether the conditions of %s cover every value: %s", label, k.whyOf(res))
 		}
 	}
 }

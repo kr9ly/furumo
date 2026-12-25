@@ -1,0 +1,897 @@
+package model
+
+import (
+	"fmt"
+	"math/bits"
+	"sort"
+	"strings"
+)
+
+// 計算を含む比べる式（和、差、定数倍、積）。
+//
+// 式の中の和と積の項に、名前の無い補助の項目を割り当てる。比べる式そのものは、補助の項目との差の制約（lDiff）にする。
+// 補助の項目と、その元の項目との関係（つながり。s = x + y、p = x × y）は、差の制約の表に入らない。
+// 解く部分は、表で矛盾しなかった枝の葉で、つながりを区間の伝播と分割で扱う（valtheory.go の atLeaf）。
+//
+// 計算の無い比べる式は、ここを通らない（いままでの葉のまま）。x - y と定数の足し引きは、補助の項目にしない。
+// 同じ項（同じ項目、同じ係数）は、値の層の全体で、同じ補助の項目にする。
+//
+// 補助の項目は、並行でない準備（compileValues）で全部作る。そのあと（auxFrozen）は、同じつながりを引くだけで、足さない。
+
+const (
+	linkSum uint8 = iota // res = Σ k·ref + c
+	linkMul              // res = ts[0].ref × ts[1].ref
+)
+
+type linTerm struct {
+	ref vref
+	k   int64
+}
+
+// 補助の項目のつながり。
+type vLink struct {
+	kind uint8
+	res  int32
+	ts   []linTerm
+	c    int64
+	// つながりからたどれる、補助でない項目の番号
+	ops []int32
+}
+
+// 1次の形。Σ k·ref + c。ref は、項目か補助の項目。
+type linForm struct {
+	ts []linTerm
+	c  int64
+}
+
+// 係数の大きさの上限。超えたら、エラーにする。
+const maxCoef = int64(1) << 40
+
+func (f linForm) scale(k int64) (linForm, bool) {
+	out := linForm{c: f.c * k}
+	if absI(f.c) > maxCoef || absI(k) > maxCoef {
+		return out, false
+	}
+	for _, t := range f.ts {
+		out.ts = append(out.ts, linTerm{ref: t.ref, k: t.k * k})
+		if absI(t.k*k) > maxCoef {
+			return out, false
+		}
+	}
+	return out.norm(), true
+}
+
+func (f linForm) add(g linForm, sign int64) linForm {
+	out := linForm{c: f.c + sign*g.c}
+	out.ts = append(out.ts, f.ts...)
+	for _, t := range g.ts {
+		out.ts = append(out.ts, linTerm{ref: t.ref, k: sign * t.k})
+	}
+	return out.norm()
+}
+
+// 同じ項をまとめ、係数0の項を除き、項目の順に並べる。
+func (f linForm) norm() linForm {
+	sort.SliceStable(f.ts, func(i, j int) bool { return refLess(f.ts[i].ref, f.ts[j].ref) })
+	var out []linTerm
+	for _, t := range f.ts {
+		if n := len(out); n > 0 && out[n-1].ref == t.ref {
+			out[n-1].k += t.k
+			continue
+		}
+		out = append(out, t)
+	}
+	kept := out[:0]
+	for _, t := range out {
+		if t.k != 0 {
+			kept = append(kept, t)
+		}
+	}
+	f.ts = kept
+	return f
+}
+
+func absI(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// 項が計算を含むか。
+func (o vOperand) hasArith() bool { return o.arith != nil }
+
+// 計算の項に出る項目（定数を除く）を、順に渡す。
+func walkArith(o vOperand, f func(vOperand)) {
+	if o.arith != nil {
+		walkArith(o.arith.l, f)
+		walkArith(o.arith.r, f)
+		return
+	}
+	f(o)
+}
+
+// 計算を含む比べる式を、葉に直す。l op r。quant は any か all（一覧の要素の比較）。
+func (c *compiler) arithCompare(op string, l, r vOperand, quant string) *fNode {
+	bad := false
+	walkArith(l, func(o vOperand) { bad = bad || !c.arithLeaf(o, quant) })
+	walkArith(r, func(o vOperand) { bad = bad || !c.arithLeaf(o, quant) })
+	if bad {
+		return nTrue
+	}
+	lf, ok1 := c.lin(l)
+	rf, ok2 := c.lin(r)
+	if !ok1 || !ok2 {
+		return nTrue
+	}
+	d := lf.add(rf, -1) // l - r op 0
+	if len(d.ts) == 0 {
+		c.errf("a condition compares an item with something. both sides are constants after the calculation")
+		return nTrue
+	}
+	s := linForm{ts: d.ts}
+	neg, _ := s.scale(-1)
+	switch op {
+	case "<=":
+		return c.linLeq(s, -d.c)
+	case "<":
+		return c.linLeq(s, -d.c-1)
+	case ">=":
+		return c.linLeq(neg, d.c)
+	case ">":
+		return c.linLeq(neg, d.c-1)
+	case "is":
+		return fAndOf(c.linLeq(s, -d.c), c.linLeq(neg, d.c))
+	case "is not":
+		return fOrOf(c.linLeq(s, -d.c-1), c.linLeq(neg, d.c-1))
+	}
+	c.errf("unknown comparison %q", op)
+	return nTrue
+}
+
+// 計算の項の1つが、計算に使えるか。整数の項目、一覧の件数、数の定数だけ。
+func (c *compiler) arithLeaf(o vOperand, quant string) bool {
+	if o.str != nil {
+		c.errf("%q is a string. a calculation takes int items, counts, and numbers", *o.str)
+		return false
+	}
+	it := c.itemOf(o)
+	if it == nil {
+		if o.item <= -2 {
+			return true
+		}
+		if _, msg := parseConst(o.lit, vInt, ""); msg != "" {
+			c.errf("%q is not a number. a calculation takes int items, counts, and numbers", o.lit)
+			return false
+		}
+		return true
+	}
+	if o.count {
+		return true
+	}
+	if it.kind != vInt {
+		c.errf("%q is %s. a calculation takes int items, counts, and numbers", it.name, kindName(it.kind, it.unit))
+		return false
+	}
+	if it.parent >= 0 && quant == "" && c.inQuant == 0 {
+		c.errf("%q is an item of many %q. compare it with any or all", it.name, c.b.items[it.parent].name)
+		return false
+	}
+	return true
+}
+
+// 項を1次の形に直す。積は、補助の項目にする。
+func (c *compiler) lin(o vOperand) (linForm, bool) {
+	var f linForm
+	switch {
+	case o.arith != nil:
+		a, ok1 := c.lin(o.arith.l)
+		b, ok2 := c.lin(o.arith.r)
+		if !ok1 || !ok2 {
+			return f, false
+		}
+		switch o.arith.op {
+		case '+':
+			f = a.add(b, 1)
+		case '-':
+			f = a.add(b, -1)
+		case '*':
+			var ok bool
+			switch {
+			case len(a.ts) == 0:
+				f, ok = b.scale(a.c)
+			case len(b.ts) == 0:
+				f, ok = a.scale(b.c)
+			default:
+				x, ok1 := c.refOf(a)
+				y, ok2 := c.refOf(b)
+				if !ok1 || !ok2 {
+					return f, false
+				}
+				ts := []linTerm{{ref: x, k: 1}, {ref: y, k: 1}}
+				if refLess(y, x) {
+					ts[0], ts[1] = ts[1], ts[0]
+				}
+				p, ok3 := c.auxOf(linkMul, ts, 0)
+				if !ok3 {
+					return f, false
+				}
+				f, ok = linForm{ts: []linTerm{{ref: p, k: 1}}}, true
+			}
+			if !ok {
+				c.errf("a constant in the calculation is too large")
+				return f, false
+			}
+		}
+	case o.item >= 0:
+		f = linForm{ts: []linTerm{{ref: vref{item: o.item, count: o.count}, k: 1}}}
+	default:
+		v, msg := parseConst(o.lit, vInt, "")
+		if msg != "" {
+			c.errf("%s", msg)
+			return f, false
+		}
+		f = linForm{c: v}
+	}
+	t, ok := c.termsValue(o.terms, vInt, "", "the calculation")
+	if !ok {
+		return f, false
+	}
+	f.c += t
+	return f, true
+}
+
+// 1次の形を、1つの項目か補助の項目にする。項目1つで係数1、定数0なら、その項目。
+func (c *compiler) refOf(f linForm) (vref, bool) {
+	if len(f.ts) == 1 && f.ts[0].k == 1 && f.c == 0 {
+		return f.ts[0].ref, true
+	}
+	return c.auxOf(linkSum, f.ts, f.c)
+}
+
+// Σ k·ref <= b の葉。係数を最大公約数で割り、正の項と負の項を、それぞれ1つの項目にして、差の制約にする。
+func (c *compiler) linLeq(s linForm, b int64) *fNode {
+	g := int64(0)
+	for _, t := range s.ts {
+		g = gcd(g, absI(t.k))
+	}
+	if g > 1 {
+		s, _ = s.scale(1)
+		for i := range s.ts {
+			s.ts[i].k /= g
+		}
+		b = floorDiv(b, g)
+	}
+	var pos, neg linForm
+	for _, t := range s.ts {
+		if t.k > 0 {
+			pos.ts = append(pos.ts, t)
+		} else {
+			neg.ts = append(neg.ts, linTerm{ref: t.ref, k: -t.k})
+		}
+	}
+	x, y := zeroRef, zeroRef
+	var ok bool
+	if len(pos.ts) > 0 {
+		if x, ok = c.refOf(pos); !ok {
+			return nTrue
+		}
+	}
+	if len(neg.ts) > 0 {
+		if y, ok = c.refOf(neg); !ok {
+			return nTrue
+		}
+	}
+	l := lit{kind: lDiff, x: x, y: y, c: b}
+	l.ops = c.opsOf(x, y)
+	return leaf(l)
+}
+
+// 補助の項目を含む葉の、元の項目の並び。補助の項目を含まなければnil。
+func (c *compiler) opsOf(refs ...vref) []int32 {
+	var out []int32
+	has := false
+	for _, r := range refs {
+		if r.item < 0 {
+			continue
+		}
+		it := &c.b.items[r.item]
+		if it.aux == 0 {
+			out = appendUnique(out, r.item)
+			continue
+		}
+		has = true
+		for _, o := range c.b.links[it.aux-1].ops {
+			out = appendUnique(out, o)
+		}
+	}
+	if !has {
+		return nil
+	}
+	return out
+}
+
+func gcd(a, b int64) int64 {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
+}
+
+func floorDiv(a, b int64) int64 {
+	q := a / b
+	if (a%b != 0) && ((a < 0) != (b < 0)) {
+		q--
+	}
+	return q
+}
+
+func ceilDiv(a, b int64) int64 {
+	return -floorDiv(-a, b)
+}
+
+// つながりの補助の項目。同じつながりがあれば、その項目。無ければ足す（準備のあいだだけ）。
+func (c *compiler) auxOf(kind uint8, ts []linTerm, k int64) (vref, bool) {
+	b := c.b
+	for i := range b.links {
+		ln := &b.links[i]
+		if ln.kind == kind && ln.c == k && sameTerms(ln.ts, ts) {
+			return vref{item: ln.res}, true
+		}
+	}
+	if b.auxFrozen {
+		c.errf("the calculation is not prepared")
+		return zeroRef, false
+	}
+	parent := int32(-1)
+	var ops []int32
+	for _, t := range ts {
+		if t.ref.item < 0 {
+			continue
+		}
+		it := &b.items[t.ref.item]
+		p := it.parent
+		if t.ref.count {
+			p = -1
+		}
+		if it.aux > 0 {
+			p = it.parent
+		}
+		if p >= 0 {
+			if parent >= 0 && parent != p {
+				c.errf("a calculation takes items of one many. %q and %q are in different many items", b.items[parent].name, b.items[p].name)
+				return zeroRef, false
+			}
+			parent = p
+		}
+		if it.aux > 0 {
+			for _, o := range b.links[it.aux-1].ops {
+				ops = appendUnique(ops, o)
+			}
+		} else {
+			ops = appendUnique(ops, t.ref.item)
+		}
+	}
+	id := int32(len(b.items))
+	b.links = append(b.links, vLink{kind: kind, res: id, ts: append([]linTerm(nil), ts...), c: k, ops: ops})
+	b.items = append(b.items, vItem{name: b.auxName(kind, ts, k), kind: vInt, parent: parent, src: srcAux, aux: int32(len(b.links))})
+	if p := b.prep; p != nil {
+		p.ranges = append(p.ranges, nil)
+		p.links = append(p.links, nil)
+		p.exHas = append(p.exHas, false)
+		p.ex = append(p.ex, 0)
+		p.cntHas = append(p.cntHas, false)
+		p.cnt = append(p.cnt, 0)
+		p.tlo = append(p.tlo, 0)
+		p.thi = append(p.thi, 0)
+		p.thiHas = append(p.thiHas, false)
+		p.tex = append(p.tex, "")
+		p.texHas = append(p.texHas, false)
+		p.texID = append(p.texID, -1)
+	}
+	return vref{item: id}, true
+}
+
+func sameTerms(a, b []linTerm) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// 補助の項目の名前。式の文にする（「xにyを足した数」）。値の一覧の境界の文が、そのまま使う。
+func (s *vShared) auxName(kind uint8, ts []linTerm, k int64) string {
+	name := func(r vref) string {
+		it := &s.items[r.item]
+		if r.count {
+			return it.name + "の件数"
+		}
+		return it.name
+	}
+	term := func(t linTerm) string {
+		if t.k == 1 {
+			return name(t.ref)
+		}
+		return fmt.Sprintf("%sの%d倍", name(t.ref), t.k)
+	}
+	if kind == linkMul {
+		return name(ts[0].ref) + "に" + name(ts[1].ref) + "を掛けた数"
+	}
+	var pos, neg []string
+	for _, t := range ts {
+		if t.k > 0 {
+			pos = append(pos, term(t))
+		} else {
+			neg = append(neg, term(linTerm{ref: t.ref, k: -t.k}))
+		}
+	}
+	var out string
+	switch len(pos) {
+	case 0:
+		out = "0"
+	case 1:
+		out = pos[0]
+	case 2:
+		out = pos[0] + "に" + pos[1] + "を足した数"
+	default:
+		out = strings.Join(pos, "と") + "を足した数"
+	}
+	if len(neg) > 0 {
+		out += "から" + strings.Join(neg, "と") + "を引いた数"
+	}
+	switch {
+	case k > 0:
+		out = fmt.Sprintf("%sに%dを足した数", out, k)
+	case k < 0:
+		out = fmt.Sprintf("%sから%dを引いた数", out, -k)
+	}
+	return out
+}
+
+// 解く部分: つながりの伝播と分割。
+
+// 区間の端の無いことを表す値。
+const iInf = dInf
+
+// いま有効なつながり。copy は、一覧の写しの番号。
+type actLink struct {
+	link int32
+	copy int16
+}
+
+// つながりの項を、写しの番号に置き換える。
+func (s *tsolver) linkRef(r vref, cp int16, parent int32) vref {
+	if cp != 0 && r.item >= 0 && !r.count && s.b.items[r.item].parent == parent && parent >= 0 {
+		r.copy = cp
+	}
+	return r
+}
+
+// 補助の項目の変数を足したときに、つながりを有効にし、元の項目の変数も足す。
+func (s *tsolver) addLink(st *tstate, r vref) bool {
+	it := &s.b.items[r.item]
+	al := actLink{link: it.aux - 1, copy: r.copy}
+	for _, a := range st.links {
+		if a == al {
+			return true
+		}
+	}
+	st.links = append(st.links, al)
+	ln := &s.b.links[al.link]
+	for _, t := range ln.ts {
+		if _, ok := s.varIdx(st, s.linkRef(t.ref, r.copy, it.parent)); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (st *tstate) idxOf(r vref) int {
+	for i, v := range st.vars {
+		if v == r {
+			return i
+		}
+	}
+	return -1
+}
+
+func (st *tstate) bounds(i int) (int64, int64) {
+	lo, hi := -iInf, iInf
+	if v := st.d[i]; v < dInf {
+		lo = -v
+	}
+	if v := st.d[i*st.n]; v < dInf {
+		hi = v
+	}
+	return lo, hi
+}
+
+// 区間を狭める。狭まれば changed を立てる。矛盾すれば偽。
+// 端が dMax を超える値は、表に入れない（区間を広く持つ向きなので、正しさは変わらない）。
+func (s *tsolver) tighten(st *tstate, r vref, lo, hi int64, changed *bool) bool {
+	i := st.idxOf(r)
+	clo, chi := st.bounds(i)
+	if lo > chi || hi < clo || lo > hi {
+		return false
+	}
+	if hi < chi && hi <= dMax && hi >= -dMax {
+		if !s.addDiff(st, r, zeroRef, hi) {
+			return false
+		}
+		*changed = true
+	}
+	if lo > clo && lo >= -dMax && lo <= dMax {
+		if !s.addDiff(st, zeroRef, r, -lo) {
+			return false
+		}
+		*changed = true
+	}
+	return true
+}
+
+// x - y の区間を [lo, hi] に狭める。狭まれば changed を立てる。矛盾すれば偽。
+func (s *tsolver) tightenDiff(st *tstate, x, y vref, lo, hi int64, changed *bool) bool {
+	ix, iy := st.idxOf(x), st.idxOf(y)
+	if hi < iInf && hi <= dMax && hi >= -dMax && st.d[ix*st.n+iy] > hi {
+		if !s.addDiff(st, x, y, hi) {
+			return false
+		}
+		*changed = true
+	}
+	if lo > -iInf && lo >= -dMax && lo <= dMax && st.d[iy*st.n+ix] > -lo {
+		if !s.addDiff(st, y, x, -lo) {
+			return false
+		}
+		*changed = true
+	}
+	return true
+}
+
+// 端の無い値を含む掛け算。0 と端の無い値の積は0（区間の端どうしの積として）。
+func satMul(a, b int64) int64 {
+	if a == 0 || b == 0 {
+		return 0
+	}
+	neg := (a < 0) != (b < 0)
+	ua, ub := uint64(absI(a)), uint64(absI(b))
+	if a <= -iInf || a >= iInf || b <= -iInf || b >= iInf {
+		if neg {
+			return -iInf
+		}
+		return iInf
+	}
+	hi, lo := bits.Mul64(ua, ub)
+	if hi != 0 || lo >= uint64(iInf) {
+		if neg {
+			return -iInf
+		}
+		return iInf
+	}
+	if neg {
+		return -int64(lo)
+	}
+	return int64(lo)
+}
+
+func satAdd(a, b int64) int64 {
+	if a <= -iInf || b <= -iInf {
+		if a >= iInf || b >= iInf {
+			return 0 // 起きない形（下の端と上の端の和）
+		}
+		return -iInf
+	}
+	if a >= iInf || b >= iInf {
+		return iInf
+	}
+	v := a + b
+	if v >= iInf {
+		return iInf
+	}
+	if v <= -iInf {
+		return -iInf
+	}
+	return v
+}
+
+// 区間の掛け算。
+func mulRange(alo, ahi, blo, bhi int64) (int64, int64) {
+	cs := [4]int64{satMul(alo, blo), satMul(alo, bhi), satMul(ahi, blo), satMul(ahi, bhi)}
+	lo, hi := cs[0], cs[0]
+	for _, v := range cs[1:] {
+		lo, hi = min(lo, v), max(hi, v)
+	}
+	return lo, hi
+}
+
+// x × y が [plo, phi] に入るとき、y の区間 [ylo, yhi] から、x の区間を狭める。y が0をまたげば、狭めない。
+func divRange(plo, phi, ylo, yhi int64) (int64, int64, bool) {
+	if ylo <= 0 && yhi >= 0 {
+		return 0, 0, false
+	}
+	if yhi < 0 {
+		// x = p / y = (-p) / (-y)
+		plo, phi = -phi, -plo
+		ylo, yhi = -yhi, -ylo
+	}
+	// y は正。x ≥ min(plo/ylo, plo/yhi)、x ≤ max(phi/ylo, phi/yhi)。端の無い y で割った値は0
+	div := func(p, y int64, up bool) int64 {
+		switch {
+		case p <= -iInf:
+			return -iInf
+		case p >= iInf:
+			return iInf
+		case y >= iInf:
+			return 0
+		case up:
+			return ceilDiv(p, y)
+		}
+		return floorDiv(p, y)
+	}
+	lo := min(div(plo, ylo, true), div(plo, yhi, true))
+	hi := max(div(phi, ylo, false), div(phi, yhi, false))
+	return lo, hi, true
+}
+
+// 伝播の繰り返しの上限。超えたら、分割に進む。
+const maxPropRounds = 64
+
+// つながりの伝播。動かなくなるか、上限の回数まで繰り返す。矛盾すれば偽。
+func (s *tsolver) propagate(st *tstate) bool {
+	for round := 0; round < maxPropRounds; round++ {
+		changed := false
+		for li := 0; li < len(st.links); li++ {
+			if !s.step() {
+				return false
+			}
+			if !s.propLink(st, st.links[li], &changed) {
+				return false
+			}
+		}
+		if !changed {
+			return true
+		}
+	}
+	return true
+}
+
+func (s *tsolver) propLink(st *tstate, al actLink, changed *bool) bool {
+	ln := &s.b.links[al.link]
+	parent := s.b.items[ln.res].parent
+	res := vref{item: ln.res, copy: al.copy}
+	if parent < 0 {
+		res.copy = 0
+	}
+	rlo, rhi := st.bounds(st.idxOf(res))
+	refs := make([]vref, len(ln.ts))
+	los := make([]int64, len(ln.ts))
+	his := make([]int64, len(ln.ts))
+	for i, t := range ln.ts {
+		refs[i] = s.linkRef(t.ref, al.copy, parent)
+		los[i], his[i] = st.bounds(st.idxOf(refs[i]))
+	}
+	if ln.kind == linkMul {
+		plo, phi := mulRange(los[0], his[0], los[1], his[1])
+		if refs[0] == refs[1] && los[0] < 0 && his[0] > 0 {
+			plo = 0
+		}
+		if !s.tighten(st, res, plo, phi, changed) {
+			return false
+		}
+		rlo, rhi = st.bounds(st.idxOf(res))
+		for i := 0; i < 2; i++ {
+			o := 1 - i
+			ylo, yhi := st.bounds(st.idxOf(refs[o]))
+			if lo, hi, ok := divRange(rlo, rhi, ylo, yhi); ok {
+				if !s.tighten(st, refs[i], lo, hi, changed) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	// 和: res = Σ k·x + c
+	tlo := make([]int64, len(ln.ts))
+	thi := make([]int64, len(ln.ts))
+	sumLo, sumHi := ln.c, ln.c
+	for i, t := range ln.ts {
+		a, b := satMul(t.k, los[i]), satMul(t.k, his[i])
+		if t.k < 0 {
+			a, b = b, a
+		}
+		tlo[i], thi[i] = a, b
+		sumLo, sumHi = satAdd(sumLo, a), satAdd(sumHi, b)
+	}
+	if !s.tighten(st, res, sumLo, sumHi, changed) {
+		return false
+	}
+	rlo, rhi = st.bounds(st.idxOf(res))
+	for j, t := range ln.ts {
+		// k_j·x_j = res - c - Σ_{i≠j} k_i·x_i
+		oLo, oHi := ln.c, ln.c
+		for i := range ln.ts {
+			if i != j {
+				oLo, oHi = satAdd(oLo, tlo[i]), satAdd(oHi, thi[i])
+			}
+		}
+		// 係数1の項は、差の制約にもなる: res - x_j = Σ_{i≠j} + c。表が、ほかの項目との関係から矛盾を見つける
+		if t.k == 1 {
+			if !s.tightenDiff(st, res, refs[j], oLo, oHi, changed) {
+				return false
+			}
+		}
+		lo, hi := satAdd(rlo, negInf(oHi)), satAdd(rhi, negInf(oLo))
+		if t.k < 0 {
+			lo, hi = hi, lo
+		}
+		xlo, xhi := divEnd(lo, t.k, true), divEnd(hi, t.k, false)
+		if !s.tighten(st, refs[j], xlo, xhi, changed) {
+			return false
+		}
+	}
+	return true
+}
+
+func negInf(v int64) int64 {
+	switch {
+	case v >= iInf:
+		return -iInf
+	case v <= -iInf:
+		return iInf
+	}
+	return -v
+}
+
+// 端 v を係数 k で割る。up なら切り上げ（下の端）。
+func divEnd(v, k int64, up bool) int64 {
+	if v >= iInf || v <= -iInf {
+		if (v > 0) == (k > 0) {
+			return iInf
+		}
+		return -iInf
+	}
+	if up {
+		return ceilDiv(v, k)
+	}
+	return floorDiv(v, k)
+}
+
+// つながりを、伝播と分割で解く。成り立つ値の組が見つかれば、s.model に置いて真。
+func (s *tsolver) solveLinks(st *tstate) bool {
+	if !s.propagate(st) {
+		return false
+	}
+	// 分割する変数: つながりに出る、補助でない項目のうち、区間のいちばん狭いもの
+	best, bestW := -1, int64(0)
+	for _, al := range st.links {
+		ln := &s.b.links[al.link]
+		parent := s.b.items[ln.res].parent
+		for _, t := range ln.ts {
+			r := s.linkRef(t.ref, al.copy, parent)
+			if s.b.items[r.item].aux > 0 {
+				continue
+			}
+			i := st.idxOf(r)
+			lo, hi := st.bounds(i)
+			if lo == hi {
+				continue
+			}
+			w := satAdd(hi, negInf(lo))
+			if best < 0 || w < bestW {
+				best, bestW = i, w
+			}
+		}
+	}
+	if best < 0 {
+		return s.checkLinks(st)
+	}
+	r := st.vars[best]
+	lo, hi := st.bounds(best)
+	want := int64(0)
+	if p := s.b.prep; p != nil && r.item >= 0 {
+		if r.count && p.cntHas[r.item] {
+			want = p.cnt[r.item]
+		} else if !r.count && p.exHas[r.item] {
+			want = p.ex[r.item]
+		}
+	}
+	t := min(max(want, lo), hi)
+	// 区間の組。先に調べるものから
+	type part struct{ lo, hi int64 }
+	var parts [2]part
+	switch {
+	case lo > -iInf && hi < iInf:
+		mid := lo + (hi-lo)/2
+		parts = [2]part{{lo, mid}, {mid + 1, hi}}
+		if t > mid {
+			parts[0], parts[1] = parts[1], parts[0]
+		}
+	case lo > -iInf:
+		s.noteUnbounded(r)
+		parts = [2]part{{lo, t}, {t + 1, iInf}}
+	case hi < iInf:
+		s.noteUnbounded(r)
+		parts = [2]part{{t, hi}, {-iInf, t - 1}}
+	default:
+		s.noteUnbounded(r)
+		parts = [2]part{{t, iInf}, {-iInf, t - 1}}
+	}
+	for _, pt := range parts {
+		if !s.step() {
+			return false
+		}
+		next := st.clone()
+		changed := false
+		if !s.tighten(next, r, pt.lo, pt.hi, &changed) {
+			if s.why != whyNone {
+				return false
+			}
+			continue
+		}
+		if s.solveLinks(next) {
+			return true
+		}
+		if s.why != whyNone {
+			return false
+		}
+	}
+	return false
+}
+
+// 上の端の無い項目を分割した。手数の上限で止まったときに、端を書くべき項目として報告する。
+func (s *tsolver) noteUnbounded(r vref) {
+	if r.item < 0 || containsInt32(s.unb, r.item) || len(s.unb) >= 2 {
+		return
+	}
+	s.unb = append(s.unb, r.item)
+}
+
+// 補助でない項目の値が全部決まった状態で、つながりを値で計算して確かめ、値の組を決める。
+func (s *tsolver) checkLinks(st *tstate) bool {
+	val := func(r vref) (int64, bool) {
+		lo, hi := st.bounds(st.idxOf(r))
+		return lo, lo == hi
+	}
+	// 補助の項目は、元の項目より後に作るので、番号の順に計算すれば、元の値が先に決まる
+	order := append([]actLink(nil), st.links...)
+	sort.Slice(order, func(i, j int) bool { return order[i].link < order[j].link })
+	for _, al := range order {
+		ln := &s.b.links[al.link]
+		parent := s.b.items[ln.res].parent
+		res := vref{item: ln.res, copy: al.copy}
+		if parent < 0 {
+			res.copy = 0
+		}
+		var v int64
+		if ln.kind == linkMul {
+			a, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, parent))
+			b, ok2 := val(s.linkRef(ln.ts[1].ref, al.copy, parent))
+			if !ok1 || !ok2 {
+				return false
+			}
+			v = satMul(a, b)
+		} else {
+			v = ln.c
+			for _, t := range ln.ts {
+				x, ok := val(s.linkRef(t.ref, al.copy, parent))
+				if !ok {
+					return false
+				}
+				v = satAdd(v, satMul(t.k, x))
+			}
+		}
+		if v > dMax || v < -dMax {
+			s.why = whyLarge
+			return false
+		}
+		if !s.addDiff(st, res, zeroRef, v) || !s.addDiff(st, zeroRef, res, -v) {
+			return false
+		}
+	}
+	s.model = s.pick(st)
+	return true
+}

@@ -134,6 +134,11 @@ func (u *useWalk) addItem(i int32) {
 }
 
 func (u *useWalk) operand(o vOperand) {
+	if o.arith != nil {
+		u.operand(o.arith.l)
+		u.operand(o.arith.r)
+		return
+	}
 	if o.item >= 0 {
 		u.addItem(o.item)
 	}

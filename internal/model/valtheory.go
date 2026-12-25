@@ -38,12 +38,14 @@ const (
 type unknownWhy uint8
 
 const (
-	whyNone     unknownWhy = iota
-	whySteps               // 探索の手数が上限を超えた
-	whyVars                // 一緒に比べる項目が、DBMの上限を超えた
-	whyCopies              // 一覧の写しが上限を超えた
-	whyBranches            // 条件の枝が上限を超え、全部は調べていない（範囲の外の検査）
-	whyText                // 文字列の積の自動機械が上限を超えた
+	whyNone      unknownWhy = iota
+	whySteps                // 探索の手数が上限を超えた
+	whyVars                 // 一緒に比べる項目が、DBMの上限を超えた
+	whyCopies               // 一覧の写しが上限を超えた
+	whyBranches             // 条件の枝が上限を超え、全部は調べていない（範囲の外の検査）
+	whyText                 // 文字列の積の自動機械が上限を超えた
+	whyUnbounded            // 上の端の無い項目の計算で、分割が終わらない（tsolver.unb の項目）
+	whyLarge                // 計算の値が、扱える大きさを超えた
 )
 
 type vAssign struct {
@@ -73,6 +75,7 @@ type solveResult struct {
 	status solveStatus
 	why    unknownWhy
 	model  *vModel
+	unb    []int32 // whyUnbounded の、端を書くべき項目
 }
 
 // 項目ごとの、解くための覚え書き。値の層の全体で1つ、並行でない準備で作る（prepareSolve）。
@@ -256,6 +259,7 @@ type tstate struct {
 	expanded []int32 // 写しを作った一覧
 	bad      bool    // 項目の範囲を足したときに矛盾した
 	copies   int16   // 作った写しの数。写しの番号は1から
+	links    []actLink
 }
 
 func newState() *tstate {
@@ -270,6 +274,9 @@ func (st *tstate) clone() *tstate {
 	c.opaque = append([]oAssign(nil), st.opaque...)
 	c.quants = append([]lit(nil), st.quants...)
 	c.expanded = append([]int32(nil), st.expanded...)
+	if st.links != nil {
+		c.links = append([]actLink(nil), st.links...)
+	}
 	return c
 }
 
@@ -285,6 +292,8 @@ type tsolver struct {
 	fixLen  int64
 	// 値の組を決める順（項目ごとの順位）。nil なら項目の番号の順。値の表で、動かしにくい値から決めるのに使う
 	rank []int32
+	// 計算のつながりの分割で、区間を分けた、上の端の無い項目（valarith.go）
+	unb []int32
 }
 
 // 式が成り立つ値があるかを調べる。b.prepareSolve を済ませてから呼ぶ。ブロックを読むだけ。
@@ -338,6 +347,9 @@ func solveFormulaOpts(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, 
 		}
 	}
 	if unknown {
+		if s.why == whySteps && len(s.unb) > 0 {
+			return solveResult{status: solveUnknown, why: whyUnbounded, unb: s.unb}
+		}
 		return solveResult{status: solveUnknown, why: s.why}
 	}
 	return solveResult{status: solveSat, model: model}
@@ -443,6 +455,10 @@ func nodeItems(n *fNode, out []int32) []int32 {
 		l := n.lit
 		switch l.kind {
 		case lDiff:
+			if l.ops != nil {
+				out = append(out, l.ops...)
+				break
+			}
 			for _, r := range []vref{l.x, l.y} {
 				if r.item >= 0 {
 					out = append(out, r.item)
@@ -509,6 +525,11 @@ func (s *tsolver) varIdx(st *tstate, r vref) (int, bool) {
 	st.vars = append(st.vars, r)
 	st.n, st.d = n, d
 	idx := n - 1
+	if r.item >= 0 && s.b.items[r.item].aux > 0 {
+		if !s.addLink(st, r) {
+			return idx, false
+		}
+	}
 	if s.b.prep != nil && r.item >= 0 {
 		for _, l := range s.b.prep.ranges[r.item] {
 			if r.count != (l.x.count || l.y.count) && s.b.items[r.item].kind == vMany {
@@ -827,6 +848,9 @@ func (s *tsolver) atLeaf(st *tstate) bool {
 		}
 	}
 	if many < 0 {
+		if len(st.links) > 0 {
+			return s.solveLinks(st)
+		}
 		s.model = s.pick(st)
 		return true
 	}
@@ -1038,6 +1062,9 @@ func (s *tsolver) pick(st *tstate) *vModel {
 		}
 		s.addDiff(st, r, zeroRef, v)
 		s.addDiff(st, zeroRef, r, -v)
+		if r.item >= 0 && s.b.items[r.item].aux > 0 {
+			continue
+		}
 		m.ints = append(m.ints, vAssign{ref: r, v: v})
 	}
 	for _, e := range st.enums {

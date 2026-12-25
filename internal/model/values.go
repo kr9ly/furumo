@@ -56,6 +56,10 @@ type vShared struct {
 	tgroups []*vTextGroup
 	// assume に書いた state ごとの、列挙の項目の番号（valstate.go）
 	stateOf map[*syntax.State]int32
+	// 補助の項目のつながり（valarith.go）。auxFrozen は、補助の項目を足し終えた印。
+	// 足し終えたあと（並行の処理）は、同じつながりを引くだけで、足さない
+	links     []vLink
+	auxFrozen bool
 }
 
 // 項目の型の種類。
@@ -85,6 +89,7 @@ const (
 	srcBy                     // by 入れる人
 	srcParent                 // many の中の項目。many の出どころを継ぐ
 	srcState                  // assume に書いた state の値（valstate.go）。列にも文にも出さない
+	srcAux                    // 計算の項に割り当てた補助の項目（valarith.go）。列にも文にも出さない
 )
 
 type vItem struct {
@@ -104,15 +109,24 @@ type vItem struct {
 	srcRefs  [][2]string
 	srcBy    string
 	untested []*syntax.UntestedAspect
+	// 補助の項目なら、つながり（vShared.links）の番号に1を足した数。ほかは0
+	aux int32
 }
 
-// 式の項。item が -1 なら定数。count は、一覧の件数。
+// 式の項。item が -1 なら定数か計算（arith）。count は、一覧の件数。
 type vOperand struct {
 	item  int32
 	count bool
 	lit   string
 	str   *string
 	terms []syntax.Term
+	arith *vArith
+}
+
+// 項どうしの計算。op は '+'、'-'、'*'。
+type vArith struct {
+	op   byte
+	l, r vOperand
 }
 
 // 条件の式の木。
@@ -579,6 +593,10 @@ func (r *vResolver) resolveRule(rl *vRule) {
 // 項を読む。名前を番号に直す。
 func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 	out := vOperand{item: -1, count: o.Count, lit: o.Lit, str: o.Str, terms: o.Terms}
+	if o.Arith != nil {
+		out.arith = &vArith{op: o.Arith.Op[0], l: r.operand(at, o.Arith.L), r: r.operand(at, o.Arith.R)}
+		return out
+	}
 	if len(o.Path) == 0 {
 		return out
 	}
@@ -596,7 +614,7 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 				r.errf(at, "%q is a state. a state can be written only in assume. a values row decides a branch from values; branch on the state in the behavior layer", name)
 			} else if r.top != nil {
 				// state と項目の関係は、ブロックに属さない。どのブロックの経路でも、その state を読めば効く
-				r.errf(at, "an assume with state %q is written at the top level, outside values %q. it holds on every path that reads the state", name, r.b.decl.Name)
+				r.errf(at, "an assume with state %q must be written at the top level, not inside values %q. it holds on every path that reads the state", name, r.b.decl.Name)
 			}
 			// エラーのときも項目にする（比べる式の残りを、項目の比較として読み、続くエラーを出さない）
 			out.item = r.stateItem(st, name)

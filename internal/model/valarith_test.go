@@ -1,0 +1,200 @@
+package model
+
+import (
+	"math/rand"
+	"strings"
+	"testing"
+)
+
+// 計算を含む比べる式を、小さい範囲で全部の値を並べた答えと比べる。
+func TestSolveArithAgainstEnumeration(t *testing.T) {
+	b := enumBlock()
+	rng := rand.New(rand.NewSource(7))
+	g := &formulaGen{b: b, rng: rng}
+	c := &compiler{b: b}
+	num := func(n int) vOperand { return vOperand{item: -1, lit: itoa(n)} }
+	item := func(i int32) vOperand { return vOperand{item: i} }
+	ar := func(op byte, l, r vOperand) vOperand { return vOperand{item: -1, arith: &vArith{op: op, l: l, r: r}} }
+	cnt := vOperand{item: eL, count: true}
+	ops := []string{"<", "<=", ">", ">=", "is", "is not"}
+	// 計算の項。a、b（0..3）、L の件数（0..2）、定数
+	var side func(depth int) vOperand
+	side = func(depth int) vOperand {
+		if depth == 0 || rng.Intn(3) == 0 {
+			switch rng.Intn(5) {
+			case 0:
+				return num(rng.Intn(5) - 1)
+			case 1:
+				return cnt
+			case 2:
+				return item(eB)
+			}
+			return item(eA)
+		}
+		switch rng.Intn(4) {
+		case 0:
+			return ar('+', side(depth-1), side(depth-1))
+		case 1:
+			return ar('-', side(depth-1), side(depth-1))
+		case 2:
+			return ar('*', num(rng.Intn(3)+2), side(depth-1))
+		}
+		return ar('*', side(depth-1), side(depth-1))
+	}
+	arithLeaf := func() *fNode {
+		for {
+			l, r := side(2), side(1)
+			if l.arith == nil && r.arith == nil {
+				continue
+			}
+			f := c.compare(ops[rng.Intn(len(ops))], l, r, "")
+			if len(c.errs) > 0 {
+				c.errs = nil
+				continue
+			}
+			return f
+		}
+	}
+	// 一覧の要素の計算（any L.x * a > 1 など）
+	quantLeaf := func() *fNode {
+		x := item(eX)
+		l := ar('*', x, side(1))
+		if rng.Intn(2) == 0 {
+			l = ar('+', x, side(1))
+		}
+		q := []string{"any", "all"}[rng.Intn(2)]
+		c.inQuant++
+		f := c.compare(ops[rng.Intn(len(ops))], l, num(rng.Intn(5)), q)
+		c.inQuant--
+		if len(c.errs) > 0 {
+			// 定数だけになった式（L.x * 0）
+			c.errs = nil
+			f = c.compare("<=", item(eX), num(1), q)
+		}
+		return leaf(lit{kind: lQuant, all: q == "all", q: f, many: eL})
+	}
+	var node func(depth int) *fNode
+	node = func(depth int) *fNode {
+		if depth == 0 || rng.Intn(3) == 0 {
+			switch rng.Intn(5) {
+			case 0, 1:
+				return arithLeaf()
+			case 2:
+				return quantLeaf()
+			}
+			return g.leaf()
+		}
+		var ks []*fNode
+		for i := 0; i < 2+rng.Intn(2); i++ {
+			ks = append(ks, node(depth-1))
+		}
+		switch rng.Intn(3) {
+		case 0:
+			return fAndOf(ks...)
+		case 1:
+			return fOrOf(ks...)
+		}
+		return negNode(fAndOf(ks...), b)
+	}
+	sat, unsat := 0, 0
+	for i := 0; i < 600; i++ {
+		f := fAndOf(node(3), node(2), arithLeaf())
+		want := enumerateSat(b, f)
+		res := solveFormula(b, f)
+		if res.status == solveUnknown {
+			t.Fatalf("%d: unknown (why %d)\n%s", i, res.why, dumpNode(b, f))
+		}
+		if (res.status == solveSat) != want {
+			t.Fatalf("%d: solve = %d, enumeration = %v\n%s", i, res.status, want, dumpNode(b, f))
+		}
+		if want {
+			sat++
+			asg, ok := modelAssignment(b, res.model)
+			if !ok || !evalNode(b, f, asg, nil) {
+				t.Fatalf("%d: the model does not satisfy the formula: %+v\n%s", i, res.model, dumpNode(b, f))
+			}
+		} else {
+			unsat++
+		}
+	}
+	if sat < 50 || unsat < 50 {
+		t.Fatalf("偏った題材: sat %d, unsat %d", sat, unsat)
+	}
+	t.Logf("sat %d, unsat %d, 補助の項目 %d", sat, unsat, len(b.links))
+}
+
+func itoa(n int) string {
+	if n < 0 {
+		return "-" + itoa(-n)
+	}
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return itoa(n/10) + itoa(n%10)
+}
+
+func TestSolveArith(t *testing.T) {
+	const items = `item a: int 0..10 by 購入者
+item b: int 0..10 by 購入者
+item c: int 0..10 by 購入者
+item u: int 0.. by 購入者
+item v: int 0.. by 購入者
+item 上限: int 0..20 of サーバー.商品
+item 明細: many 0..3 of サーバー.カート {
+  item 数: int 1..9 { example 3 }
+  item 単価: int 0.. { example 100 }
+}
+rule 足りる(x: int, y: int) { x + y <= 上限 }
+`
+	cases := []struct {
+		name, assumes string
+		want          solveStatus
+		model         string
+	}{
+		{"和", "assume a + b > 15\nassume a <= 6", solveSat, "a=6 b=10"},
+		{"和の矛盾", "assume a + b > 20", solveUnsat, ""},
+		{"和と差の制約", "assume a + b <= 3\nassume a >= 2\nassume b >= 2", solveUnsat, ""},
+		{"同じ和の両側", "assume a + b <= 上限\nassume a + b > 上限", solveUnsat, ""},
+		{"3つの和", "assume a + b + c is 30", solveSat, "a=10 b=10 c=10"},
+		{"差", "assume a - b >= 9\nassume b >= 1", solveSat, "a=10 b=1"},
+		{"定数倍", "assume 3 * a + b <= 4\nassume a >= 2", solveUnsat, ""},
+		{"定数倍の割り切れ", "assume 2 * a is 2 * b + 1", solveUnsat, ""},
+		{"積", "assume a * b is 7", solveSat, ""},
+		{"積の素数", "assume a * b is 11", solveUnsat, ""},
+		{"括弧", "assume (a + 1) * b is 12\nassume b >= 5", solveSat, "a=1 b=6"},
+		{"2乗", "assume a * a is 50", solveUnsat, ""},
+		{"rule の中の和", "assume 足りる(a, b)\nassume 上限 < 5\nassume a >= 3\nassume b >= 3", solveUnsat, ""},
+		{"端の無い積", "assume u * v > 100", solveSat, ""},
+		{"端の無い積を上から押さえる", "assume u * v <= 6\nassume u >= 2\nassume v >= 4", solveUnsat, ""},
+		{"一覧の要素の積", "assume any 明細.数 * 明細.単価 > 500\nassume all 明細.単価 <= 60", solveSat, ""},
+		{"一覧の要素の積の矛盾", "assume any 明細.数 * 明細.単価 > 500\nassume all 明細.単価 <= 50", solveUnsat, ""},
+		{"件数の和", "assume count 明細 + a > 13", solveUnsat, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, b := solveAssumes(t, items+c.assumes)
+			if res.status != c.want {
+				t.Fatalf("status = %d, want %d (why %d)", res.status, c.want, res.why)
+			}
+			if c.model != "" && res.model != nil {
+				got := modelText(b, res.model)
+				for _, w := range strings.Fields(c.model) {
+					if !strings.Contains(" "+got+" ", " "+w+" ") {
+						t.Fatalf("model = %q, want %q", got, c.model)
+					}
+				}
+			}
+		})
+	}
+	// 上の端の無い項目で「無い」を言い切れないときは、解けなかったと、端を書くべき項目を返す
+	t.Run("端の無い項目で解けない", func(t *testing.T) {
+		res, b := solveAssumes(t, items+"assume u >= 1\nassume u * u is 2 * (v * v)")
+		if res.status != solveUnknown || res.why != whyUnbounded {
+			t.Fatalf("res = %+v", res)
+		}
+		k := &vChecker{b: b}
+		if got := k.whyOf(res); !strings.Contains(got, `"v" has no upper end`) {
+			t.Fatalf("why = %q", got)
+		}
+	})
+}

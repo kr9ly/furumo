@@ -202,14 +202,23 @@ func (*Matches) expr()  {}
 func (*RuleCall) expr() {}
 func (*NotExpr) expr()  {}
 
-// 式の項。項目の参照（Path）、一覧の件数（Count）、定数（Lit）のどれか1つに、定数の足し引き（Terms）が付く。
+// 式の項。項目の参照（Path）、一覧の件数（Count）、定数（Lit）、項どうしの計算（Arith）のどれか1つに、
+// 定数の足し引き（Terms）が付く。
 // 定数は、書いたとおりの文字列で持つ（数、2027-01、2027-01-31、23:59、2027-01-31T23:59）。Strは文字列の定数。
 type Operand struct {
 	Path  []string `json:"path,omitempty"`
 	Count bool     `json:"count,omitempty"`
 	Lit   string   `json:"lit,omitempty"`
 	Str   *string  `json:"str,omitempty"`
+	Arith *Arith   `json:"arith,omitempty"`
 	Terms []Term   `json:"terms,omitempty"`
+}
+
+// 項どうしの計算。Opは "+"、"-"、"*"。
+type Arith struct {
+	Op string   `json:"op"`
+	L  *Operand `json:"l"`
+	R  *Operand `json:"r"`
 }
 
 // 足し引きする定数。Unitは second、minute、hour、day、month。数だけなら ""。
@@ -670,6 +679,8 @@ func operandText(o *Operand) string {
 		return strconv.Quote(*o.Str)
 	case len(o.Path) > 0:
 		return strings.Join(o.Path, ".")
+	case o.Arith != nil:
+		return operandText(o.Arith.L) + " " + o.Arith.Op + " " + operandText(o.Arith.R)
 	}
 	return o.Lit
 }
@@ -766,12 +777,25 @@ func (p *parser) vAnd() (Expr, error) {
 
 func (p *parser) vPrimary() (Expr, error) {
 	if p.at(TokPunct, "(") {
+		// 「(」は、条件のまとまりか、計算の括弧（(x + y) * 2 <= z）。条件として読めなければ、計算として読み直す
+		start := p.pos
 		p.pos++
 		e, err := p.vOr()
-		if err != nil {
-			return nil, err
+		if err == nil && p.at(TokPunct, ")") {
+			p.pos++
+			if !p.atArithOrCompare() {
+				return e, nil
+			}
 		}
-		return e, p.punct(")")
+		p.pos = start
+		if _, aerr := p.arith(); aerr != nil {
+			p.pos = start + 1
+			if err != nil {
+				return nil, err
+			}
+			return nil, p.punct(")")
+		}
+		p.pos = start
 	}
 	if p.atKw("not") {
 		p.pos++
@@ -787,7 +811,7 @@ func (p *parser) vPrimary() (Expr, error) {
 	if quant == "" && p.peek().Kind == TokIdent && !isKeyword(p.peek()) && p.toks[p.pos+1].Kind == TokPunct && p.toks[p.pos+1].Text == "(" {
 		return p.ruleCall()
 	}
-	left, err := p.operand()
+	left, err := p.arith()
 	if err != nil {
 		return nil, err
 	}
@@ -801,7 +825,7 @@ func (p *parser) vPrimary() (Expr, error) {
 			op += "="
 			p.pos++
 		}
-		right, err := p.operand()
+		right, err := p.arith()
 		return &Compare{Kind: "compare", Quant: quant, Op: op, Left: left, Right: right}, err
 	case p.atKw("matches"):
 		p.pos++
@@ -822,7 +846,7 @@ func (p *parser) vPrimary() (Expr, error) {
 			p.pos++
 			op = "is not"
 		}
-		right, err := p.operand()
+		right, err := p.arith()
 		if err != nil {
 			return nil, err
 		}
@@ -847,12 +871,83 @@ func (p *parser) vPrimary() (Expr, error) {
 	return nil, p.errAt(t, "a condition compares with is, is not, <, <=, >, >=, matches, or in. found %s", p.describe(t))
 }
 
-// 式の項。名前（a.b）、count 一覧、定数、文字列。あとに「+ 数 単位」「- 数 単位」を続けられる。
+// 括弧を閉じたあとに、計算か比べる語が続くか（「(x + y) * 2」「(x + y) <= z」）。
+func (p *parser) atArithOrCompare() bool {
+	t := p.peek()
+	if t.Kind != TokIdent || t.Quoted {
+		return false
+	}
+	switch t.Text {
+	case "+", "-", "*", "<", ">", "is", "matches", "in", "not":
+		return true
+	}
+	return false
+}
+
+// 式の項。和と差（+、-）、積（*）、括弧でつないだ計算。定数の足し引き（「+ 数 単位」「- 数 単位」）は、
+// 項の Terms に入れる（日付と時刻の単位を付けられる）。
+func (p *parser) arith() (*Operand, error) {
+	l, err := p.product()
+	if err != nil {
+		return nil, err
+	}
+	for p.atKw("+") || p.atKw("-") {
+		sign, opText := 1, "+"
+		if p.peek().Text == "-" {
+			sign, opText = -1, "-"
+		}
+		p.pos++
+		nt := p.peek()
+		// 数のあとに「*」が続かなければ、定数の足し引き（単位を付けられる）
+		if n, err := strconv.ParseInt(nt.Text, 10, 64); nt.Kind == TokIdent && !nt.Quoted && err == nil && n >= 0 && !(p.toks[p.pos+1].Kind == TokIdent && p.toks[p.pos+1].Text == "*") {
+			p.pos++
+			term := Term{Sign: sign, N: n}
+			if u := p.peek(); u.Kind == TokIdent && !u.Quoted && termUnits[u.Text] && !u.NL {
+				term.Unit = u.Text
+				p.pos++
+			}
+			l.Terms = append(l.Terms, term)
+			continue
+		}
+		r, err := p.product()
+		if err != nil {
+			return nil, err
+		}
+		l = &Operand{Arith: &Arith{Op: opText, L: l, R: r}}
+	}
+	return l, nil
+}
+
+// 積（*）でつないだ項。
+func (p *parser) product() (*Operand, error) {
+	l, err := p.factor()
+	if err != nil {
+		return nil, err
+	}
+	for p.atKw("*") {
+		p.pos++
+		r, err := p.factor()
+		if err != nil {
+			return nil, err
+		}
+		l = &Operand{Arith: &Arith{Op: "*", L: l, R: r}}
+	}
+	return l, nil
+}
+
+// 計算の1つの項。括弧、名前（a.b）、count 一覧、定数、文字列。
 // 定数のうち、時刻（23:59）と日時（2027-01-31T23:59）は、字句では「:」で切れるので、ここでつなぐ。
-func (p *parser) operand() (*Operand, error) {
+func (p *parser) factor() (*Operand, error) {
 	op := &Operand{}
 	t := p.peek()
 	switch {
+	case p.at(TokPunct, "("):
+		p.pos++
+		in, err := p.arith()
+		if err != nil {
+			return nil, err
+		}
+		return in, p.punct(")")
 	case t.Kind == TokString:
 		p.pos++
 		s := t.Text
@@ -874,6 +969,9 @@ func (p *parser) operand() (*Operand, error) {
 		}
 		op.Lit = lit
 	default:
+		if t.Kind == TokIdent && !t.Quoted && strings.Contains(" < > + - * ", " "+t.Text+" ") {
+			return nil, p.errAt(t, "expected an item, a bound, or a constant. found %s", p.describe(t))
+		}
 		// 「名前.名前」。「名前 ..」（範囲）の「.」は、名前の区切りではない
 		n, err := p.name("an item, a bound, or a constant")
 		if err != nil {
@@ -888,6 +986,19 @@ func (p *parser) operand() (*Operand, error) {
 			op.Path = append(op.Path, n)
 		}
 	}
+	return op, nil
+}
+
+// 計算を書けない項。名前（a.b）、count 一覧、定数、文字列に、定数の足し引き（「+ 数 単位」「- 数 単位」）が続く。
+// 範囲の端、例、rule の引数に使う。
+func (p *parser) operand() (*Operand, error) {
+	if p.at(TokPunct, "(") {
+		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison. found \"(\"")
+	}
+	op, err := p.factor()
+	if err != nil {
+		return nil, err
+	}
 	for p.atKw("+") || p.atKw("-") {
 		sign := 1
 		if p.peek().Text == "-" {
@@ -897,7 +1008,7 @@ func (p *parser) operand() (*Operand, error) {
 		nt := p.peek()
 		n, err := strconv.ParseInt(nt.Text, 10, 64)
 		if nt.Kind != TokIdent || err != nil || n < 0 {
-			return nil, p.errAt(nt, "only a constant can be added or subtracted. found %s", p.describe(nt))
+			return nil, p.errAt(nt, "only a constant can be added or subtracted here. a calculation of items is written only in a comparison. found %s", p.describe(nt))
 		}
 		p.pos++
 		term := Term{Sign: sign, N: n}
@@ -906,6 +1017,9 @@ func (p *parser) operand() (*Operand, error) {
 			p.pos++
 		}
 		op.Terms = append(op.Terms, term)
+	}
+	if p.atKw("*") {
+		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison. found \"*\"")
 	}
 	return op, nil
 }
