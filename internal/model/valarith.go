@@ -59,6 +59,8 @@ type vLink struct {
 	ops []int32
 	// linkListSum の一覧の番号。ほかは使わない
 	many int32
+	// 割り算の端数の切り替わりの点（値の一覧が、境界の点として出す）。ほかはnil
+	ends []vAtom
 }
 
 // 1次の形。Σ k·ref + c。ref は、項目か補助の項目。
@@ -440,7 +442,102 @@ func (c *compiler) divForm(kind uint8, xo, yo vOperand) (linForm, bool) {
 	if !ok {
 		return linForm{}, false
 	}
+	c.divEnds(kind, xr, ts, k, q)
 	return linForm{ts: []linTerm{{ref: q, k: 1}}}, true
+}
+
+// 割り算 q = x / y の、端数の切り替わりの点を、つながりに覚える。
+// x - y·q が、割り切れる点と、結果が変わる手前の点になる組。y が定数 k なら、floor は x - k·q = 0 と k - 1、
+// ceil は 0 と -(k - 1)、round は ceil(-k/2) と floor((k - 1)/2)。y が項目なら、floor と ceil だけ（round の切り替わりは y の半分で、定数の差にならない）。
+// 一覧の中の割り算には覚えない。
+func (c *compiler) divEnds(kind uint8, x vref, ts []linTerm, k int64, q vref) {
+	b := c.b
+	if b.items[q.item].parent >= 0 || b.links[b.items[q.item].aux-1].ends != nil || k == 1 {
+		return
+	}
+	xn := b.refName(x)
+	var ends []vAtom
+	add := func(x, y vref, d int64, text string) {
+		ends = append(ends, vAtom{l: lit{kind: lDiff, x: x, y: y, c: d, ops: c.opsOf(x, y)}, quant: -1, text: text})
+	}
+	if k > 0 {
+		kq, ok := c.auxOf(linkSum, []linTerm{{ref: q, k: k}}, 0)
+		if !ok {
+			return
+		}
+		var ds []int64
+		switch kind {
+		case linkFloor:
+			ds = []int64{0, k - 1}
+		case linkCeil:
+			ds = []int64{0, -(k - 1)}
+		default:
+			ds = []int64{ceilDiv(-k, 2), floorDiv(k-1, 2)}
+		}
+		for _, d := range ds {
+			if r := (d%k + k) % k; r == 0 {
+				add(x, kq, d, fmt.Sprintf("%sが%dで割り切れる", xn, k))
+			} else {
+				add(x, kq, d, fmt.Sprintf("%sを%dで割った余りが%d", xn, k, r))
+			}
+		}
+	} else {
+		if kind == linkRound {
+			return
+		}
+		y := ts[1].ref
+		yn := b.refName(y)
+		mts := []linTerm{{ref: y, k: 1}, {ref: q, k: 1}}
+		if refLess(q, y) {
+			mts[0], mts[1] = mts[1], mts[0]
+		}
+		yq, ok := c.auxOf(linkMul, mts, 0)
+		if !ok {
+			return
+		}
+		add(x, yq, 0, fmt.Sprintf("%sが%sで割り切れる", xn, yn))
+		if kind == linkFloor {
+			// x - y·q = y - 1。x - (y·q + y) = -1
+			s, ok := c.auxOf(linkSum, []linTerm{{ref: yq, k: 1}, {ref: y, k: 1}}, 0)
+			if !ok {
+				return
+			}
+			add(x, s, -1, fmt.Sprintf("%sを%sで割った余りが、%sより1小さい", xn, yn, yn))
+		} else {
+			// x - y·q = 1 - y。(x + y) - y·q = 1
+			s, ok := c.auxOf(linkSum, []linTerm{{ref: x, k: 1}, {ref: y, k: 1}}, 0)
+			if !ok {
+				return
+			}
+			add(s, yq, 1, fmt.Sprintf("%sから1を引いた数が%sで割り切れる", xn, yn))
+		}
+	}
+	b.links[b.items[q.item].aux-1].ends = ends
+}
+
+// y が k·floor(x / k)（定数 k）の補助の項目なら k。x - y は、x を k で割った余り。
+func (s *vShared) remainderOf(x, y vref) (int64, bool) {
+	if x.item < 0 || y.item < 0 || y.count || s.items[y.item].aux == 0 {
+		return 0, false
+	}
+	ln := &s.links[s.items[y.item].aux-1]
+	if ln.kind != linkSum || ln.c != 0 || len(ln.ts) != 1 || ln.ts[0].ref.count || s.items[ln.ts[0].ref.item].aux == 0 {
+		return 0, false
+	}
+	k := ln.ts[0].k
+	q := &s.links[s.items[ln.ts[0].ref.item].aux-1]
+	if q.kind != linkFloor || q.c != k || len(q.ts) != 1 || q.ts[0].ref != x {
+		return 0, false
+	}
+	return k, true
+}
+
+// 項目か補助の項目の名前（補助の項目なら式の文）。
+func (s *vShared) refName(r vref) string {
+	if r.count {
+		return s.items[r.item].name + "の件数"
+	}
+	return s.items[r.item].name
 }
 
 // 1次の形を、1つの項目か補助の項目にする。項目1つで係数1、定数0なら、その項目。

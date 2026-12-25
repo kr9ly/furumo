@@ -61,6 +61,10 @@ const (
 type vAtom struct {
 	l     lit
 	quant int32
+	// 文が決まっている点（割り算の端数の切り替わり。「合計金額が3で割り切れる」）。空なら、比べる式の文
+	text string
+	// 端数の切り替わりの点: 割り算の補助の項目の番号+1。ほかは0
+	div int32
 }
 
 type vCite struct {
@@ -74,6 +78,8 @@ type vCite struct {
 	own    pathHit
 	atoms  []vAtom // citeCombo
 	levels []bool  // citeCombo: 等号の点か（偽なら、条件の内側の点）
+	// citeAtom: 等号の点に整数の組が無いとき、点からの差（x - y = c - shift の組。内側でいちばん近いもの）
+	shift int64
 }
 
 // 値の行。
@@ -527,6 +533,8 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		for _, p := range parts {
 			atoms = collectAtoms(p, -1, atoms)
 		}
+		// 割り算の端数の切り替わりの点（計算のつながりが持つ）
+		atoms = d.linkEnds(atoms)
 		var boundRows []int
 		for _, a := range atoms {
 			key := atomKey(a, false)
@@ -534,19 +542,59 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				continue
 			}
 			eq := eqNode(a)
-			if i := d.satisfiedBy(rows[n0:], a); i >= 0 {
+			// 端数の切り替わりは、その割り算の値が境界にある組で出す（「切り上げた数が上限額と同じ」で、合計金額が割り切れる組と、余りが1の組）。
+			// 境界の点と一緒に成り立つ組が無ければ、ほかの点と同じに扱う
+			var p vAtom
+			hasP := false
+			if a.div > 0 {
+				p, hasP = d.divPoint(atoms, a.div-1)
+			}
+			i := -1
+			if hasP {
+				for j := n0; j < len(rows) && i < 0; j++ {
+					if d.satisfiedBy(rows[j:j+1], a) >= 0 && d.satisfiedBy(rows[j:j+1], p) >= 0 {
+						i = j - n0
+					}
+				}
+			}
+			var r solveResult
+			paired := false
+			cites := []vCite{{kind: citeAtom, atom: a}}
+			if hasP && i < 0 {
+				if r = d.solve(fAndOf(f, fAndOf(eq, eqNode(p)))); r.status == solveSat {
+					cites = []vCite{{kind: citeAtom, atom: p}, cites[0]}
+					paired = true
+				}
+			}
+			if i < 0 && !paired {
+				i = d.satisfiedBy(rows[n0:], a)
+			}
+			if i >= 0 {
 				rows[n0+i].cites = append(rows[n0+i].cites, vCite{kind: citeAtom, atom: a})
 				d.alsoHolds(rows[n0+i].model, eq)
 				d.seen[key] = true
 				continue
 			}
-			r := d.solve(fAndOf(f, eq))
+			if !paired {
+				r = d.solve(fAndOf(f, eq))
+			}
+			cite := &cites[len(cites)-1]
+			if r.status == solveUnsat && a.text == "" && d.hasAux(a.l) {
+				// 積や割り算では、等号の点に整数の組が無いことがある。内側で、点にいちばん近い組
+				var ok bool
+				if r, cite.shift, ok = d.nearestInside(f, a); !ok {
+					continue
+				}
+			}
 			if r.status != solveSat {
 				continue
 			}
 			d.seen[key] = true
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimBound, model: r.model, reads: d.readsOf(f), cites: []vCite{{kind: citeAtom, atom: a}}})
-			boundRows = append(boundRows, len(rows)-1)
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimBound, model: r.model, reads: d.readsOf(f), cites: cites})
+			if a.text == "" {
+				// 端数の切り替わりの点は、組み合わせの因子にしない（書いた比べる式の点ではない）
+				boundRows = append(boundRows, len(rows)-1)
+			}
 		}
 		// 範囲の端
 		for _, e := range d.ends(d.readsOf(f)) {
@@ -664,7 +712,8 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) [
 	var fs []vAtom
 	for _, i := range boundRows {
 		for _, c := range rows[i].cites {
-			if c.kind == citeAtom && c.atom.quant < 0 {
+			// 端数の切り替わりの点は、因子にしない（書いた比べる式の点ではない）
+			if c.kind == citeAtom && c.atom.quant < 0 && c.atom.text == "" {
 				fs = append(fs, c.atom)
 			}
 		}
@@ -848,7 +897,7 @@ func collectAtoms(f *fNode, quant int32, out []vAtom) []vAtom {
 	return out
 }
 
-func eqLit(l lit) lit { return lit{kind: lDiff, x: l.y, y: l.x, c: -l.c} }
+func eqLit(l lit) lit { return lit{kind: lDiff, x: l.y, y: l.x, c: -l.c, ops: l.ops} }
 
 // 等号の点（x - y = c）。一覧の中の式なら、どれかの要素で。
 func eqNode(a vAtom) *fNode {
@@ -891,7 +940,9 @@ func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
 			continue
 		}
 		if a.quant < 0 {
-			if atomHolds(r.model, a.l) && atomHolds(r.model, eqLit(a.l)) {
+			x, okx := d.auxInt(r.model, a.l.x, 0)
+			y, oky := d.auxInt(r.model, a.l.y, 0)
+			if okx && oky && x-y == a.l.c {
 				return i
 			}
 			continue
@@ -927,6 +978,49 @@ func atomHolds(m *vModel, l lit) bool {
 	x, okx := modelInt(m, l.x)
 	y, oky := modelInt(m, l.y)
 	return okx && oky && x-y <= l.c
+}
+
+// 行の値の組での、項目か補助の項目の値。値の組に無い補助の項目は、つながりで計算する（一覧の外のものだけ）。
+func (d *rowDeriver) auxInt(m *vModel, r vref, depth int) (int64, bool) {
+	if v, ok := modelInt(m, r); ok {
+		return v, true
+	}
+	items := d.k.b.items
+	if r.count || items[r.item].aux == 0 || items[r.item].parent >= 0 || depth > 16 {
+		return 0, false
+	}
+	ln := &d.k.b.links[items[r.item].aux-1]
+	val := func(t linTerm) (int64, bool) { return d.auxInt(m, t.ref, depth+1) }
+	switch {
+	case ln.kind == linkSum:
+		s := ln.c
+		for _, t := range ln.ts {
+			v, ok := val(t)
+			if !ok {
+				return 0, false
+			}
+			s = satAdd(s, satMul(t.k, v))
+		}
+		return s, true
+	case ln.kind == linkMul:
+		a, ok1 := val(ln.ts[0])
+		b, ok2 := val(ln.ts[1])
+		return satMul(a, b), ok1 && ok2
+	case isDivLink(ln.kind):
+		x, ok := val(ln.ts[0])
+		y := ln.c
+		if len(ln.ts) > 1 {
+			var oky bool
+			if y, oky = val(ln.ts[1]); !oky {
+				return 0, false
+			}
+		}
+		if !ok {
+			return 0, false
+		}
+		return divValue(ln.kind, x, y)
+	}
+	return 0, false
 }
 
 func modelInt(m *vModel, r vref) (int64, bool) {
@@ -1028,4 +1122,93 @@ func refText(b *vBlock, r vref) string {
 		return "count " + it.name
 	}
 	return it.name // 一覧の中の項目の名前は、一覧の名前を含む（明細.数）
+}
+
+// 割り算の補助の項目 q を読む、書いた比べる式の点（端数の切り替わりの行を、その点と重ねる）。
+func (d *rowDeriver) divPoint(atoms []vAtom, q int32) (vAtom, bool) {
+	for _, a := range atoms {
+		if a.text == "" && a.quant < 0 && (a.l.x.item == q || a.l.y.item == q) {
+			return a, true
+		}
+	}
+	return vAtom{}, false
+}
+
+// 葉が補助の項目を含むか。
+func (d *rowDeriver) hasAux(l lit) bool {
+	items := d.k.b.items
+	return l.x.item >= 0 && items[l.x.item].aux > 0 || l.y.item >= 0 && items[l.y.item].aux > 0
+}
+
+// 等号の点 x - y = c に整数の組が無いとき、条件 f の中で x - y がいちばん c に近い組（x - y = c - shift）。
+// shift を倍々に広げて、x - y >= c - shift が解ける最小の幅を探し、二分探索で詰める。解けなかったら ok が偽。
+func (d *rowDeriver) nearestInside(f *fNode, a vAtom) (solveResult, int64, bool) {
+	l := a.l
+	at := func(shift int64) solveResult {
+		// x - y >= c - shift、つまり y - x <= shift - c
+		g := leaf(lit{kind: lDiff, x: l.y, y: l.x, c: shift - l.c, ops: l.ops})
+		if a.quant >= 0 {
+			g = leaf(lit{kind: lQuant, many: a.quant, q: fAndOf(leaf(l), g)})
+		}
+		return d.solve(fAndOf(f, g))
+	}
+	lo, hi := int64(0), int64(1)
+	for {
+		r := at(hi)
+		if r.status == solveSat {
+			break
+		}
+		if r.status == solveUnknown || hi > 1<<40 {
+			return solveResult{}, 0, false
+		}
+		lo, hi = hi, hi*2
+	}
+	for hi-lo > 1 {
+		mid := lo + (hi-lo)/2
+		switch at(mid).status {
+		case solveSat:
+			hi = mid
+		case solveUnsat:
+			lo = mid
+		default:
+			return solveResult{}, 0, false
+		}
+	}
+	shifted := a
+	shifted.l.c = l.c - hi
+	r := d.solve(fAndOf(f, eqNode(shifted)))
+	if r.status != solveSat {
+		return solveResult{}, 0, false
+	}
+	return r, hi, true
+}
+
+// 点の並びに、葉が読む補助の項目のつながり（たどれるもの全部）が持つ、端数の切り替わりの点を足す。
+func (d *rowDeriver) linkEnds(atoms []vAtom) []vAtom {
+	items := d.k.b.items
+	links := d.k.b.links
+	var seen []int32
+	var visit func(item int32)
+	visit = func(item int32) {
+		if item < 0 || items[item].aux == 0 || containsInt32(seen, item) {
+			return
+		}
+		seen = append(seen, item)
+		ln := &links[items[item].aux-1]
+		for _, t := range ln.ts {
+			visit(t.ref.item)
+		}
+		for _, e := range ln.ends {
+			e.div = ln.res + 1
+			atoms = append(atoms, e)
+		}
+	}
+	n := len(atoms)
+	for i := 0; i < n; i++ {
+		if atoms[i].quant < 0 {
+			visit(atoms[i].l.x.item)
+			visit(atoms[i].l.y.item)
+		}
+	}
+	return atoms
 }

@@ -394,3 +394,108 @@ values V {
 		}
 	}
 }
+
+// 割り勘の題材。割る式と、定数の割る数は、置き換えて使う。
+const splitSpec = `actor 利用者
+shape 中 { }
+system サーバー as 中 {
+  decision 割れるか() {
+    describe "割り勘の額が上限を超えないかを確かめる"
+    result 割れる
+    fail 上限を超える
+  }
+  entry 割る query by 利用者 {
+    describe "割り勘の額を確かめる"
+    call 割れるか() {
+      when result 割れる { result 割れる }
+      when fail 上限を超える { fail 上限を超える }
+    }
+  }
+}
+usecase 割り勘 {
+  from サーバー.割る {
+    case サーバー.割れるか is 割れる { scenario 割り勘できる }
+    case サーバー.割れるか is 上限を超える { scenario 上限を超えると割り勘できない }
+  }
+}
+values 割り勘 {
+  item 合計金額: int 1..100000 by 利用者 { example 3000; untested under "画面"; untested over "画面" }
+  item 人数: int 1..10 by 利用者 { example 3; untested under "画面"; untested over "画面" }
+  item 単価: int 2..100 by 利用者 { example 3; untested under "画面"; untested over "画面" }
+  item 数: int 2..10 by 利用者 { example 2; untested under "画面"; untested over "画面" }
+  bound 上限額: int of サーバー { example 1000 }
+  サーバー.割れるか is 割れる when 式 <= 上限額
+  サーバー.割れるか is 上限を超える when 式 > 上限額
+}
+`
+
+func splitRows(t *testing.T, expr string) string {
+	t.Helper()
+	src := splitSpec
+	if lhs, rhs, ok := strings.Cut(expr, " <= "); ok {
+		// 比べる相手も置き換える
+		src = strings.NewReplacer("式 <= 上限額", expr, "式 > 上限額", lhs+" > "+rhs).Replace(src)
+	}
+	f, perrs := syntax.Parse("a.furumospec", strings.ReplaceAll(src, "式", expr))
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("%s: 検査のエラー: %v", expr, d)
+		}
+	}
+	return renderValueTests(t, m)
+}
+
+// 割り算の値が境界にある組を、端数の切り替わりごとに1行にする（割り切れる組と、結果が変わる手前の組）。
+// 積の式で、境界にちょうどなる組が無ければ、すぐ内側の組。余りの式は、余りの文。
+func TestValueRowsDivisionEnds(t *testing.T) {
+	for _, c := range []struct {
+		expr string
+		want []string
+	}{
+		{"ceil(合計金額 / 人数)", []string{
+			"| 1-a | 合計金額を人数で割って切り上げた数が、上限額と同じ。合計金額が人数で割り切れる | 1000 | 3000 | 3 |",
+			"| 1-b | 合計金額を人数で割って切り上げた数が、上限額と同じ。合計金額から1を引いた数が人数で割り切れる | 1000 | 2998 | 3 |",
+		}},
+		{"floor(合計金額 / 人数)", []string{
+			"合計金額を人数で割って切り捨てた数が、上限額と同じ。合計金額が人数で割り切れる | 1000 | 3000 | 3 |",
+			"合計金額を人数で割って切り捨てた数が、上限額と同じ。合計金額を人数で割った余りが、人数より1小さい | 1000 | 3002 | 3 |",
+		}},
+		{"floor(合計金額 / 3)", []string{
+			"合計金額を3で割って切り捨てた数が、上限額と同じ。合計金額が3で割り切れる | 1000 | 3000 |",
+			"合計金額を3で割って切り捨てた数が、上限額と同じ。合計金額を3で割った余りが2 | 1000 | 3002 |",
+		}},
+		{"ceil(合計金額 / 3)", []string{
+			"合計金額を3で割って切り上げた数が、上限額と同じ。合計金額を3で割った余りが1 | 1000 | 2998 |",
+		}},
+		{"round(合計金額 / 4)", []string{
+			"合計金額を4で割って四捨五入した数が、上限額と同じ。合計金額を4で割った余りが2 | 1000 | 3998 |",
+			"合計金額を4で割って四捨五入した数が、上限額と同じ。合計金額を4で割った余りが1 | 1000 | 4001 |",
+		}},
+		{"合計金額 % 3 <= 1", []string{
+			"| 合計金額を3で割った余りが1 | 3001 |",
+			"| 合計金額が3で割り切れる | 3000 |",
+			"| 合計金額を3で割った余りが2 | 2999 |",
+		}},
+	} {
+		doc := splitRows(t, c.expr)
+		for _, w := range c.want {
+			if !strings.Contains(doc, w) {
+				t.Errorf("%s: %q が出力に無い:\n%s", c.expr, w, doc)
+			}
+		}
+	}
+	// 使える額が7で、単価と数が2以上: 単価に数を掛けた数が7になる組は無い。すぐ内側（6）とすぐ外側（8）
+	doc := splitRows(t, "単価 * 数 + 993")
+	for _, w := range []string{
+		"| 1-a | 単価に数を掛けた数が、上限額より994小さい。数が2 | 1000 | 3 | 2 |",
+		"| 2-a | 単価に数を掛けた数が、上限額より992小さい | 1000 | 2 | 4 |",
+	} {
+		if !strings.Contains(doc, w) {
+			t.Errorf("%q が出力に無い:\n%s", w, doc)
+		}
+	}
+}

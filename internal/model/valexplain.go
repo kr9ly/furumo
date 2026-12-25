@@ -81,7 +81,11 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 	for _, c := range r.cites {
 		switch c.kind {
 		case citeAtom:
-			add(rw.atomSentence(c.atom, c.atom.l.c))
+			if c.atom.text != "" {
+				add(c.atom.text)
+				continue
+			}
+			add(rw.atomSentence(c.atom, c.atom.l.c-c.shift))
 		case citeEnd:
 			if c.end == "under" || c.end == "over" {
 				add(rw.outsideSentence(r, c))
@@ -186,6 +190,13 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	vl := rw.vl
 	x, y := a.l.x, a.l.y
 	inList := a.quant >= 0
+	// 定数で割った余り（x - k·floor(x / k)）は、余りの文にする
+	if k, ok := vl.remainderOf(x, y); ok && !inList {
+		return fmt.Sprintf("%sを%dで割った余りが%d", vl.refName(x), k, c)
+	}
+	if k, ok := vl.remainderOf(y, x); ok && !inList {
+		return fmt.Sprintf("%sを%dで割った余りが%d", vl.refName(y), k, -c)
+	}
 	if x.item < 0 || y.item < 0 {
 		// 定数との比較。項目の値は v
 		ref, v := x, c
