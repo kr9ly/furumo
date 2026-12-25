@@ -126,6 +126,16 @@ type graph struct {
 	// トリガーのラベルごとに、そのときのstateの例を持つ。
 	broken map[*syntax.Invariant]map[string]string
 	nevers map[*syntax.When]map[string]string
+	// それぞれの例を見つけた時点。エラーに、初期の状態からの経路を添える（trail）
+	brokenAt map[*syntax.Invariant]map[string]trailAt
+	neverAt  map[*syntax.When]map[string]trailAt
+	idemAt   map[*syntax.Entry]trailAt
+	badAt    map[syntax.Item]map[string]trailAt
+	// いま読んでいる経路のラベル（トリガーか、結果を受け取るか、あとで処理を実行するか）。エラーの経路の最後の行になる
+	step string
+	// ノードごとの、作ったときに代表にするために使った入れ替え。無ければnil。初めて着いたエッジ（inEdge）は、
+	// 入れ替える前の件の名前で書いてあるので、経路を文にするときに、入れ替えて揃える
+	made []*perm
 	// 2回実行すると、1回では到達しないstateになる、idempotentのentry。その例。
 	idem map[*syntax.Entry]string
 	invs map[*unit][]unitInv
@@ -245,6 +255,10 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		bads:     map[syntax.Item]map[string]string{},
 		startBad: map[syntax.Item]map[string]string{},
 		broken:   map[*syntax.Invariant]map[string]string{},
+		brokenAt: map[*syntax.Invariant]map[string]trailAt{},
+		neverAt:  map[*syntax.When]map[string]trailAt{},
+		idemAt:   map[*syntax.Entry]trailAt{},
+		badAt:    map[syntax.Item]map[string]trailAt{},
 		nevers:   map[*syntax.When]map[string]string{},
 		idem:     map[*syntax.Entry]string{},
 		invs:     map[*unit][]unitInv{},
@@ -272,6 +286,10 @@ func (m *Model) buildGraph(sl *slice) *graph {
 			g.nevers[wn] = map[string]string{}
 		}
 		if label := g.cur.label; g.nevers[wn][label] == "" {
+			if g.neverAt[wn] == nil {
+				g.neverAt[wn] = map[string]trailAt{}
+			}
+			g.neverAt[wn][label] = trailAt{node: g.expanding, step: g.step}
 			for _, k := range sortedKeys(st.env) {
 				g.quietRead(func() { g.nevers[wn][label] = g.f.describe(st.env[k]) })
 				break
@@ -429,7 +447,7 @@ func (g *graph) expand(id int) {
 			if g.start(u, n.env, fc) == nil {
 				continue
 			}
-			g.cur, g.resumed, g.busy = u, false, len(n.waits)
+			g.cur, g.resumed, g.busy, g.step = u, false, len(n.waits), label
 			// 呼び出し元がこのスライスの外にあるentryは、ほかのスライスで待ちながら読まれていれば、
 			// ここでは中の呼び出しを待たずに、1つのエッジで最後まで読む。
 			// 待ちながら読むと、その待ちと、このスライスの待ちの組み合わせが、掛け算で増える。
@@ -488,9 +506,9 @@ func (g *graph) expand(id int) {
 		if i > 0 && n.waits[i-1] == key {
 			continue
 		}
-		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)-1
+		g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits)-1, labelReceive+g.names[key]
 		res := g.memoKey('w', key, n.env, g.conts)
-		lid := g.id("結果を受け取る: " + g.names[key])
+		lid := g.id(labelReceive + g.names[key])
 		for _, r := range res {
 			g.arrive(id, g.cur, lid, r, key)
 		}
@@ -509,12 +527,12 @@ func (g *graph) expand(id int) {
 // ノード1つから、呼び出し先があとで処理を実行するエッジを出す。
 func (g *graph) lateEdge(id int, key int32) {
 	n := g.nodes[id]
-	g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)
+	g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits), labelLate+g.names[key]
 	saved := g.w.remote
 	g.w.remote = nil
 	res := g.memoKey('L', key, n.env, g.lates)
 	g.w.remote = saved
-	lid := g.id("呼び出し先が処理を実行する: " + g.names[key])
+	lid := g.id(labelLate + g.names[key])
 	for _, r := range res {
 		g.arrive(id, g.cur, lid, r, 0)
 	}
@@ -902,7 +920,7 @@ units:
 			}
 			return out
 		}
-		for _, n := range g.nodes {
+		for ni, n := range g.nodes {
 			if len(n.waits) > 0 {
 				continue
 			}
@@ -923,6 +941,7 @@ units:
 						if reach[after.encode()] {
 							continue
 						}
+						g.idemAt[entry] = trailAt{node: ni}
 						g.idem[entry] = fmt.Sprintf("starting state: %s. the first run ends with %q, the second with %q. state after the second run: %s", g.describe(gnode{env: n.env}), r1.name, r2.name, g.describe(gnode{env: after}))
 						break
 					}
@@ -1054,6 +1073,10 @@ func (g *graph) finish(st pstate, u *unit) {
 			label += " → " + st.name
 		}
 		if g.broken[inv][label] == "" {
+			if g.brokenAt[inv] == nil {
+				g.brokenAt[inv] = map[string]trailAt{}
+			}
+			g.brokenAt[inv][label] = trailAt{node: g.expanding, step: g.step, name: st.name}
 			for _, k := range sortedKeys(st.env) {
 				g.quietRead(func() { g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc) })
 				break
@@ -1142,6 +1165,13 @@ func (g *graph) noteBad(c badCall) {
 	}
 	if old, ok := g.bads[c.site][c.msg]; !ok || old == "" {
 		g.quietRead(func() { g.bads[c.site][c.msg] = g.changer(c.key) })
+		if g.badAt[c.site] == nil {
+			g.badAt[c.site] = map[string]trailAt{}
+		}
+		// 添えるトリガーを見つけたノード（見つからなければ、初めてのノード）の経路を添える
+		if _, had := g.badAt[c.site][c.msg]; !had || g.bads[c.site][c.msg] != "" {
+			g.badAt[c.site][c.msg] = trailAt{node: g.expanding, step: g.step}
+		}
 	}
 }
 
@@ -1467,7 +1497,7 @@ func (g *graph) environment(id int) {
 	infos := g.m.stateInfos()
 	for _, t := range g.targets {
 		e := g.activate(n.active, n.env, t.sys, t.scr)
-		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits}, g.left(n.active, t.sys, t.scr), nil, g.id("screenがアクティブになる: "+t.scr.Def.Name), "")
+		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits}, g.left(n.active, t.sys, t.scr), nil, g.id(labelActive+t.scr.Def.Name), "")
 	}
 	// スライスの外のトリガーのgo backで、スライスのscreenに戻る。戻った先のstateは、離れたときの値。
 	for _, t := range g.targets {
@@ -1476,11 +1506,11 @@ func (g *graph) environment(id int) {
 			continue
 		}
 		for _, back := range g.returned(top, g.dropScreen(n.env)) {
-			g.settle(id, gnode{top, back, n.waits}, nil, nil, g.id("screenに戻る: "+top.Def.Name), "")
+			g.settle(id, gnode{top, back, n.waits}, nil, nil, g.id(labelBack+top.Def.Name), "")
 		}
 	}
 	if n.active != nil {
-		g.settle(id, gnode{nil, g.dropScreen(n.env), n.waits}, nil, nil, g.id("screenを離れる"), "")
+		g.settle(id, gnode{nil, g.dropScreen(n.env), n.waits}, nil, nil, g.id(labelLeave), "")
 	}
 	for _, st := range g.statesOf(n) {
 		info := infos[st]
@@ -1511,10 +1541,10 @@ func (g *graph) environment(id int) {
 				}
 				if info.many != "" {
 					if cur&(1<<i) == 0 {
-						g.link(id, gnode{n.active, e.with(key, cur|1<<i), n.waits}, g.id("external: "+key+"が"+v.Name), "")
+						g.link(id, gnode{n.active, e.with(key, cur|1<<i), n.waits}, g.id(labelExt+key+"が"+v.Name), "")
 					}
 				} else if cur != i {
-					g.link(id, gnode{n.active, g.set(e, key, i), n.waits}, g.id("external: "+key+"が"+v.Name), "")
+					g.link(id, gnode{n.active, g.set(e, key, i), n.waits}, g.id(labelExt+key+"が"+v.Name), "")
 				}
 			}
 		}
@@ -1603,10 +1633,11 @@ func (g *graph) intern(n gnode) int {
 	}
 	// 入れ替えの全部を試して、キーが最も小さいものを代表にする。
 	best, bestKey := n, key
+	var bestPerm *perm
 	for _, p := range g.perms {
 		c := gnode{n.active, p.env(n.env), p.list(n.waits)}
 		if k := g.nodeKey(c); k < bestKey {
-			best, bestKey = c, k
+			best, bestKey, bestPerm = c, k, p
 		}
 	}
 	if id, ok := g.index[bestKey]; ok {
@@ -1616,6 +1647,7 @@ func (g *graph) intern(n gnode) int {
 	g.index[bestKey] = len(g.nodes)
 	g.index[key] = len(g.nodes)
 	g.nodes = append(g.nodes, best)
+	g.made = append(g.made, bestPerm)
 	return len(g.nodes) - 1
 }
 
@@ -1648,7 +1680,7 @@ func (g *graph) changer(key string) string {
 		before, _ := g.nodes[e.from].env.get(key)
 		after, _ := g.nodes[e.to].env.get(key)
 		if before != after {
-			return g.names[e.label]
+			return g.changerText(g.names[e.label])
 		}
 		node = e.from
 	}
@@ -1665,6 +1697,7 @@ type GraphSummary struct {
 	Unreached  []string              // どのノードにも現れない値。「state: 値」
 	Terminal   int                   // ほかのノードへ出るエッジの無いノードの数
 	TerminalAt []string              // その例
+	terminal   int                   // 例の最初のノード
 	reached    map[*syntax.State]int // stateごとの、どれかのノードに現れた値。ビットで持つ
 }
 
@@ -1738,6 +1771,9 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 		for id, ok := range leaves {
 			if !ok {
 				s.Terminal++
+				if len(s.TerminalAt) == 0 {
+					s.terminal = id
+				}
 				if len(s.TerminalAt) < 3 {
 					s.TerminalAt = append(s.TerminalAt, g.describe(g.nodes[id]))
 				}
@@ -1875,6 +1911,7 @@ func (m *Model) reportGraphs() {
 		}
 		if !g.partial && sum.Terminal > 0 {
 			m.notef(sl.root, "there are %d node(s) with no outgoing edge. no trigger continues from there. example: %s", sum.Terminal, strings.Join(sum.TerminalAt, " / "))
+			m.trail(g.trailTo(sum.terminal))
 		}
 		for inv, at := range g.broken {
 			if done[inv] {
@@ -1887,11 +1924,13 @@ func (m *Model) reportGraphs() {
 				more = fmt.Sprintf(". it also happens in %d other way(s) of ending", len(names)-1)
 			}
 			m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
+			m.trail(g.trail(g.brokenAt[inv][names[0]]))
 		}
 		for entry, text := range g.idem {
 			if !done[entry] {
 				done[entry] = true
 				m.errf(entry, "running entry %q, declared idempotent, twice reaches a state that cannot be reached by running it once. %s", entry.Name, text)
+				m.trail(g.trail(g.idemAt[entry]))
 			}
 		}
 		for wn, at := range g.nevers {
@@ -1901,6 +1940,7 @@ func (m *Model) reportGraphs() {
 			done[wn] = true
 			names := sortedKeys(at)
 			m.errf(wn, "a combination written as never is entered by the processing in the furumospec alone. trigger: %s. state at that point: %s", names[0], at[names[0]])
+			m.trail(g.trail(g.neverAt[wn][names[0]]))
 		}
 		if g.partial {
 			var names []string
@@ -1926,9 +1966,11 @@ func (m *Model) reportGraphs() {
 					// トリガーの始まりのエラー（reportStartBads）と同じ形で、そうなる経路を1つ添える（2026-12-24）。
 					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確かめていた。
 					m.errf(site, "%s. it happens when %s changes the state while waiting for the call to another system", msg, by)
+					m.trail(g.trail(g.badAt[site][msg]))
 					continue
 				}
 				m.errf(site, "%s. this happens when another trigger changes the state while waiting for the call to another system", msg)
+				m.trail(g.trail(g.badAt[site][msg]))
 			}
 		}
 	}

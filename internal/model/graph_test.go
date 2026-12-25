@@ -179,9 +179,13 @@ system A as 中 {
 		m.noPerms = noPerms
 		diags := m.build([]*syntax.File{f})
 		var msgs []string
+		// 添える経路は、例の1つ。まとめると、幅優先でたどる順が変わり、同じノードへの別の経路を出すことがある。
+		// 経路を除いて比べる。
 		for _, d := range diags {
 			if !strings.Contains(d.Msg, "has no incoming transition") && !strings.Contains(d.Msg, "has no outgoing transition") {
-				msgs = append(msgs, d.Error())
+				plain := *d
+				plain.Trail = nil
+				msgs = append(msgs, plain.Error())
 			}
 		}
 		gs := m.Graphs()
@@ -734,5 +738,130 @@ system A as 中 { leave { untested "テストの題材" }
 }`
 	for _, d := range build(t, src) {
 		t.Errorf("報告がある: %v", d)
+	}
+}
+
+// 状態のグラフの検査のエラーと指摘に、初期の状態からの経路を添える。対象ごとに、小さい題材で、経路の行を比べる。
+func TestGraphTrail(t *testing.T) {
+	const head = `actor 利用者
+shape 中 { }
+shape 端末の中 { }
+shape 記録先 { fail 届かない }
+shape 遠い { fail 断線 not applied }
+system 記録 as 記録先 { operation 残す query { result 残した } }
+`
+	cases := []struct {
+		name, src, msg string
+		want           []string
+	}{
+		{"invariant", head + `system 決済 as 遠い {
+  entity 返金 { state 状態: まだ | 済み }
+  operation 返す command(r: 返金) { result 返せた { move r.状態: まだ to 済み }
+    fail 断られた }
+}
+system A as 中 {
+  entity 注文 { state 状況: 支払い済み | 返金済み }
+  entry 返金する command by 利用者 {
+    given 注文: 注文 "指定した注文"
+    given r: 決済.返金 "その注文の返金"
+    invariant r.状態 is 済み implies 注文.状況 is 返金済み
+    when 注文.状況 is 返金済み or r.状態 is 済み { fail 済んでいる }
+    when 注文.状況 is 支払い済み and r.状態 is まだ {
+      call 決済.返す(r) {
+        when result 返せた { }
+        when fail 断られた { fail 返せない }
+        when fail 断線 { fail 返せない }
+      }
+      call 記録.残す() {
+        when result 残した { }
+        when fail 届かない { fail 記録できない }
+      }
+      move 注文.状況: 支払い済み to 返金済み
+      result 返金した } }
+}`, "invariant does not hold", []string{
+			`"A.返金する" runs, then waits for "決済.返す"`,
+			`the result of "決済.返す" arrives at "A.返金する", then waits for "記録.残す"`,
+			`the result of "記録.残す" arrives at "A.返金する", which ends with "記録できない"`,
+		}},
+		{"never", head + `system A as 端末の中 { leave { untested "テストの題材" }
+  on 起動 by 利用者 { go replace S }
+  screen S {
+    state s: p | q | r
+    on 進む by 利用者 {
+      when s is q | r { ignore }
+      when s is p {
+        move s: p to q
+        call 記録.残す() {
+          when result 残した { }
+          when fail 届かない { }
+        }
+        when s is q { move s: q to r }
+        when s is p | r { never "待つ間は、ほかの操作ができない" }
+      }
+    }
+    on 戻す by 利用者 {
+      when s is p | r { ignore }
+      when s is q { move s: q to p }
+    }
+  }
+}`, "written as never is entered", []string{
+			`screen "S" becomes active`,
+			`"A.S.進む" runs, then waits for "記録.残す"`,
+			`while waiting for "記録.残す", "A.S.戻す" runs`,
+			`the result of "記録.残す" arrives at "A.S.進む"`,
+		}},
+		{"idempotent", `actor 利用者
+shape 中 { }
+system A as 中 {
+  entity 注文 { state 状況: 受付 | 処理中 | 完了 | 取り消し }
+  entry 取り消す command by 利用者 {
+    given 注文: 注文 "指定した注文"
+    when 注文.状況 is 受付 { move 注文.状況: 受付 to 取り消し
+      result 取り消した }
+    when 注文.状況 is 処理中 | 完了 | 取り消し { fail できない } }
+  entry 進める command by 利用者 idempotent {
+    given 注文: 注文 "指定した注文"
+    when 注文.状況 is 完了 | 受付 { fail 終わっている }
+    when 注文.状況 is 取り消し { move 注文.状況: 取り消し to 処理中
+      result 進めた }
+    when 注文.状況 is 処理中 { move 注文.状況: 処理中 to 完了
+      result 進めた } }
+}`, "declared idempotent", []string{
+			`"A.取り消す" runs and ends with "取り消した"`,
+		}},
+		{"割り込みの遷移元", strings.Replace(waiting, "%s", "", 1), `"s" may be "取り消し"`, []string{
+			`screen "S" becomes active`,
+			`"A.S.押す" runs, then waits for "サーバー.取る"`,
+			`while waiting for "サーバー.取る", "A.S.やめる" runs`,
+			`the result of "サーバー.取る" arrives at "A.S.押す"`,
+		}},
+		{"出るエッジの無いノード", head + `system A as 中 {
+  entity 注文 { state 状況: 受付 | 完了 }
+  entry 終える command by 利用者 {
+    given 注文: 注文 "指定した注文"
+    when 注文.状況 is 完了 { fail 終わっている }
+    when 注文.状況 is 受付 { move 注文.状況: 受付 to 完了
+      result 終えた } }
+}`, "with no outgoing edge", []string{
+			`"A.終える" runs and ends with "終えた"`,
+		}},
+	}
+	for _, c := range cases {
+		var found *syntax.Error
+		for _, d := range buildAll(t, c.src) {
+			if found == nil && strings.Contains(d.Msg, c.msg) {
+				found = d
+			}
+		}
+		if found == nil {
+			t.Errorf("%s: %q を含む報告が無い", c.name, c.msg)
+			continue
+		}
+		if got := strings.Join(found.Trail, "\n"); got != strings.Join(c.want, "\n") {
+			t.Errorf("%s: 経路が違う。\n得たもの:\n%s\n期待:\n%s", c.name, got, strings.Join(c.want, "\n"))
+		}
+		if !strings.Contains(found.Error(), "\n  one path from the initial state (other paths may lead there too):\n    1. ") {
+			t.Errorf("%s: 経路の書き方が違う:\n%s", c.name, found.Error())
+		}
 	}
 }

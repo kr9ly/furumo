@@ -38,22 +38,32 @@ type Error struct {
 	Note bool
 	// 指摘が指しているもののブロックに、直接書いてあるアノテーション。書いた順。指摘にだけ付く
 	Annotations []*Annotation
+	// 状態のグラフの検査が見つけたものに、初期の状態からそこまでの経路の例を添える。1つが1行（操作か出来事1つ）
+	Trail []string
 }
 
 func (e *Error) Error() string {
-	if e.Note {
-		// 添えたアノテーションは、指摘の行の下に、字下げして1つずつ書く。文の2行目からは、さらに字下げする。
-		var b strings.Builder
+	var b strings.Builder
+	switch {
+	case e.Note:
 		fmt.Fprintf(&b, "%s:%d: note: %s", e.Path, e.Line, e.Msg)
-		for _, a := range e.Annotations {
-			fmt.Fprintf(&b, "\n  @%s: %s", a.Name, strings.ReplaceAll(a.Text, "\n", "\n    "))
+	case e.Col == 0:
+		fmt.Fprintf(&b, "%s:%d: %s", e.Path, e.Line, e.Msg)
+	default:
+		fmt.Fprintf(&b, "%s:%d:%d: %s", e.Path, e.Line, e.Col, e.Msg)
+	}
+	// 経路は、文の行の下に、字下げして番号を付けて書く。
+	if len(e.Trail) > 0 {
+		b.WriteString("\n  one path from the initial state (other paths may lead there too):")
+		for i, s := range e.Trail {
+			fmt.Fprintf(&b, "\n    %d. %s", i+1, s)
 		}
-		return b.String()
 	}
-	if e.Col == 0 {
-		return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Msg)
+	// 添えたアノテーションは、指摘の行の下に、字下げして1つずつ書く。文の2行目からは、さらに字下げする。
+	for _, a := range e.Annotations {
+		fmt.Fprintf(&b, "\n  @%s: %s", a.Name, strings.ReplaceAll(a.Text, "\n", "\n    "))
 	}
-	return fmt.Sprintf("%s:%d:%d: %s", e.Path, e.Line, e.Col, e.Msg)
+	return b.String()
 }
 
 const punct = "{}():;|.,="
