@@ -46,14 +46,48 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	}
 	links := map[*syntax.Scenario]bool{}
 	rows := 0
-	if m.vals == nil {
-		return d, links, 0
+	group := map[*syntax.Usecase]int{}
+	for _, sec := range m.valueTestSections(g) {
+		rows += len(sec.data.Rows)
+		for _, sc := range sec.scens {
+			links[sc] = true
+		}
+		blocks := []view.Block{{Title: "データ項目", Table: sec.items}, {Title: "テストデータ", Table: sec.data}}
+		i, ok := group[sec.usecase]
+		if !ok {
+			i = len(d.Blocks)
+			group[sec.usecase] = i
+			d.Blocks = append(d.Blocks, view.Block{Title: sec.usecase.Name})
+		}
+		if sec.hasBlock {
+			d.Blocks[i].Sub = append(d.Blocks[i].Sub, view.Block{Title: "操作: " + sec.trigger, Sub: blocks})
+			continue
+		}
+		d.Blocks[i].Sub = blocks
 	}
+	return d, links, rows
+}
+
+// テストデータの節。ユースケースのトリガー1つ分。
+type valueTestSection struct {
+	usecase     *syntax.Usecase
+	key         string // 変更の前と後で、節を突き合わせる名前（ユースケースとトリガー）
+	trigger     string
+	hasBlock    bool
+	items, data *view.Table
+	scens       []*syntax.Scenario
+}
+
+// group の usecase だけの、テストデータの節。g が nil なら、全部の usecase。行の無い節は入れない。
+func (m *Model) valueTestSections(g *Group) []valueTestSection {
+	if m.vals == nil {
+		return nil
+	}
+	var out []valueTestSection
 	secs := m.valueRows(g)
 	rw := newRowWriter(m.vals)
 	calls := m.outgoingCalls()
 	near := m.nearItems(calls)
-	group := map[*syntax.Usecase]int{}
 	for _, s := range secs {
 		var sq *sequence
 		for i := range m.seqs {
@@ -69,25 +103,13 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		if tbl == nil || len(tbl.Rows) == 0 {
 			continue
 		}
-		rows += len(tbl.Rows)
+		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl}
 		for _, c := range s.cases {
-			links[c.scen] = true
+			sec.scens = append(sec.scens, c.scen)
 		}
-		blocks := []view.Block{{Title: "データ項目", Table: items}, {Title: "テストデータ", Table: tbl}}
-		u := sq.usecase
-		i, ok := group[u]
-		if !ok {
-			i = len(d.Blocks)
-			group[u] = i
-			d.Blocks = append(d.Blocks, view.Block{Title: u.Name})
-		}
-		if s.from.HasBlock {
-			d.Blocks[i].Sub = append(d.Blocks[i].Sub, view.Block{Title: "操作: " + sq.trigger, Sub: blocks})
-			continue
-		}
-		d.Blocks[i].Sub = blocks
+		out = append(out, sec)
 	}
-	return d, links, rows
+	return out
 }
 
 // 項目の、値のデータソースの区分。

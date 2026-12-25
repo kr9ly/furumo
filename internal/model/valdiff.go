@@ -1,0 +1,174 @@
+package model
+
+import (
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/view"
+)
+
+// テストデータの差分（種類 test-data に -before か -since）。節（ユースケースのトリガー）ごとに、変わった行を、IDで突き合わせて並べる。
+//
+// テストコードは、テストデータの行をIDで書くので、IDで突き合わせる。同じIDの行のテスト条件が変わったら、それも書く。
+// ただし、同じテストケースに、テスト条件の文が同じ行が前にあれば、先にそれと組にして、IDの変わったことを書く。
+// 値の列は、変わった列だけを「前 → 後」で書く。テスト条件の文が変わらない値の変更（例の値を変えたとき）も、ここに出る。
+func diffValueTests(before, after *Model, block func(string) *view.Block) {
+	oldSecs := before.valueTestSections(nil)
+	newSecs := after.valueTestSections(nil)
+	oldBy := map[string]valueTestSection{}
+	for _, s := range oldSecs {
+		oldBy[s.key] = s
+	}
+	seen := map[string]bool{}
+	emit := func(sec valueTestSection, tbl *view.Table) {
+		blk := block(sec.usecase.Name)
+		if sec.hasBlock {
+			blk.Sub = append(blk.Sub, view.Block{Title: "操作: " + sec.trigger, Table: tbl})
+			return
+		}
+		blk.Table = tbl
+	}
+	for _, s := range newSecs {
+		seen[s.key] = true
+		var old *view.Table
+		if o, ok := oldBy[s.key]; ok {
+			old = o.data
+		}
+		if tbl := diffValueRows(old, s.data); tbl != nil {
+			emit(s, tbl)
+		}
+	}
+	for _, s := range oldSecs {
+		if !seen[s.key] {
+			if tbl := diffValueRows(s.data, nil); tbl != nil {
+				emit(s, tbl)
+			}
+		}
+	}
+}
+
+// テストデータの表の、前と後の差分の表。変わった行が無ければ nil。
+func diffValueRows(before, after *view.Table) *view.Table {
+	type row struct {
+		num   string // テストケースの番号
+		cells map[string]string
+		cols  []string
+	}
+	index := func(t *view.Table) (ids []string, by map[string]row) {
+		by = map[string]row{}
+		if t == nil {
+			return nil, by
+		}
+		for _, r := range t.Rows {
+			if len(r) < 3 {
+				continue
+			}
+			cells := map[string]string{}
+			var cols []string
+			for i := 3; i < len(r) && i < len(t.Columns); i++ {
+				cells[t.Columns[i]] = r[i]
+				cols = append(cols, t.Columns[i])
+			}
+			cells["テスト条件"] = r[2]
+			ids = append(ids, r[1])
+			by[r[1]] = row{r[0], cells, cols}
+		}
+		return ids, by
+	}
+	conds := func(s string) []string {
+		var out []string
+		for _, c := range strings.Split(s, "。") {
+			if c = strings.TrimSpace(c); c != "" {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	oldIDs, oldBy := index(before)
+	newIDs, newBy := index(after)
+	// 組にする順: 同じIDで同じテスト条件、同じテストケースのほかのIDで同じテスト条件（行が増えてIDがずれた）、同じID。
+	// 同じテストケースの中でテスト条件の文が同じ行は、同じ境界値か組み合わせを確かめる行なので、IDがずれても同じ行として突き合わせる。
+	// テストケースをまたいでは組にしない。期待結果が違う。
+	pair := map[string]string{} // 後のID → 前のID
+	used := map[string]bool{}
+	for _, id := range newIDs {
+		if o, ok := oldBy[id]; ok && o.cells["テスト条件"] == newBy[id].cells["テスト条件"] {
+			pair[id], used[id] = id, true
+		}
+	}
+	for _, id := range newIDs {
+		if _, ok := pair[id]; ok {
+			continue
+		}
+		for _, oid := range oldIDs {
+			if !used[oid] && oldBy[oid].num == newBy[id].num && oldBy[oid].cells["テスト条件"] == newBy[id].cells["テスト条件"] {
+				pair[id], used[oid] = oid, true
+				break
+			}
+		}
+	}
+	for _, id := range newIDs {
+		if _, ok := pair[id]; ok {
+			continue
+		}
+		if _, ok := oldBy[id]; ok && !used[id] {
+			pair[id], used[id] = id, true
+		}
+	}
+	out := &view.Table{Columns: []string{"ID", "変更", "変わったところ"}}
+	for _, id := range newIDs {
+		n := newBy[id]
+		oid, ok := pair[id]
+		if !ok {
+			out.Rows = append(out.Rows, []string{id, "追加", "テスト条件: " + n.cells["テスト条件"]})
+			continue
+		}
+		o := oldBy[oid]
+		var diff []string
+		if oid != id {
+			diff = append(diff, "ID: "+oid+" → "+id)
+		}
+		oc, nc := conds(o.cells["テスト条件"]), conds(n.cells["テスト条件"])
+		for _, c := range nc {
+			if !contains(oc, c) {
+				diff = append(diff, "テスト条件: "+added(c))
+			}
+		}
+		for _, c := range oc {
+			if !contains(nc, c) {
+				diff = append(diff, "テスト条件: "+struck(c))
+			}
+		}
+		// 値の列は、後の表の列の順。前にだけある列は、そのあと
+		cols := append([]string{}, n.cols...)
+		for _, c := range o.cols {
+			if !contains(cols, c) {
+				cols = append(cols, c)
+			}
+		}
+		for _, c := range cols {
+			ov, ok1 := o.cells[c]
+			nv, ok2 := n.cells[c]
+			if !ok1 {
+				ov = "-"
+			}
+			if !ok2 {
+				nv = "-"
+			}
+			if ov != nv {
+				diff = append(diff, c+": "+ov+" → "+nv)
+			}
+		}
+		if len(diff) > 0 {
+			out.Rows = append(out.Rows, []string{id, "変更", strings.Join(diff, "\n")})
+		}
+	}
+	for _, id := range oldIDs {
+		if !used[id] {
+			out.Rows = append(out.Rows, []string{id, "削除", "テスト条件: " + struck(oldBy[id].cells["テスト条件"])})
+		}
+	}
+	if len(out.Rows) == 0 {
+		return nil
+	}
+	return out
+}

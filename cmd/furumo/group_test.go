@@ -280,3 +280,12 @@ values 空き {
 		}
 	}
 }
+
+// テスト設計仕様書には、変更点だけの形が無い。-before を付けると、変更が無いとは言わずに、形が無いことを言う。
+func TestTestDesignNoDiff(t *testing.T) {
+	var o, e bytes.Buffer
+	code := run([]string{"views", "test-design", "-system", "サーバー", "-before", "../../samples/coupon/spec", "../../samples/coupon/spec"}, &o, &e)
+	if code != 2 || !strings.Contains(e.String(), "test-design has no diff-only form") {
+		t.Errorf("終了コード %d: %s", code, e.String())
+	}
+}

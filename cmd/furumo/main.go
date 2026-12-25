@@ -524,6 +524,11 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 		return 2
 	}
 	diff := since != "" || beforeDir != ""
+	// 未決事項の一覧と、テスト設計仕様書には、変更点だけの形を作らない。変更の前のfurumospecを読む前に言う。
+	if diff && (only == "open-issues" || only == "test-design") {
+		fmt.Fprintln(stderr, only+" has no diff-only form")
+		return 2
+	}
 	var docs []view.Doc
 	if !diff && !m.SplitKind(only) {
 		docs = m.ViewsOf(only)
@@ -557,14 +562,10 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 		if err := old.SetScope(scope); err != nil {
 			old.SetScope(nil)
 		}
-		docs = model.DiffViews(old, m)
+		docs = model.DiffViewsOf(old, m, only)
 	}
 	if !diff && only == "scenario-test-changes" {
 		fmt.Fprintln(stderr, "scenario-test-changes needs -since or -before to pass the previous furumospec")
-		return 2
-	}
-	if diff && only == "open-issues" {
-		fmt.Fprintln(stderr, "open-issues has no diff-only form")
 		return 2
 	}
 	for _, d := range docs {

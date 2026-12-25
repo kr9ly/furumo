@@ -18,6 +18,12 @@ import (
 //
 // 変わっていないものは、出さない。変更の無い文書は、文書ごと出さない。
 func DiffViews(before, after *Model) []view.Doc {
+	return DiffViewsOf(before, after, "")
+}
+
+// DiffViewsOf は、only の種類の変更点の文書を返す。only が "" なら全部。
+// テストデータの差分は、テストデータを2回導くので、頼まれたときだけ作る。
+func DiffViewsOf(before, after *Model, only string) []view.Doc {
 	blocks := func(d *view.Doc) func(string) *view.Block {
 		at := map[string]int{}
 		return func(title string) *view.Block {
@@ -56,11 +62,21 @@ func DiffViews(before, after *Model) []view.Doc {
 		Purpose: "この変更で、テストケースの何が増えて、何が変わって、何が無くなったかを知る",
 	}
 	diffTests(before, after, blocks(&tests), blocks(&changes))
+	// テストデータの差分。テスト条件を変えたあとに、値と期待値が変わった行を知り、直すテストを決める。
+	data := view.Doc{
+		ID:      "test-data.diff",
+		Title:   "テストデータの差分",
+		Readers: "テストを書く人とAI、テスター",
+		Purpose: "この変更で、テストデータのどの行の、テスト条件と値が変わったかを知り、直すテストを決める",
+	}
+	if only == "" || only == "test-data" {
+		diffValueTests(before, after, blocks(&data))
+	}
 	// 未決事項の一覧には、変更点だけの形を作らない。設計そのものではなく、設計の、いまの残りの状態。
 	// レビューするのは、設計の変更のほうで、残りの一覧の増減ではない。
 	var out []view.Doc
 	// 並びは、全部を載せる文書と同じ。画面の構成、画面遷移図、シーケンス図、シナリオテスト仕様書。
-	for _, d := range []view.Doc{diffScreens(before, after), diffNavigation(before, after), seqs, tests, changes} {
+	for _, d := range []view.Doc{diffScreens(before, after), diffNavigation(before, after), seqs, tests, changes, data} {
 		if len(d.Blocks) > 0 {
 			out = append(out, d)
 		}
