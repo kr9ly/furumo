@@ -588,6 +588,17 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 	case "case":
 		c := &Case{Node: n}
 		var err error
+		// 「case leave rest」。rest は、ここでだけ語として読む（予約しない）
+		if p.atKw("leave") && cx != ctxE2E {
+			p.pos++
+			if !p.at(TokIdent, "rest") {
+				return nil, p.errAt(p.peek(), "write \"case leave rest\" for the paths that leave a screen and come back that no other case takes")
+			}
+			p.pos++
+			c.LeaveRest = true
+			c.Items, err = p.block(ctxUsecase)
+			return c, err
+		}
 		// 「case 呼び出し is cancel」。cancel はキーワードなので、値の名前としては読めない。
 		if save := p.pos; true {
 			path, perr := p.dotted("the state's name")

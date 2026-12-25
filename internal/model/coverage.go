@@ -19,6 +19,16 @@ type Coverage struct {
 	From      string
 	Points    []CoveragePoint
 	Scenarios []CoverageScenario
+	Rests     []CoverageRest
+}
+
+// case leave rest 1つが取った経路。戻る先の画面の値ごとに「画面.state is 値」と、その値のまま離れる操作の数。
+type CoverageRest struct {
+	File   string
+	Line   int
+	Reason string
+	Values []string
+	Counts []int
 }
 
 // scenario1つに流れ込む経路の数。同じ中身の経路は、1本に数える。
@@ -54,6 +64,24 @@ func (m *Model) keepCoverage(u *syntax.Usecase, from *syntax.From, items []synta
 		for _, it := range items {
 			switch it := it.(type) {
 			case *syntax.Case:
+				if it.LeaveRest {
+					file, line := it.Pos()
+					r := CoverageRest{File: file, Line: line}
+					for _, x := range it.Items {
+						if sc, ok := x.(*syntax.Scenario); ok && sc.Untested {
+							r.Reason = sc.Reason
+						}
+					}
+					seen := map[string]bool{}
+					for _, h := range w.restHits[it] {
+						v := h.scr.Def.Name + "." + h.sd.Name + " is " + h.sd.Values[h.idx].Name
+						if !seen[v] {
+							seen[v] = true
+							r.Values, r.Counts = append(r.Values, v), append(r.Counts, h.n)
+						}
+					}
+					c.Rests = append(c.Rests, r)
+				}
 				scenarios(it.Items)
 			case *syntax.Scenario:
 				if !it.Untested {

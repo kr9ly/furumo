@@ -392,6 +392,13 @@ func coverage(root string) int {
 				fmt.Fprintf(stdout, "  %s:%d: scenario %s\n    %d path(s) reach it\n", sc.File, sc.Line, sc.Name, sc.Paths)
 			}
 		}
+		// case leave rest が、まとめて untested にした経路。戻る先の画面の値の一覧
+		for _, r := range c.Rests {
+			fmt.Fprintf(stdout, "  %s:%d: case leave rest, untested %q\n    %d value(s) with leave to, left and come back to:\n", r.File, r.Line, r.Reason, len(r.Values))
+			for i, v := range r.Values {
+				fmt.Fprintf(stdout, "      %s (%d leaving trigger(s))\n", v, r.Counts[i])
+			}
+		}
 	}
 	// 離れて戻る経路と、cancelの文の経路で、scenarioもuntestedも無いもの。書く側が、scenarioかuntestedを書く。
 	if rs := m.Reminders(); len(rs) > 0 {

@@ -177,6 +177,10 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 			if !ok {
 				continue
 			}
+			if c.LeaveRest {
+				m.checkLeaveRest(sys, t, from, c)
+				continue
+			}
 			walk(c.Items)
 			if c.Cond == nil {
 				continue
@@ -235,6 +239,37 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 		}
 	}
 	walk(items)
+}
+
+// case leave rest の書き方を調べる。go back で戻る操作の from に書き、中には untested だけを書く。
+// シナリオを書けないのは、どの画面から離れた経路で手順を導くかを、furumoが選ぶことになるため。テストしたい経路は、
+// 兄弟の case に出して書く。
+func (m *Model) checkLeaveRest(sys *System, t *trigInfo, from *syntax.From, c *syntax.Case) {
+	if len(t.backs) == 0 {
+		m.errf(c, "\"case leave rest\" is written under %q, which has no go back. write it under the from of a trigger that goes back", strings.Join(from.Path, "."))
+		return
+	}
+	untested, bad := false, false
+	for _, it := range c.Items {
+		switch it := it.(type) {
+		case *syntax.Scenario:
+			if !it.Untested {
+				m.errf(it, "\"case leave rest\" can hold only untested. furumo does not choose which screen's path to derive the steps from. write the path to test as its own case, such as \"case <screen>.<state> is <value> { scenario … }\"")
+				bad = true
+				continue
+			}
+			untested = true
+		case *syntax.Case:
+			m.errf(it, "\"case leave rest\" can hold only untested. write the path to test as its own case next to it")
+			bad = true
+		}
+	}
+	if !untested && !bad {
+		m.errf(c, "\"case leave rest\" needs untested with a reason: why the paths that leave the other screens and come back are not tested")
+	}
+	if sys.Leave != nil {
+		m.notef(c, "\"case leave rest\" changes nothing. system %q has leave { untested }, so no path that leaves a screen and comes back needs a scenario", sys.Name)
+	}
 }
 
 // byの書き方を調べる。namesは、止める操作か離れる操作の候補。

@@ -345,3 +345,121 @@ func TestReturnLeaveByPolicyAndRest(t *testing.T) {
 		}
 	}
 }
+
+// case leave rest は、同じ位置の離れて戻る経路の case が取らない、leave to のある値で戻る経路を全部取る。中は untested だけ。
+// 一覧の画面を、読み込み中（leave to まだ）か更新中（leave to 済み）のまま、policy の go push で離れて戻る。
+const leaveRestSrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない; fail 切れた }
+system サーバー as 遠い {
+  entity 記録 { }
+  entry 読む query() by アプリ {
+    given r: 記録 "読む記録"
+    result 読めた
+  }
+}
+system アプリ as 端末の中 {
+  policy 入り直す {
+    when fail 切れた { go push 入る }
+  }
+  on 起動する by 人 { describe "アプリを起動する"; go replace 一覧 }
+  screen 一覧 {
+    describe "一覧の画面"
+    state 表示: まだ { show "まだ" } | 読み込み中 { show "読み込み中"; leave to まだ } | 済み { show "済み" } | 更新中 { show "更新中"; leave to 済み }
+    on 入るへ by 人 { describe "入るへ"; when 表示 is 済み | まだ { go push 入る } when 表示 is 読み込み中 | 更新中 { ignore } }
+    on 開く by 人 {
+      describe "開く"
+      when 表示 is 読み込み中 | 更新中 { ignore }
+      when 表示 is まだ {
+        move 表示: まだ to 読み込み中
+        call サーバー.読む() {
+          policy 入り直す
+          when result 読めた { move 表示: 読み込み中 to 済み }
+          when fail 通信できない { move 表示: 読み込み中 to まだ }
+        }
+      }
+      when 表示 is 済み {
+        move 表示: 済み to 更新中
+        call サーバー.読む() {
+          policy 入り直す
+          when result 読めた { move 表示: 更新中 to 済み }
+          when fail 通信できない { move 表示: 更新中 to 済み }
+        }
+      }
+    }
+  }
+  screen 入る {
+    describe "入る画面"
+    on 戻る by 人 { describe "戻る"; go back }
+  }
+}
+usecase 戻る by 人 {
+  from アプリ.入る.戻る {
+    case 一覧.表示 is 読み込み中 by アプリ.一覧.開く { scenario 読み込み中に入って戻る }
+    REST
+    scenario 入って戻る
+  }
+}
+`
+
+func leaveRestModel(t *testing.T, rest string) (*Model, string) {
+	t.Helper()
+	f, errs := syntax.Parse("a.furumospec", strings.Replace(leaveRestSrc, "    REST", "    "+rest, 1))
+	if len(errs) > 0 {
+		return nil, errs[0].Error()
+	}
+	m, diags := Build([]*syntax.File{f})
+	var msgs []string
+	for _, d := range diags {
+		msgs = append(msgs, d.Error())
+	}
+	return m, strings.Join(msgs, "\n")
+}
+
+func TestLeaveRest(t *testing.T) {
+	m, msgs := leaveRestModel(t, `case leave rest { untested "どれも同じ受け方" }`)
+	for _, l := range strings.Split(msgs, "\n") {
+		if l != "" && !strings.Contains(l, "note:") && strings.HasPrefix(l, "a.furumospec") {
+			t.Fatalf("エラー: %s", msgs)
+		}
+	}
+	var rest *CoverageRest
+	for _, c := range m.Coverage() {
+		for i := range c.Rests {
+			rest = &c.Rests[i]
+		}
+	}
+	if rest == nil || rest.Reason != "どれも同じ受け方" || strings.Join(rest.Values, ",") != "一覧.表示 is 更新中" || rest.Counts[0] != 1 {
+		t.Errorf("case leave rest が取った経路が違う: %+v", rest)
+	}
+	if rs := m.Reminders(); len(rs) != 0 {
+		t.Errorf("取った経路を、まだ催促する: %v", rs)
+	}
+	// 書かなければ、更新中の経路を催促する
+	m, _ = leaveRestModel(t, "")
+	if rs := m.Reminders(); len(rs) != 1 || !strings.Contains(rs[0].Text, "\"更新中\" of \"表示\"") {
+		t.Errorf("催促が違う: %v", rs)
+	}
+	for _, c := range []struct{ rest, want string }{
+		{"case leave rest { scenario 残り }", "\"case leave rest\" can hold only untested"},
+		{"case leave rest { }", "\"case leave rest\" needs untested with a reason"},
+		{"case leave foo { untested \"x\" }", "write \"case leave rest\""},
+		{`case 一覧.表示 is 更新中 { untested "x" }
+    case leave rest { untested "y" }`, "\"case leave rest\" takes no path"},
+	} {
+		if _, msgs := leaveRestModel(t, c.rest); !strings.Contains(msgs, c.want) {
+			t.Errorf("%s: %q が報告されない:\n%s", c.rest, c.want, msgs)
+		}
+	}
+	// system 全体で離れたときの値を書かないと決めていれば、意味が無い
+	src := strings.Replace(leaveRestSrc, "  policy 入り直す {", "  leave { untested \"書かない\" }\n  policy 入り直す {", 1)
+	f, _ := syntax.Parse("a.furumospec", strings.Replace(src, "    REST", "    case leave rest { untested \"y\" }", 1))
+	_, diags := Build([]*syntax.File{f})
+	found := false
+	for _, d := range diags {
+		found = found || strings.Contains(d.Msg, "\"case leave rest\" changes nothing")
+	}
+	if !found {
+		t.Errorf("leave { untested } と一緒に書いても、指摘しない: %v", diags)
+	}
+}

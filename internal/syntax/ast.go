@@ -326,10 +326,12 @@ type From struct {
 // Byは、止める操作か離れる操作が2つ以上あるときに、1つを決めるトリガー。書いていなければnil。
 type Case struct {
 	Node
-	Cond   *Atom    `json:"cond"`
-	Cancel bool     `json:"cancel,omitempty"`
-	By     []string `json:"by,omitempty"`
-	Items  []Item   `json:"items"`
+	Cond   *Atom `json:"cond"`
+	Cancel bool  `json:"cancel,omitempty"`
+	// 「case leave rest」。離れて戻る経路のうち、兄弟の case が取らないもの全部。Cond は nil
+	LeaveRest bool     `json:"leaveRest,omitempty"`
+	By        []string `json:"by,omitempty"`
+	Items     []Item   `json:"items"`
 }
 
 // usecaseの中で、経路が終わる文。「scenario 名前」か、「untested "理由"」。

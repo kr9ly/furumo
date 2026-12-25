@@ -57,6 +57,9 @@ func caseFork(p *ucPos) ([]*syntax.Case, int) {
 		case *syntax.Annotation:
 			continue
 		case *syntax.Case:
+			if it.Cond == nil {
+				break // case leave rest は、離れて戻る経路の分岐（returnFork）でだけ読む
+			}
 			if len(fork) == 0 || samePath(fork[0].Cond.Path, it.Cond.Path) {
 				fork = append(fork, it)
 				continue
@@ -83,7 +86,7 @@ func returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
 		case *syntax.Annotation:
 			continue
 		case *syntax.Case:
-			if it.Cond != nil && !it.Cancel && len(it.Cond.Path) == 2 && sys.Screens[it.Cond.Path[0]] != nil {
+			if it.LeaveRest || it.Cond != nil && !it.Cancel && len(it.Cond.Path) == 2 && sys.Screens[it.Cond.Path[0]] != nil {
 				fork = append(fork, it)
 				continue
 			}
@@ -199,6 +202,7 @@ type walker struct {
 	leaveHits  map[*syntax.Value]bool
 	leaveByHit map[string]bool // 離れて戻る経路で、離れた操作が、systemの直下のトリガーだったもの
 	cancelHits map[*syntax.Call]bool
+	restHits   map[*syntax.Case][]restReturn // case leave rest ごとの、取った戻る先の画面の値（coverage に出す）
 	remote     func(c *syntax.Call, sys *System, st pstate, fc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate))
 }
 
@@ -313,15 +317,17 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 	}
 	fork, next := caseFork(p)
 	if rf, rnext := returnFork(p, w.f.m.Systems[w.curSys]); len(rf) > 0 && wn.Outcome == "" && wn.Cond == nil {
-		// 離れて戻る経路のcase。別々の画面のcaseも、1つの分岐として読む。
+		// 離れて戻る経路のcase。別々の画面のcaseも、1つの分岐として読む。case leave rest は、どの画面の値も取りうる
 		fork, next = nil, rnext
 		for _, c := range rf {
-			if strings.Join(c.Cond.Path, ".") == subject {
+			if c.LeaveRest || strings.Join(c.Cond.Path, ".") == subject {
 				fork = append(fork, c)
 			}
 		}
-	}
-	if len(fork) == 0 || strings.Join(fork[0].Cond.Path, ".") != subject {
+		if len(fork) == 0 {
+			return st, false
+		}
+	} else if len(fork) == 0 || fork[0].Cond == nil || strings.Join(fork[0].Cond.Path, ".") != subject {
 		return st, false // usecaseにcaseが無い分岐。どの分岐先でもよい
 	}
 	// カバレッジのために、分岐先を記録する。manyについての条件は、件数の言い方を付けて区別する。
@@ -742,7 +748,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					label = screenText(fc.sc.sys, it.Screen) + "へ戻る"
 				}
 				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"})
-				if w.returnCase(st, fc, func(s pstate) { w.walk(stmts, i+1, s, fc, fr, k, ret) }) {
+				if w.returnCase(st, fc, it, func(s pstate) { w.walk(stmts, i+1, s, fc, fr, k, ret) }) {
 					return
 				}
 			default:
@@ -1176,6 +1182,7 @@ func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.I
 		leaveHits:   map[*syntax.Value]bool{},
 		leaveByHit:  map[string]bool{},
 		cancelHits:  map[*syntax.Call]bool{},
+		restHits:    map[*syntax.Case][]restReturn{},
 	}
 	// 流れの最初の行。トリガーを起こす。doは、systemが自分で起こす。
 	sysName, trigName := from.Path[0], orName(describeIn(body), from.Path[len(from.Path)-1])
@@ -1488,6 +1495,13 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 		switch it := it.(type) {
 		case *syntax.Case:
 			hit := w.caseHits[it] > 0
+			if it.LeaveRest {
+				if live && !hit {
+					m.notef(it, "\"case leave rest\" takes no path. the other cases already take every value with leave to that a screen is left in and comes back")
+				}
+				m.reportUsecase(u, it.Items, w, live && hit)
+				continue
+			}
 			subject := strings.Join(it.Cond.Path, ".")
 			switch {
 			case !live:
@@ -2074,7 +2088,7 @@ func (m *Model) checkScenarioNames(items []syntax.Item, seen map[string]*syntax.
 // go back の時点で、usecaseのいまの位置に、戻る先の画面の値についてのcase（case 画面.state is 値）があれば、
 // caseごとに経路を分ける。戻った画面のstateは、離れたときの値を leave to で写した値になる。
 // 経路を分けたら、続きをkで読んで、trueを返す。caseが無ければ、falseを返す（戻る先を追わない）。
-func (w *walker) returnCase(st pstate, fc fctx, k func(pstate)) bool {
+func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bool {
 	p := normPos(st.pos)
 	if p == nil || p == deadPos {
 		return false
@@ -2085,6 +2099,11 @@ func (w *walker) returnCase(st pstate, fc fctx, k func(pstate)) bool {
 		return false
 	}
 	f := w.f
+	// 戻る先の画面を離れて、どの画面へ来たか。go back 画面 なら、行き先を問わない
+	var dest *Screen
+	if fc.sc.screen != nil && g.Screen == "" {
+		dest = sys.topOf(fc.sc.screen)
+	}
 	// 離れたときの値に leave to が無い経路（戻っても画面が変わらない）は、分岐に入れず、分岐のあとの文へ進む。
 	// 戻る先の画面と値は追わない（分岐が無いときと同じ）。leave to の催促と、離れて戻る経路の case は、leave to のある
 	// 値の経路を分けるためのもの。戻る先の画面を数えずに、この経路を1本置く（近似。戻る先の画面の値が、どれも
@@ -2092,103 +2111,166 @@ func (w *walker) returnCase(st pstate, fc fctx, k func(pstate)) bool {
 	rest := st
 	rest.pos, rest.returnRest = &ucPos{p.items, rnext, p.parent}, true
 	k(rest)
+	// 戻る先の画面の値1つについての経路。caseのcに一致したものとして、続きをkで読む。
+	one := func(c *syntax.Case, scr *Screen, sd *syntax.State, name string, idx int) {
+		subject := scr.Def.Name + "." + sd.Name
+		s := st
+		if leaveToOf(sd.Values[idx]) != nil {
+			s.leaveRefs = append(s.leaveRefs[:len(s.leaveRefs):len(s.leaveRefs)], sd.Values[idx])
+			s.leaveBys = append(s.leaveBys[:len(s.leaveBys):len(s.leaveBys)], w.f.m.systemLeaver(sys, scr, sd, name, c))
+		}
+		w.curSys, w.curQuant, w.curAt = sys.Name, "", c
+		text := fmt.Sprintf("%sを離れたときに、状態「%s」が「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), sd.Name, name)
+		if d := describeOf(sd.Values[idx]); d != "" {
+			text = fmt.Sprintf("%sを離れたときに、%s", orName(describeIn(scr.Def.Items), scr.Def.Name), d)
+		}
+		s, done := w.event(s, &syntax.When{}, nil, subject, name, text, func(c2 *syntax.Case) bool { return c2 == c })
+		if done {
+			return
+		}
+		// 戻った画面のstateのキー。いまの画面に同じ名前のstateがあれば、戻ったあとは、戻った画面のものとして読む。
+		key := f.stateKey(sd)
+		old := f.vars[key]
+		f.vars[key] = &fvar{st: sd}
+		to := leftValue(sd, idx)
+		// 値の中のstateなら、外側のstateは、その値を中に持つ値のまま。戻ったときの do の条件を、その値で読む。
+		type outer struct {
+			key string
+			old *fvar
+			val int
+		}
+		var outers []outer
+		var outerStates []*syntax.State
+		for x := sd; ; {
+			sl, ok := w.f.m.nest[x]
+			if !ok || sl.State == nil {
+				break
+			}
+			okey := f.stateKey(sl.State)
+			outers = append(outers, outer{okey, f.vars[okey], valueIndex(sl.State, sl.Value)})
+			outerStates = append(outerStates, sl.State)
+			f.vars[okey] = &fvar{st: sl.State}
+			x = sl.State
+		}
+		// 外側の値に leave to があれば、外側から当てる。外側の値が変われば、中のstateは無くなる。
+		// 前は、中の値の leave to だけを当て、外側を中を持つ値のままにしていた（戻ったあとの読み込み直しが起きなかった）。
+		shownSt, shownIdx := sd, to
+		for j := len(outers) - 1; j >= 0; j-- {
+			if lv := leftValue(outerStates[j], outers[j].val); lv != outers[j].val && lv != absent {
+				outers[j].val = lv
+				for i := 0; i < j; i++ {
+					outers[i].val = absent
+				}
+				to = absent
+				shownSt, shownIdx = outerStates[j], lv
+				break
+			}
+		}
+		env := envSet{}
+		for _, e := range s.env {
+			e = e.with(key, to)
+			for _, o := range outers {
+				e = e.with(o.key, o.val)
+			}
+			env.add(e)
+		}
+		s.env, s.back, s.backScr, s.went = env, sys.topOf(scr), scr, nil
+		for _, x := range shownSt.Values[shownIdx].Items {
+			if sh, ok := x.(*syntax.Show); ok {
+				s = s.traced(w, traceEvent{from: sys.Name, label: sh.Text, kind: "show", steady: true})
+			}
+		}
+		k(s)
+		if old != nil {
+			f.vars[key] = old
+		} else {
+			delete(f.vars, key)
+		}
+		for _, o := range outers {
+			if o.old != nil {
+				f.vars[o.key] = o.old
+			} else {
+				delete(f.vars, o.key)
+			}
+		}
+	}
 	// 兄弟に並んだcaseは、戻る先の画面ごとに、どれか1つ。書いていない画面と値の経路は、作らない（欠落は coverage が催促する）。
+	// case leave rest は、兄弟のcaseが取らない、leave to のある値の経路を全部取る（restCases）。
+	var rests []*syntax.Case
 	for _, c := range fork {
-		// 戻る先の画面のstateを持つ画面。入れ子の画面（タブ）のstateなら、その画面の名前で書く。戻るのは、そのトップレベルの画面。
+		if c.LeaveRest {
+			rests = append(rests, c)
+			continue
+		}
 		scr := sys.Screens[c.Cond.Path[0]]
 		sd := scr.States[c.Cond.Path[1]]
 		if sd == nil {
 			continue
 		}
-		subject := strings.Join(c.Cond.Path, ".")
 		for _, name := range c.Cond.Values {
-			idx := valueIndex(sd, name)
-			if idx == absent {
-				continue
+			if idx := valueIndex(sd, name); idx != absent {
+				one(c, scr, sd, name, idx)
 			}
-			c := c
-			s := st
-			if leaveToOf(sd.Values[idx]) != nil {
-				s.leaveRefs = append(s.leaveRefs[:len(s.leaveRefs):len(s.leaveRefs)], sd.Values[idx])
-				s.leaveBys = append(s.leaveBys[:len(s.leaveBys):len(s.leaveBys)], w.f.m.systemLeaver(sys, scr, sd, name, c))
+		}
+	}
+	for _, c := range rests {
+		for _, r := range w.f.m.restReturns(sys, fork, dest) {
+			if w.restHits != nil {
+				w.restHits[c] = append(w.restHits[c], r)
 			}
-			w.curSys, w.curQuant, w.curAt = sys.Name, "", c
-			text := fmt.Sprintf("%sを離れたときに、状態「%s」が「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), sd.Name, name)
-			if d := describeOf(sd.Values[idx]); d != "" {
-				text = fmt.Sprintf("%sを離れたときに、%s", orName(describeIn(scr.Def.Items), scr.Def.Name), d)
-			}
-			s, done := w.event(s, &syntax.When{}, nil, subject, name, text, func(c2 *syntax.Case) bool { return c2 == c })
-			if done {
-				continue
-			}
-			// 戻った画面のstateのキー。いまの画面に同じ名前のstateがあれば、戻ったあとは、戻った画面のものとして読む。
-			key := f.stateKey(sd)
-			old := f.vars[key]
-			f.vars[key] = &fvar{st: sd}
-			to := leftValue(sd, idx)
-			// 値の中のstateなら、外側のstateは、その値を中に持つ値のまま。戻ったときの do の条件を、その値で読む。
-			type outer struct {
-				key string
-				old *fvar
-				val int
-			}
-			var outers []outer
-			var outerStates []*syntax.State
-			for x := sd; ; {
-				sl, ok := w.f.m.nest[x]
-				if !ok || sl.State == nil {
-					break
-				}
-				okey := f.stateKey(sl.State)
-				outers = append(outers, outer{okey, f.vars[okey], valueIndex(sl.State, sl.Value)})
-				outerStates = append(outerStates, sl.State)
-				f.vars[okey] = &fvar{st: sl.State}
-				x = sl.State
-			}
-			// 外側の値に leave to があれば、外側から当てる。外側の値が変われば、中のstateは無くなる。
-			// 前は、中の値の leave to だけを当て、外側を中を持つ値のままにしていた（戻ったあとの読み込み直しが起きなかった）。
-			shownSt, shownIdx := sd, to
-			for j := len(outers) - 1; j >= 0; j-- {
-				if lv := leftValue(outerStates[j], outers[j].val); lv != outers[j].val && lv != absent {
-					outers[j].val = lv
-					for i := 0; i < j; i++ {
-						outers[i].val = absent
-					}
-					to = absent
-					shownSt, shownIdx = outerStates[j], lv
-					break
+			one(c, r.scr, r.sd, r.sd.Values[r.idx].Name, r.idx)
+		}
+	}
+	return true
+}
+
+// case leave rest が取る、戻る先の画面の値1つ。
+type restReturn struct {
+	scr *Screen
+	sd  *syntax.State
+	idx int
+	n   int // 離れる操作の数
+}
+
+// case leave rest が取る経路。leave to のある値のうち、兄弟の離れて戻る経路の case が書いていないもので、その値のまま、
+// 戻る先の画面を、画面destへ go push で離れる操作があるもの（returnLeavers。destがnilなら行き先を問わない）。
+// 兄弟の case が by で離れる操作を決めていても、その画面と値は兄弟が取ったものとする（leave to の催促と同じく、値ごと）。
+func (m *Model) restReturns(sys *System, fork []*syntax.Case, dest *Screen) []restReturn {
+	taken := map[string]bool{}
+	for _, c := range fork {
+		if c.LeaveRest || c.Cond == nil {
+			continue
+		}
+		for _, v := range c.Cond.Values {
+			taken[c.Cond.Path[0]+"\x00"+c.Cond.Path[1]+"\x00"+v] = true
+		}
+	}
+	var out []restReturn
+	// 値の中のstate（続き、など）も数える。case には、そのstateを持つ画面の名前で書く
+	var walk func(sd *syntax.State)
+	walk = func(sd *syntax.State) {
+		scr := m.screenOfState(sys, sd)
+		for idx, v := range sd.Values {
+			if scr != nil && scr.Def != nil && leaveToOf(v) != nil && !taken[scr.Def.Name+"\x00"+sd.Name+"\x00"+v.Name] {
+				if n := len(m.returnLeavers(sys, scr, sd, []string{v.Name}, dest)); n > 0 {
+					out = append(out, restReturn{scr, sd, idx, n})
 				}
 			}
-			env := envSet{}
-			for _, e := range s.env {
-				e = e.with(key, to)
-				for _, o := range outers {
-					e = e.with(o.key, o.val)
-				}
-				env.add(e)
-			}
-			s.env, s.back, s.backScr, s.went = env, sys.topOf(scr), scr, nil
-			for _, x := range shownSt.Values[shownIdx].Items {
-				if sh, ok := x.(*syntax.Show); ok {
-					s = s.traced(w, traceEvent{from: sys.Name, label: sh.Text, kind: "show", steady: true})
-				}
-			}
-			k(s)
-			if old != nil {
-				f.vars[key] = old
-			} else {
-				delete(f.vars, key)
-			}
-			for _, o := range outers {
-				if o.old != nil {
-					f.vars[o.key] = o.old
-				} else {
-					delete(f.vars, o.key)
+			for _, it := range v.Items {
+				if in, ok := it.(*syntax.State); ok {
+					walk(in)
 				}
 			}
 		}
 	}
-	return true
+	for _, name := range sortedKeys(sys.Screens) {
+		if scr := sys.Screens[name]; scr.Def != nil {
+			for _, sn := range sortedKeys(scr.States) {
+				walk(scr.States[sn])
+			}
+		}
+	}
+	return out
 }
 
 // ほかのsystemの呼び出しで、usecaseのいまの位置に「case 呼び出し is cancel」があれば、cancelの文で止められた経路を足す。
