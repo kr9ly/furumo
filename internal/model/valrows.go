@@ -85,7 +85,7 @@ type vCite struct {
 // テストデータの行。
 type vValRow struct {
 	tcase int // 節の中のテストケースの番号（入力の順）
-	path  int // 手がかりの行で、まとめた経路の番号。ほかは -1
+	path  int // 代表値だけの行で、まとめた経路の番号。ほかは -1
 	aim   vAim
 	model *vModel // 起きない行は nil
 	reads []int32 // 経路が読む項目（番号の順）。ほかの項目は、値を決めなくてよい
@@ -145,7 +145,7 @@ type vRowsOut struct {
 const maxComboRows = 50
 
 // テストデータの行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
-// hintOnly は、テスト対象に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
+// hintOnly は、テスト対象に値の項目が無い仕様書（代表値だけの行。経路ごとに1行）。
 func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool) vRowsOut {
 	return deriveValueRowsWith(vl, b, cases, rank, hintOnly, blockConds(vl, b))
 }
@@ -444,7 +444,7 @@ func (d *rowDeriver) readsOf(f *fNode) []int32 {
 	return out
 }
 
-// 手がかりの行だけ。まとめた経路ごとに1行。
+// 代表値だけの行。まとめた経路ごとに1行。境界値と組み合わせは出さない。
 func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 	var rows []vValRow
 	for pi, hits := range c.paths {

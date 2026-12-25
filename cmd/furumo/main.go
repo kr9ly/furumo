@@ -49,7 +49,7 @@ print a document
         sequences        sequence diagrams
         scenario-tests   scenario test spec
         test-data        values to use in the scenario tests
-        test-design      test design spec: equivalence partitions and boundary values. needs -system
+        test-design      test design spec: equivalence partitions, boundary values and decision tables. needs -system
         open-issues      list of open issues
         scenario-test-changes   scenario test diff. use with -since or -before
 

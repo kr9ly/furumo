@@ -475,6 +475,10 @@ func (w *condWriter) sentence(x *vExpr, step bool) string {
 	case exOr:
 		return w.orPart(x.a, step) + "。または、" + w.orPart(x.b, step)
 	case exAnd:
+		// 同じ主語の、範囲に入らない条件どうしは、主語を1つにする（「通る時刻が、夜の前半にも夜の後半にも入らない」）
+		if s, ok := w.notInAll(x, step); ok {
+			return s
+		}
 		// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし、「…」を満たさない」）
 		if sa, pa, ok := w.ruleParts(x.a); ok {
 			if sb, pb, ok := w.ruleParts(x.b); ok && sa == sb {
@@ -509,6 +513,25 @@ func (w *condWriter) sentence(x *vExpr, step bool) string {
 		return w.rule(x)
 	}
 	return ""
+}
+
+// and でつないだ式が、全部、同じ主語の「範囲に入らない」なら、主語を1つにした文。
+func (w *condWriter) notInAll(x *vExpr, step bool) (string, bool) {
+	cs := conjuncts(x)
+	subj := ""
+	var names []string
+	for i, c := range cs {
+		if c.kind != exIn || !c.not || c.quant != "" || c.rng < 0 || int(c.rng) >= len(w.vl.ranges) {
+			return "", false
+		}
+		s := w.operand(c.l, nil, c.quant != "")
+		if i > 0 && s != subj {
+			return "", false
+		}
+		subj = s
+		names = append(names, w.vl.ranges[c.rng].decl.Name+"にも")
+	}
+	return join(subj, strings.Join(names, "")+"入らない", step && w.isBy(cs[0].l), true), true
 }
 
 // or の子。中の and は「で、」でつなぐ。
