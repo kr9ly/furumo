@@ -2164,7 +2164,12 @@ func (m *Model) reportGraphs() {
 			reached[st] |= sum.reached[st]
 			unknown[st] = unknown[st] || g.partial
 		}
-		if !g.partial && sum.Terminal > 0 {
+		// 件が1つも現れないスライス（どのトリガーもstateを変えない）では、トリガーが動かない。指摘は書いたものについての事実にならない。
+		appeared := false
+		for _, st := range sl.ordered {
+			appeared = appeared || sum.reached[st] != 0
+		}
+		if !g.partial && sum.Terminal > 0 && appeared {
 			m.notef(sl.root, "there are %d node(s) with no outgoing edge. no trigger continues from there. example: %s", sum.Terminal, strings.Join(sum.TerminalAt, " / "))
 			m.trail(g.trailTo(sum.terminal))
 		}

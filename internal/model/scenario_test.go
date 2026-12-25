@@ -133,6 +133,37 @@ system サーバー as 中 {
 				case 物.乙 is 外 { scenario 外 }
 			}
 			case 物.甲 is いいえ { scenario できない } }`, nil},
+		{"andの中の、値を2つ書いた条件を、値ごとにcaseに", `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 物 {
+    state 甲: いいえ { describe "甲でない" } | はい { describe "甲である" }
+    state 丙: 一 { describe "丙が一" } | 二 { describe "丙が二" } | 三 { describe "丙が三" }
+  }
+  entry 甲にする command by 呼ぶ側 {
+    given 物: 物 "対象"
+    move 物.甲: いいえ | はい to はい
+    result した
+  }
+  entry 丙にする command by 呼ぶ側 {
+    given 物: 物 "対象"
+    move 物.丙: 一 | 二 | 三 to 三
+    result した
+  }
+  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.甲 is いいえ { fail 甲でない }
+    when 物.甲 is はい and 物.丙 is 一 | 二 { result できた }
+    when 物.甲 is はい and 物.丙 is 三 { fail 三だった }
+  }
+}
+usecase U { from サーバー.試す
+			case 物.甲 is はい {
+				case 物.丙 is 一 { scenario 一 }
+				case 物.丙 is 二 { scenario 二 }
+				case 物.丙 is 三 { scenario 三 }
+			}
+			case 物.甲 is いいえ { scenario できない } }`, nil},
 		{"orの中にもあるstate", or + `usecase U { from サーバー.試す
 			case 物.甲 is いいえ { scenario できない }
 			case 物.甲 is はい { scenario できる } }`, []string{`no path beyond the cases so far takes the branch where "物.甲" is "いいえ". it is also checked in a when joined with or, which a case cannot split`}},

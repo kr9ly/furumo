@@ -129,3 +129,43 @@ values 乙 {
 		t.Errorf("使い方の種類の一覧に value-tests が無い")
 	}
 }
+
+// -systemを付けずにテスト仕様書を出して、通しの印が無いとき、仕様書には1文だけを書き、標準エラーに案内を出す。
+// 印があれば、案内を出さない。
+func TestScenarioTestsWithoutE2E(t *testing.T) {
+	src := `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 物 { state 乙: 内 | 外 }
+  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.乙 is 外 { fail 外だった }
+    when 物.乙 is 内 { result できた }
+  }
+}
+usecase 試す {
+  from サーバー.試す {
+    case 物.乙 is 外 { scenario 外なら失敗 }
+    case 物.乙 is 内 { scenario できる MARK }
+  }
+}
+`
+	for _, c := range []struct {
+		mark   string
+		notice bool
+	}{{"", true}, {"{ e2e }", false}} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(strings.Replace(src, "MARK", c.mark, 1)), 0o644)
+		var o, e bytes.Buffer
+		if code := run([]string{"views", "scenario-tests", dir}, &o, &e); code != 0 {
+			t.Fatalf("終了コード %d: %s", code, e.String())
+		}
+		got := strings.Contains(e.String(), "no scenario is marked e2e. pass -system <name> to get that system's tests")
+		if got != c.notice {
+			t.Errorf("印 %q: 案内の有無が %v。標準エラー: %q", c.mark, got, e.String())
+		}
+		if c.notice && (!strings.Contains(o.String(), "通しで通すシナリオは、まだ選ばれていない。") || strings.Contains(o.String(), "e2e")) {
+			t.Errorf("仕様書の1文が違う:\n%s", o.String())
+		}
+	}
+}

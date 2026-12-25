@@ -25,10 +25,24 @@ func (m *Model) Views() []view.Doc {
 // NothingReason は、文書に載せるものが無いときの、理由の文（". " で始まる）。理由を言えなければ ""。
 // -system を付けずに出すテストの文書は、通しの印（e2e）を付けたシナリオだけを載せる。
 func (m *Model) NothingReason(kind string) string {
-	if kind == "value-tests" && m.scope == nil && len(m.seqs) > 0 && !m.anyE2E() {
+	if kind == "value-tests" && m.noE2E() {
 		return ". without -system, it lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to list the values for that system's tests, or mark the scenarios to pass end to end with e2e"
 	}
 	return ""
+}
+
+// NoE2ENotice は、文書は出せるが、通しの印（e2e）が無いので、テストケースを載せないときの案内の文。案内が無ければ ""。
+// 文書の中には、人が読む1文だけを書く（furumoの書き方は書かない）。書き直し方は、この文で書く側に言う。
+func (m *Model) NoE2ENotice(kind string) string {
+	if kind == "scenario-tests" && m.noE2E() {
+		return "without -system, the document lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to get that system's tests, or mark the scenarios to pass end to end with e2e"
+	}
+	return ""
+}
+
+// -system を付けずに見ていて、シナリオはあるが、通しの印を付けたものが無い。
+func (m *Model) noE2E() bool {
+	return m.scope == nil && len(m.seqs) > 0 && !m.anyE2E()
 }
 
 // 画面遷移図。全体を見る図と、遷移の一覧の表に分ける。

@@ -808,10 +808,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 							if len(s2.env) == 0 {
 								continue
 							}
-							text, missing := w.describeCond(&narrow, fc)
-							w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, fork[0]
-							c := part.c
-							s2, done := w.event(s2, wn, nil, strings.Join(path, "."), strings.Join(part.values, " | "), text, func(c2 *syntax.Case) bool { return c != nil && c2 == c })
+							s2, done := w.partEvent(s2, wn, &narrow, part.c, fc, fork[0])
 							if !done {
 								w.walk(statements(wn.Body), 0, s2, fc, fr, func(s3 pstate) { w.walk(stmts, after, s3, fc, fr, k, ret) }, ret)
 							}
@@ -825,19 +822,45 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				} else if atoms, _ := andAtoms(wn.Cond); len(atoms) > 0 {
 					// andでつないだ条件。stateの条件ごとに、いまの位置のcaseの対象に合うものから順に、分岐として読む。
 					// 「甲 is はい and 乙 is 内」は、「甲 is はい」のcaseの中の「乙 is 内」のcaseにも、「乙 is 内」のcaseにも入る。
-					var done bool
-					for !done {
+					// 値を2つ以上書いた条件を、caseが値ごとに書いていれば、1つだけの条件のwhenと同じく、値ごとに経路を分ける。
+					// 分けたら、事前条件に出す条件の文（直前に置いた、条件を見た点）も、分けた値の文にする。
+					gi := len(s.trace) - 1
+					var step func(s pstate, atoms []*syntax.Atom, cond syntax.Expr)
+					step = func(s pstate, atoms []*syntax.Atom, cond syntax.Expr) {
 						i := w.atomFor(s, atoms, fc)
 						if i < 0 {
-							break
+							w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, fc, fr, k, ret) }, ret)
+							return
 						}
 						a := atoms[i]
-						atoms = append(atoms[:i:i], atoms[i+1:]...)
-						s, done = w.atomEvent(s, wn, a, fc, fork[0])
+						rest := append(atoms[:i:i], atoms[i+1:]...)
+						path := append([]string{fc.norm(a.Path[0])}, a.Path[1:]...)
+						if parts := w.caseSplit(s, a, strings.Join(path, ".")); len(parts) > 0 {
+							for _, part := range parts {
+								narrow := *a
+								narrow.Values = part.values
+								s2 := s
+								s2.env = f.filter(s.env, &narrow, fc)
+								if len(s2.env) == 0 {
+									continue
+								}
+								c2 := replaceAtom(cond, a, &narrow)
+								if w.tracing && gi >= 0 {
+									s2.trace = append([]traceEvent(nil), s2.trace...)
+									s2.trace[gi].label = w.condText(c2, fc)
+								}
+								if s2, done := w.partEvent(s2, wn, &narrow, part.c, fc, fork[0]); !done {
+									step(s2, rest, c2)
+								}
+							}
+							return
+						}
+						if s, done := w.atomEvent(s, wn, a, fc, fork[0]); !done {
+							step(s, rest, cond)
+						}
 					}
-					if done {
-						continue
-					}
+					step(s, atoms, wn.Cond)
+					continue
 				}
 				w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, fc, fr, k, ret) }, ret)
 			}
@@ -866,6 +889,27 @@ func (w *walker) atomEvent(s pstate, wn *syntax.When, a *syntax.Atom, fc fctx, a
 	return w.event(s, wn, nil, strings.Join(path, "."), value, text, func(c *syntax.Case) bool {
 		return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && sameChoice(c.Cond, a)
 	})
+}
+
+// stateの条件の値の一部（narrow）を、それを書いたcase（cがnilなら、どのcaseにも無い値）に照合する。
+func (w *walker) partEvent(s pstate, wn *syntax.When, narrow *syntax.Atom, c *syntax.Case, fc fctx, at *syntax.When) (pstate, bool) {
+	path := append([]string{fc.norm(narrow.Path[0])}, narrow.Path[1:]...)
+	text, missing := w.describeCond(narrow, fc)
+	w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, narrow.Quant, at
+	return w.event(s, wn, nil, strings.Join(path, "."), strings.Join(narrow.Values, " | "), text, func(c2 *syntax.Case) bool { return c != nil && c2 == c })
+}
+
+// 条件の中のoldを、newに置き換えた条件を返す。もとの条件は変えない。
+func replaceAtom(e syntax.Expr, old, new *syntax.Atom) syntax.Expr {
+	switch e := e.(type) {
+	case *syntax.Atom:
+		if e == old {
+			return new
+		}
+	case *syntax.Binary:
+		return &syntax.Binary{Kind: e.Kind, Left: replaceAtom(e.Left, old, new), Right: replaceAtom(e.Right, old, new)}
+	}
+	return e
 }
 
 // andでつないだ条件を、stateの条件に分ける。andでつないでいなければ、atomsは空。

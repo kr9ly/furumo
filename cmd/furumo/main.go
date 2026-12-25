@@ -522,6 +522,9 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 	}
 	docs := m.Views()
 	diff := since != "" || beforeDir != ""
+	if n := m.NoE2ENotice(only); n != "" && !diff {
+		fmt.Fprintln(stderr, n)
+	}
 	if !diff && m.SplitKind(only) {
 		split := m.SplitViews(only)
 		if len(split) == 0 {
