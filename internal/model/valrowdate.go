@@ -4,8 +4,9 @@ import "time"
 
 // 値の表の、日付の観点の行。
 //
-// 日付と時刻の足し引きを含む比べる式（x - y <= c で、c が0でない）にだけ付ける。足し引きの無い比較（有効期限と注文した月）
-// には付けない。観点が見つけるのは日付の計算の誤りで、計算が無ければ、確かめるものが無い。
+// 日付と時刻の足し引きを含む比べる式にだけ付ける。足し引きの無い比較（有効期限と注文した月）には付けない。
+// 観点が見つけるのは日付の計算の誤りで、計算が無ければ、確かめるものが無い。比べる式（x - y <= c）の c は、
+// 「より前」の比べ方でも0でなくなる（x < y は x - y <= -1）ので、書いた条件に、その2つの項目を足し引きして比べる式があるかで決める。
 // 等号の点（x - y = c）を保ったまま、早いほうの項目を、例の値の近くで、境界をまたぐ値に動かす。
 //   - monthend: 早いほうを、その月の最後の日にする（日の足し引き）
 //   - leapday: 早いほうを、例の年から見て次のうるう年の2月28日にする（日の足し引き。足した結果が2月29日をまたぐ）
@@ -26,7 +27,7 @@ func (d *rowDeriver) dateRows(ci int, f *fNode, a vAtom, rows []vValRow) []vValR
 		return rows
 	}
 	xi, yi := &b.items[l.x.item], &b.items[l.y.item]
-	if xi.kind != yi.kind {
+	if xi.kind != yi.kind || !d.shiftedPair(l.x.item, l.y.item) {
 		return rows
 	}
 	// 等号の点で、早いほう
@@ -99,6 +100,58 @@ func (d *rowDeriver) dateRows(ci int, f *fNode, a vAtom, rows []vValRow) []vValR
 		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimAspect, model: r.model, reads: d.readsOf(f), cites: []vCite{{kind: citeAspect, atom: a, end: c.name, item: e.item}}})
 	}
 	return rows
+}
+
+// 項目 x と y を、足し引き（単位の付いた項）をして比べる式が、分岐点の条件にあるか。
+func (d *rowDeriver) shiftedPair(x, y int32) bool {
+	if d.shifted == nil {
+		d.shifted = d.k.vl.shiftedPairs()
+	}
+	return d.shifted[itemPair(x, y)]
+}
+
+// 足し引きして比べる項目の組。値の層で1回作る（並行でない処理から呼ぶ。ほかは読むだけ）。
+func (vl *valueLayer) shiftedPairs() map[[2]int32]bool {
+	if vl.shifted != nil {
+		return vl.shifted
+	}
+	shifted := map[[2]int32]bool{}
+	{
+		var walk func(e *vExpr)
+		walk = func(e *vExpr) {
+			if e == nil {
+				return
+			}
+			walk(e.a)
+			walk(e.b)
+			if e.kind != exCompare || e.l.item < 0 || e.r.item < 0 {
+				return
+			}
+			shift := false
+			for _, t := range append(append([]syntaxTerm(nil), e.l.terms...), e.r.terms...) {
+				shift = shift || t.Unit != ""
+			}
+			if shift {
+				shifted[itemPair(e.l.item, e.r.item)] = true
+			}
+		}
+		for _, pt := range vl.points {
+			for _, r := range pt.rows {
+				walk(r.expr)
+			}
+		}
+		for _, rl := range vl.rules {
+			walk(rl.body)
+		}
+	}
+	return shifted
+}
+
+func itemPair(x, y int32) [2]int32 {
+	if x > y {
+		x, y = y, x
+	}
+	return [2]int32{x, y}
 }
 
 // 例の年から見て次のうるう年（その年を含む）の2月28日。足した結果が2月29日をまたぐ。

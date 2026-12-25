@@ -1,0 +1,408 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
+)
+
+// テストで使う値の一覧（種類 value-tests）。テスト仕様書と同じ節（起点）、同じ番号で、テストケースごとの値の行を表にする。
+//
+// 1行が、テストを1回行うときの値の組。列は、番号、行、値の条件（この行の値が満たす条件）、項目ごとの値、結果のあとの値。
+// 列の見出しは項目の名前だけ。値をどこで決めるかは、節の冒頭の項目の表の「出どころ」にある。結果のあとの値だけは、
+// 実行の前に用意する値と分けるため、見出しに「結果のあと:」を付ける。
+// 経路が読まない項目は「-」。列に出すのは、その節の行が読む項目だけ。
+// 行の記号（4-b）は、人が表で探すためのもの。テストコードは、シナリオの名前と行の鍵で参照する。
+
+// 値の出どころの区分。列の並びの順にだけ使う。
+type valueRole uint8
+
+const (
+	roleEnv valueRole = iota
+	roleBound
+	roleSetup
+	roleHint
+	roleInput
+)
+
+func (m *Model) valueTestsDoc() view.Doc {
+	d, _, _ := m.valueTestsDocOf(nil)
+	return d
+}
+
+// group の usecase だけの値の表。g が nil なら、全部の usecase。載せた scenario と、行の数も返す。
+func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) {
+	kind, _ := m.testsKind()
+	d := view.Doc{
+		ID:      "value-tests",
+		Title:   "テストで使う値の一覧（" + kind + "）",
+		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、値の条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。値をどこで決めるかは、項目の表の出どころの列にある"},
+		Readers: "テストを書く人とAI、テスター",
+		Purpose: "テストを書くときに、テストケースごとに、境界と範囲の端と組み合わせの値を、そのまま写す",
+	}
+	links := map[*syntax.Scenario]bool{}
+	rows := 0
+	if m.vals == nil {
+		return d, links, 0
+	}
+	secs := m.valueRows(g)
+	rw := newRowWriter(m.vals)
+	group := map[*syntax.Usecase]int{}
+	for _, s := range secs {
+		var sq *sequence
+		for i := range m.seqs {
+			if m.seqs[i].from == s.from {
+				sq = &m.seqs[i]
+				break
+			}
+		}
+		if sq == nil {
+			continue
+		}
+		items, tbl := m.valueTable(s, rw)
+		if len(tbl.Rows) == 0 {
+			continue
+		}
+		rows += len(tbl.Rows)
+		for _, c := range s.cases {
+			links[c.scen] = true
+		}
+		blocks := []view.Block{{Title: "項目", Table: items}, {Title: "値の行", Table: tbl}}
+		u := sq.usecase
+		i, ok := group[u]
+		if !ok {
+			i = len(d.Blocks)
+			group[u] = i
+			d.Blocks = append(d.Blocks, view.Block{Title: u.Name})
+		}
+		if s.from.HasBlock {
+			d.Blocks[i].Sub = append(d.Blocks[i].Sub, view.Block{Title: "操作: " + sq.trigger, Sub: blocks})
+			continue
+		}
+		d.Blocks[i].Sub = blocks
+	}
+	return d, links, rows
+}
+
+// 項目の、値の出どころの区分。
+func (m *Model) roleOf(it *vItem) valueRole {
+	switch {
+	case it.src == srcEnv:
+		return roleEnv
+	case it.bound:
+		return roleBound
+	case it.src == srcBy:
+		return roleInput
+	case it.src == srcEntity && len(it.srcRefs) > 0 && m.inScope(it.srcRefs[0][0]):
+		return roleSetup
+	}
+	return roleHint
+}
+
+// 節1つの、項目の表と、値の行の表。
+func (m *Model) valueTable(s vSectionRows, rw *rowWriter) (items, tbl *view.Table) {
+	vl := m.vals
+	// 列: 行が読む項目。一覧の中の項目は、一覧の列にまとめる
+	used := map[int32]bool{}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, i := range r.reads {
+				if p := vl.items[i].parent; p >= 0 {
+					i = p
+				}
+				used[i] = true
+			}
+		}
+	}
+	cols := sortedIDs(used)
+	sort.SliceStable(cols, func(a, b int) bool {
+		return m.roleOf(&vl.items[cols[a]]) < m.roleOf(&vl.items[cols[b]])
+	})
+	kids := map[int32][]int32{}
+	for i := range vl.items {
+		if p := vl.items[i].parent; p >= 0 && used[p] {
+			kids[p] = append(kids[p], int32(i))
+		}
+	}
+	items = &view.Table{Columns: []string{"項目", "説明", "出どころ", "範囲", "例"}}
+	tbl = &view.Table{Columns: []string{"番号", "行", "値の条件"}}
+	for _, c := range cols {
+		it := &vl.items[c]
+		name := it.name
+		if ks := kids[c]; len(ks) > 0 {
+			var ns []string
+			for _, k := range ks {
+				ns = append(ns, strings.TrimPrefix(vl.items[k].name, it.name+"."))
+			}
+			name += "（" + strings.Join(ns, ", ") + "）"
+		}
+		tbl.Columns = append(tbl.Columns, name)
+		items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
+	}
+	// 結果のあとの値の列。節のどれかの行に値があれば出す
+	hasAfter := map[int32]bool{}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, a := range r.afters {
+				hasAfter[a.item] = true
+			}
+		}
+	}
+	afterCols := sortedIDs(hasAfter)
+	for _, c := range afterCols {
+		tbl.Columns = append(tbl.Columns, "結果のあと: "+vl.items[c].name)
+	}
+
+	// 行は、テストケースの順、記号の順
+	type ref struct{ g, i int }
+	var refs []ref
+	for gi, bo := range s.blocks {
+		for i := range bo.rows {
+			refs = append(refs, ref{gi, i})
+		}
+	}
+	sort.SliceStable(refs, func(a, b int) bool {
+		x, y := s.blocks[refs[a].g].rows[refs[a].i], s.blocks[refs[b].g].rows[refs[b].i]
+		if x.tcase != y.tcase {
+			return x.tcase < y.tcase
+		}
+		return x.sub < y.sub
+	})
+	for _, rf := range refs {
+		r := s.blocks[rf.g].rows[rf.i]
+		num := s.cases[r.tcase].num
+		row := []string{num, fmt.Sprintf("%s-%c", num, 'a'+r.sub), rw.rowCondition(&r)}
+		reads := map[int32]bool{}
+		for _, i := range r.reads {
+			reads[i] = true
+			if p := vl.items[i].parent; p >= 0 {
+				reads[p] = true
+			}
+		}
+		for _, c := range cols {
+			switch {
+			case r.model == nil || !reads[c]:
+				row = append(row, "-")
+			case relText(vl, r.rels, c) != "":
+				row = append(row, relText(vl, r.rels, c))
+			case vl.items[c].bound && !vl.prep.exHas[c]:
+				// 例の無い境界は、テストする環境で決まる。値を書かず、ほかの項目を境界からの差で書く
+				row = append(row, "")
+			default:
+				row = append(row, modelValue(vl, r.model, c, kids[c]))
+			}
+		}
+		for _, c := range afterCols {
+			v := "-"
+			for _, a := range r.afters {
+				if a.item == c {
+					v = formatValue(&vl.items[c], a.v)
+				}
+			}
+			row = append(row, v)
+		}
+		tbl.Rows = append(tbl.Rows, row)
+	}
+	return items, tbl
+}
+
+func itemDescribe(it *vItem) string {
+	if it.decl == nil {
+		return ""
+	}
+	for _, d := range it.decl.Items {
+		if ds, ok := d.(*syntax.Describe); ok {
+			return ds.Text
+		}
+	}
+	return ""
+}
+
+// 出どころの文。entity の名前、system の設定、呼び出し、environment、入れる人。
+func (m *Model) sourceText(it *vItem) string {
+	switch it.src {
+	case srcEnv:
+		return "実施する環境"
+	case srcBy:
+		return m.partyText(it.srcBy)
+	case srcSystem:
+		return it.decl.Of[0][0] + "の設定"
+	case srcCall:
+		if len(it.srcRefs) > 0 {
+			return it.srcRefs[0][0] + "の「" + it.srcRefs[0][1] + "」の結果"
+		}
+	}
+	var ns []string
+	for _, r := range it.srcRefs {
+		ns = append(ns, r[1])
+	}
+	return strings.Join(ns, "と")
+}
+
+// 範囲の文。「0以上」「1から99」「0からカートの上限」。列挙は値を並べる。
+func rangeText(vl *valueLayer, it *vItem) string {
+	if it.kind == vEnum {
+		sep := " | "
+		if it.ordered {
+			sep = " < "
+		}
+		return strings.Join(it.enum, sep)
+	}
+	end := func(o *vOperand) string {
+		if o.item >= 0 {
+			return vl.items[o.item].name
+		}
+		return o.lit
+	}
+	lo, hi := "", ""
+	if it.low != nil {
+		lo = end(it.low)
+		if it.low.item < 0 && len(it.low.terms) == 0 {
+			lo = it.low.lit
+		}
+	}
+	if it.high != nil {
+		hi = end(it.high)
+	}
+	unit := ""
+	if it.kind == vMany {
+		unit = "件"
+	}
+	if it.kind == vText {
+		unit = "文字"
+	}
+	switch {
+	case lo != "" && hi != "":
+		return lo + "から" + hi + unit
+	case lo != "":
+		return lo + unit + "以上"
+	case hi != "":
+		return hi + unit + "以下"
+	}
+	return ""
+}
+
+// 項目の例の値の文。
+func exampleText(vl *valueLayer, i int32) string {
+	p := vl.prep
+	it := &vl.items[i]
+	switch {
+	case it.kind == vMany && p.cntHas[i]:
+		return fmt.Sprintf("%d件", p.cnt[i])
+	case it.kind == vText && p.texHas[i]:
+		return strconv.Quote(p.tex[i])
+	case it.kind == vEnum && p.exHas[i]:
+		return it.enum[p.ex[i]]
+	case p.exHas[i]:
+		return formatValue(it, p.ex[i])
+	}
+	return ""
+}
+
+// 値の組の中の、項目 c の値。一覧は、件数と、要素の値の組「(3, 10) (3, 10)」。
+func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
+	it := &vl.items[c]
+	if it.kind == vMany {
+		n := int64(-1)
+		for _, a := range m.ints {
+			if a.ref.item == c && a.ref.count {
+				n = a.v
+			}
+		}
+		if n == 0 {
+			return "0件"
+		}
+		// 中の項目の無い一覧は、件数だけ
+		if len(kids) == 0 {
+			if n > 0 {
+				return fmt.Sprintf("%d件", n)
+			}
+			return exampleText(vl, c)
+		}
+		// 写しごとの、中の項目の値。写しの無い要素は、中の項目の例の値
+		copies := map[int16]map[int32]string{}
+		var order []int16
+		for _, a := range m.ints {
+			if a.ref.copy > 0 && vl.items[a.ref.item].parent == c {
+				if copies[a.ref.copy] == nil {
+					copies[a.ref.copy] = map[int32]string{}
+					order = append(order, a.ref.copy)
+				}
+				copies[a.ref.copy][a.ref.item] = formatValue(&vl.items[a.ref.item], a.v)
+			}
+		}
+		for _, a := range m.enums {
+			if a.ref.copy > 0 && vl.items[a.ref.item].parent == c {
+				if copies[a.ref.copy] == nil {
+					copies[a.ref.copy] = map[int32]string{}
+					order = append(order, a.ref.copy)
+				}
+				copies[a.ref.copy][a.ref.item] = vl.items[a.ref.item].enum[a.v]
+			}
+		}
+		sort.Slice(order, func(a, b int) bool { return order[a] < order[b] })
+		elem := func(vals map[int32]string) string {
+			var vs []string
+			for _, k := range kids {
+				v, ok := vals[k]
+				if !ok {
+					v = exampleText(vl, k)
+				}
+				vs = append(vs, v)
+			}
+			return "(" + strings.Join(vs, ", ") + ")"
+		}
+		var els []string
+		for _, cp := range order {
+			els = append(els, elem(copies[cp]))
+		}
+		for int64(len(els)) < n {
+			els = append(els, elem(nil))
+		}
+		if n < 0 {
+			return strings.Join(els, " ")
+		}
+		return strings.Join(els, " ")
+	}
+	for _, a := range m.ints {
+		if a.ref.item == c && a.ref.copy == 0 && !a.ref.count {
+			if it.kind == vEnum && int(a.v) < len(it.enum) {
+				return it.enum[a.v]
+			}
+			return formatValue(it, a.v)
+		}
+	}
+	for _, a := range m.enums {
+		if a.ref.item == c && a.ref.copy == 0 {
+			return it.enum[a.v]
+		}
+	}
+	for _, t := range m.texts {
+		if t.item == c {
+			return strconv.Quote(t.s)
+		}
+	}
+	return exampleText(vl, c)
+}
+
+// 例の無い境界からの差で書く値（「コンビニ払いの上限 + 1」）。差で書かない項目なら ""。
+func relText(vl *valueLayer, rels []vRel, c int32) string {
+	for _, r := range rels {
+		if r.item != c {
+			continue
+		}
+		name := vl.items[r.bound].name
+		switch {
+		case r.c > 0:
+			return fmt.Sprintf("%s + %d", name, r.c)
+		case r.c < 0:
+			return fmt.Sprintf("%s - %d", name, -r.c)
+		}
+		return name
+	}
+	return ""
+}

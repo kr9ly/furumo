@@ -1,0 +1,175 @@
+package model
+
+// 値の行の、assume で決まる項目と、結果のあとの値。
+
+// 行の値の組で、assume が値を1つに決める項目を、読む項目に足す。
+// 経路の条件に出る項目の値を固めたとき、assume でつながった項目が、行の値の組の値のほかに取れなければ、その項目は決まっている
+// （明細が0件なら、合計金額は0）。決まらない項目は、値を決めなくてもテストの結果は変わらないので、読む項目に入れない。
+func (d *rowDeriver) assumedReads(r *vValRow) {
+	g := d.formulas[r.model]
+	if r.model == nil || g == nil {
+		return
+	}
+	b := d.k.b
+	all := nodeItems(d.k.withAssumes(g), nil)
+	var cands []int32
+	for _, it := range all {
+		if b.items[it].parent < 0 && !containsInt32(r.reads, it) && !containsInt32(cands, it) {
+			cands = append(cands, it)
+		}
+	}
+	if len(cands) == 0 {
+		return
+	}
+	fix := modelFix(b, r.model, r.reads)
+	for _, c := range cands {
+		ne := modelNot(b, r.model, c)
+		if ne == nil {
+			continue
+		}
+		if d.solveQuiet(fAndOf(g, fix, ne)).status == solveUnsat {
+			r.reads = insertSorted(r.reads, c)
+		}
+	}
+}
+
+func insertSorted(xs []int32, x int32) []int32 {
+	out := make([]int32, 0, len(xs)+1)
+	done := false
+	for _, y := range xs {
+		if !done && x < y {
+			out = append(out, x)
+			done = true
+		}
+		out = append(out, y)
+	}
+	if !done {
+		out = append(out, x)
+	}
+	return out
+}
+
+// 値の組のうち、項目 items（一覧なら件数）を、その値に固める式。
+func modelFix(b *vBlock, m *vModel, items []int32) *fNode {
+	var parts []*fNode
+	for _, a := range m.ints {
+		if a.ref.copy != 0 || !containsInt32(items, a.ref.item) {
+			continue
+		}
+		parts = append(parts, leaf(lit{kind: lDiff, x: a.ref, y: zeroRef, c: a.v}), leaf(lit{kind: lDiff, x: zeroRef, y: a.ref, c: -a.v}))
+	}
+	for _, a := range m.enums {
+		if a.ref.copy != 0 || !containsInt32(items, a.ref.item) {
+			continue
+		}
+		parts = append(parts, leaf(lit{kind: lEnum, x: a.ref, set: 1 << uint(a.v)}))
+	}
+	if len(parts) == 0 {
+		return nTrue
+	}
+	return fAndOf(parts...)
+}
+
+// 項目 c が、値の組の値と違うこと。値の組に c が無ければ nil。
+func modelNot(b *vBlock, m *vModel, c int32) *fNode {
+	it := &b.items[c]
+	ref := vref{item: c, count: it.kind == vMany}
+	for _, a := range m.ints {
+		if a.ref == ref {
+			return fOrOf(leaf(lit{kind: lDiff, x: ref, y: zeroRef, c: a.v - 1}), leaf(lit{kind: lDiff, x: zeroRef, y: ref, c: -a.v - 1}))
+		}
+	}
+	for _, a := range m.enums {
+		if a.ref == ref {
+			all := uint64(1)<<uint(len(it.enum)) - 1
+			return leaf(lit{kind: lEnum, x: ref, set: all &^ (1 << uint(a.v))})
+		}
+	}
+	return nil
+}
+
+// 行の値の組で、経路が着いた after の値。「項目 to 式」は式の値、「項目 is 定数 when 条件」は条件を満たす行の値。
+func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
+	if r.model == nil || len(ars) == 0 {
+		return nil
+	}
+	vl := d.k.vl
+	b := d.k.b
+	p := b.prep
+	val := func(it *vItem, o vOperand) (int64, bool) {
+		var v int64
+		switch {
+		case o.item >= 0:
+			x, ok := modelInt(r.model, vref{item: o.item})
+			if !ok {
+				for _, a := range r.model.enums {
+					if a.ref == (vref{item: o.item}) {
+						x, ok = a.v, true
+					}
+				}
+			}
+			if !ok && p.exHas[o.item] {
+				x, ok = p.ex[o.item], true
+			}
+			if !ok {
+				return 0, false
+			}
+			v = x
+		case it.kind == vEnum:
+			i := indexOf(it.enum, o.lit)
+			if i < 0 {
+				return 0, false
+			}
+			return int64(i), true
+		default:
+			x, msg := parseConst(o.lit, it.kind, it.unit)
+			if msg != "" {
+				return 0, false
+			}
+			v = x
+		}
+		for _, t := range o.terms {
+			n, msg := termValue(t, it.kind, it.unit)
+			if msg != "" {
+				return 0, false
+			}
+			v += n
+		}
+		return v, true
+	}
+	var out []vAfterVal
+	var fix *fNode
+	for _, ar := range ars {
+		a := vl.blocks[ar.block].afters[ar.idx]
+		for _, t := range a.tos {
+			if v, ok := val(&b.items[t.item], t.val); ok {
+				out = append(out, vAfterVal{item: t.item, v: v})
+			}
+		}
+		for _, is := range a.iss {
+			if containsAfterItem(out, is.item) || is.f == nil {
+				continue
+			}
+			if fix == nil {
+				fix = modelFix(b, r.model, r.reads)
+			}
+			if d.solveQuiet(fAndOf(nonNil(d.formulas[r.model]), fix, is.f)).status != solveSat {
+				continue
+			}
+			// 満たす行は1つ（行どうしの重なりは検査がエラーにする）
+			if v, ok := val(&b.items[is.item], is.val); ok {
+				out = append(out, vAfterVal{item: is.item, v: v})
+			}
+		}
+	}
+	return out
+}
+
+func containsAfterItem(xs []vAfterVal, item int32) bool {
+	for _, x := range xs {
+		if x.item == item {
+			return true
+		}
+	}
+	return false
+}

@@ -63,12 +63,14 @@ type vAtom struct {
 }
 
 type vCite struct {
-	kind   vCiteKind
-	atom   vAtom
-	end    string // citeEnd: 観点の名前（min、max、none）
-	item   int32  // citeEnd: 項目
-	point  int32  // citePrio、citeExt
-	dest   int32
+	kind  vCiteKind
+	atom  vAtom
+	end   string // citeEnd: 観点の名前（min、max、none）
+	item  int32  // citeEnd: 項目
+	point int32  // citePrio、citeExt
+	dest  int32
+	// citePrio: このテストケースが誤りの行き先を通った分岐。無ければ own.point が -1
+	own    pathHit
 	atoms  []vAtom // citeCombo
 	levels []bool  // citeCombo: 等号の点か（偽なら、条件の内側の点）
 }
@@ -90,6 +92,15 @@ type vValRow struct {
 	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
 	rels     []vRel
 	premises []vPremise
+	// 行を導いた経路の番号（vRowCase.paths の番号）。結果のあとの値は、この経路が着いた after から求める
+	at     int
+	afters []vAfterVal
+}
+
+// 結果のあとの値。項目 item が、値 v になる（列挙は値の番号）。
+type vAfterVal struct {
+	item int32
+	v    int64
 }
 
 // テストケース1つの入力。
@@ -99,6 +110,10 @@ type vRowCase struct {
 	// 優先順位の行の候補。後ろで調べる分岐点と、その誤りの行き先（1つずつ）。調べる順。
 	// ほかのブロックの分岐点も含む（番号を、ブロックをまたいで比べる）
 	prio []pathHit
+	// まとめた経路ごとの、このまとまりのブロックの after のうち、経路が着いたもの
+	afters [][]afterRef
+	// 誤りで終わるテストケースの、誤りの行き先を通った分岐（このまとまりの、最後のもの）。無ければ point が -1
+	own pathHit
 }
 
 // 導いた結果。
@@ -154,6 +169,10 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 		d.boundRels(rows)
 		for i := range rows {
 			rows[i].keys = d.rowKeys(&rows[i])
+			d.assumedReads(&rows[i])
+			if rows[i].at < len(c.afters) {
+				rows[i].afters = d.afterVals(&rows[i], c.afters[rows[i].at])
+			}
 		}
 		out.rows = append(out.rows, rows...)
 		if d.unknown {
@@ -180,6 +199,7 @@ type rowDeriver struct {
 	fixed      *fNode              // 例のある境界を、その値に固める条件
 	formulas   map[*vModel]*fNode  // 値の組と、それを解いた式（例の無い境界との関係を調べる）
 	unknown    bool
+	shifted    map[[2]int32]bool // 足し引きして比べる項目の組（shiftedPair）
 }
 
 func (d *rowDeriver) solve(f *fNode) solveResult {
@@ -263,11 +283,12 @@ func (d *rowDeriver) pathCond(hits []pathHit) (f *fNode, parts []*fNode, exts []
 	return fAndOf(parts...), parts, exts
 }
 
+// 経路の条件に出る項目。assume で決まる項目は、行の値の組が決まってから足す（assumedReads）。
 func (d *rowDeriver) readsOf(f *fNode) []int32 {
 	if f == nil {
 		return nil
 	}
-	its := nodeItems(d.k.withAssumes(f), nil)
+	its := nodeItems(f, nil)
 	sort.Slice(its, func(i, j int) bool { return its[i] < its[j] })
 	out := its[:0]
 	for i, it := range its {
@@ -288,7 +309,7 @@ func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 		f, _, exts := d.pathCond(hits)
 		if f == nil {
 			if len(exts) > 0 {
-				rows = append(rows, vValRow{tcase: ci, path: pi, aim: aimExternal, model: &vModel{}, cites: []vCite{{kind: citeExt, point: exts[0].point, dest: firstBit(exts[0].dests)}}})
+				rows = append(rows, vValRow{tcase: ci, path: pi, at: pi, aim: aimExternal, model: &vModel{}, cites: []vCite{{kind: citeExt, point: exts[0].point, dest: firstBit(exts[0].dests)}}})
 			}
 			continue
 		}
@@ -296,7 +317,7 @@ func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 		if r.status != solveSat {
 			continue
 		}
-		rows = append(rows, vValRow{tcase: ci, path: pi, aim: aimRep, model: r.model, reads: d.readsOf(f)})
+		rows = append(rows, vValRow{tcase: ci, path: pi, at: pi, aim: aimRep, model: r.model, reads: d.readsOf(f)})
 	}
 	return rows
 }
@@ -315,22 +336,48 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	var rows []vValRow
 	anySat, anyCond := false, false
 	var firstF *fNode
-	for _, hits := range c.paths {
+	for pi, hits := range c.paths {
+		start := len(rows)
+		rows = d.pathRows(ci, c, hits, rows, &anySat, &anyCond, &firstF)
+		for i := start; i < len(rows); i++ {
+			rows[i].at = pi
+		}
+	}
+	if anyCond && !anySat {
+		return []vValRow{{tcase: ci, path: -1, aim: aimNever}}
+	}
+	// 優先順位: fail で終わるテストケース
+	if !c.success {
+		if r, ok := d.prioRow(ci, c, firstF); ok {
+			rows = append(rows, r)
+		}
+	}
+	if len(rows) == 0 && firstF != nil {
+		if r := d.solve(firstF); r.status == solveSat {
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimRep, model: r.model, reads: d.readsOf(firstF)})
+		}
+	}
+	return rows
+}
+
+// 経路1本の行。
+func (d *rowDeriver) pathRows(ci int, c vRowCase, hits []pathHit, rows []vValRow, anySat, anyCond *bool, firstF **fNode) []vValRow {
+	{
 		f, parts, exts := d.pathCond(hits)
 		if f == nil {
 			if len(exts) > 0 {
 				rows = d.extRows(ci, rows, exts, hits)
 			}
-			continue
+			return rows
 		}
-		anyCond = true
+		*anyCond = true
 		base := d.solve(f)
 		if base.status != solveSat {
-			continue
+			return rows
 		}
-		anySat = true
-		if firstF == nil {
-			firstF = f
+		*anySat = true
+		if *firstF == nil {
+			*firstF = f
 		}
 		n0 := len(rows)
 		// 境界: 比べる式ごとの等号の点
@@ -394,20 +441,6 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 			rows = d.extRows(ci, rows, exts, hits)
 		}
 	}
-	if anyCond && !anySat {
-		return []vValRow{{tcase: ci, path: -1, aim: aimNever}}
-	}
-	// 優先順位: fail で終わるテストケース
-	if !c.success {
-		if r, ok := d.prioRow(ci, c, firstF); ok {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) == 0 && firstF != nil {
-		if r := d.solve(firstF); r.status == solveSat {
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimRep, model: r.model, reads: d.readsOf(firstF)})
-		}
-	}
 	return rows
 }
 
@@ -463,7 +496,7 @@ func (d *rowDeriver) prioRow(ci int, c vRowCase, f *fNode) (vValRow, bool) {
 		if r.status != solveSat {
 			continue
 		}
-		return vValRow{tcase: ci, path: -1, aim: aimPrio, model: r.model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di}}, prioAt: at}, true
+		return vValRow{tcase: ci, path: -1, aim: aimPrio, model: r.model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di, own: c.own}}, prioAt: at}, true
 	}
 	return vValRow{}, false
 }

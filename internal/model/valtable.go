@@ -62,6 +62,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	}
 	pm := m.newPathMaps()
 	rank, hint := m.valueRanks()
+	vl.shifted = vl.shiftedPairs()
 	type job struct {
 		sec   int
 		block int
@@ -74,10 +75,11 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		perBlock := make([][]vRowCase, len(vl.groups))
 		var all []sectionPath // 節の全部の経路（優先順位の候補を探す）
 		type caseIn struct {
-			paths []keptPath
-			hits  [][]pathHit
-			succ  bool
-			sq    *sequence
+			paths  []keptPath
+			hits   [][]pathHit
+			afters [][]afterRef
+			succ   bool
+			sq     *sequence
 		}
 		var ins []caseIn
 		shown := 0
@@ -99,8 +101,9 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num})
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
-					hits, _, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
+					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
 					ci.hits = append(ci.hits, hits)
+					ci.afters = append(ci.afters, reached)
 					if pi == 0 {
 						ci.succ = succ
 					}
@@ -113,9 +116,23 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		for ci, in := range ins {
 			prio := m.prioCandidates(pm, all, ci, in.hits[0], in.paths[0].trace, errDests)
 			for bi := range vl.groups {
-				rc := vRowCase{success: in.succ}
-				for _, h := range in.hits {
+				rc := vRowCase{success: in.succ, own: pathHit{point: -1}}
+				if !in.succ {
+					for _, h := range groupHits(vl, in.hits[0], bi) {
+						if e := errDests[h.point] & h.dests; e != 0 {
+							rc.own = pathHit{point: h.point, dests: e}
+						}
+					}
+				}
+				for pi, h := range in.hits {
 					rc.paths = append(rc.paths, groupHits(vl, h, bi))
+					var ars []afterRef
+					for _, ar := range in.afters[pi] {
+						if vl.groupOf[ar.block] == int32(bi) {
+							ars = append(ars, ar)
+						}
+					}
+					rc.afters = append(rc.afters, ars)
 				}
 				rc.prio = prio
 				perBlock[bi] = append(perBlock[bi], rc)

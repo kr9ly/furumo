@@ -19,6 +19,7 @@ func TestSamples(t *testing.T) {
 	opts := view.Options{Table: "md", Graph: "mermaid", Seq: "mermaid"}
 	// systemsは、-system を付けて出したシナリオテスト仕様書の置き場所。キーは -system に渡す名前、値は docs/ からのパス。
 	// groupを書いた見本では、置き場所はディレクトリになる。キーが空の行は、-system を付けない仕様書の置き場所。
+	// テストで使う値の一覧（value-tests）は、置き場所の scenario-tests を value-tests に替えた場所に置く。
 	samples := []struct {
 		dir     string
 		systems map[string]string
@@ -67,8 +68,8 @@ func TestSamples(t *testing.T) {
 			if before.SplitKind(d.ID) {
 				place = d.ID
 			}
-			if d.ID == "scenario-tests" && s.systems[""] != "" {
-				place = s.systems[""]
+			if scoped(d.ID) && s.systems[""] != "" {
+				place = strings.Replace(s.systems[""], "scenario-tests", d.ID, 1)
 			}
 			put(d, place)
 		}
@@ -80,8 +81,8 @@ func TestSamples(t *testing.T) {
 				t.Fatalf("%s: %v", dir, err)
 			}
 			for _, d := range before.Views() {
-				if d.ID == "scenario-tests" {
-					put(d, place)
+				if scoped(d.ID) {
+					put(d, strings.Replace(place, "scenario-tests", d.ID, 1))
 				}
 			}
 		}
@@ -99,6 +100,9 @@ func TestSamples(t *testing.T) {
 		compareDir(t, filepath.Join(dir, "change", "docs"), changes)
 	}
 }
+
+// -system で中身が変わる種類。
+func scoped(id string) bool { return id == "scenario-tests" || id == "value-tests" }
 
 // compareDir は、dirの下に置いたファイルが、wantと同じであることを確かめる。wantのキーは、dirからのパス。
 // 置いていないファイルも、wantに無いファイルも、失敗にする。

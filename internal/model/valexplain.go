@@ -1,0 +1,371 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// 値の行の「値の条件」の列。この行の値が満たす条件を、テスト仕様書の条件の文と同じ作り方で書く。
+//
+// 書くのは、右の値の列を読めば、成り立つと確かめられる文だけ。行を選んだ理由の分類（境界、範囲の端、優先順位など）は書かない。
+// 確かめる結果は、テスト仕様書の同じ番号のテストケースにあるので、書かない。
+//   - 比べる式の点: 書いた条件の式の形で、差を数で書く（カートの数に1を足した数が、在庫数より1大きい）
+//   - 範囲の端: 値そのもの（合計金額が0）。端がほかの項目なら、その項目との関係（新しい数が、カートの上限と同じ）
+//   - 2つの誤りが重なる行: 重なっている条件を、両方
+//   - 組み合わせ: 等号の点の文を並べる（内側の水準の式は書かない）
+//   - 日付の切り替わり: 点の文と、切り替わりを値で確かめられる文（年が違う）
+//   - 値で決まらない結果の行と、例の値だけの行: 空
+
+// 比べる式の、書いたときの左右（単位の付いた項を含む）。
+type cmpSource struct {
+	l, r vOperand
+}
+
+// 項目の組ごとの、比べる式の書き方。定数との比較は、相手を -1 にする。
+func (vl *valueLayer) compareSources() map[[2]int32][]cmpSource {
+	out := map[[2]int32][]cmpSource{}
+	add := func(l, r vOperand) {
+		out[itemPair(l.item, r.item)] = append(out[itemPair(l.item, r.item)], cmpSource{l, r})
+	}
+	var walk func(e *vExpr)
+	walk = func(e *vExpr) {
+		if e == nil {
+			return
+		}
+		walk(e.a)
+		walk(e.b)
+		switch e.kind {
+		case exCompare:
+			add(e.l, e.r)
+		case exIn:
+			if e.rng >= 0 && int(e.rng) < len(vl.ranges) {
+				rg := vl.ranges[e.rng]
+				add(e.l, rg.low)
+				add(e.l, rg.high)
+			}
+		}
+	}
+	for _, pt := range vl.points {
+		for _, r := range pt.rows {
+			walk(r.expr)
+		}
+	}
+	return out
+}
+
+// 値の行の文を作る。節ごとに1つ。
+type rowWriter struct {
+	vl   *valueLayer
+	w    *condWriter
+	srcs map[[2]int32][]cmpSource
+}
+
+func newRowWriter(vl *valueLayer) *rowWriter {
+	return &rowWriter{vl: vl, w: &condWriter{vl: vl}, srcs: vl.compareSources()}
+}
+
+// 行の値の条件の文。
+func (rw *rowWriter) rowCondition(r *vValRow) string {
+	if r.aim == aimNever {
+		return "値の条件からは起きない"
+	}
+	var parts []string
+	add := func(s string) {
+		for _, p := range strings.Split(s, "。") {
+			if p != "" && !contains(parts, p) {
+				parts = append(parts, p)
+			}
+		}
+	}
+	for _, c := range r.cites {
+		switch c.kind {
+		case citeAtom:
+			add(rw.atomSentence(c.atom, c.atom.l.c))
+		case citeEnd:
+			if c.end == "under" || c.end == "over" {
+				add(rw.outsideSentence(r, c))
+				continue
+			}
+			add(rw.atomSentence(c.atom, c.atom.l.c))
+		case citeCombo:
+			// 等号の点の式だけ。内側の水準は点でなく範囲なので、値の列で読む
+			for i, a := range c.atoms {
+				if c.levels[i] {
+					add(rw.atomSentence(a, a.l.c))
+				}
+			}
+		case citeAspect:
+			add(rw.atomSentence(c.atom, c.atom.l.c))
+			add(rw.aspectSentence(c))
+		case citePrio:
+			if c.own.point >= 0 {
+				add(rw.hitSentence(c.own.point, firstBit(c.own.dests)))
+			}
+			add(rw.hitSentence(c.point, c.dest))
+		case citeText:
+			add(rw.textSentence(r, c))
+		}
+	}
+	for _, p := range r.premises {
+		add(rw.premiseSentence(p))
+	}
+	return strings.Join(parts, "。")
+}
+
+// 分岐点 pi の行き先 d の、行の式の文（priority の否定は足さない）。行き先の行が2つ以上なら「または」でつなぐ。
+func (rw *rowWriter) hitSentence(pi, d int32) string {
+	if pi < 0 || int(pi) >= len(rw.vl.points) || d < 0 {
+		return ""
+	}
+	pt := rw.vl.points[pi]
+	var alts []string
+	for _, row := range pt.rows {
+		if row.dest != d || row.expr == nil {
+			continue
+		}
+		var ps []string
+		for _, c := range conjuncts(row.expr) {
+			ps = append(ps, rw.w.sentence(c, false))
+		}
+		alts = append(alts, strings.Join(ps, "で、"))
+	}
+	if len(alts) != 1 {
+		// 行き先に入る書き方が2つ以上あると、この行の値がどれを満たすかを、文だけで言えない
+		return strings.Join(alts, "。または、")
+	}
+	return alts[0]
+}
+
+// 比べる式 a の、x - y = c の点の文。
+func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
+	vl := rw.vl
+	x, y := a.l.x, a.l.y
+	inList := a.quant >= 0
+	if x.item < 0 || y.item < 0 {
+		// 定数との比較。項目の値は v
+		ref, v := x, c
+		if x.item < 0 {
+			ref, v = y, -c
+		}
+		if ref.item < 0 {
+			return ""
+		}
+		it := &vl.items[ref.item]
+		if ref.count {
+			return rw.quantify(a, vl.items[ref.item].name+"が"+fmt.Sprintf("%d件", v))
+		}
+		subj := rw.w.name(vOperand{item: ref.item}, inList)
+		for _, s := range rw.srcs[itemPair(ref.item, -1)] {
+			side := s.l
+			if side.item < 0 {
+				side = s.r
+			}
+			if side.item == ref.item && len(side.terms) > 0 {
+				add, ok := termsValue(side.terms, it)
+				if ok {
+					subj = rw.w.operand(side, it, inList)
+					v += add
+				}
+				break
+			}
+		}
+		return rw.quantify(a, subj+"が"+formatValue(it, v))
+	}
+	// 項目どうし。書いた式の左右で書く
+	l, r := vOperand{item: x.item, count: x.count}, vOperand{item: y.item, count: y.count}
+	delta := c
+	for _, s := range rw.srcs[itemPair(x.item, y.item)] {
+		if s.l.item < 0 || s.r.item < 0 {
+			continue
+		}
+		la, ok1 := termsValue(s.l.terms, rw.w.item(s.l))
+		rb, ok2 := termsValue(s.r.terms, rw.w.item(s.r))
+		if !ok1 || !ok2 {
+			continue
+		}
+		l, r = s.l, s.r
+		if s.l.item == x.item {
+			delta = c + la - rb
+		} else {
+			delta = -c + la - rb
+		}
+		break
+	}
+	of := rw.w.item(l)
+	ls := rw.w.operand(l, of, inList)
+	rs := rw.w.operand(r, of, inList)
+	var pred string
+	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
+	mag := func(n int64) string {
+		if of == nil {
+			return fmt.Sprint(n)
+		}
+		switch of.kind {
+		case vMonth:
+			return fmt.Sprintf("%dか月", n)
+		case vDate:
+			return fmt.Sprintf("%d日", n)
+		case vTime, vDatetime:
+			if of.unit == "second" {
+				return fmt.Sprintf("%d秒", n)
+			}
+			return fmt.Sprintf("%d分", n)
+		}
+		return fmt.Sprint(n)
+	}
+	switch {
+	case delta == 0:
+		pred = rs + "と同じ"
+	case timeKind && delta > 0:
+		pred = rs + "の" + mag(delta) + "後"
+	case timeKind:
+		pred = rs + "の" + mag(-delta) + "前"
+	case delta > 0:
+		pred = rs + "より" + mag(delta) + "大きい"
+	default:
+		pred = rs + "より" + mag(-delta) + "小さい"
+	}
+	sep := "が、"
+	if inList {
+		sep = "が"
+	}
+	return rw.quantify(a, ls+sep+pred)
+}
+
+// 単位の付いた項の和（項目の単位で）。
+func termsValue(ts []syntaxTerm, it *vItem) (int64, bool) {
+	var n int64
+	for _, t := range ts {
+		if it == nil {
+			return 0, false
+		}
+		v, msg := termValue(t, it.kind, it.unit)
+		if msg != "" {
+			return 0, false
+		}
+		n += v
+	}
+	return n, true
+}
+
+// 一覧の中の式は「…の明細がある」にする。
+func (rw *rowWriter) quantify(a vAtom, s string) string {
+	if a.quant < 0 {
+		return s
+	}
+	list := rw.vl.items[a.quant].name
+	if strings.HasSuffix(s, "い") || strings.HasSuffix(s, "じ") {
+		return s + list + "がある"
+	}
+	return s + "の" + list + "がある"
+}
+
+// 日付の切り替わりの文。値の列で確かめられる形にする。
+func (rw *rowWriter) aspectSentence(c vCite) string {
+	vl := rw.vl
+	x, y := c.atom.l.x, c.atom.l.y
+	if x.item < 0 || y.item < 0 {
+		return ""
+	}
+	e := vl.items[c.item].name
+	switch c.end {
+	case "newyear":
+		return vl.items[x.item].name + "と" + vl.items[y.item].name + "の年が違う"
+	case "monthend":
+		return e + "が、月の最後の日"
+	case "leapday":
+		return e + "が、うるう年の2月28日"
+	case "midnight":
+		return vl.items[x.item].name + "と" + vl.items[y.item].name + "の日付が違う"
+	}
+	return ""
+}
+
+// 入れる整数の、範囲の1つ外の文。端が項目なら、その項目との差で書く。
+func (rw *rowWriter) outsideSentence(r *vValRow, c vCite) string {
+	vl := rw.vl
+	it := &vl.items[c.item]
+	end := it.low
+	if c.end == "over" {
+		end = it.high
+	}
+	if end != nil && end.item >= 0 && len(end.terms) == 0 {
+		if c.end == "over" {
+			return it.name + "が、" + vl.items[end.item].name + "より1大きい"
+		}
+		return it.name + "が、" + vl.items[end.item].name + "より1小さい"
+	}
+	if v, ok := modelInt(r.model, vref{item: c.item}); ok {
+		return it.name + "が" + formatValue(it, v)
+	}
+	return ""
+}
+
+// 文字列の行の文。文字の数と、正規表現に当てはまるか。
+func (rw *rowWriter) textSentence(r *vValRow, c vCite) string {
+	vl := rw.vl
+	it := &vl.items[c.item]
+	s, ok := "", false
+	if r.model != nil {
+		for _, t := range r.model.texts {
+			if t.item == c.item {
+				s, ok = t.s, true
+			}
+		}
+	}
+	if !ok {
+		return ""
+	}
+	n := utf8.RuneCountInString(s)
+	re := ""
+	if i := strings.Index(c.end, "/"); i >= 0 {
+		re = strings.TrimSuffix(c.end[i+1:], "/")
+	}
+	switch {
+	case c.end == "empty":
+		return it.name + "が空の文字列"
+	case strings.HasPrefix(c.end, "len "):
+		return fmt.Sprintf("%sが%d文字で、正規表現 `%s` に当てはまる", it.name, n, re)
+	case strings.HasPrefix(c.end, "one "):
+		return fmt.Sprintf("%sが%d文字で、正規表現 `%s` に当てはまらない", it.name, n, re)
+	case strings.HasPrefix(c.end, "other char"):
+		return fmt.Sprintf("%sが正規表現 `%s` に当てはまらない", it.name, re)
+	case strings.HasPrefix(c.end, "example "):
+		name := strings.TrimPrefix(strings.TrimPrefix(c.end, "example "), "not ")
+		text := name
+		for _, rl := range vl.rules {
+			if rl.decl.Name == name {
+				text = rw.w.rule(&vExpr{kind: exRule, rule: ruleIndex(vl, rl), args: []vOperand{{item: c.item}}})
+			}
+		}
+		if strings.HasPrefix(c.end, "example not ") {
+			return text + "、ではない"
+		}
+		return text
+	}
+	return ""
+}
+
+func ruleIndex(vl *valueLayer, rl *vRule) int32 {
+	for i, x := range vl.rules {
+		if x == rl {
+			return int32(i)
+		}
+	}
+	return -1
+}
+
+// 例の無い境界の条件の文。
+func (rw *rowWriter) premiseSentence(p vPremise) string {
+	vl := rw.vl
+	if p.x.item >= 0 && p.y.item < 0 {
+		it := &vl.items[p.x.item]
+		return it.name + "が" + formatValue(it, p.c) + "以下"
+	}
+	if p.y.item >= 0 && p.x.item < 0 {
+		it := &vl.items[p.y.item]
+		return it.name + "が" + formatValue(it, -p.c) + "以上"
+	}
+	return ""
+}

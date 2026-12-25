@@ -84,7 +84,7 @@ type SplitDoc struct {
 }
 
 // groupを書いたときに、groupごとのファイルに分ける文書の種類。
-var splitKinds = map[string]bool{"scenario-tests": true, "sequences": true}
+var splitKinds = map[string]bool{"scenario-tests": true, "value-tests": true, "sequences": true}
 
 // SplitKind は、その種類の文書を、groupごとのファイルに分けるかどうかを返す。groupを書いていなければfalse。
 func (m *Model) SplitKind(kind string) bool {
@@ -108,6 +108,13 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 			d, counts = m.groupTestsDoc(g)
 			kind, intro := m.testsKind()
 			index.Title, index.Intro = "シナリオテスト仕様書（"+kind+"）", []string{intro}
+		case "value-tests":
+			var links map[*syntax.Scenario]bool
+			d, links, counts.cases = m.valueTestsDocOf(g)
+			d.ID, d.Title = groupFile(g.Name), g.Name
+			counts.usecases, counts.scenarios = len(d.Blocks), len(links)
+			kind, _ := m.testsKind()
+			index.Title = "値のテスト（" + kind + "）"
 		case "sequences":
 			d, counts = m.groupSequencesDoc(g)
 			index.Title = "シーケンス図"

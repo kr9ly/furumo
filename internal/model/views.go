@@ -14,7 +14,7 @@ import (
 // 中身の無いものは、出力しない。該当する行の無い節は、節ごと省く。節が1つも無い文書は、文書ごと省く。
 func (m *Model) Views() []view.Doc {
 	var out []view.Doc
-	for _, d := range []view.Doc{m.screensDoc(), m.navigationDoc(), m.scenariosDoc(), m.testsDoc(), m.todosDoc()} {
+	for _, d := range []view.Doc{m.screensDoc(), m.navigationDoc(), m.scenariosDoc(), m.testsDoc(), m.valueTestsDoc(), m.todosDoc()} {
 		if len(d.Blocks) > 0 || d.ID == "scenario-tests" && len(m.seqs) > 0 && m.scope == nil && !m.anyE2E() {
 			out = append(out, d)
 		}

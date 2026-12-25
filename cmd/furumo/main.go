@@ -75,7 +75,7 @@ for checking furumo itself
   furumo debug graph <root>           print a summary of the state transition graph`
 
 // viewsで選べる、文書の種類。文書のファイルの名前と同じ。
-var docKinds = map[string]bool{"screens": true, "navigation": true, "sequences": true, "scenario-tests": true, "open-issues": true, "scenario-test-changes": true}
+var docKinds = map[string]bool{"screens": true, "navigation": true, "sequences": true, "scenario-tests": true, "value-tests": true, "open-issues": true, "scenario-test-changes": true}
 
 // 出力先。テストが、プロセスを起動せずに確かめられるように、変数にしてある。runが設定する。
 var stdout, stderr io.Writer = os.Stdout, os.Stderr
