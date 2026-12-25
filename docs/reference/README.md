@@ -130,7 +130,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
-| `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「値の条件」）、`priority`、`after` を書く。振る舞いの層には何も足さない |
+| `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「値の条件」）、`priority`、`after` を書く |
 | `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない。列挙の値の `{ }` に `describe` を書くと、テスト仕様書の条件の文がそれになる |
 | `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。持つものは、`item` と同じ書き方か、`system` だけ（その `system` の設定）。比べる式と、項目の範囲の端に書ける。例が無ければ、テストで使う値の一覧は、ほかの項目を境界からの差で書く |
 | `range` | トップレベル、`values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
@@ -179,7 +179,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## 値の条件
 
-- 条件の行は `分岐 is 行き先 when 条件`。分岐は `entity.state` か呼び出しで、行き先は値か `result` か `fail` の名前。値で決まらない行き先は `分岐 is 行き先 external "理由"`
+- 条件の行は `分岐 is 行き先 when 条件`。分岐は `entity.state` か呼び出し（`decision` を含む）で、行き先は値か `result` か `fail` の名前。値で決まらない行き先は `分岐 is 行き先 external "理由"`。`decision` は、全部の結果に条件を書き、`external` は書けない
 - 比べる語は `is`、`is not`、`<`、`<=`、`>`、`>=`。両辺は、項目、`bound`、定数、それに定数を足し引きしたもの（`カートの数 + 1`、`締め切り - 1 hour`）。足し引きの単位は `second`、`minute`、`hour`、`day`、`month`。比べる語と `+`、`-` の前後には空白を入れる
 - `項目 matches "正規表現"`（文字列の全体）、`項目 in 範囲`、`項目 not in 範囲`、`名前(項目, …)`（`rule`）、`not 条件`。一覧は `any 一覧.項目 > …`、`all …`、`count 一覧`
 - 定数は `0`、`2027-01`、`2027-01-31`、`23:59`、`2027-01-31T23:59`、`"文字列"`

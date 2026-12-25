@@ -6,23 +6,23 @@
 
 ### 振る舞いの層の分岐のうち、値で決まるものに、値のブロックで条件を付ける
 
-呼び出しの結果や `state` の値が、数や区分で決まるなら、`values 名前 { … }` を書いて、行き先ごとに条件を付ける。例では、記録の「貸し出しを確かめる」が、借りている冊数と、延滞している冊数で、どの結果を返すかが決まる。条件を書かなければ、furumoは、その分岐をどの値でも入れる分岐として扱う。
+呼び出しの結果や `state` の値が、数や区分で決まるなら、`values 名前 { … }` を書いて、行き先ごとに条件を付ける。例では、図書館の「貸し出しを確かめる」が、借りている冊数と、延滞している冊数で、どの結果になるかが決まる。条件を書かなければ、furumoは、その分岐をどの値でも入れる分岐として扱う。
 
 ```furumospec excerpt
 values 貸し出し {
   describe "本を借りるときの冊数"
 …
-  記録.貸し出しを確かめる is 貸せる when 借りている冊数 + 1 <= 貸し出しの上限 and 延滞している冊数 is 0
-  記録.貸し出しを確かめる is 上限に達している when 借りている冊数 + 1 > 貸し出しの上限
+  図書館.貸し出しを確かめる is 貸せる when 借りている冊数 + 1 <= 貸し出しの上限 and 延滞している冊数 is 0
+  図書館.貸し出しを確かめる is 上限に達している when 借りている冊数 + 1 > 貸し出しの上限
 ```
 
-### 値のブロックは、振る舞いの層に何も足さない
+### 自分の `system` が値で判断するなら `decision` に、ほかの `system` が返す結果なら、その呼び出しに条件を付ける
 
-`entry`、`call`、`when`、`usecase` は、値のブロックがあってもなくても同じに書く。値のブロックを消しても、振る舞いの層の検査は同じに通る。値のブロックは、どの値のときにどの行き先へ進むかだけを足す。
+`decision` は、結果だけを並べた、自分の `system` の中の判断（書き方は `furumo guide system`）。結果が値で決まると宣言したものなので、全部の結果に条件を書く。条件の無い結果と `external` の行は、エラー。ほかの `system` の呼び出しは、値によらない結果（相手の都合、人の判断）がありうるので、`external` を書ける。例では、貸し出しの判断が図書館の `decision`、延長の判断が記録の `operation`。`after` で項目が変わっても、その項目で決まる `state` は動かない。変わった値で判断し直すことは、次の呼び出しの `decision` に書く。
 
 ### 値のブロックは、テスト仕様書の事前条件と、テストで使う値の一覧を変える
 
-値の条件を付けた呼び出しは、テスト仕様書の事前条件が「…の呼び出しが…を返す」から、値の条件の文に変わる。`after` は、事後条件に文を足す。`furumo views value-tests` は、テストケースごとに、境界の値と範囲の端の値を並べた一覧を出す。どちらも、`views` に `-system` を付けたときは、その `system` のテストで用意する値だけを書く。
+値の条件を付けた呼び出しは、テスト仕様書の事前条件が「…の呼び出しが…を返す」から、値の条件の文に変わる。`decision` の結果も、値の条件の文で書く。`after` は、事後条件に文を足す。`furumo views value-tests` は、テストケースごとに、境界の値と範囲の端の値を並べた一覧を出す。どちらも、`views` に `-system` を付けたときは、その `system` のテストで用意する値だけを書く。値の分岐を通らない経路でも、`after` の式が読む項目は、値の一覧に出る。
 
 ```
 | 1 | 本を借りる | - 借りている冊数に1を足した数が、貸し出しの上限以下<br>- 延滞している冊数が0 | 1. 本を借りる | 「借りた」を返す | - 借りている冊数が1増える<br>- 返却までの日数が、会員の種類が学生なら21、一般なら14 |
@@ -101,7 +101,7 @@ example 7
 同じ呼び出しや `state` の行き先を、2つのブロックに分けて書くと、`check` がエラーにする。行き先の全部を、1つのブロックに書く。
 
 ```
-library.furumospec:117: "会員.延滞" is also written in values "貸し出し". a branch is written in one values block only
+library.furumospec:116: "会員.延滞" is also written in values "貸し出し". a branch is written in one values block only
 ```
 
 ## `check` が言ってくることと、直し方
@@ -111,7 +111,7 @@ library.furumospec:117: "会員.延滞" is also written in values "貸し出し"
 行き先の条件のどれにも入らない値の組があると、その例が出る。例では、「貸せる」を `<` で書いて、借りている冊数が9（上限より1小さい）のときが抜けた。境目を `<=` に直す。起きない組なら、`assume` に書く（下の「項目のあいだに成り立つ関係」）。
 
 ```
-library.furumospec:90: the conditions of "記録.貸し出しを確かめる" do not cover every value, for example when "貸し出しの上限" is 10 and "借りている冊数" is 9 and "延滞している冊数" is 0. write a condition that receives it, or an assume that rules it out
+library.furumospec:90: the conditions of "図書館.貸し出しを確かめる" do not cover every value, for example when "貸し出しの上限" is 10 and "借りている冊数" is 9 and "延滞している冊数" is 0. write a condition that receives it, or an assume that rules it out
 ```
 
 ### 条件が重なれば、重なる値の例を添えてエラーにする
@@ -119,7 +119,7 @@ library.furumospec:90: the conditions of "記録.貸し出しを確かめる" do
 2つの行き先の条件に、同時に入る値の組があると、その例が出る。片方の条件を狭めるか、どちらを先に返すかを `priority` に書く（次の節）。
 
 ```
-library.furumospec:90: the conditions of "上限に達している" and "延滞がある" of "記録.貸し出しを確かめる" overlap, for example when "貸し出しの上限" is 10 and "借りている冊数" is 10 and "延滞している冊数" is 1. write priority for "記録.貸し出しを確かめる", or narrow the conditions
+library.furumospec:90: the conditions of "上限に達している" and "延滞がある" of "図書館.貸し出しを確かめる" overlap, for example when "貸し出しの上限" is 10 and "借りている冊数" is 10 and "延滞している冊数" is 1. write priority for "図書館.貸し出しを確かめる", or narrow the conditions
 ```
 
 ### 入れる値が範囲の外になりうるのに、受ける分岐が無ければ、エラーにする
@@ -127,7 +127,7 @@ library.furumospec:90: the conditions of "上限に達している" and "延滞�
 `by` の項目は、範囲の1つ外の値（下の端より1小さい値、上の端より1大きい値）を、ほかの値とは別に受ける分岐が要る。入れる画面が範囲の外を入れさせないなら、`untested under` か `untested over` に理由を書く（下の「テストしないもの」）。
 
 ```
-library.furumospec:108: item "延ばす日数" is entered by "利用者" and can be 0, outside 1..14, but no branch receives it. add a branch that receives it, or write untested under / over with a reason
+library.furumospec:107: item "延ばす日数" is entered by "利用者" and can be 0, outside 1..14, but no branch receives it. add a branch that receives it, or write untested under / over with a reason
 ```
 
 ### どの値でも通れないシナリオは、両立しない条件を添えてエラーにする
@@ -135,7 +135,7 @@ library.furumospec:108: item "延ばす日数" is entered by "利用者" and can
 シナリオの経路が通る分岐の条件が、どの値の組でも同時に成り立たなければ、エラーになる。例では、借りている冊数の範囲を `0..貸し出しの上限 - 1` と書いたので、上限に達する値が無くなった。範囲か条件の誤りを直す。シナリオが要らないなら、`case` を見直す。
 
 ```
-library.furumospec:61: scenario "上限を超えて借りられない" has no values that reach it: "記録.貸し出しを確かめる" returns 上限に達している cannot happen together under values "貸し出し"
+library.furumospec:61: scenario "上限を超えて借りられない" has no values that reach it: "図書館.貸し出しを確かめる" returns 上限に達している cannot happen together under values "貸し出し"
 ```
 
 ### 例の値がどの経路の結果にも着かなければ、エラーにする
@@ -143,7 +143,7 @@ library.furumospec:61: scenario "上限を超えて借りられない" has no va
 ブロックの例の値の組が、どの成功の経路の条件も満たさなければ、エラーになる。例では、延滞している冊数の例を1にしたので、「貸せる」に入れなかった。成功の経路に入る値に、`example` を直す。
 
 ```
-library.furumospec:84: the examples of values "貸し出し" do not reach a result on any path. on the path from "図書館.借りる", with the examples, "記録.貸し出しを確かめる" returns 貸せる cannot happen. change an example
+library.furumospec:84: the examples of values "貸し出し" do not reach a result on any path. on the path from "図書館.借りる", with the examples, "図書館.貸し出しを確かめる" returns 貸せる cannot happen. change an example
 ```
 
 ## 重なり、結果のあと、仮定
@@ -153,12 +153,12 @@ library.furumospec:84: the examples of values "貸し出し" do not reach a resu
 `priority 呼び出し: 行き先, 行き先` と書くと、前に書いた行き先を先に返す。テスト仕様書は、後ろの行き先の条件に、前の行き先の条件の否定を足して書く。値の一覧には、2つの条件を両方満たす行が出る。
 
 ```furumospec excerpt
-priority 記録.貸し出しを確かめる: 延滞がある, 上限に達している
+priority 図書館.貸し出しを確かめる: 延滞がある, 上限に達している
 ```
 
 ### どちらを返すかを呼び出し先が決めるなら、`priority … external` と書く
 
-範囲の外の `system` が、重なったときにどちらを返すかを決めていて、furumospecに書けないときは、`priority 呼び出し: external "理由"` と書く。重なりのエラーは出なくなる。
+範囲の外の `system` が、重なったときにどちらを返すかを決めていて、furumospecに書けないときは、`priority 呼び出し: external "理由"` と書く。重なりのエラーは出なくなる。`decision` には書けない。
 
 ```furumospec excerpt
 priority 記録.延長を確かめる: external "どちらを返すかは、記録の仕組みが決める"
@@ -194,10 +194,10 @@ assume 延滞している冊数 <= 借りている冊数
 
 ### 値によらずその行き先になりうるなら、`external` に理由を書く
 
-`呼び出し is 行き先 external "理由"` は、値の条件のほかに、その行き先になる場合があること。テスト仕様書は、その行き先を「…の呼び出しが…を返す」のまま書く。値の一覧のその行は、値の条件が空。
+`呼び出し is 行き先 external "理由"` は、値の条件のほかに、その行き先になる場合があること。テスト仕様書は、その行き先を「…の呼び出しが…を返す」のまま書く。値の一覧のその行は、値の条件が空。`decision` には書けない。
 
 ```furumospec excerpt
-記録.貸し出しを確かめる is 貸せない external "司書が、本の傷みを見て貸し出しを止める"
+記録.延長を確かめる is 止められた external "司書が、本の傷みを見て延長を止める"
 ```
 
 ### テストしない観点は、項目の `untested` に理由を書く
@@ -213,7 +213,7 @@ untested over "窓口の画面は、1から14までしか入れられない"
 
 ### 2つのブロックが同じ値を使うなら、項目をトップレベルに1つ書く
 
-`item`、`bound`、`assume` は、`values` の外（ファイルの直下）にも書ける。例では、「貸し出し」と「延長」の2つのブロックが、延滞している冊数を使う。ブロックの中の項目は、そのブロックだけのもの。同じ名前と出どころの項目を2つのブロックに書き、同じ経路で両方を読むと、`check` が、2つの別の項目だと指摘する。どのブロックも使わないトップレベルの宣言も、指摘する。
+`item`、`bound`、`assume` は、`values` の外（ファイルの直下）にも書ける。例では、「貸し出し」と「延長」の2つのブロックが、延滞している冊数を使う。ブロックの中の項目は、そのブロックだけのもの。同じ名前と出どころの項目を2つのブロックに書き、同じ経路で両方を読むと、`check` が、2つの別の項目だと指摘する。どのブロックも使わないトップレベルの宣言も、指摘する。トップレベルの項目の `example` は、それを読む全部のブロックで、成功の経路に着く値にする。
 
 ```furumospec excerpt
 item 延滞している冊数: int 0.. of 図書館.会員 { describe "返却の期限を過ぎた本の冊数"; example 0 }
@@ -229,19 +229,13 @@ actor 利用者
 shape 図書館の中 { }
 
 system 記録 as 図書館の中 {
-  operation 貸し出しを確かめる query {
-    describe "会員が、その冊数を借りられるかを確かめる"
-    result 貸せる
-    fail 上限に達している
-    fail 延滞がある
-    fail 貸せない
-  }
   operation 延長を確かめる query {
     describe "借りている本の返却の期限を、延ばせるかを確かめる"
     result 延長できる
     fail 予約がある
     fail 回数を超えた
     fail 日数が長すぎる
+    fail 止められた
   }
 }
 
@@ -253,15 +247,20 @@ system 図書館 as 図書館の中 {
   entity 本 {
     state 貸し出し: 貸し出し中 { describe "貸し出している本" }
   }
+  decision 貸し出しを確かめる() {
+    describe "会員が、もう1冊借りられるかを確かめる"
+    result 貸せる
+    fail 上限に達している
+    fail 延滞がある
+  }
 
   entry 借りる command by 利用者 {
     describe "本を借りる"
     given 会員: 会員 "借りる会員"
-    call 記録.貸し出しを確かめる() {
+    call 貸し出しを確かめる() {
       when result 貸せる { result 借りた }
       when fail 上限に達している { fail 上限に達している }
       when fail 延滞がある { fail 延滞がある }
-      when fail 貸せない { fail 貸せない }
     }
   }
 
@@ -276,6 +275,7 @@ system 図書館 as 図書館の中 {
         when fail 予約がある { fail 予約がある }
         when fail 回数を超えた { fail 回数を超えた }
         when fail 日数が長すぎる { fail 日数が長すぎる }
+        when fail 止められた { fail 止められた }
       }
     }
   }
@@ -283,10 +283,9 @@ system 図書館 as 図書館の中 {
 
 usecase 本を借りる {
   from 図書館.借りる {
-    case 記録.貸し出しを確かめる is 貸せる { scenario 本を借りる }
-    case 記録.貸し出しを確かめる is 上限に達している { scenario 上限を超えて借りられない }
-    case 記録.貸し出しを確かめる is 延滞がある { scenario 延滞があると借りられない }
-    case 記録.貸し出しを確かめる is 貸せない { scenario 司書が止めると借りられない }
+    case 図書館.貸し出しを確かめる is 貸せる { scenario 本を借りる }
+    case 図書館.貸し出しを確かめる is 上限に達している { scenario 上限を超えて借りられない }
+    case 図書館.貸し出しを確かめる is 延滞がある { scenario 延滞があると借りられない }
   }
 }
 
@@ -298,6 +297,7 @@ usecase 返却の期限を延ばす {
       case 記録.延長を確かめる is 予約がある { scenario 予約があると延ばせない }
       case 記録.延長を確かめる is 回数を超えた { scenario 回数を超えると延ばせない }
       case 記録.延長を確かめる is 日数が長すぎる { scenario 長すぎる日数には延ばせない }
+      case 記録.延長を確かめる is 止められた { scenario 司書が止めると延ばせない }
     }
   }
 }
@@ -313,11 +313,10 @@ values 貸し出し {
   item 会員の種類: 一般 | 学生 of 図書館.会員 { describe "会員の区分" }
   item 返却までの日数: int 1..30 of 図書館.借りる { describe "借りた本を返すまでの日数" }
 
-  記録.貸し出しを確かめる is 貸せる when 借りている冊数 + 1 <= 貸し出しの上限 and 延滞している冊数 is 0
-  記録.貸し出しを確かめる is 上限に達している when 借りている冊数 + 1 > 貸し出しの上限
-  記録.貸し出しを確かめる is 延滞がある when 延滞している冊数 >= 1
-  記録.貸し出しを確かめる is 貸せない external "司書が、本の傷みを見て貸し出しを止める"
-  priority 記録.貸し出しを確かめる: 延滞がある, 上限に達している
+  図書館.貸し出しを確かめる is 貸せる when 借りている冊数 + 1 <= 貸し出しの上限 and 延滞している冊数 is 0
+  図書館.貸し出しを確かめる is 上限に達している when 借りている冊数 + 1 > 貸し出しの上限
+  図書館.貸し出しを確かめる is 延滞がある when 延滞している冊数 >= 1
+  priority 図書館.貸し出しを確かめる: 延滞がある, 上限に達している
 
   after 図書館.借りる is 借りた {
     借りている冊数 to 借りている冊数 + 1
@@ -345,6 +344,7 @@ values 延長 {
   記録.延長を確かめる is 予約がある when 予約の数 >= 1
   記録.延長を確かめる is 回数を超えた when 延長した回数 is 2
   記録.延長を確かめる is 日数が長すぎる when 延ばす日数 > 延ばせる日数
+  記録.延長を確かめる is 止められた external "司書が、本の傷みを見て延長を止める"
   priority 記録.延長を確かめる: external "どちらを返すかは、記録の仕組みが決める"
 }
 ```
