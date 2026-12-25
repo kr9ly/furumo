@@ -438,6 +438,10 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 		pred := map[string]string{"is": n + "件", "is not": n + "件ではない", "<": n + "件より少ない", "<=": n + "件以下", ">": n + "件より多い", ">=": n + "件以上"}[op]
 		return join(subj, pred, step && w.isBy(l), false)
 	}
+	// 範囲の端と同じでない、は不等式で書く（範囲が 0..使える回数 の「使える回数と同じではない」は「使える回数より小さい」）
+	if op == "is not" && !inList {
+		op = w.notAtEnd(l, r)
+	}
 	subj := w.operand(l, of, inList)
 	// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く（範囲が0以上の項目の「1より小さい」は「0」）
 	if v, ok := w.pinned(l, r, op); ok && !inList {
@@ -449,6 +453,35 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	// 一覧の中の比べ方は、あとに「明細がある」が続くので、読点を打たない
 	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && !inList && w.isBy(l), !inList && (isItem || len(l.terms) > 0))
 	return w.quantify(x, s)
+}
+
+// is not の相手が、左の整数の項目の範囲の端と同じなら、不等式の向き。違えば "is not" のまま。
+func (w *condWriter) notAtEnd(l, r vOperand) string {
+	if l.item < 0 || l.count || len(l.terms) > 0 || r.str != nil || len(r.terms) > 0 {
+		return "is not"
+	}
+	it := &w.vl.items[l.item]
+	if it.kind != vInt || it.parent >= 0 {
+		return "is not"
+	}
+	same := func(end *vOperand) bool {
+		if end == nil || len(end.terms) > 0 {
+			return false
+		}
+		if end.item >= 0 || r.item >= 0 {
+			return end.item == r.item && !r.count && !end.count
+		}
+		a, m1 := parseConst(end.lit, vInt, "")
+		b, m2 := parseConst(r.lit, vInt, "")
+		return m1 == "" && m2 == "" && a == b
+	}
+	switch {
+	case same(it.high):
+		return "<"
+	case same(it.low):
+		return ">"
+	}
+	return "is not"
 }
 
 // 整数の項目と定数の比べ方が、項目の範囲の端と合わせて1つの値に決まるなら、その値。

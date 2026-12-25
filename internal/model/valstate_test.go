@@ -73,11 +73,12 @@ func TestAssumeState(t *testing.T) {
 	}
 }
 
-// state の値の名前が無い、state を assume の外に書いた、はエラー。
+// state の値の名前が無い、state を assume の外に書いた、state を書いた assume をブロックの中に書いた、はエラー。
 func TestAssumeStateErrors(t *testing.T) {
 	for _, c := range []struct{ extra, want string }{
 		{"assume 注文.クーポン is 使ってる implies 使った回数 >= 1\n", `entity "注文" has no value "使ってる" in state "クーポン". it has: 使っていない, 使っている`},
 		{"values 確かめ {\n  サーバー.外す is 外した when 注文.クーポン is 使っている\n}\n", `"注文.クーポン" is a state. a state can be written only in assume`},
+		{"values 確かめ {\n  assume 注文.クーポン is 使っている implies 使った回数 >= 1\n}\n", `an assume with state "注文.クーポン" is written at the top level, outside values "確かめ"`},
 	} {
 		errs := stateAssumeErrors(t, c.extra)
 		found := false

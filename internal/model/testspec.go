@@ -1050,8 +1050,18 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
-	// assume から来る条件（読んだ state の値のもとで成り立つ、項目の関係）。値の層が文を返す
-	for _, t := range m.assumeCondTexts(&p) {
+	// assume から来る条件（読んだ state の値のもとで成り立つ、項目の関係）。値の層が文を返す。
+	// 通しで、前の行の setup が書いた state の値から来るものは、書かない（前の行の手順が作る値で、用意するものではない）
+	var setupStates map[*syntax.State]bool
+	for _, s := range p.setup {
+		for st := range s.writes {
+			if setupStates == nil {
+				setupStates = map[*syntax.State]bool{}
+			}
+			setupStates[st] = true
+		}
+	}
+	for _, t := range m.assumeCondTexts(&p, setupStates) {
 		if t.step {
 			valueSteps = uniq(valueSteps, t.text)
 		} else {
@@ -1200,6 +1210,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			pre[i].row = len(actions) - 1
 		}
 	}
+	// 事前条件は、手順の順に並べる
+	sort.SliceStable(pre, func(i, j int) bool { return pre[i].row < pre[j].row })
 	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}
 }
 

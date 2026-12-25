@@ -12,7 +12,11 @@ func TestCondSentences(t *testing.T) {
 	cases := []struct{ expr, want string }{
 		{`在庫数 is 0`, `在庫数が0`},
 		{`カートの数 is 上限`, `カートの数が、上限と同じ`},
-		{`在庫数 is not 0`, `在庫数が0ではない`},
+		{`カートの数 is not 50`, `カートの数が50ではない`},
+		// 範囲の端と同じでない、は不等式で書く（端が定数でも項目でも）
+		{`在庫数 is not 0`, `在庫数が0より大きい`},
+		{`カートの数 is not 99`, `カートの数が99より小さい`},
+		{`使った回数 is not 上限`, `使った回数が、上限より小さい`},
 		{`カートの数 < 上限`, `カートの数が、上限より小さい`},
 		{`カートの数 <= 上限`, `カートの数が、上限以下`},
 		{`在庫数 > 1`, `在庫数が1より大きい`},
@@ -45,6 +49,7 @@ func TestCondSentences(t *testing.T) {
   item 在庫数: int 0.. of サーバー.商品 { example 10 }
   item カートの数: int 0..99 of サーバー.カート
   bound 上限: int of サーバー { example 99 }
+  item 使った回数: int 0..上限 of サーバー.カート
   item 有効期限: month by 購入者 { example 2028-01 }
   item 注文した月: month of environment { example 2027-01 }
   item 申し込んだ日: date by 購入者 { example 2027-01-20 }

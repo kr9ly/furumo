@@ -165,7 +165,7 @@ func stateValueErr(it *vItem, v string) string {
 // assume から来る、テストケースの事前条件の文。`state is 値 implies 条件` の形で、経路が読んだ state の値（ピン）が
 // 左を満たすものの、右の条件。右に出る項目が、見ている範囲で用意できる項目（値の一覧の列と同じ線引き）のときだけ。
 // state を含まない assume は出さない（どのテストケースでも同じ関係なので、値の一覧の値が満たしていればよい）。読むだけ。
-func (m *Model) assumeCondTexts(p *keptPath) []condText {
+func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []condText {
 	vl := m.vals
 	if vl == nil || len(vl.stateOf) == 0 {
 		return nil
@@ -174,7 +174,17 @@ func (m *Model) assumeCondTexts(p *keptPath) []condText {
 	if len(pins) == 0 {
 		return nil
 	}
+	// 前の手順が書いた state の項目
+	byWrite := map[int32]bool{}
+	for st := range written {
+		if id, ok := vl.stateOf[st]; ok {
+			byWrite[id] = true
+		}
+	}
 	pinOf := func(item int32) (uint64, bool) {
+		if byWrite[item] {
+			return 0, false
+		}
 		for _, pn := range pins {
 			if pn.item == item {
 				return pn.set, true

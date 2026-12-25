@@ -591,6 +591,9 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 		if st, isState := r.findStateRef(at, o.Path); isState {
 			if !r.inAssume {
 				r.errf(at, "%q is a state. a state can be written only in assume. a values row decides a branch from values; branch on the state in the behavior layer", name)
+			} else if r.top != nil {
+				// state と項目の関係は、ブロックに属さない。どのブロックの経路でも、その state を読めば効く
+				r.errf(at, "an assume with state %q is written at the top level, outside values %q. it holds on every path that reads the state", name, r.b.decl.Name)
 			}
 			// エラーのときも項目にする（比べる式の残りを、項目の比較として読み、続くエラーを出さない）
 			out.item = r.stateItem(st, name)
