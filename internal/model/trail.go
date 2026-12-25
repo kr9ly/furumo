@@ -41,8 +41,8 @@ func (g *graph) trailTo(node int) []string {
 		edges = append(edges, in)
 		node = in.from
 	}
-	// エッジの文は、出るノードの件の名前で書いてある。行き先のノードは、入れ替えて代表にしたことがある。
-	// 最後のノードの件の名前に揃える。後ろから、行き先のノードの入れ替えを重ねていく。
+	// エッジの文は、出るノードの件の名前で書いてある。遷移先のノードは、入れ替えて代表にしたことがある。
+	// 最後のノードの件の名前に揃える。後ろから、遷移先のノードの入れ替えを重ねていく。
 	out := make([]string, len(edges))
 	var perms []*perm
 	for i, e := range edges {
@@ -58,7 +58,7 @@ func (g *graph) trailTo(node int) []string {
 	return out
 }
 
-// エッジの出るノードの待っている呼び出しを、行き先のノードと同じ件の名前で返す。
+// エッジの出るノードの待っている呼び出しを、遷移先のノードと同じ件の名前で返す。
 func (g *graph) waitsBefore(e gedge) []int32 {
 	from := g.nodes[e.from].waits
 	if p := g.made[e.to]; p != nil {

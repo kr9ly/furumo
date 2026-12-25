@@ -110,7 +110,7 @@ type Node struct {
 	Rows  []Row    `json:"rows,omitempty"`
 }
 
-// ノードの中の行1つ。Noteは、エッジにしない行き先。「戻る」のように、行き先のノードを描かないときに使う。
+// ノードの中の行1つ。Noteは、エッジにしない遷移先。「戻る」のように、遷移先のノードを描かないときに使う。
 type Row struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`

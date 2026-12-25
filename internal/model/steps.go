@@ -90,7 +90,7 @@ type stepState struct {
 	acts  int // アクターの操作の数
 	fails int // 通ってきたfailの数
 	races int // 応答を待つ間にした、アクターの操作の数
-	// 通ったつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。E2Eテストで実行するシナリオの候補を選ぶのに使う
+	// カバーしたつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。E2Eテストで実行するシナリオの候補を選ぶのに使う
 	passed []string
 	// 受け取った呼び出しの結果。E2Eテストで、手順を導き直さずに済むかを確認するのに使う（e2e.goのreuse）
 	choices []stepChoice
@@ -119,7 +119,7 @@ type stepChoice struct {
 	passed  int // そのときのpassedの数
 }
 
-// 通ったつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
+// カバーしたつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
 func (s *stepState) pass(keys ...string) {
 	s.passed = append(s.passed[:len(s.passed):len(s.passed)], keys...)
 }
@@ -307,7 +307,7 @@ type stepper struct {
 	// トリガーの一覧（trigsAt）と、トリガーの本体を読むスコープ（fire）を、画面の組ごとに覚える。stepperごと
 	trigCache  map[string][]stepTrig
 	scopeCache map[fireKey]scope
-	// 状態のキーに、全部の画面のstateを入れる。確かめのモードで、外したキーの探索と比べるのに使う
+	// 状態のキーに、全部の画面のstateを入れる。検証モードで、外したキーの探索と比べるのに使う
 	fullKey bool
 }
 
@@ -968,7 +968,7 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 
 // startsから、goalに至る、いちばん短い手順を探す。
 func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (stepState, bool) {
-	var again []stepState // 確かめのモードで、同じところから探し直す
+	var again []stepState // 検証モードで、同じところから探し直す
 	if verifyStepKey {
 		for _, s := range starts {
 			again = append(again, s.clone())
@@ -1020,10 +1020,10 @@ type stepSearch struct {
 	n       int                  // 取り出した、違う状態の数
 	pending *stepState           // 返したが、まだ広げていない状態
 	ignore  map[string]bool      // キーに入れない画面のstate
-	parent  *stepState           // 広げている状態。確かめのモードで、進んだ先の並びが小さくならないかを見る
+	parent  *stepState           // 広げている状態。検証モードで、進んだ先の並びが小さくならないかを見る
 }
 
-// 入れたキー1つの印。taken は、そのキーの状態を、もう取り出した。
+// 入れたキー1つのフラグ。taken は、そのキーの状態を、もう取り出した。
 type stepMark struct {
 	acts, races, fails int
 	taken              bool
@@ -1057,7 +1057,7 @@ func (x *stepSearch) push(s stepState) {
 	heap.Push(x.queue, queuedStep{s, key, x.queue.seq})
 }
 
-// sを、印の状態より先に取り出すか。並びが同じなら、あとから足したsが後ろ。
+// sを、フラグの状態より先に取り出すか。並びが同じなら、あとから足したsが後ろ。
 func takenBefore(s stepState, m *stepMark) bool {
 	if s.acts != m.acts {
 		return s.acts < m.acts
@@ -1255,7 +1255,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		}
 	}
 	// 別の画面から戻る経路の case に by が無いとき、離れる操作は、経路の検査（checkStopCases）が by を求めないことから、
-	// 戻る先の画面を、トリガーがある画面へ go push で離れる操作の1つ（returnLeavers。go back 画面 で戻るなら、行き先を問わない）。
+	// 戻る先の画面を、トリガーがある画面へ go push で離れる操作の1つ（returnLeavers。go back 画面 で戻るなら、遷移先を問わない）。
 	// 手順も、その操作で離れたものだけを受ける。受けないと、トリガーがある画面へ直接離れない操作（policyの中の go push で
 	// ほかの画面へ離れる、など）を経由した手順を選び、経路の検査が見ている離れ方と食い違う。
 	if ret != nil && ret.by == "" && sp.returning {
@@ -1390,7 +1390,7 @@ func (m *Model) UnusedOperations() []UnusedOperation {
 				}
 			}
 		}
-		// ユースケースのトリガーのあとに入れた、呼び出しを止める操作も、そのシナリオが行う。
+		// ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作も、そのシナリオが行う。
 		for _, p := range sq.all {
 			for _, ev := range p.trace {
 				if ev.on != nil {
@@ -1435,7 +1435,7 @@ type stepResult struct {
 	lines   []stepLine
 	back    string // ユースケースのトリガーの時点で、go backが戻る先の画面の文
 	ok      bool
-	passed  []string // ユースケースのトリガーより前に通ったつながり
+	passed  []string // ユースケースのトリガーより前にカバーしたつながり
 	choices []stepChoice
 	// ユースケースのトリガーをする直前の状態。setupで指されたときに、そのシナリオが終わった状態を求めるのに使う（setupEnd）
 	end stepState
@@ -1581,7 +1581,7 @@ func (m *Model) computeStepsIn(sq sequence, e2e *e2eCtx, logs *stepLogs) stepRes
 	if !ok {
 		capped = end.capped
 	}
-	// 持っておく状態は、表を共有する印を付けておく。あとで並列に写しても、写すときに印を書き換えない。
+	// 持っておく状態は、表を共有するフラグを付けておく。あとで並列に写しても、写すときにフラグを書き換えない。
 	end = end.clone()
 	if !ok {
 		back = backUnknown
@@ -1723,7 +1723,7 @@ func (sp *stepper) leftByOK(ret *returnNeed, f stepFrame) bool {
 
 // scenarioに至るまでのcaseのうち、別の画面から戻る経路のものを返す。無ければnil。
 // 別の画面から戻る経路のcaseは「画面.state」。「system.呼び出し」のcaseも2つの部分から成るので、画面の名前で見分ける。
-// 見分けないと、離れて戻るcaseの中に書いた呼び出しの結果のcaseを、離れたときの値の条件と取り違え、
+// 見分けないと、離れて戻るcaseの中に書いた呼び出しの結果のcaseを、離れたときのテスト条件と取り違え、
 // 離れたときの値を問わない手順（読み込みを終えてから離れる）を導いていた。
 func (m *Model) returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scenario) *returnNeed {
 	for _, it := range items {

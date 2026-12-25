@@ -154,7 +154,7 @@ type Owner struct {
 	Call   []string `json:"call"`
 }
 
-// 値の条件の式。Binary（and、or、implies）と組み合わせる。
+// テスト条件の式。Binary（and、or、implies）と組み合わせる。
 
 // 比べる式。Opは "<"、"<="、">"、">="、"is"、"is not"。Quantは any、all（一覧の要素の比較）。
 // is の右辺が列挙の値の並びなら Values に入れる（「x is A | B」）。
@@ -746,7 +746,7 @@ func (p *parser) afterStmt() (Item, error) {
 	return nil, p.errAt(p.peek(), "inside after, write \"item to expression\" or \"item is constant when condition\". found %s", p.describe(p.peek()))
 }
 
-// 値の条件の式。優先順位は、and、or、implies の順に低くなる。not は、1つの条件の前に付ける。
+// テスト条件の式。優先順位は、and、or、implies の順に低くなる。not は、1つの条件の前に付ける。
 
 func (p *parser) vImplies() (Expr, error) {
 	left, err := p.vOr()

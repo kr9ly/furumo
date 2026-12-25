@@ -11,7 +11,7 @@ import (
 )
 
 // 手順の探索のキーから外すstateの判定（stepkey.go）。外せる形と外せない形を、対にして置く。
-// どのテストも、確かめのモード（VerifyStepKey）で、全部のstateで区別する探索と比べながら流れる。
+// どのテストも、検証モード（VerifyStepKey）で、全部のstateで区別する探索と比べながら流れる。
 const stepKeySrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
@@ -318,7 +318,7 @@ func TestStepKeyCoversStepperStatements(t *testing.T) {
 	}
 }
 
-// 確かめのモードが、外したキーの探索を、実際に比べていること。打ち切りで比べなかった数だけが増えて、何も比べていない、
+// 検証モードが、外したキーの探索を、実際に比べていること。打ち切りで比べなかった数だけが増えて、何も比べていない、
 // にならないようにする。
 func TestStepKeyVerifyCompares(t *testing.T) {
 	if !verifyStepKey {

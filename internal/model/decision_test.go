@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 題材の decision「空きを確かめる」の、値の条件。decision は、値の条件があってはじめて正しい furumospec になる。
+// 題材の decision「空きを確かめる」の、テスト条件。decision は、テスト条件があってはじめて正しい furumospec になる。
 const decisionValues = `item 空き部屋の数: int 0.. of environment { describe "空いている部屋の数"; example 1 }
 values 空き {
   サーバー.空きを確かめる is 空いている when 空き部屋の数 >= 1

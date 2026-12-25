@@ -12,9 +12,9 @@ import (
 //
 // 別の画面から戻る経路は、戻る操作（go back を書いたトリガー）をfromにし、戻る先の画面が、離れたときにどの値だったかで分ける。
 // 手順は、その値のときに go push で離れる操作を、ユースケースのトリガーの前に入れる。離れる操作が2つ以上あれば、byで1つを決める。
-// cancelの文の経路は、呼び出しを持つトリガーをfromにし、止める操作を、トリガーのあとに挟む。止める操作が2つ以上あれば、byで決める。
+// cancelの文の経路は、呼び出しを持つトリガーをfromにし、キャンセルする操作を、トリガーのあとに挟む。キャンセルする操作が2つ以上あれば、byで決める。
 //
-// どちらも、furumoが自分でテストケースを導かない。書く側が scenario か untested を書く。書いていなければ、coverage が催促する。
+// どちらも、furumoが自分でテストケースを導かない。書く側が scenario か untested を書く。書いていなければ、coverage が報告する。
 
 // fromのトリガーの情報を返す。
 func (m *Model) fromTrigger(path []string) (*System, *trigInfo) {
@@ -144,7 +144,7 @@ func trigPath(sys *System, scr *Screen, name string) string {
 func byPath(c *syntax.Case) string { return strings.Join(c.By, ".") }
 
 // 別の画面から戻る経路で、画面ownerのstate stがvaluesのどれかのまま、戻る先の画面を、画面toへ go push で離れる操作。
-// トリガーを画面まで含めて書いたもの（trigPath）の並び。toがnilなら、行き先を問わない（go back 画面 で戻るとき）。
+// トリガーを画面まで含めて書いたもの（trigPath）の並び。toがnilなら、遷移先を問わない（go back 画面 で戻るとき）。
 // 候補は leaversOf と同じ: ownerが表示されているあいだに起こせない画面（隣のタブ）のトリガーと、go push に至る
 // when の条件がその値を外すトリガーは、入れない。前は、戻る先のいちばん外の画面のトリガーを全部数えていて、
 // ホームの画面では、ほかのタブの操作まで14個並んだ。
@@ -272,7 +272,7 @@ func (m *Model) checkLeaveRest(sys *System, t *trigInfo, from *syntax.From, c *s
 	}
 }
 
-// byの書き方を調べる。namesは、止める操作か離れる操作の候補。
+// byの書き方を調べる。namesは、キャンセルする操作か離れる操作の候補。
 func (m *Model) checkStopBy(c *syntax.Case, text, by string, names []string, none func() string, many func(string) string) {
 	quoted := make([]string, len(names))
 	for i, n := range names {
@@ -288,7 +288,7 @@ func (m *Model) checkStopBy(c *syntax.Case, text, by string, names []string, non
 	}
 }
 
-// Reminder は、coverage が催促するもの1つ。別の画面から戻る経路か、cancelの文の経路で、scenario も untested も無いもの。
+// Reminder は、coverage が報告するもの1つ。別の画面から戻る経路か、cancelの文の経路で、scenario も untested も無いもの。
 type Reminder struct {
 	File string
 	Line int
@@ -302,7 +302,7 @@ type Reminder struct {
 //   - systemの直下のトリガー（プッシュ通知を開く、など）の go push でしか離れられない値は、値ごとには数えない。
 //     そのトリガーごとに1つ。どれか1つの画面の、どれか1つの値で、そのトリガーで別の画面から戻る経路を検証してあれば足りる
 //
-// systemの直下のトリガーは、どの画面のどの値からでも、同じしくみ（leave to の値で戻る）で離れる。値ごとに催促すると、
+// systemの直下のトリガーは、どの画面のどの値からでも、同じしくみ（leave to の値で戻る）で離れる。値ごとに報告すると、
 // 違いが戻る値だけの scenario か untested が、画面の数だけ並び、本当に範囲の外に置いたものが埋もれる。
 // leave to を書かせること（checkLeaves）は、値ごとのまま変えない。
 //

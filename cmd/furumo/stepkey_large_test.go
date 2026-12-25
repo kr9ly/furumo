@@ -10,10 +10,10 @@ import (
 	"github.com/kr9ly/furumo/internal/model"
 )
 
-// 手順の探索のキーから外すstate（model の stepkey.go）を、大きい題材で、確かめのモードで比べる。
+// 手順の探索のキーから外すstate（model の stepkey.go）を、大きい題材で、検証モードで比べる。
 // 見本には外せるstateが無いので、ネットショップの見本に、設定の画面（切り替え10個）、切り替えるたびに保存する設定、
 // 絞り込み、問い合わせのフォーム、タブごとにstateを持つ履歴の画面を足す。入口は、マイページの操作。
-// 確かめのモードは、外したキーで探すたびに、全部のstateで区別するキーでも探し直すので、時間がかかる。-short では飛ばす。
+// 検証モードは、外したキーで探すたびに、全部のstateで区別するキーでも探し直すので、時間がかかる。-short では飛ばす。
 func TestStepKeyOnLargeSample(t *testing.T) {
 	if testing.Short() {
 		t.Skip("手順の探索を2通りで流すので、時間がかかる")

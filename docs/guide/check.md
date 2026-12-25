@@ -30,13 +30,13 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `"…" is a decision. a case names its result with the system's name` | `case` に `system名.decision名 is 結果` と書く |
 | `call …() does not handle cancel` | ほかのトリガーの `cancel` で止められうる呼び出しに、`when cancel { … }` を書く（`furumo guide call`） |
 | `usecase … is not in any group` | `group` を1つでも書いたら、全部の `usecase` をどれかの `group` に入れる（`furumo guide usecase`） |
-| `the conditions of … do not cover every value, for example when …` | 値の条件の漏れ。例の値の組を処理する条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |
+| `the conditions of … do not cover every value, for example when …` | テスト条件の漏れ。例の値の組を処理する条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |
 | `an assume with state … must be written at the top level, not inside values …` | `state` を書いた `assume` を、`values` の外（ファイルの直下）に移す。どのブロックの経路でも、その `state` を読めば効く |
 | `write how to round the result of the division: floor(…), ceil(…), or round(…)` | 割り算を `floor(x / y)`、`ceil(…)`、`round(…)` のどれかで書く（`furumo guide value-types`） |
 | `… can be 0 here, and the condition divides by it`、`… can have 0 elements here, …` | 割る項目が0の場合を、`and` の左の条件（`人数 >= 1 and …`）か、別の分岐先で書く |
 | `the condition sums many …, and only counts up to 8 were looked at` | `sum` を含む条件を、9件から先の件数で調べていない。一覧の範囲の上の端を8以下にする（`furumo guide value-types`） |
 | `… has no upper end, and the condition calculates with it` | 和や積を含む条件を、上の端の無い項目のせいで決めきれなかった。名前の出た項目の範囲に、上の端を書く |
-| `the conditions of … and … of … overlap, for example when …` | 値の条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
+| `the conditions of … and … of … overlap, for example when …` | テスト条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
 | `item … is entered by … and can be …, outside …, but no branch handles it` | 入れる値の範囲外の値を処理する分岐を足す。入れる画面が範囲外の値を入れさせないなら、`untested under` / `over` に理由を書く |
 | `scenario … has no values that reach it: … cannot happen together under …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
 | `after … is …, … can become …, outside …` | 事後条件の値が範囲を出る。到達する条件を狭めるか、範囲外の値を処理する分岐を足す |

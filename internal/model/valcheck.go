@@ -39,7 +39,7 @@ func (m *Model) compileValues() {
 	for _, b := range m.vals.blocks {
 		c := &compiler{b: b}
 		flush := func(at syntax.Item) {
-			// 式を葉の木に直せなかった（型の誤りなど）。残りで漏れや重なりを調べると、偽の指摘になる
+			// 式を葉の木に直せなかった（型の誤りなど）。残りで漏れや重なりを調べると、偽の報告になる
 			m.vals.broken = m.vals.broken || len(c.errs) > 0
 			for _, msg := range c.errs {
 				m.errf(at, "%s", msg)
@@ -128,7 +128,7 @@ func (vl *valueLayer) textLinks() []textLink {
 
 // 値のブロックを検査する。ブロックごとに並行に動かす。
 // トップレベルの宣言は、項目ごとの検査（例、観点）を、1つのジョブで1回だけ行う。
-// トップレベルの rule は、使うブロックごとに調べるので、同じ指摘が重なる。同じ位置と文の指摘は1つにする。
+// トップレベルの rule は、使うブロックごとに調べるので、同じ報告が重なる。同じ位置と文の報告は1つにする。
 func (m *Model) checkValueBlocks() {
 	blocks := append(append([]*vBlock(nil), m.vals.blocks...), m.vals.top)
 	results := make([][]vDiag, len(blocks))

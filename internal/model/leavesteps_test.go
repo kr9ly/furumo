@@ -147,8 +147,8 @@ func TestReturnStepsDerived(t *testing.T) {
 	}
 }
 
-// 画面のトリガーで離れられる値は、値ごとに催促する。systemの直下のトリガーでしか離れられない値は、
-// そのトリガーごとに1つだけ催促し、どれか1つの値で検証してあれば、ほかの値は催促しない。
+// 画面のトリガーで離れられる値は、値ごとに報告する。systemの直下のトリガーでしか離れられない値は、
+// そのトリガーごとに1つだけ報告し、どれか1つの値で検証してあれば、ほかの値は報告しない。
 func TestLeaveRemindersBySystemTrigger(t *testing.T) {
 	texts := func(m *Model) string {
 		var out []string
@@ -168,7 +168,7 @@ func TestLeaveRemindersBySystemTrigger(t *testing.T) {
 			t.Errorf("%q が催促されない:\n%s", want, all)
 		}
 	}
-	// 「項目を選ぶ」は、読み込み中には離れない。読み込み中と保存中は、通知でしか離れられないので、値ごとには催促しない。
+	// 「項目を選ぶ」は、読み込み中には離れない。読み込み中と保存中は、通知でしか離れられないので、値ごとには報告しない。
 	for _, not := range []string{`"読み込み中" of "表示"`, `"保存中" of "保存"`} {
 		if strings.Contains(all, not) {
 			t.Errorf("%q を値ごとに催促した:\n%s", not, all)
@@ -189,7 +189,7 @@ func TestLeaveRemindersBySystemTrigger(t *testing.T) {
 	}
 }
 
-// cancelの文の経路で、止める操作の中の分岐（呼び出しの結果）では、テストケースを分けない。失敗の少ない1本にする。
+// cancelの文の経路で、キャンセルする操作の中の分岐（呼び出しの結果）では、テストケースを分けない。失敗の少ない1本にする。
 func TestCancelCaseOneBranch(t *testing.T) {
 	extra := `on 並べ替えるを押す by 購入者 {
       describe "並べ替えるボタンを押す"
@@ -213,7 +213,7 @@ func TestCancelCaseOneBranch(t *testing.T) {
 	}
 }
 
-// when cancel の中の show は、止める操作の期待結果に載る。
+// when cancel の中の show は、キャンセルする操作の期待結果に載る。
 func TestCancelShow(t *testing.T) {
 	src := strings.Replace(stopSpec, "when cancel { move 続き: 続きを読み込み中 to 無し }", `when cancel { move 続き: 続きを読み込み中 to 無し; show "続きの読み込み中の表示が消える" }`, 1)
 	f, errs := syntax.Parse("a.furumospec", strings.Replace(src, "%EXTRA", "", 1)+stopUsecase)

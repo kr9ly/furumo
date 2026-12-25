@@ -79,7 +79,7 @@ func TestCondSentences(t *testing.T) {
 	}
 }
 
-// 呼び出しの結果を、値の条件の文で置き換える。and は分け、入れる値を含む文は手順に、priority で前の分岐先は否定を足す。
+// 呼び出しの結果を、テスト条件の文で置き換える。and は分け、入れる値を含む文は手順に、priority で前の分岐先は否定を足す。
 // テスト対象外のsystemの値とenvironmentを含む分岐先、externalの行のある分岐先は、置き換えない。
 func TestCallCondTexts(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
@@ -129,7 +129,7 @@ func TestCallCondTexts(t *testing.T) {
 }
 
 // 値から見て起きないテストケースは、消さずに、事前条件に両立しない条件の文を足す。
-// 置き換えた呼び出しの成功の結果も、値の条件の文で事前条件に出る。
+// 置き換えた呼び出しの成功の結果も、テスト条件の文で事前条件に出る。
 func TestUnreachableCase(t *testing.T) {
 	m := buildModel(t, valuesShop+valuesUsecase, `values V {
   item 在庫数: int 0.. of サーバー.商品 { example 10 }

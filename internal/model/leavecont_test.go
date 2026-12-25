@@ -442,7 +442,7 @@ func TestLeaveRest(t *testing.T) {
 	if doc := renderDoc(m, "open-issues"); !strings.Contains(doc, "離れて戻るほかの経路の場合") {
 		t.Errorf("未決事項の一覧に、case leave rest の場所が無い:\n%s", doc)
 	}
-	// 書かなければ、更新中の経路を催促する
+	// 書かなければ、更新中の経路を報告する
 	m, _ = leaveRestModel(t, "")
 	if rs := m.Reminders(); len(rs) != 1 || !strings.Contains(rs[0].Text, "\"更新中\" of \"表示\"") {
 		t.Errorf("催促が違う: %v", rs)

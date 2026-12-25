@@ -69,7 +69,7 @@ func TestValueTestsDocAfter(t *testing.T) {
 	}
 }
 
-// 例の無い境界の列は空にし、境界との差が決まっている項目は、境界の名前からの差で書く。行が成り立つ境界の条件は、値の条件に足す。
+// 例の無い境界の列は空にし、境界との差が決まっている項目は、境界の名前からの差で書く。行が成り立つ境界の条件は、テスト条件に足す。
 func TestValueTestsDocBoundWithoutExample(t *testing.T) {
 	doc := renderValueTests(t, loadShop(t, func(name, src string) string {
 		if name != "values-cart.furumospec" {
@@ -188,7 +188,7 @@ usecase 入れる {
 	}
 }
 
-// 組み合わせの行は、等号の点の文に加えて、等号でない水準を、行の値の側の不等式の文で書く。値の条件の文が空の行は出ない。
+// 組み合わせの行は、等号の点の文に加えて、等号でない水準を、行の値の側の不等式の文で書く。テスト条件の文が空の行は出ない。
 func TestValueTestsComboInner(t *testing.T) {
 	doc := renderValueTests(t, loadShopSample(t, nil))
 	want := "| 4 | 4-c | 在庫数が2以上。カートの数に1を足した数が、在庫数より小さい。カートの数が、カートの上限より2以上小さい | 99 | 10 | 1 | 2 |"

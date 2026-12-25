@@ -405,7 +405,7 @@ func (m *Model) valueRanks() ([][]int32, []bool) {
 	return ranks, hint
 }
 
-// 分岐先の集まり dests のどれかに、値の条件の行（external でない行）があるか。
+// 分岐先の集まり dests のどれかに、テスト条件の行（external でない行）があるか。
 func destHasCond(pt *vPoint, dests uint64) bool {
 	for _, r := range pt.rows {
 		if dests&(1<<uint(r.dest)) != 0 && r.expr != nil {

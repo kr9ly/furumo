@@ -330,7 +330,7 @@ type From struct {
 // usecaseのcase。Condは、stateか、callの結果についての「名前 is 値」。
 // Cancelは「case 呼び出し is cancel」。呼び出しがcancelの文で止められた経路で、CondのValuesは["cancel"]。
 // Condのパスが「画面.state」で、fromのトリガーが go back で戻るなら、戻る先の画面が、離れたときにその値だった経路。
-// Byは、止める操作か離れる操作が2つ以上あるときに、1つを決めるトリガー。書いていなければnil。
+// Byは、キャンセルする操作か離れる操作が2つ以上あるときに、1つを決めるトリガー。書いていなければnil。
 type Case struct {
 	Node
 	Cond   *Atom `json:"cond"`

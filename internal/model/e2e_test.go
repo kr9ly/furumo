@@ -124,7 +124,7 @@ func TestE2ENoMark(t *testing.T) {
 
 // E2Eテストでは、手順の中の読み込みの結果を、テストケースのサーバーのデータから決める。
 // 取り消された注文では、取り消すボタンが出ないので、「取り消してあった」の経路は、E2Eテストのテストケースにならない。
-// アプリのテストでは、サーバーの結果を用意するので、両方の経路が載る。
+// アプリのテストでは、サーバーの結果を準備するので、両方の経路が載る。
 func TestE2EStepsFollowRecords(t *testing.T) {
 	m := buildE2E(t, strings.Replace(e2eSrc, " MARK", " { e2e }", 1))
 	doc := testsText(t, m)

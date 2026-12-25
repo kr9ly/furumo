@@ -35,7 +35,7 @@ type e2eCtx struct {
 	origin map[*syntax.State]map[int]bool
 	// setupで指したシナリオが終わった、アプリの状態。手順は、起動からではなく、ここから導く。nilなら、起動から
 	start *stepState
-	// 手順の探索の上限。0なら、ふだんの上限（maxStepPops）。確かめのモードが、上限を変えて探すのに使う
+	// 手順の探索の上限。0なら、ふだんの上限（maxStepPops）。検証モードが、上限を変えて探すのに使う
 	limit int
 }
 
@@ -157,7 +157,7 @@ func (m *Model) entryCall(c *syntax.Call) bool {
 // handledは、テスト対象のentryの結果として扱ったか。falseなら、手順の探索は、いままでどおりに結果の行を書く。
 // shapeのfail（通信できない）は、entryの中からは返らない。データでは起こせないので、いままでどおり事前条件に書く。
 // okがfalseなら、この結果にはならない。notesは、手順の行に足す、条件の行。entryの中で呼んだ、外部システムの結果と、
-// 結果の行（Silent）。passedは、entryの中で通ったつながり（最初の階層の呼び出しと、その成功の結果）。
+// 結果の行（Silent）。passedは、entryの中でカバーしたつながり（最初の階層の呼び出しと、その成功の結果）。
 func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, handled bool, notes []stepLine, passed []string, writes map[*syntax.State]int) {
 	m := e.m
 	if !m.entryCall(c) {
@@ -173,7 +173,7 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 	party, op := m.partyText(c.Target[0]), m.remoteText(c.Target)
 	// 選んだ経路が、externalの値（時間で切れる、など）を読んでいれば、その値のdescribeを、この行の事前条件に書く
 	// externalの値は、データとして準備するものではなく、時間で変わるものなので、手順の1行目ではなく、要る行に書く。
-	// 書かないと、ログインし直すテストケースの事前条件が空になる。ログインが切れていることを用意しないので、
+	// 書かないと、ログインし直すテストケースの事前条件が空になる。ログインが切れていることを準備しないので、
 	// ログインし直す画面にならない。
 	for _, st := range sortedStates(best.origin) {
 		set := best.origin[st]
@@ -256,7 +256,7 @@ func mergeWrites(srv, writes map[*syntax.State]int) map[*syntax.State]int {
 type layerCall struct {
 	call traceEvent
 	ret  *traceEvent
-	keys []string // 通ったつながりの鍵
+	keys []string // カバーしたつながりの鍵
 }
 
 func firstLayer(trace []traceEvent) []layerCall {
@@ -540,7 +540,7 @@ func (e *e2eCtx) signature() string {
 // 画面の遷移と、結果の種類と、failは数えない。数える呼び出しは、利用者の操作か、外から呼ばれるentryのトリガーの中の文と、
 // そこから呼ばれるentryの中の、最初の階層だけ。アプリから呼ばれるentryの中の分岐は、サーバーのテスト仕様書が持つ。
 //
-// 前は、画面の遷移と結果の種類も数え、全部を通すいちばん少ないシナリオの組を、候補として出していた。
+// 前は、画面の遷移と結果の種類も数え、全部をカバーするいちばん少ないシナリオの組を、候補として出していた。
 // 選び方を3回変えても、書く側が選ぶもの（主な流れを、機能ごとに1つ）に近づききらなかった。書く側は意味で選ぶ。
 // いまは、カバーされていない呼び出しごとに、それをカバーするシナリオを添えるだけにしている。
 type E2ECall struct {
@@ -901,7 +901,7 @@ func (m *Model) checkE2EMarks() {
 			continue
 		}
 		e := m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]]
-		m.errf(sq.scen, "scenario %q is marked e2e, but its usecase starts from entry %q, which system %q calls. the e2e scenario-test spec does not list it: the usecases of %q pass through it. remove e2e, and mark a scenario of the caller instead", sq.scen.Name, strings.Join(sq.from.Path, "."), e.By, e.By)
+		m.errf(sq.scen, "scenario %q is marked e2e, but its usecase starts from entry %q, which system %q calls. the e2e scenario-test spec does not list it: the usecases of %q cover it. remove e2e, and mark a scenario of the caller instead", sq.scen.Name, strings.Join(sq.from.Path, "."), e.By, e.By)
 	}
 }
 

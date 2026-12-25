@@ -60,7 +60,7 @@ func decisionModel(t *testing.T, src string) (*Model, []string) {
 	return m, out
 }
 
-// decision の結果を、値の条件で決める分岐点として読む。テストデータに、その system のテストの値が出る。
+// decision の結果を、テスト条件で決める分岐点として読む。テストデータに、その system のテストの値が出る。
 func TestDecisionValues(t *testing.T) {
 	m, errs := decisionModel(t, decisionSpec+decisionRows)
 	if len(errs) > 0 {
@@ -78,7 +78,7 @@ func TestDecisionValues(t *testing.T) {
 			t.Errorf("%q が出力に無い:\n%s", want, data)
 		}
 	}
-	// テスト仕様書の条件の文。decision はテスト対象の判断なので、environment の値も、値の条件の文にする
+	// テスト仕様書の条件の文。decision はテスト対象の判断なので、environment の値も、テスト条件の文にする
 	texts, ok := m.decisionCondTexts("駐車場", "割引を決める", "1時間")
 	var got []string
 	for _, c := range texts {
@@ -89,7 +89,7 @@ func TestDecisionValues(t *testing.T) {
 	}
 }
 
-// decision に値の条件が無い、条件の無い結果がある、external の行、priority … external は、エラー。
+// decision にテスト条件が無い、条件の無い結果がある、external の行、priority … external は、エラー。
 func TestDecisionErrors(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{decisionSpec, `decision "割引を決める" of system "駐車場" has no values row`},
@@ -116,7 +116,7 @@ func TestDecisionItemSource(t *testing.T) {
 	}
 }
 
-// テスト仕様書の事前条件は、decision の結果になる値の条件の文。結果だけが違う2つのテストケース（どちらも「精算した」を返す）が、
+// テスト仕様書の事前条件は、decision の結果になるテスト条件の文。結果だけが違う2つのテストケース（どちらも「精算した」を返す）が、
 // 条件の文で見分けられ、全部の列が同じという警告が出ない。
 func TestDecisionTestSpec(t *testing.T) {
 	src := strings.Replace(strings.Replace(decisionSpec+decisionRows, "{ result 割引なしで精算した }", "{ result 精算した }", 1), "{ result 割引して精算した }", "{ result 精算した }", 1)

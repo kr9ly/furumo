@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// 値の行の「値の条件」の列。この行の値が満たす条件を、テスト仕様書の条件の文と同じ作り方で書く。
+// 値の行の「テスト条件」の列。この行の値が満たす条件を、テスト仕様書の条件の文と同じ作り方で書く。
 //
 // 書くのは、右の値の列を読めば、成り立つと確認できる文だけ。行を選んだ理由の分類（境界、範囲の端、優先順位など）は書かない。
 // 検証する結果は、テスト仕様書の同じ番号のテストケースにあるので、書かない。
@@ -65,7 +65,7 @@ func newRowWriter(vl *valueLayer) *rowWriter {
 	return &rowWriter{vl: vl, w: &condWriter{vl: vl}, srcs: vl.compareSources()}
 }
 
-// 行の値の条件の文。
+// 行のテスト条件の文。
 func (rw *rowWriter) rowCondition(r *vValRow) string {
 	if r.aim == aimNever {
 		return "実行不可能"

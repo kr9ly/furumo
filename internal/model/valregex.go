@@ -890,7 +890,7 @@ func buildDFA(re *syntax.Regexp, a *vAlpha) (*vDFA, bool) {
 			}
 		}
 		row := make([]int32, a.n)
-		// 同じ行の中で、閉包をとる前の集合が同じ記号は、同じ行き先になる。閉包を1回だけとる
+		// 同じ行の中で、閉包をとる前の集合が同じ記号は、同じ遷移先になる。閉包を1回だけとる
 		var raws [][]uint64
 		var rawIDs []int32
 		for sym := 0; sym < a.n; sym++ {

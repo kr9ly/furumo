@@ -62,7 +62,7 @@ func doCancelModel(t *testing.T, usecase string) (*Model, []*syntax.Error) {
 	return m, out
 }
 
-// fromのonから続くdoの呼び出しを、case 呼び出し is cancel で指せる。手順では、止める操作がユースケースのトリガーのあとの行に入り、
+// fromのonから続くdoの呼び出しを、case 呼び出し is cancel で指せる。手順では、キャンセルする操作がユースケースのトリガーのあとの行に入り、
 // 期待結果に、when cancel の先の値の show が載る。
 func TestCancelCaseInDoAfterFrom(t *testing.T) {
 	m, errs := doCancelModel(t, `    case サーバー.一覧を読む is cancel { scenario 読み込みを止める }`)
@@ -95,7 +95,7 @@ func TestCancelCaseInDoUntested(t *testing.T) {
 	}
 }
 
-// 書いていなければ、coverage が催促する。示すfromは、doではなく、doへ続くon。
+// 書いていなければ、coverage が報告する。示すfromは、doではなく、doへ続くon。
 func TestCancelReminderInDoNamesOn(t *testing.T) {
 	m, errs := doCancelModel(t, "")
 	if len(errs) > 0 {
@@ -134,7 +134,7 @@ func TestCancelCaseNotReached(t *testing.T) {
 	}
 }
 
-// 止める操作は、ユースケースのトリガーのあとの行に入るので、そのシナリオが行った操作として数える。
+// キャンセルする操作は、ユースケースのトリガーのあとの行に入るので、そのシナリオが行った操作として数える。
 func TestStopOperationCounted(t *testing.T) {
 	m, errs := doCancelModel(t, `    case サーバー.一覧を読む is cancel { scenario 読み込みを止める }`)
 	if len(errs) > 0 {
@@ -156,7 +156,7 @@ func TestStopOperationCounted(t *testing.T) {
 }
 
 // 別の画面から戻った画面で始まり直すdoの呼び出しも、戻る操作をfromにして、キャンセルする経路を書ける。
-// 手順は、離れる操作、戻る操作、止める操作の順。
+// 手順は、離れる操作、戻る操作、キャンセルする操作の順。
 func TestCancelCaseInDoAfterBack(t *testing.T) {
 	src := strings.Replace(doCancelSpec, "%USECASE", "", 1)
 	src = strings.Replace(src, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される" }`, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される"; leave to まだ }`, 1)

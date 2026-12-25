@@ -740,10 +740,10 @@ func (g *graph) expand(id int) {
 		}
 	}
 	// 呼び出し先が、あとで処理を実行するエッジ。応答が届かなかった呼び出しの相手は、あとでいつ処理をしてもよいので、
-	// 印をノードに持たずに、どのノードからも、いつでも起きるものとして読む。何回でも起きる、と読むので、実際より広い。
+	// フラグをノードに持たずに、どのノードからも、いつでも起きるものとして読む。何回でも起きる、と読むので、実際より広い。
 	// アプリから見れば、同じ会員の別の端末がその処理を起こした場合と区別がつかない。相手の中の呼び出しは待たずに、
 	// 1つのエッジで読む（中の待ちは、その相手をふつうに呼び出す経路で調べている）。
-	// 印をノードに持つと、その印が、ほかのstate（届け先の選択の画面の値など）と掛け算になっていた。
+	// フラグをノードに持つと、そのフラグが、ほかのstate（届け先の選択の画面の値など）と掛け算になっていた。
 	g.lateStart = true
 	for _, key := range sortedLate(g.anyLate) {
 		g.lateEdge(id, key)
@@ -1472,8 +1472,8 @@ type badCall struct {
 	got  recv   // そのときに受け取っていた、呼び出し先が返した名前
 }
 
-// 経路の結果から、行き先のノードを作って、エッジを張る。
-// waitは、結果を受け取った呼び出し。行き先のノードからは外す。
+// 経路の結果から、遷移先のノードを作って、エッジを張る。
+// waitは、結果を受け取った呼び出し。遷移先のノードからは外す。
 func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 	n := g.nodes[from]
 	name := r.name
@@ -1532,7 +1532,7 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 	g.arriving = recv{}
 }
 
-// arriveの続き。cancelの文のwhen cancelを読んだあとの組み合わせから、行き先のノードを作る。
+// arriveの続き。cancelの文のwhen cancelを読んだあとの組み合わせから、遷移先のノードを作る。
 func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e env, code int, waits, cancelled []int32, wait int32) {
 	if wait != 0 {
 		if len(waits) >= maxInFlight {
@@ -1694,7 +1694,7 @@ func (g *graph) left(active *Screen, sys *System, target *Screen) *Screen {
 	return nil
 }
 
-// 行き先のノードを確定して、エッジを張る。stayは、遷移のあとも表示され続けるscreen。
+// 遷移先のノードを確定して、エッジを張る。stayは、遷移のあとも表示され続けるscreen。
 // 表示されなくなったscreenのトリガーが待っている呼び出しは、キャンセルされる。
 // キャンセルされた呼び出しの呼び出し先は、あとで処理を実行するかもしれない。それを覚える（addLate）。
 func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label int32, name string) {
@@ -1716,7 +1716,7 @@ func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label
 	}
 }
 
-// 呼び出し先があとで処理を実行するかもしれない呼び出しを、覚える。印はノードに持たない。
+// 呼び出し先があとで処理を実行するかもしれない呼び出しを、覚える。フラグはノードに持たない。
 // どのノードからも処理を実行するエッジを出す（expand、lateEdge）。
 func (g *graph) addLate(pkey int32) {
 	if _, ok := g.anyLate[pkey]; !ok {

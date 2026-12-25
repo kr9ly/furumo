@@ -172,7 +172,7 @@ func externalOnly(v *fvar, set map[int]bool) bool {
 //     （決済、配送など、自分たちが作らないもの）が返す結果だけを、事前条件に書く。テストケースはまとめない
 //   - 範囲を渡す: そのsystemだけのテスト。テスト対象外のsystemが返す結果を、事前条件に書く。テスト対象の分岐ごとに分ける
 //
-// 冒頭の文は、何を動かし、何を用意するかを書く。準備する相手は、経路の上で、テスト対象からテスト対象外へ出る呼び出しの相手。
+// 冒頭の文は、何を動かし、何を準備するかを書く。準備する相手は、経路の上で、テスト対象からテスト対象外へ出る呼び出しの相手。
 func (m *Model) testsKind() (kind, intro string) {
 	var inside []string
 	for _, name := range sortedKeys(m.Systems) {
@@ -226,7 +226,7 @@ func targetText(names []string) string {
 	return "テスト対象は、" + strings.Join(names, "、") + "。"
 }
 
-// 印のあるシナリオが1つも無いときの、E2Eテストの仕様書の文。
+// `e2e` の指定のあるシナリオが1つも無いときの、E2Eテストの仕様書の文。
 const noE2EText = "E2Eテストで実行するシナリオは、まだ選ばれていない。"
 
 // テストからだけ立てる。立っていれば、全部のシナリオに、e2eの指定があるものとして扱う。
@@ -551,7 +551,7 @@ func (m *Model) tailResults(trace []traceEvent) [][2]string {
 	return out
 }
 
-// decision（systemの中の判断）が結果resultになる、値の条件の文。置き換えないならokが偽。
+// decision（systemの中の判断）が結果resultになる、テスト条件の文。置き換えないならokが偽。
 func (m *Model) decisionTexts(system, name, result string) ([]condText, bool) {
 	return m.decisionCondTexts(system, name, result)
 }
@@ -932,7 +932,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			stack = append(stack, openCall{ev, m.external(ev) && i != start, i == start})
 			// 相手のstateを変える呼び出しは、操作のあとで成り立っていること。事後条件に、経路で起きた順に書く。
 			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確認するので、期待結果には書かない
-			// （2026-12-24、ユーザーが決めた）。結果を用意する事前条件は、いままでどおり書く。
+			// （2026-12-24、ユーザーが決めた）。結果を準備する事前条件は、いままでどおり書く。
 			if i != start && m.external(ev) && m.commandCall(ev) {
 				outward = uniq(outward, commandText(m.partyText(ev.to), ev.label))
 			}
@@ -1005,7 +1005,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				expect = uniq(expect, back(ev.kind, ev.label))
 			}
 		case "op":
-			// ユースケースのトリガーのあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文で止める操作）。行を分ける。
+			// ユースケースのトリガーのあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文でキャンセルする操作）。行を分ける。
 			ops = append(ops, opRow{before: expect, action: ev.label})
 			expect = nil
 		}
@@ -1023,7 +1023,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		total[callAbout(m.partyText(o.call.to), o.call.label)]++
 	}
 	nth := map[string]int{}
-	// E2Eテストで、前の行のsetupが到達したafterが書く項目と、最後に書いた行。値の条件の文に、どの手順のあとの値かを添える
+	// E2Eテストで、前の行のsetupが到達したafterが書く項目と、最後に書いた行。テスト条件の文に、どの手順のあとの値かを添える
 	wroteAt := map[int32]int{}
 	var wrote func(k int, s setupCase)
 	wrote = func(k int, s setupCase) {
@@ -1055,11 +1055,11 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 		return fmt.Sprintf("（手順%dのあと）%s", last+1, t.text)
 	}
-	var valueSteps []string // 値の条件のうち、入れる値を含む文。ユースケースのトリガーの文の後ろに足す
+	var valueSteps []string // テスト条件のうち、入れる値を含む文。ユースケースのトリガーの文の後ろに足す
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
-		// 値の層に条件があれば、結果の代わりに、その結果に入る値の条件を書く（成功の結果も）
+		// 値の層に条件があれば、結果の代わりに、その結果に入るテスト条件を書く（成功の結果も）
 		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
 			for _, t := range texts {
 				if t.step {
@@ -1080,7 +1080,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		// 呼び出し先はテスト対象外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
 		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
 	}
-	// decisionの結果は、手順にも矢印にも出さない。その結果になる値の条件を、呼び出しの結果と同じく書く。
+	// decisionの結果は、手順にも矢印にも出さない。その結果になるテスト条件を、呼び出しの結果と同じく書く。
 	for _, ev := range decided {
 		texts, ok := m.decisionTexts(ev.from, ev.callee, ev.label)
 		if !ok {

@@ -6,11 +6,11 @@ import (
 
 // decision（自分の system の中の、値で結果が決まる判断）の、値の層の側。
 //
-// decision は、結果が値で決まると宣言したもの。そのため、値の条件の行が1つも無い decision と、条件の行の無い結果は、エラー。
+// decision は、結果が値で決まると宣言したもの。そのため、テスト条件の行が1つも無い decision と、条件の行の無い結果は、エラー。
 // external の行と priority … external は、名前の解決（addRow、addPriority）でエラーにする。
 // 分岐点としての扱いは、operation と同じ（system と名前を call に持つ）。経路の上では、記録の種類 decision を読む（pathHitsOf）。
 
-// 値の条件の行の無い decision と、行の無い結果を、エラーにする。名前の解決のあと、並行でない処理から呼ぶ。
+// テスト条件の行の無い decision と、行の無い結果を、エラーにする。名前の解決のあと、並行でない処理から呼ぶ。
 func (m *Model) checkDecisions() {
 	for _, sn := range sortedKeys(m.Systems) {
 		sys := m.Systems[sn]
@@ -47,7 +47,7 @@ func (m *Model) checkDecisions() {
 }
 
 // decision が結果 result を返す条件の文。decision は見ているテスト対象の判断なので、範囲の線引き（condInScope）を通さず、
-// いつも値の条件の文にする（environment の値も、テスト対象外のsystemの値も、準備する値として書く）。
+// いつもテスト条件の文にする（environment の値も、テスト対象外のsystemの値も、準備する値として書く）。
 // テスト仕様書の、記録の種類 decision のところから呼ぶ。分岐先が無ければ ok が偽。
 func (m *Model) decisionCondTexts(system, name, result string) (out []condText, ok bool) {
 	vl := m.vals

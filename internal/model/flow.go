@@ -1003,7 +1003,7 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 }
 
 // goの文を読む。画面遷移は、スライスの依存に数えない。screenだけを頂点にした、別のグラフで調べる。
-// 状態遷移グラフを作るときは、通った組み合わせにマーカーを付ける。行き先のノードは、トリガーを読み終えてから決める。
+// 状態遷移グラフを作るときは、通った組み合わせにフラグを付ける。遷移先のノードは、トリガーを読み終えてから決める。
 func (f *flow) goStmt(g *syntax.Go, cur envSet, fc fctx) envSet {
 	if len(cur) == 0 {
 		return cur

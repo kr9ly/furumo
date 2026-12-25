@@ -143,7 +143,7 @@ func TestReturnCaseSteps(t *testing.T) {
 	}
 }
 
-// scenarioもuntestedも無ければ、coverage が催促する。
+// scenarioもuntestedも無ければ、coverage が報告する。
 func TestStopReminders(t *testing.T) {
 	uc := strings.Replace(stopUsecase, "    case 商品一覧.表示 is 読み込み中 { scenario 読み込み中にカートを開いて戻ると読み込み直す }\n", "", 1)
 	uc = strings.Replace(uc, "      case サーバー.続きを読む is cancel { scenario 続きを読み込み中に検索すると続きを捨てる }\n", "", 1)

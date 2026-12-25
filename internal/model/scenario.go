@@ -531,7 +531,7 @@ type traceEvent struct {
 	steady   bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
 	inits    []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
 	always   bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
-	on       *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しを止める操作。どのシナリオも行わない操作を数えるのに使う
+	on       *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう。
@@ -604,7 +604,7 @@ type keptPath struct {
 	trace  []traceEvent
 	origin map[string]map[int]bool
 	vars   map[string]*fvar
-	// scenarioに到達したあとの続き（戻った画面の読み込み直し、止める操作）の分岐を1本にしたとき、
+	// scenarioに到達したあとの続き（戻った画面の読み込み直し、キャンセルする操作）の分岐を1本にしたとき、
 	// tailAtより前が同じ経路の候補の全部。仕様書を作るときに、手順の前の行と合うものを選ぶ（pickTail）
 	tailAt int
 	prefix string
@@ -2517,7 +2517,7 @@ func (m *Model) restReturns(sys *System, fork []*syntax.Case, dest *Screen) []re
 }
 
 // ほかのsystemの呼び出しで、usecaseのいまの位置に「case 呼び出し is cancel」があれば、cancelの文で止められた経路を足す。
-// 止める操作は、応答が届く前に起きる、同じアクターの操作。止める操作を読んでから、when cancel を読み、トリガーが終わる。
+// キャンセルする操作は、応答が届く前に起きる、同じアクターの操作。キャンセルする操作を読んでから、when cancel を読み、トリガーが終わる。
 func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
 	cw := cancelWhen(c)
 	p := normPos(st.pos)
@@ -2547,8 +2547,8 @@ func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
 		if done {
 			continue
 		}
-		// 止める操作の中の分岐（検索の結果など）は、テストケースを分けない。失敗の少ない1本にする。
-		// 確かめたいのは、止まった呼び出しの when cancel で、止める操作の結果ではない。
+		// キャンセルする操作の中の分岐（検索の結果など）は、テストケースを分けない。失敗の少ない1本にする。
+		// 確かめたいのは、止まった呼び出しの when cancel で、キャンセルする操作の結果ではない。
 		if s.tailAt == 0 {
 			s.tailAt = len(s.trace)
 		}

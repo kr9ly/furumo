@@ -229,7 +229,7 @@ func (m *Model) screenOfState(sys *System, st *syntax.State) *Screen {
 // トップレベルの画面へ、go back で戻ってくることがあるか。
 // その画面を go push で離れた先（go replace でつながった画面も含む）に、go back がある画面があれば、戻ってくる。
 // go back 画面 は、その画面へ戻るものなら、さらに go push で進んだ先にあっても数える。
-// systemの直下のトリガーの go push は、どの画面からでも離れるので、その行き先も数える。
+// systemの直下のトリガーの go push は、どの画面からでも離れるので、その遷移先も数える。
 func (m *Model) returnable(sys *System, top *Screen) bool {
 	if m.backTo == nil {
 		m.backTo = map[*Screen]bool{}

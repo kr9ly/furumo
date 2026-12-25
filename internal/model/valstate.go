@@ -13,7 +13,7 @@ import (
 // state ごとに、名前の無い列挙の項目を1つ持つ（値は state の値。データソースは srcState）。列にも、条件の文にも出さない。
 // 経路が state を読んでいれば（事前条件のデータ）、その項目を、読んだ値に固める葉（ピン）を、経路の条件に足す。
 // 列挙の値には、state の値のあとに、隠れた値（stateHidden）を1つ足す。読んでいない経路では、項目は隠れた値も取れるので、
-// state の値の条件（「is 使っている」も「is not 使っていない」も）を満たさないとして読める。implies の左に書いた関係は、
+// state のテスト条件（「is 使っている」も「is not 使っていない」も）を満たさないとして読める。implies の左に書いた関係は、
 // 読んでいない経路では効かない。隠れた値が無いと、値が1つだけの state（貸し出し中）は、読んでいない経路でもその値に決まる。
 // 値のブロックに分岐の行の無い state も読む。分岐点（vl.points）とは別の表にする。分岐点にすると、行の無い分岐点として、
 // 漏れと重なりの検査に掛かる。
@@ -192,7 +192,7 @@ func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []c
 		}
 		return 0, false
 	}
-	// 左が、state の値の条件だけの and で、全部がピンで成り立つか
+	// 左が、state のテスト条件だけの and で、全部がピンで成り立つか
 	var holds func(x *vExpr) bool
 	holds = func(x *vExpr) bool {
 		switch x.kind {

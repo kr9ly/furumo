@@ -46,7 +46,7 @@ func (c *textCache) put(key []uint64, v *textLang) {
 	c.vals = append(c.vals, v)
 }
 
-// 自動機械の番号。正規表現は文字列の番号、定数は文字列の番号に印を付けたもの。
+// 自動機械の番号。正規表現は文字列の番号、定数は文字列の番号にフラグを付けたもの。
 const constMark = 1 << 30
 
 // まとまりの条件。
@@ -447,7 +447,7 @@ func (b *vTextGroup) productLanguageN(pos, neg []int32, lo, hi int64, want int) 
 			for i, d := range dfas {
 				nt[i] = d.step(t[i], int32(sym))
 			}
-			// 隣の記号と同じ行き先なら、引き直さない
+			// 隣の記号と同じ遷移先なら、引き直さない
 			if prevID >= 0 && equalInt32(nt, prev) {
 				next = append(next, prevID)
 				continue

@@ -264,7 +264,7 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 	})
 }
 
-// after の to に計算を書ける。事後条件の値が範囲を出る値の組があれば、指摘する。
+// after の to に計算を書ける。事後条件の値が範囲を出る値の組があれば、報告する。
 func TestAfterArith(t *testing.T) {
 	spec := strings.Replace(stateAssumeSpec, "after サーバー.外す is 外した { 使った回数 to 使った回数 - 1 }",
 		"item 戻す数: int 1..2 by 利用者 { example 1; untested under \"画面\"; untested over \"画面\" }\n  after サーバー.外す is 外した { 使った回数 to 使った回数 - 戻す数 }", 1)
@@ -282,7 +282,7 @@ func TestAfterArith(t *testing.T) {
 	if !found {
 		t.Fatalf("範囲の外の指摘が無い: %v", diags)
 	}
-	// 戻す数を使った回数以下に押さえれば、指摘は消える
+	// 戻す数を使った回数以下に押さえれば、報告は消える
 	f, _ = syntax.Parse("a.furumospec", strings.Replace(spec, "  after サーバー.外す", "  assume 戻す数 <= 使った回数\n  after サーバー.外す", 1))
 	_, diags = Build([]*syntax.File{f})
 	for _, d := range diags {

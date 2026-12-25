@@ -6,7 +6,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 呼んだentryの中のdecisionの記録は、同じentryの中のcallの記録と、同じ印（inner）を持つ。
+// 呼んだentryの中のdecisionの記録は、同じentryの中のcallの記録と、同じフラグ（inner）を持つ。
 // fromは、decisionを書いたsystem。値の層は、テスト対象外のsystemの判断かを、fromで見分けられる。
 func TestDecisionInner(t *testing.T) {
 	src := `actor 利用者

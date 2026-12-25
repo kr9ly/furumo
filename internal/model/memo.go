@@ -400,7 +400,7 @@ func (g *graph) fromMemoIn(start env, m memoRes, scratch bool) gresult {
 // 葉の結果を、組み合わせに当てる。batchの中は、組み合わせを文字列にしたもので並べる（実行したときと同じ）。
 //
 // scratchなら、結果の並びと組み合わせを、作業用の領域に作る。結果は、次にapplyLeafを呼ぶまでに使い終える
-// （展開の中で、行き先のノードを登録するときに写す。internは並びを写し、ほかは読むか、写しを作る）。
+// （展開の中で、遷移先のノードを登録するときに写す。internは並びを写し、ほかは読むか、写しを作る）。
 // 冪等性の検査は、結果を次の実行の開始の組み合わせにするので、使わない。
 func (g *graph) applyLeaf(start env, leaf *memoLeaf, scratch bool) []gresult {
 	var out []gresult

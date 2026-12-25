@@ -91,7 +91,7 @@ func TestAssumeStateErrors(t *testing.T) {
 	}
 }
 
-// 経路が読んでいない state の値の条件は、満たさないとして読む。値が1つだけの state（貸し出し中）でも、
+// 経路が読んでいない state のテスト条件は、満たさないとして読む。値が1つだけの state（貸し出し中）でも、
 // 読んでいない経路（借りる）では、implies の左が成り立たず、関係は効かない。
 func TestAssumeStateUnread(t *testing.T) {
 	src, err := os.ReadFile("../../docs/guide/values.md")

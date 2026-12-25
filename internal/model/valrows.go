@@ -129,7 +129,7 @@ type vRowCase struct {
 	afters [][]afterRef
 	// 誤りで終わるテストケースの、誤りの分岐先を通った分岐（このまとまりの、最後のもの）。無ければ point が -1
 	own pathHit
-	// テストケースが誤りで終わった分岐（全部のまとまりで、最後のもの）の分岐先に、値の条件があるか
+	// テストケースが誤りで終わった分岐（全部のまとまりで、最後のもの）の分岐先に、テスト条件があるか
 	ownCond bool
 	// まとめた経路ごとの、読んだ state の値（assume に書いた state だけ。valstate.go）
 	pins [][]vPin
@@ -672,7 +672,7 @@ func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []path
 // 優先順位の行。候補を順に、経路の条件と誤りの分岐先の条件を合わせて解く。同じ priority の後ろの分岐先（先頭の
 // prioSame 個）は、満たせるものを全部、行にする（priority に並べたどの2つが重なっても、順を確かめる）。
 // それが無ければ、ほかの候補のうち、最初に満たせたもの。
-// テストケースが誤りで終わった分岐に値の条件があるときだけ出す。state の値だけで決まる誤りと、値の誤りの
+// テストケースが誤りで終わった分岐にテスト条件があるときだけ出す。state の値だけで決まる誤りと、値の誤りの
 // どちらを先に返すかは、振る舞いの層の when の順が決めていて、値の組を選んで確かめるものではない
 func (d *rowDeriver) prioRows(ci int, c vRowCase, f *fNode) []vValRow {
 	if !c.ownCond {

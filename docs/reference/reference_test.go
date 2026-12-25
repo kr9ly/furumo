@@ -230,7 +230,7 @@ func TestValueKeywords(t *testing.T) {
 	}
 }
 
-// 構文の節は、ガイドの話題のページと同じ名前で分ける。go と paths の節と、値の層（values の節と値の条件）を足したので、190行ほどになった。
+// 構文の節は、ガイドの話題のページと同じ名前で分ける。go と paths の節と、値の層（values の節とテスト条件）を足したので、190行ほどになった。
 func TestPageSize(t *testing.T) {
 	if n := strings.Count(Page(), "\n"); n > 200 {
 		t.Errorf("リファレンスが %d 行ある。200行まで", n)

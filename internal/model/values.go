@@ -59,7 +59,7 @@ type vShared struct {
 	tgroups []*vTextGroup
 	// assume に書いた state ごとの、列挙の項目の番号（valstate.go）
 	stateOf map[*syntax.State]int32
-	// 補助の項目のつながり（valarith.go）。auxFrozen は、補助の項目を足し終えた印。
+	// 補助の項目のつながり（valarith.go）。auxFrozen は、補助の項目を足し終えたフラグ。
 	// 足し終えたあと（並行の処理）は、同じつながりを引くだけで、足さない
 	links     []vLink
 	auxFrozen bool

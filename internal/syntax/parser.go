@@ -1077,7 +1077,7 @@ func (p *parser) goStmt(n Node) (Item, error) {
 	if p.atKw("back") || p.atKw("exit") {
 		g.To = p.peek().Text
 		p.pos++
-		// 「go back 画面」は、下にあるその画面まで戻る。同じ行に名前が続くときだけ、行き先として読む。
+		// 「go back 画面」は、下にあるその画面まで戻る。同じ行に名前が続くときだけ、遷移先として読む。
 		if g.To == "back" && p.at(TokIdent, "") && !p.peek().NL && !isKeyword(p.peek()) {
 			var err error
 			if g.Screen, err = p.name("the screen to go back to"); err != nil {

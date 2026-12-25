@@ -69,7 +69,7 @@ func (l *stepLog) at(i int) (stepState, bool) {
 			l.prog.done(l.search.n)
 			break
 		}
-		// 共有する状態の画面は、自分のものでない印にする。写すとき（clone）に、写す元へ書かない
+		// 共有する状態の画面は、自分のものでないフラグにする。写すとき（clone）に、写す元へ書かない
 		for j := range st.stack {
 			st.stack[j].own = false
 		}

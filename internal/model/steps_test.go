@@ -423,7 +423,7 @@ usecase 見る by 利用者 {
 	if !strings.Contains(docs["scenario-tests"], "| 1. 一覧の画面へ遷移する<br>2. 一覧が表示される<br>3. 前の画面へ戻る |") {
 		t.Errorf("遷移のあとのgo backが、書き直されている:\n%s", docs["scenario-tests"])
 	}
-	// 遷移の一覧は、行き先を追わないので、変えない。
+	// 遷移の一覧は、遷移先を追わないので、変えない。
 	if !strings.Contains(docs["navigation"], "前の画面へ") {
 		t.Errorf("遷移の一覧の「前の画面へ」が消えた:\n%s", docs["navigation"])
 	}
