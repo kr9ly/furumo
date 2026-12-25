@@ -173,6 +173,8 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 				m.Usecases = append(m.Usecases, it)
 			case *syntax.Group:
 				m.addGroup(it)
+			case *syntax.Values:
+				m.addValues(it)
 			}
 		}
 	}

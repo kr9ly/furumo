@@ -26,6 +26,12 @@ var places = map[string]string{
 	"usecase":     "usecase",
 	"scenario":    "scenario",
 	"e2e":         "e2e",
+	"values":      "values",
+	"item":        "item",
+	"rule":        "rule",
+	"bound":       "bound",
+	"range":       "range",
+	"列挙の値":        "enumeration value",
 }
 
 var code = regexp.MustCompile("`([^`]*)`")
@@ -201,9 +207,9 @@ func TestKeywords(t *testing.T) {
 	}
 }
 
-// 構文の節は、ガイドの話題のページと同じ名前で分ける。go と paths の節を足したので、160行ほどになった。
+// 構文の節は、ガイドの話題のページと同じ名前で分ける。go と paths の節と、値の層（values の節と値の条件）を足したので、190行ほどになった。
 func TestPageSize(t *testing.T) {
-	if n := strings.Count(Page(), "\n"); n > 165 {
-		t.Errorf("リファレンスが %d 行ある。165行まで", n)
+	if n := strings.Count(Page(), "\n"); n > 195 {
+		t.Errorf("リファレンスが %d 行ある。195行まで", n)
 	}
 }

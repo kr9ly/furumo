@@ -51,7 +51,8 @@ func (p *parser) recover(err error) {
 		}
 		p.pos++
 		next := p.peek()
-		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && keywords[next.Text])) {
+		// 値の層のブロックの中では、行がキーワードで始まらない（条件の行）。行の先頭の識別子でも止まる。
+		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && (keywords[next.Text] || p.rows > 0))) {
 			return
 		}
 	}
@@ -76,6 +77,12 @@ const (
 	ctxScenario
 	ctxGroup
 	ctxE2E
+	ctxValues
+	ctxItem
+	ctxRule
+	ctxBoundBlock
+	ctxRange
+	ctxEnumValue
 )
 
 var ctxName = map[ctx]string{
@@ -83,11 +90,12 @@ var ctxName = map[ctx]string{
 	ctxEntity: "entity", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation",
 	ctxOutcome: "operation result", ctxPolicy: "policy", ctxBody: "body", ctxUsecase: "usecase", ctxScenario: "scenario",
 	ctxGroup: "group", ctxE2E: "e2e",
+	ctxValues: "values", ctxItem: "item", ctxRule: "rule", ctxBoundBlock: "bound", ctxRange: "range", ctxEnumValue: "enumeration value",
 }
 
 // ブロックの種類ごとの、書けるキーワード。アノテーションはどこにでも書ける。
 var allowed = map[ctx]map[string]bool{
-	ctxTop:        set("actor", "shape", "system", "usecase", "group"),
+	ctxTop:        set("actor", "shape", "system", "usecase", "group", "values"),
 	ctxShape:      set("fail"),
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
@@ -99,10 +107,16 @@ var allowed = map[ctx]map[string]bool{
 	ctxPolicy:     set("when"),
 	ctxBody: set("given", "invariant", "when", "move", "call", "send", "cancel", "policy",
 		"result", "fail", "tx", "show", "go", "ignore", "never", "describe"),
-	ctxUsecase:  set("from", "case", "scenario", "untested"),
-	ctxScenario: set("manual", "setup", "meanwhile", "e2e"),
-	ctxGroup:    set("describe", "usecase"),
-	ctxE2E:      set("setup", "case"),
+	ctxUsecase:    set("from", "case", "scenario", "untested"),
+	ctxScenario:   set("manual", "setup", "meanwhile", "e2e"),
+	ctxGroup:      set("describe", "usecase"),
+	ctxE2E:        set("setup", "case"),
+	ctxValues:     set("describe", "item", "bound", "range", "rule", "example", "assume", "priority", "after", "owner"),
+	ctxItem:       set("describe", "item", "untested"),
+	ctxRule:       set("describe", "requires", "example"),
+	ctxBoundBlock: set("describe", "example"),
+	ctxRange:      set("describe"),
+	ctxEnumValue:  set("describe"),
 }
 
 // Places は、ブロックの種類ごとに、そこに書ける文のキーワードを、名前の順で返す。
@@ -144,6 +158,7 @@ type parser struct {
 	toks []Token
 	pos  int
 	errs []*Error
+	rows int // 値の層の、条件の行を書けるブロックの深さ
 }
 
 func (p *parser) peek() Token { return p.toks[p.pos] }
@@ -280,6 +295,8 @@ func (p *parser) item(c ctx) (Item, error) {
 	case t.Kind == TokIdent && allowed[c][t.Text]:
 		p.pos++
 		it, err = p.keyword(c, t)
+	case p.atValuesRow(c):
+		it, err = p.valuesRow(c)
 	case t.Kind == TokIdent && keywords[t.Text]:
 		return nil, p.errAt(t, "%s cannot be written inside %s", t.Text, ctxName[c])
 	default:
@@ -312,6 +329,9 @@ func (p *parser) annotation() (Item, error) {
 func (p *parser) keyword(c ctx, t Token) (Item, error) {
 	cx := c // case の中では、c が別のものを指す
 	n := Node{Kind: t.Text, Line: t.Line, Path: p.path}
+	if t.Text == "values" || valuesCtxs[c] {
+		return p.valuesKeyword(c, t, n)
+	}
 	switch t.Text {
 	case "actor":
 		name, err := p.name("the actor's name")

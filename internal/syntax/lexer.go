@@ -84,7 +84,8 @@ func init() {
 		by as while is to and or implies
 		none any all self back exit
 not maybe applied
-describe`) {
+describe
+		values item bound range rule example assume priority after owner requires matches count in`) {
 		keywords[k] = true
 	}
 	keywords[OpCommand], keywords[OpQuery] = true, true

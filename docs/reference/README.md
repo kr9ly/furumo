@@ -27,6 +27,12 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `usecase` | `usecase`、`from`、`case` の `{ }` |
 | `scenario` | `scenario` の `{ }` |
 | `e2e` | `scenario` の中の `e2e` の `{ }` |
+| `values` | `values` の `{ }` の直下 |
+| `item` | `item` の `{ }` |
+| `rule` | `rule` の `{ }` |
+| `bound` | `bound` の `{ }` |
+| `range` | `range` の `{ }` |
+| 列挙の値 | `item` の列挙の値の `{ }` |
 
 ## 構文
 
@@ -36,7 +42,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
-| `describe` | `system`、`screen`、`operation`、値、本体、`group` | `describe "…"` | 仕様書を読む人に向けた説明。無ければ名前が仕様書に出る。本体では、`entry`、`on`、`do`、`process` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中には書けない |
+| `describe` | `system`、`screen`、`operation`、値、本体、`group`、`values`、`item`、`rule`、`bound`、`range`、列挙の値 | `describe "…"` | 仕様書を読む人に向けた説明。無ければ名前が仕様書に出る。本体では、`entry`、`on`、`do`、`process` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中には書けない |
 
 ### `system`
 
@@ -116,6 +122,25 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `manual` | `scenario` | `manual "理由"` | 人が手で実施すると決めたテスト。1つまで |
 | `e2e` | `scenario` | `e2e`、`e2e { … }` | 通しのテスト（`-system` なし）で通すシナリオに選ぶ。`{ }` には `setup` と `case` を書け、どちらも通しのテスト仕様書にだけ効く。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。印の無いシナリオは、通しのテスト仕様書に載らない。候補は `furumo coverage` が出す |
 
+### `values`
+
+値の層。どの値のとき、振る舞いの層のどの分岐に入るかを書く。`furumo` は、いまは `values` のブロックを読むだけで、検査しない（`check` が指摘で知らせる）。
+
+| 構文 | 書ける場所 | 形 | 意味と決まり |
+|---|---|---|---|
+| `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、項目、条件の行（下の「値の条件」）、ほかの宣言を書く。振る舞いの層には何も足さない |
+| `item` | `values`、`item` | `item 名前: 型 of 持つもの, …`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない |
+| `bound` | `values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。比べる式と、項目の範囲の端に書ける |
+| `range` | `values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
+| `rule` | `values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
+| `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
+| `example` | `values`、`rule`、`bound` | `example 項目 is 値`、`example count 一覧 is 数`、`example 値`、`example not 値` | `values` では代表の値。`rule` では満たす値と満たさない値。`bound` では境界の値の例 |
+| `assume` | `values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は確かめない |
+| `priority` | `values` | `priority 呼び出し: 行き先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの行き先の条件が重なるときの順。`external` は、相手が順を決めること |
+| `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に着いた直後の値と、結果に付く値 |
+| `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
+| `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点（`min`、`max`、`under`、`over`、`empty`、`none`、`one`、`monthend`、`leapday`、`newyear`、`midnight`）のうち、テストしないもの |
+
 ### `paths`
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
@@ -138,7 +163,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - `from` の起点は、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
 - 引数は、`given` か引数の名前を `,` で区切って渡す
 - `actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
-- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe` `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 
 ## 条件の式
 
@@ -147,6 +172,13 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - `many` は、先頭に `none`（1件も無い）、`any`（1件以上）、`all`（全部。0件でも成り立つ）を付ける
 - `given` どうしは `前 is 後`（同じ1件）、`前 is not 後`（別の1件）
 - `invariant` だけ、`条件 implies 条件` と書ける。比べるのは `is`。`=` は、`move` の `{ }` で中の値を決めるときだけ
+
+## 値の条件
+
+- 条件の行は `分岐 is 行き先 when 条件`。分岐は `entity.state` か呼び出しで、行き先は値か `result` か `fail` の名前。値で決まらない行き先は `分岐 is 行き先 external "理由"`
+- 比べる語は `is`、`is not`、`<`、`<=`、`>`、`>=`。両辺は、項目、`bound`、定数、それに定数を足し引きしたもの（`カートの数 + 1`、`締め切り - 1 hour`）。足し引きの単位は `second`、`minute`、`hour`、`day`、`month`。比べる語と `+`、`-` の前後には空白を入れる
+- `項目 matches "正規表現"`（文字列の全体）、`項目 in 範囲`、`項目 not in 範囲`、`名前(項目, …)`（`rule`）、`not 条件`。一覧は `any 一覧.項目 > …`、`all …`、`count 一覧`
+- 定数は `0`、`2027-01`、`2027-01-31`、`23:59`、`2027-01-31T23:59`、`"文字列"`
 
 ## テスト仕様書の種類
 
