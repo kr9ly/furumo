@@ -81,7 +81,7 @@ type graph struct {
 	freeing bool
 	// トリガーの経路と、待っている呼び出しの続きの、結果の覚え書き（memoRun）。キーの前半ごとに、読んだキーで枝分かれする木。
 	// キーの前半は、トリガー、givenの関連づけ、ほかに呼び出しが進んでいるかどうか（invariantを調べるか）。
-	memo     map[string]*memoNode
+	memo     map[memoPrefix]*memoNode
 	vparents []varParent
 	vunres   []int // 親の番号がまだ無い、vparentsの番号
 	batch    int32
@@ -500,7 +500,7 @@ func (g *graph) expand(id int) {
 		for _, ub := range g.bindsOf(u) {
 			b, label := ub.b, ub.label
 			fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
-			if g.start(u, n.env, fc) == nil {
+			if !g.canStart(u, n.env, fc) {
 				continue
 			}
 			g.cur, g.resumed, g.busy, g.step = u, false, len(n.waits), label
@@ -527,7 +527,7 @@ func (g *graph) expand(id int) {
 				busy = 1
 			}
 			prefix := ub.key[busy]
-			res := g.memoRun(prefix, n.env, func() {
+			res := g.memoRun(ub.mkey[busy], n.env, func() {
 				// 始まりの組み合わせは、覚え書きが読んだキーに入るように、記録しながら作り直す。
 				// 入れ子の画面の親のstateとdoの条件を読み、組み合わせに無いstateを初期値で足す。
 				freeFn := g.f.free
@@ -621,6 +621,7 @@ type unitBind struct {
 	b     map[string]string
 	label string    // エッジのラベル。同じentityを2件以上使うスライスでは、割り当てを添える
 	key   [2]string // 経路の結果を覚えるキーの前半。ほかに呼び出しが進んでいないとき、進んでいるとき
+	mkey  [2]memoPrefix
 }
 
 // unitの割り当ての一覧を返す。初めて呼んだときに作って、覚えておく。
@@ -641,7 +642,8 @@ func (g *graph) bindsOf(u *unit) []unitBind {
 		if many && len(b) > 0 {
 			label += " [" + text + "]"
 		}
-		bs = append(bs, unitBind{b: b, label: label, key: [2]string{fmt.Sprintf("t%p|%s|%v|", u, text, false), fmt.Sprintf("t%p|%s|%v|", u, text, true)}})
+		bs = append(bs, unitBind{b: b, label: label, key: [2]string{fmt.Sprintf("t%p|%s|%v|", u, text, false), fmt.Sprintf("t%p|%s|%v|", u, text, true)},
+			mkey: [2]memoPrefix{{kind: 't', u: u, bind: text}, {kind: 't', u: u, bind: text, busy: true}}})
 	}
 	if g.unitBinds == nil {
 		g.unitBinds = map[*unit][]unitBind{}
@@ -693,7 +695,7 @@ func (g *graph) memoKey(kind byte, key int32, e env, table map[int32]func(env)) 
 	if p != nil {
 		x = p.env(e)
 	}
-	res := g.memoRun(fmt.Sprintf("%c%d|%v|", kind, orig, g.busy > 0), x, func() { run(x) }, func() string {
+	res := g.memoRun(memoPrefix{kind: kind, n: orig, busy: g.busy > 0}, x, func() { run(x) }, func() string {
 		return fmt.Sprintf("%c%d|%v|", kind, key, g.busy > 0) + e.encode()
 	})
 	if p == nil {
@@ -722,6 +724,26 @@ func (g *graph) collect(run func()) []gresult {
 }
 
 // トリガーが、そのノードで起きるなら、始まりの組み合わせを返す。起きなければnil。
+// startと同じ判定で、組み合わせの集まりを作らない。
+func (g *graph) canStart(u *unit, e env, fc fctx) bool {
+	if u.while != nil {
+		return g.start(u, e, fc) != nil
+	}
+	f := g.f
+	if u.top != nil && g.tops[u.top] {
+		for _, scr := range u.sc.sys.chain(u.sc.screen) {
+			for sl := scr.In; sl.State != nil; sl = g.m.nest[sl.State] {
+				key, _ := f.register("", sl.State, false)
+				e = f.ensure(e, key)[0]
+				if e.val(key) != valueIndex(sl.State, sl.Value) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 func (g *graph) start(u *unit, e env, fc fctx) envSet {
 	f := g.f
 	if u.top != nil && g.tops[u.top] {
@@ -986,7 +1008,7 @@ units:
 		// 大きいスライスでは、この検査が、グラフを作る時間の半分を占めていた（2026-12-25）。
 		binds := g.bindings(u.givens)
 		once := func(e env, fc fctx, bi int) []end {
-			res := g.memoRun(fmt.Sprintf("i%p|%d|", u, bi), e, func() {
+			res := g.memoRun(memoPrefix{kind: 'i', u: u, n: int32(bi)}, e, func() {
 				set := envSet{}
 				set.add(e)
 				g.resumed = false

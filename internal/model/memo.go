@@ -195,6 +195,17 @@ func buildChain(e env, keys []memoKey, leaf *memoLeaf) *memoNode {
 	return n
 }
 
+// 覚え書きのキーの前半。種類（tはトリガー、wは結果を受け取ってからの続き、Lはあとで処理を実行する場合、
+// iは冪等性の検査）と、トリガーとgivenの割り当て（t、i）か、待っている呼び出しのキーの番号（w、L）、
+// ほかに呼び出しが進んでいるか。
+type memoPrefix struct {
+	kind byte
+	u    *unit
+	bind string
+	n    int32
+	busy bool
+}
+
 // 番号で引く、stateの親。
 type varParent struct {
 	parent int // 親のstateの番号。無ければ-1
@@ -360,9 +371,19 @@ func (g *graph) fromMemo(start env, m memoRes) gresult {
 // 葉の結果を、組み合わせに当てる。batchの中は、組み合わせを文字列にしたもので並べる（実行したときと同じ）。
 func (g *graph) applyLeaf(start env, leaf *memoLeaf) []gresult {
 	out := make([]gresult, len(leaf.res))
-	keys := make([]string, len(leaf.res))
+	inOrder := true
 	for i, m := range leaf.res {
 		out[i] = g.fromMemo(start, m)
+		if i > 0 && m.batch <= leaf.res[i-1].batch {
+			inOrder = false
+		}
+	}
+	// 結果は、batchの順に出る。どのbatchも結果が1つなら、並べ直さなくてよい
+	if inOrder {
+		return out
+	}
+	keys := make([]string, len(leaf.res))
+	for i := range out {
 		keys[i] = out[i].env.encode()
 	}
 	idx := make([]int, len(out))
@@ -389,9 +410,9 @@ func (g *graph) applyLeaf(start env, leaf *memoLeaf) []gresult {
 // whole は、ノードの組み合わせの全体を含むキー。結果を受け取ったあとの遷移元の食い違いに添えるトリガー（changer）は、
 // 見つからなければ、あとのノードで求め直す。求め直すのは、wholeが初めてのときだけにする。組み合わせの全体で実行を
 // 覚えていたときに、実行し直したノードと同じにするため。食い違いが無い経路では、呼ばない。
-func (g *graph) memoRun(prefix string, e env, run func(), whole func() string) []gresult {
+func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() string) []gresult {
 	if g.memo == nil {
-		g.memo = map[string]*memoNode{}
+		g.memo = map[memoPrefix]*memoNode{}
 	}
 	root := g.memo[prefix]
 	if leaf := memoLookup(root, e); leaf != nil {
@@ -461,7 +482,7 @@ var verifyGraphMemo bool
 // 違えば、グラフを作り終えたところでpanicする。
 func VerifyGraphMemo(on bool) { verifyGraphMemo = on }
 
-func (g *graph) verifyMemo(prefix string, e env, leaf *memoLeaf, got []gresult, run func()) {
+func (g *graph) verifyMemo(prefix memoPrefix, e env, leaf *memoLeaf, got []gresult, run func()) {
 	var events []string
 	g.events = &events
 	g.replaying = true
@@ -506,5 +527,5 @@ func (g *graph) verifyMemo(prefix string, e env, leaf *memoLeaf, got []gresult, 
 	if g.cur != nil {
 		label = g.cur.label
 	}
-	g.memoFail = fmt.Sprintf("graph memo is wrong for trigger %q (%q): %s. keys that differ from the first run: %s", label, prefix, why, strings.Join(diffs, "; "))
+	g.memoFail = fmt.Sprintf("graph memo is wrong for trigger %q (%q): %s. keys that differ from the first run: %s", label, fmt.Sprintf("%c %p %s %d %v", prefix.kind, prefix.u, prefix.bind, prefix.n, prefix.busy), why, strings.Join(diffs, "; "))
 }
