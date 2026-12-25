@@ -153,6 +153,7 @@ type vBlock struct {
 	strs    []string
 	prep    *vPrep   // 解くための覚え書き（prepareSolve）
 	assumeF []*fNode // assume を葉の木に直したもの
+	rowF    []*fNode // 条件の行を葉の木に直したもの（全部の分岐点）
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
@@ -181,9 +182,15 @@ func (m *Model) resolveValues() {
 	}
 	m.compileValues()
 	m.checkValueBlocks()
-	// まだ検査しないことを、ブロックごとに知らせる。黙って通すと、検査されたと読み違えるため。
+	// まだ検査しない構文を使うブロックに、その構文の名前を並べて知らせる。黙って通すと、検査されたと読み違えるため。
 	for _, b := range m.vals.blocks {
-		m.notef(b.decl, "values %q is read but not checked yet", b.decl.Name)
+		if names := b.uncheckedSyntax(); len(names) > 0 {
+			verb := "is"
+			if len(names) > 1 {
+				verb = "are"
+			}
+			m.notef(b.decl, "values %q uses %s, which %s read but not checked yet", b.decl.Name, joinAnd(names), verb)
+		}
 	}
 }
 

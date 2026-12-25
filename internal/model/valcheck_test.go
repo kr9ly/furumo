@@ -99,7 +99,7 @@ func TestValuesCheck(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var got []string
 			for _, d := range valuesDiags(t, "values カートの数 {\n"+valItems+c.rows+"\n}") {
-				if !strings.Contains(d, "is read but not checked yet") {
+				if !strings.Contains(d, "read but not checked yet") {
 					got = append(got, d)
 				}
 			}
@@ -112,5 +112,60 @@ func TestValuesCheck(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// まだ検査しない構文を使うブロックにだけ、構文の名前を並べて知らせる。
+func TestValuesUnchecked(t *testing.T) {
+	cases := map[string]string{
+		`  item 名前: text 0..20 by 購入者
+  rule 形(v: text) { v matches "[a-z]+" }
+  商品.在庫 is 無い when 形(名前)
+  商品.在庫 is 有る when not 形(名前)`: `values "V" uses matches, which is read but not checked yet`,
+		`  item 名前: text 0..20 by 購入者
+  item 確認: text 0..20 by 購入者
+  owner サーバー.商品: データベース.確かめる
+  商品.在庫 is 無い when 名前 is 確認
+  商品.在庫 is 有る when 名前 is not 確認`: `values "V" uses owner and comparisons of text items, which are read but not checked yet`,
+		`  item 数: int 0..9 of サーバー.商品
+  商品.在庫 is 無い when 数 is 0
+  商品.在庫 is 有る when 数 >= 1`: ``,
+	}
+	for src, want := range cases {
+		var got []string
+		for _, d := range valuesDiags(t, "values V {\n"+src+"\n}") {
+			if strings.Contains(d, "read but not checked yet") {
+				got = append(got, d)
+			}
+		}
+		if want == "" && len(got) == 0 {
+			continue
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("diags = %q, want %q", got, want)
+		}
+	}
+}
+
+// 枝が多すぎて全部を調べられなかったときは、エラーにせず、解けなかったと知らせる。
+func TestValuesOutsideTooManyBranches(t *testing.T) {
+	var fs []string
+	for i := 0; i < 7; i++ {
+		fs = append(fs, "(数 is "+string(rune('1'+i))+" or 在庫数 is "+string(rune('1'+i))+")")
+	}
+	src := "values カートの数 {\n" + valItems + `  item 数: int 1..99 by 購入者
+  データベース.在庫と数を比べる is 足りる when ` + strings.Join(fs, " and ") + `
+  データベース.在庫と数を比べる is 在庫が足りない when not (` + strings.Join(fs, " and ") + `)
+}`
+	var got []string
+	for _, d := range valuesDiags(t, src) {
+		if strings.Contains(d, `"数"`) {
+			got = append(got, d)
+		}
+	}
+	tail := `, outside 1..99: a condition has more than 64 branches joined by or, so not every branch was looked at`
+	// 0は、否定の式の枝「数 < 1」が受ける。100を受ける枝は、調べなかった枝にあるかもしれない
+	if len(got) != 1 || got[0] != `could not decide whether a branch receives "数" at 100`+tail {
+		t.Fatalf("diags = %q", got)
 	}
 }

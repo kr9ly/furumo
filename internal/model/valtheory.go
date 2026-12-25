@@ -39,10 +39,11 @@ const (
 type unknownWhy uint8
 
 const (
-	whyNone   unknownWhy = iota
-	whySteps             // 探索の手数が上限を超えた
-	whyVars              // 一緒に比べる項目が、DBMの上限を超えた
-	whyCopies            // 一覧の写しが上限を超えた
+	whyNone     unknownWhy = iota
+	whySteps               // 探索の手数が上限を超えた
+	whyVars                // 一緒に比べる項目が、DBMの上限を超えた
+	whyCopies              // 一覧の写しが上限を超えた
+	whyBranches            // 条件の枝が上限を超え、全部は調べていない（範囲の外の検査）
 )
 
 type vAssign struct {

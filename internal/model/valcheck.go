@@ -47,6 +47,7 @@ func (m *Model) compileValues() {
 				r := &pt.rows[i]
 				if r.expr != nil {
 					r.f = c.node(r.expr)
+					b.rowF = append(b.rowF, r.f)
 					flush(r.decl)
 				}
 			}
@@ -243,6 +244,8 @@ func (k *vChecker) whyText(w unknownWhy) string {
 		return fmt.Sprintf("the search exceeded %d steps", maxSolveSteps)
 	case whyVars:
 		return fmt.Sprintf("more than %d items are compared together", maxDBMVars)
+	case whyBranches:
+		return fmt.Sprintf("a condition has more than %d branches joined by or, so not every branch was looked at", maxBranches)
 	}
 	return fmt.Sprintf("a many needs more than %d elements to be compared", maxCopies)
 }
@@ -504,7 +507,7 @@ func (k *vChecker) outside() {
 			}
 			got, unknown := k.receives(int32(i), ref, c, side.delta)
 			if unknown != whyNone {
-				k.notef(it.decl, "could not decide whether a branch receives %q outside its range: %s", it.name, k.whyText(unknown))
+				k.notef(it.decl, "could not decide whether a branch receives %q at %s, outside %s: %s", it.name, k.endText(side.end, side.delta), k.rangeText(it), k.whyText(unknown))
 				continue
 			}
 			if !got {
@@ -579,7 +582,11 @@ func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy
 			if r.f == nil || !containsInt32(nodeItems(r.f, tmp[:0]), x) {
 				continue
 			}
-			for _, br := range branches(r.f) {
+			bs, all := branches(r.f)
+			if !all {
+				why = whyBranches
+			}
+			for _, br := range bs {
 				if !containsInt32(nodeItems(br, tmp[:0]), x) {
 					continue
 				}
@@ -607,15 +614,15 @@ func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy
 // 枝の数の上限。超えたら、一番上の or の子だけを枝にする。
 const maxBranches = 64
 
-// 式を or で分けた枝の並び（選言標準形）。
-func branches(n *fNode) []*fNode {
+// 式を or で分けた枝の並び（選言標準形）。枝が上限を超えたら、一番上の or の子を返し、all は偽。
+func branches(n *fNode) ([]*fNode, bool) {
 	if bs, ok := dnf(n); ok {
-		return bs
+		return bs, true
 	}
 	if n.op == fOr {
-		return n.kids
+		return n.kids, false
 	}
-	return []*fNode{n}
+	return []*fNode{n}, false
 }
 
 func dnf(n *fNode) ([]*fNode, bool) {
@@ -689,4 +696,83 @@ func substItem(n *fNode, x int32, ref vref, c int64) *fNode {
 		return leaf(l)
 	}
 	return n
+}
+
+// まだ検査しない構文の名前。書いた順でなく、決まった順に並べる。
+func (b *vBlock) uncheckedSyntax() []string {
+	var after, owner, matches, text, timeRange bool
+	for _, d := range b.decl.Items {
+		switch d.(type) {
+		case *syntax.After:
+			after = true
+		case *syntax.Owner:
+			owner = true
+		}
+	}
+	var visit func(n *fNode)
+	visit = func(n *fNode) {
+		if n == nil {
+			return
+		}
+		switch n.op {
+		case fAnd, fOr:
+			for _, k := range n.kids {
+				visit(k)
+			}
+		case fLit:
+			switch n.lit.kind {
+			case lOpaque:
+				switch n.lit.key.kind {
+				case 1:
+					matches = true
+				case 2, 3:
+					text = true
+				}
+				visit(n.lit.req)
+			case lQuant:
+				visit(n.lit.q)
+			}
+		}
+	}
+	for _, f := range b.assumeF {
+		visit(f)
+	}
+	for _, f := range b.rowF {
+		visit(f)
+	}
+	for _, rg := range b.ranges {
+		for _, o := range []vOperand{rg.low, rg.high} {
+			if it := b.itemOfOperand(o); it != nil && it.kind == vTime {
+				timeRange = true
+			}
+		}
+		if rg.low.item < 0 && rg.high.item < 0 && strings.Contains(rg.low.lit, ":") {
+			timeRange = true
+		}
+	}
+	var out []string
+	for _, x := range []struct {
+		on   bool
+		name string
+	}{{after, "after"}, {owner, "owner"}, {matches, "matches"}, {text, "comparisons of text items"}, {timeRange, "ranges of time"}} {
+		if x.on {
+			out = append(out, x.name)
+		}
+	}
+	return out
+}
+
+func (b *vBlock) itemOfOperand(o vOperand) *vItem {
+	if o.item >= 0 && int(o.item) < len(b.items) {
+		return &b.items[o.item]
+	}
+	return nil
+}
+
+// 「a, b and c」の形につなぐ。
+func joinAnd(names []string) string {
+	if len(names) <= 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
