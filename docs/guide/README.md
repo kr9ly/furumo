@@ -15,7 +15,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 | 1 | furumospecを書く。furumoは、コマンドに渡したディレクトリの下の `.furumospec` を、全部まとめて読む | |
 | 2 | `furumo check <furumospecのディレクトリ>` を実行し、エラーを直す | 直し方で、利用者に見える動きが変わるエラーは、直し方を選んでもらう。指摘（エラーではない報告。`check` の終了コードを変えない）は、そのままにするか直すかを決めてもらう。そのままにするなら、理由をアノテーションに書く |
 | 3 | `furumo coverage <furumospecのディレクトリ>` を実行し、`scenario` も `untested` も無い分岐に、`scenario` を書く | テストしない分岐を決めてもらい、理由を `untested` に書く |
-| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確かめる | 仕様書を読んで、作りたいものと合っているかを確かめてもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
+| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。`group` を書かないときは、`-out docs/scenario-tests.md` のように、種類の名前のファイルに書き出す。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確かめる | 仕様書を読んで、作りたいものと合っているかを確かめてもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
 | 5 | コードとテストを書き、マーカーを置く。`furumo drift -code <コードのディレクトリ> <furumospecのディレクトリ>` を実行し、報告が無くなるまで直す | |
 
 完了の条件は、次の4つ。
@@ -27,10 +27,10 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 
 ## 話題
 
-エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。
+エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。サーバーだけを書くときは、`screen` と `go` と、`paths` の離れて戻る経路の節は読まなくてよい。
 
 - `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この決まりで書いてある
-- `system`: `system`、`shape`、`actor`、`entry`、`operation`。ほかの全部を、この骨組みの中に書く
+- `system`: `system`、`shape`、`actor`、`entry`、`operation`、`decision`。ほかの全部を、この骨組みの中に書く
 - `state`: `entity`、`state`、値の入れ子、`many`、`given`、`external`、`invariant`。`system` の中に置き、`when` と `move` が使う
 - `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`）。`state` を使い、`call` の結果の受け取りも同じ形で書く
 - `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`cancel` と `when cancel`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面の `on`、`do` の中身になる

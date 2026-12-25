@@ -24,6 +24,10 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `go to screen … must say push, replace, or reset` | 離れる画面を残すなら `go push`、無くすなら `go replace` と書く（`furumo guide go`） |
 | `entity … needs exit keep or exit reset after its name` | アプリを閉じたあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |
 | `… may be … when go push at … leaves the screen, while a call is waiting` | 待っている値のまま離れたあとの値を、その値に `leave to` で書く。書かないと人が決めたら `leave { untested "理由" }`（`furumo guide go`） |
+| `decision … has no values row`、`result … of decision … has no values row` | `decision` の結果は、値のブロックが決める。`system名.decision名 is 結果 when …` を、結果ごとに書く（`furumo guide values`） |
+| `… cannot be written inside decision` | `decision` には、`describe` と、選ぶ結果の `result` と `fail` だけを書く。手順を書くなら `process` にする（`furumo guide system`） |
+| `a call of decision … cannot be cancelled`、`… cannot use a policy` | `decision` の呼び出しは待たないので、`when cancel` と `policy` を消す |
+| `"…" is a decision. a case names its result with the system's name` | `case` に `system名.decision名 is 結果` と書く |
 | `call …() does not handle cancel` | ほかのトリガーの `cancel` で止められうる呼び出しに、`when cancel { … }` を書く（`furumo guide call`） |
 | `usecase … is not in any group` | `group` を1つでも書いたら、全部の `usecase` をどれかの `group` に入れる（`furumo guide usecase`） |
 | `the conditions of … do not cover every value, for example when …` | 値の条件の漏れ。例の値の組を受ける条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |

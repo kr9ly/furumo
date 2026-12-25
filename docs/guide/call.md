@@ -20,6 +20,10 @@ call 保管庫.書き込む(メモ) {
 call 持ち主を確かめる() {
 ```
 
+### 自分の `system` の `decision` を呼び出す
+
+`decision` も、`call 名前() { when result … when fail … }` で呼び、選ぶ結果を全部受け取る。待つ呼び出しではないので、`when cancel` と `policy` は書けない。`usecase` の `case` には、`case system名.decision名 is 結果` と、`system` の名前を付けて書く。宣言の書き方と例は `furumo guide system` にある。
+
 ### 引数を渡す
 
 引数には、`given` の名前か、引数の名前を書く。

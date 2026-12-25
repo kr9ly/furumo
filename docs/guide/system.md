@@ -114,6 +114,92 @@ result 確定した { move 貸出.状況: 請求中 to 延滞 }
 operation 延滞を確定する command(貸出: 貸出) {
 ```
 
+## `decision`
+
+### 値で結果が決まる判断を、`decision` に書く
+
+自分の `system` の中で、数や区分を見て結果を選ぶ判断（会員の期限と時間帯で、入館できるかを決める、など）は、`decision 名前() { … }` に書く。`describe` と、選ぶ結果の `result` と `fail` を2つ以上並べる。呼ぶ側は、`process` と同じく `call 名前() { … }` で、全部の結果を受ける（`furumo guide call`）。
+
+```furumospec excerpt
+decision 入館できるかを確かめる() {
+  describe "会員の期限と、いまの時間帯から、入館できるかを確かめる"
+  result 入れる
+  fail 期限が切れている
+  fail 時間外
+}
+```
+
+### `decision` には、選ぶ結果だけを並べる
+
+`decision` の中には、`when`、`call`、`move` などの手順を書けない。書くと、furumoがエラーにする。手順を書くなら `process` にする。`( )` は必ず書き、引数は書けない。判断に使う値は、値のブロックの項目に書く。
+
+### どの結果になるかは、値のブロックに書く
+
+`system名.decision名 is 結果 when 条件` を、結果ごとに書く。条件の無い結果があると、furumoがエラーにする。項目と条件の書き方は `furumo guide values` にある。
+
+```furumospec excerpt
+ジムサーバー.入館できるかを確かめる is 入れる when 会員の期限 is 期限内 and 時間帯 is 営業時間
+```
+
+### テスト仕様書には、判断の結果でなく、値の条件が出る
+
+`decision` の呼び出しは、テスト仕様書の手順にも、シーケンス図の矢印にも出ない。テストが用意するのは、判断の結果ではなく、その結果になる値なので、事前条件に値の条件が出る。下の例の、`-system ジムサーバー` のテスト仕様書。
+
+```
+| 1 | 入館する | - 館の外にいる会員<br>- 会員の期限が期限内<br>- 時間帯が営業時間 | 1. 受付が入館する | 「入館した」を返す | 館の中にいる会員 |
+| 2 | 期限が切れていて入館できない | - 館の外にいる会員<br>- 会員の期限が期限切れ | 1. 受付が入館する | エラー「期限が切れている」を返す | 変わらない |
+```
+
+```furumospec
+shape 館の中 { }
+
+system 受付 as 館の中 { }
+
+system ジムサーバー as 館の中 {
+  entity 会員 {
+    state 入館: 外 { describe "館の外にいる会員" } | 中 { describe "館の中にいる会員" }
+  }
+
+  decision 入館できるかを確かめる() {
+    describe "会員の期限と、いまの時間帯から、入館できるかを確かめる"
+    result 入れる
+    fail 期限が切れている
+    fail 時間外
+  }
+
+  entry 入館する command by 受付 {
+    given 会員: 会員 "入館する会員"
+    when 会員.入館 is 中 { fail 入館済み }
+    when 会員.入館 is 外 {
+      call 入館できるかを確かめる() {
+        when result 入れる { move 会員.入館: 外 to 中; result 入館した }
+        when fail 期限が切れている { fail 期限が切れている }
+        when fail 時間外 { fail 時間外 }
+      }
+    }
+  }
+}
+
+values 入館 {
+  item 会員の期限: 期限内 | 期限切れ of ジムサーバー.会員
+  item 時間帯: 営業時間 | 営業時間外 of environment
+  ジムサーバー.入館できるかを確かめる is 入れる when 会員の期限 is 期限内 and 時間帯 is 営業時間
+  ジムサーバー.入館できるかを確かめる is 期限が切れている when 会員の期限 is 期限切れ
+  ジムサーバー.入館できるかを確かめる is 時間外 when 会員の期限 is 期限内 and 時間帯 is 営業時間外
+}
+
+usecase 入館する {
+  from ジムサーバー.入館する {
+    case 会員.入館 is 外 {
+      case ジムサーバー.入館できるかを確かめる is 入れる { scenario 入館する }
+      case ジムサーバー.入館できるかを確かめる is 期限が切れている { scenario 期限が切れていて入館できない }
+      case ジムサーバー.入館できるかを確かめる is 時間外 { scenario 営業時間外には入館できない }
+    }
+    case 会員.入館 is 中 { scenario 入館済みなら入館できない }
+  }
+}
+```
+
 ## `shape` と `fail`
 
 ### `shape` の `fail` は、全部の `entry` と `operation` で起きうる
