@@ -781,7 +781,8 @@ func (s *tsolver) solveLinks(st *tstate) bool {
 				continue
 			}
 			w := satAdd(hi, negInf(lo))
-			if best < 0 || w < bestW {
+			// 値の表の順位があれば、動かしにくい値（順位の小さいもの）から決めて、例の値に近づける。無ければ、区間の狭いもの
+			if best < 0 || s.splitBefore(r, i, w, st.vars[best], bestW) {
 				best, bestW = i, w
 			}
 		}
@@ -840,6 +841,14 @@ func (s *tsolver) solveLinks(st *tstate) bool {
 		}
 	}
 	return false
+}
+
+// 分割する変数の順。順位があれば順位、同じなら区間の狭いもの。
+func (s *tsolver) splitBefore(r vref, _ int, w int64, cur vref, curW int64) bool {
+	if s.rank != nil && r.item >= 0 && cur.item >= 0 && s.rank[r.item] != s.rank[cur.item] {
+		return s.rank[r.item] < s.rank[cur.item]
+	}
+	return w < curW
 }
 
 // 上の端の無い項目を分割した。手数の上限で止まったときに、端を書くべき項目として報告する。

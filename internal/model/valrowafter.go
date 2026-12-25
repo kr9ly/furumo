@@ -96,9 +96,25 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	vl := d.k.vl
 	b := d.k.b
 	p := b.prep
-	val := func(it *vItem, o vOperand) (int64, bool) {
+	var val func(it *vItem, o vOperand) (int64, bool)
+	val = func(it *vItem, o vOperand) (int64, bool) {
 		var v int64
 		switch {
+		case o.arith != nil:
+			// 計算。項は整数（名前の解決が確かめてある）
+			l, ok1 := val(it, o.arith.l)
+			rr, ok2 := val(it, o.arith.r)
+			if !ok1 || !ok2 {
+				return 0, false
+			}
+			switch o.arith.op {
+			case '+':
+				v = l + rr
+			case '-':
+				v = l - rr
+			default:
+				v = satMul(l, rr)
+			}
 		case o.item >= 0:
 			x, ok := modelInt(r.model, vref{item: o.item})
 			if !ok {

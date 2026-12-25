@@ -723,7 +723,7 @@ func (p *parser) afterStmt() (Item, error) {
 	case p.atKw("to"):
 		p.pos++
 		n.Kind = "after to"
-		v, err := p.operand()
+		v, err := p.arith()
 		return &AfterTo{n, item, v}, err
 	case p.atKw("is"):
 		p.pos++
@@ -993,7 +993,7 @@ func (p *parser) factor() (*Operand, error) {
 // 範囲の端、例、rule の引数に使う。
 func (p *parser) operand() (*Operand, error) {
 	if p.at(TokPunct, "(") {
-		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison. found \"(\"")
+		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison or after to. found \"(\"")
 	}
 	op, err := p.factor()
 	if err != nil {
@@ -1008,7 +1008,7 @@ func (p *parser) operand() (*Operand, error) {
 		nt := p.peek()
 		n, err := strconv.ParseInt(nt.Text, 10, 64)
 		if nt.Kind != TokIdent || err != nil || n < 0 {
-			return nil, p.errAt(nt, "only a constant can be added or subtracted here. a calculation of items is written only in a comparison. found %s", p.describe(nt))
+			return nil, p.errAt(nt, "only a constant can be added or subtracted here. a calculation of items is written only in a comparison or after to. found %s", p.describe(nt))
 		}
 		p.pos++
 		term := Term{Sign: sign, N: n}
@@ -1019,7 +1019,7 @@ func (p *parser) operand() (*Operand, error) {
 		op.Terms = append(op.Terms, term)
 	}
 	if p.atKw("*") {
-		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison. found \"*\"")
+		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison or after to. found \"*\"")
 	}
 	return op, nil
 }

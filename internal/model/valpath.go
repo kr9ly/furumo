@@ -591,7 +591,12 @@ func refsIn(x, y [][2]string) bool {
 func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePath, idxs []int, twoBy [][]twoGivens, entOf func(*vItem, *vBlock) []*syntax.Entity) []vDiag {
 	// 解くときの assume は、トップレベルのもの（経路の条件に、ほかのブロックの項目が出る）。ブロックの中に書いた assume は、
 	// 経路の条件（pathFormula）が、経路が値を読むブロックのものを足してある
-	k := &vChecker{vl: vl, b: b, asm: vl.all}
+	asm := vl.all
+	if b.ownAsm != nil {
+		// このブロックの検査（例の値、after）には、このブロックの中に書いた assume も効く
+		asm = &vBlock{vShared: vl.vShared, decl: vl.all.decl, assumeF: append(append([]*fNode(nil), vl.all.assumeF...), b.ownAsm)}
+	}
+	k := &vChecker{vl: vl, b: b, asm: asm}
 	conds := ps.conds
 	keyRes, keyNode, pathRes := ps.keyRes, ps.keyNode, ps.pathRes
 	// 例の値: どれかの成功の経路の条件を満たすか（1本でもあればよい）

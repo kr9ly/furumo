@@ -4,6 +4,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // 計算を含む比べる式を、小さい範囲で全部の値を並べた答えと比べる。
@@ -197,4 +199,32 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 			t.Fatalf("why = %q", got)
 		}
 	})
+}
+
+// after の to に計算を書ける。結果のあとの値が範囲を出る値の組があれば、指摘する。
+func TestAfterArith(t *testing.T) {
+	spec := strings.Replace(stateAssumeSpec, "after サーバー.外す is 外した { 使った回数 to 使った回数 - 1 }",
+		"item 戻す数: int 1..2 by 利用者 { example 1; untested under \"画面\"; untested over \"画面\" }\n  after サーバー.外す is 外した { 使った回数 to 使った回数 - 戻す数 }", 1)
+	f, perrs := syntax.Parse("a.furumospec", spec+"assume 使った回数 >= 1\n")
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	found := false
+	for _, d := range diags {
+		if !d.Note {
+			found = found || strings.Contains(d.Msg, `"使った回数" can become -1, outside 0..3, when`)
+		}
+	}
+	if !found {
+		t.Fatalf("範囲の外の指摘が無い: %v", diags)
+	}
+	// 戻す数を使った回数以下に押さえれば、指摘は消える
+	f, _ = syntax.Parse("a.furumospec", strings.Replace(spec, "  after サーバー.外す", "  assume 戻す数 <= 使った回数\n  after サーバー.外す", 1))
+	_, diags = Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note && strings.Contains(d.Msg, "can become") {
+			t.Fatalf("押さえたのに指摘が出た: %s", d.Msg)
+		}
+	}
 }
