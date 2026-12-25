@@ -36,7 +36,9 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `value "…" … has no show` | 画面の値で、見えるものが決まっていない |
 | `this when is unreachable` | 前の文のあとでは、その条件が成り立たない |
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |
-| `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` の起点の操作へ至る手順が見つからない。テスト仕様書には、起点の操作の1行しか載らない |
+| `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` の起点の操作へ至る手順が見つからない（探し尽くした）。その画面へ遷移する操作か、`case` が求める値に至る操作が無い。テスト仕様書には、起点の操作の1行しか載らない |
+| `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、起点の操作の1行しか載らない |
+| `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | 通しのテストケースの手順を探したが、上限で打ち切ったので、通しの仕様書に載せていない。通して作れないとは限らない。エージェントは、人に報告する |
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（通し、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
 | `there are too many …, so … was skipped` | 1つのトリガーの中の組み合わせが多く、検査を省いた。文の前半が、どの上限に当たったかを言う（1つのトリガーの `state` の組み合わせ、1回の実行の経路、`given` を件に関連づける方法）。そのトリガーの `when` の条件で読む `state` の数か、`given` の数を見直す |
 
