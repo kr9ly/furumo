@@ -44,6 +44,7 @@ const (
 	whyVars                // 一緒に比べる項目が、DBMの上限を超えた
 	whyCopies              // 一覧の写しが上限を超えた
 	whyBranches            // 条件の枝が上限を超え、全部は調べていない（範囲の外の検査）
+	whyText                // 文字列の積の自動機械が上限を超えた
 )
 
 type vAssign struct {
@@ -61,6 +62,12 @@ type vModel struct {
 	ints   []vAssign // 整数として解いた項目（件数、順序のある列挙を含む）。順序のある列挙は値の番号
 	enums  []vAssign // 順序の無い列挙。v は値の番号
 	opaque []oAssign
+	texts  []tAssign // 文字列の項目。正規表現と文字列の比較を解いたもの
+}
+
+type tAssign struct {
+	item int32
+	s    string
 }
 
 type solveResult struct {
@@ -77,6 +84,11 @@ type vPrep struct {
 	ex       []int64 // 項目の例の値（整数に直したもの。列挙は値の番号）
 	cntHas   []bool
 	cnt      []int64 // 一覧の件数の例
+	tlo      []int64 // text の項目の文字の数の下の端
+	thi      []int64
+	thiHas   []bool
+	tex      []string // text の項目の例
+	texHas   []bool
 	rangeErr []string
 }
 
@@ -84,7 +96,8 @@ type vPrep struct {
 // 項目の範囲の型の誤りと、例の値の誤りを、位置と文の組で返す。
 func (b *vBlock) prepareSolve() []vDiag {
 	n := len(b.items)
-	p := &vPrep{ranges: make([][]lit, n), links: make([][]int32, n), exHas: make([]bool, n), ex: make([]int64, n), cntHas: make([]bool, n), cnt: make([]int64, n)}
+	p := &vPrep{ranges: make([][]lit, n), links: make([][]int32, n), exHas: make([]bool, n), ex: make([]int64, n), cntHas: make([]bool, n), cnt: make([]int64, n),
+		tlo: make([]int64, n), thi: make([]int64, n), thiHas: make([]bool, n), tex: make([]string, n), texHas: make([]bool, n)}
 	b.prep = p
 	var diags []vDiag
 	c := &compiler{b: b}
@@ -93,6 +106,16 @@ func (b *vBlock) prepareSolve() []vDiag {
 		self := vOperand{item: int32(i)}
 		switch it.kind {
 		case vText:
+			if it.low != nil && it.low.item < 0 {
+				if v, msg := parseConst(it.low.lit, vInt, ""); msg == "" {
+					p.tlo[i] = v
+				}
+			}
+			if it.high != nil && it.high.item < 0 {
+				if v, msg := parseConst(it.high.lit, vInt, ""); msg == "" {
+					p.thi[i], p.thiHas[i] = v, true
+				}
+			}
 			continue
 		case vEnum:
 			if !it.ordered {
@@ -190,7 +213,12 @@ func (b *vBlock) setExample(id int32, count bool, v *syntax.Operand) string {
 		return ""
 	}
 	switch it.kind {
-	case vText, vMany:
+	case vText:
+		if v.Str != nil {
+			p.tex[id], p.texHas[id] = *v.Str, true
+		}
+		return ""
+	case vMany:
 		return ""
 	case vEnum:
 		if len(v.Path) != 1 {
@@ -265,19 +293,25 @@ type tsolver struct {
 	limit int
 	why   unknownWhy
 	model *vModel
+	tc    *textCache // 文字列の言語の結果の表。nil なら覚えない
 }
 
 // 式が成り立つ値があるかを調べる。b.prepareSolve を済ませてから呼ぶ。ブロックを読むだけ。
 func solveFormula(b *vBlock, f *fNode) solveResult {
-	return solveFormulaLimit(b, f, maxSolveSteps)
+	return solveFormulaWith(b, f, maxSolveSteps, nil)
 }
 
 func solveFormulaLimit(b *vBlock, f *fNode, limit int) solveResult {
+	return solveFormulaWith(b, f, limit, nil)
+}
+
+// tc は、文字列の言語の結果の表。ブロックの検査ごとに1つ作って渡す（並行の処理どうしで共有しない）。
+func solveFormulaWith(b *vBlock, f *fNode, limit int, tc *textCache) solveResult {
 	if f.op == fFalse {
 		return solveResult{status: solveUnsat}
 	}
 	groups := b.components(f)
-	s := &tsolver{b: b, limit: limit}
+	s := &tsolver{b: b, limit: limit, tc: tc}
 	model := &vModel{}
 	unknown := false
 	for _, g := range groups {
@@ -287,6 +321,7 @@ func solveFormulaLimit(b *vBlock, f *fNode, limit int) solveResult {
 			model.ints = append(model.ints, s.model.ints...)
 			model.enums = append(model.enums, s.model.enums...)
 			model.opaque = append(model.opaque, s.model.opaque...)
+			model.texts = append(model.texts, s.model.texts...)
 			continue
 		}
 		if s.why == whyNone {
@@ -559,6 +594,11 @@ func (s *tsolver) assert(st *tstate, l lit) (bool, *fNode) {
 			return st.opaque[i].pos == l.pos, nil
 		}
 		st.opaque = append(st.opaque, oAssign{key: l.key, pos: l.pos})
+		if l.key.kind != 0 {
+			if ok, _, _ := s.textCheck(st, false); !ok {
+				return false, nil
+			}
+		}
 		if l.pos {
 			return true, l.req
 		}
@@ -987,5 +1027,12 @@ func (s *tsolver) pick(st *tstate) *vModel {
 		m.enums = append(m.enums, vAssign{ref: e.ref, v: v})
 	}
 	m.opaque = append(m.opaque, st.opaque...)
+	if ok, classes, chosen := s.textCheck(st, true); ok {
+		for i, c := range classes {
+			for _, it := range c.items {
+				m.texts = append(m.texts, tAssign{item: it, s: chosen[i]})
+			}
+		}
+	}
 	return m
 }

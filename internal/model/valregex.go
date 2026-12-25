@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"math/bits"
+	"regexp"
 	"regexp/syntax"
 	"sort"
 	"unicode"
@@ -126,7 +127,11 @@ func (b *vBlock) buildRegexes() []vDiag {
 		b.rx[i] = &vRegex{src: s, re: re}
 		classes = regexClasses(re, classes)
 	}
-	if len(classes) == 0 {
+	used := false
+	for _, k := range b.strKind {
+		used = used || k != 0
+	}
+	if !used {
 		return diags
 	}
 	alpha, ok := buildAlphabet(classes)
@@ -156,6 +161,20 @@ func (b *vBlock) buildRegexes() []vDiag {
 			continue
 		}
 		x.dfa = d
+	}
+	// 文字列の定数は、その文字列だけに当てはまる自動機械にする
+	b.cx = make([]*vDFA, len(b.strs))
+	for i, str := range b.strs {
+		if b.strKind[i]&strConst == 0 {
+			continue
+		}
+		re, err := syntax.Parse(regexp.QuoteMeta(str), syntax.Perl)
+		if err != nil {
+			continue
+		}
+		if d, ok := buildDFA(re.Simplify(), alpha); ok {
+			b.cx[i] = d
+		}
 	}
 	return diags
 }
@@ -295,8 +314,26 @@ func buildAlphabet(classes [][]rune) (*vAlpha, bool) {
 		}
 		a.sym[k] = int32(a.n - 1)
 	}
+	// 代表の文字は、読みやすい文字を先にする（英小文字、数字、英大文字、かな、空白の順。無ければいちばん小さい文字）
+	best := make([]int, a.n)
+	for i := range best {
+		best[i] = 1 << 30
+	}
+	for i, pref := range repPreference {
+		for _, r := range pref {
+			k := sort.Search(len(lo), func(k int) bool { return lo[k] > r }) - 1
+			sym := a.sym[k]
+			if best[sym] > i {
+				best[sym] = i
+				a.rep[sym] = r
+			}
+		}
+	}
 	return a, true
 }
+
+// 代表の文字の候補。前の組ほど先に選ぶ。
+var repPreference = []string{"abcdefghijklmnopqrstuvwxyz", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "あいうえおかきくけこアイウエオ漢字", " -_.@"}
 
 // Thompson の形の状態。ch が nil なら、ε で out と out2 に進む。
 type nfaState struct {
@@ -509,6 +546,9 @@ func (t *setTable) insert(k []uint64, id int32) {
 }
 
 func equalWords(a, b []uint64) bool {
+	if len(a) != len(b) {
+		return false
+	}
 	for i := range a {
 		if a[i] != b[i] {
 			return false

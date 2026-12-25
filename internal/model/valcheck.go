@@ -116,6 +116,11 @@ type vChecker struct {
 	vl  *valueLayer
 	b   *vBlock
 	out []vDiag
+	tc  textCache // 文字列の言語の結果。このブロックの検査の中だけで使う
+}
+
+func (k *vChecker) solve(f *fNode) solveResult {
+	return solveFormulaWith(k.b, f, maxSolveSteps, &k.tc)
 }
 
 func (k *vChecker) errf(at syntax.Item, format string, a ...any) {
@@ -215,7 +220,7 @@ func (k *vChecker) point(pt *vPoint) {
 			if ordered {
 				continue
 			}
-			res := solveFormula(k.b, k.withAssumes(fAndOf(cs[i].f, cs[j].f)))
+			res := k.solve(k.withAssumes(fAndOf(cs[i].f, cs[j].f)))
 			switch res.status {
 			case solveSat:
 				fix := "narrow the conditions"
@@ -238,7 +243,7 @@ func (k *vChecker) point(pt *vPoint) {
 	if len(negs) == 0 {
 		return
 	}
-	res := solveFormula(k.b, k.withAssumes(fAndOf(negs...)))
+	res := k.solve(k.withAssumes(fAndOf(negs...)))
 	switch res.status {
 	case solveSat:
 		k.errf(pt.at, "the conditions of %q do not cover every value, for example when %s. write a condition that receives it, or an assume that rules it out", pt.label, k.modelText(res.model))
@@ -253,6 +258,8 @@ func (k *vChecker) whyText(w unknownWhy) string {
 		return fmt.Sprintf("the search exceeded %d steps", maxSolveSteps)
 	case whyVars:
 		return fmt.Sprintf("more than %d items are compared together", maxDBMVars)
+	case whyText:
+		return fmt.Sprintf("comparing the regular expressions of a text item needs more than %d states", maxProductStates)
 	case whyBranches:
 		return fmt.Sprintf("a condition has more than %d branches joined by or, so not every branch was looked at", maxBranches)
 	}
@@ -287,7 +294,18 @@ func (k *vChecker) modelText(m *vModel) string {
 		}
 		parts = append(parts, fmt.Sprintf("%q is %s", it.name, it.enum[a.v]))
 	}
+	texted := make([]bool, len(k.b.items))
+	for _, x := range m.texts {
+		if texted[x.item] {
+			continue
+		}
+		texted[x.item] = true
+		parts = append(parts, fmt.Sprintf("%q is %q", k.b.items[x.item].name, x.s))
+	}
 	for _, o := range m.opaque {
+		if o.key.kind != 0 && texted[o.key.a] {
+			continue
+		}
 		parts = append(parts, k.opaqueText(o))
 	}
 	if len(parts) == 0 {
@@ -599,7 +617,7 @@ func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy
 				if !containsInt32(nodeItems(br, tmp[:0]), x) {
 					continue
 				}
-				in := solveFormula(k.b, br)
+				in := k.solve(br)
 				if in.status == solveUnknown {
 					why = in.why
 					continue
@@ -607,7 +625,7 @@ func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy
 				if in.status == solveSat {
 					continue
 				}
-				out := solveFormula(k.b, fAndOf(append(append([]*fNode(nil), rs...), substItem(br, x, ref, c+delta))...))
+				out := k.solve(fAndOf(append(append([]*fNode(nil), rs...), substItem(br, x, ref, c+delta))...))
 				switch out.status {
 				case solveSat:
 					return true, whyNone

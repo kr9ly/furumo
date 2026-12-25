@@ -193,3 +193,85 @@ func TestValuesRegexReports(t *testing.T) {
 		t.Fatalf("diags = %q", hits)
 	}
 }
+
+const deliverySpec = `actor 購入者
+shape 中 { }
+system 入力の検査 as 中 {
+  operation 届け先を確かめる query {
+    result 正しい
+    fail 郵便番号が正しくない
+    fail 氏名が正しくない
+    fail 電話番号が正しくない
+  }
+}
+system サーバー as 中 {
+  entry 届け先を足す command by 購入者 {
+    call 入力の検査.届け先を確かめる() {
+      when result 正しい { result 足した }
+      when fail 郵便番号が正しくない { fail 郵便番号が正しくない }
+      when fail 氏名が正しくない { fail 氏名が正しくない }
+      when fail 電話番号が正しくない { fail 電話番号が正しくない }
+    }
+  }
+}
+`
+
+const deliveryValues = `values 届け先の入力 {
+  item 郵便番号: text 0..20 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
+  item 氏名: text 0..200 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
+  item 電話番号: text 0..30 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
+  example 郵便番号 is "100-0001"
+  example 氏名 is "山田花子"
+  example 電話番号 is "0312345678"
+  rule 郵便番号の形(値: text) { 値 matches "[0-9]{3}-?[0-9]{4}" }
+  rule 実在する(値: text) { requires 郵便番号の形(値) }
+  rule 氏名の形(値: text) { 値 matches ".{1,50}" }
+  rule 電話番号の形(値: text) { 値 matches "0[0-9]{9,10}" }
+  入力の検査.届け先を確かめる is 正しい when 実在する(郵便番号) and 氏名の形(氏名) and 電話番号の形(電話番号)
+  入力の検査.届け先を確かめる is 郵便番号が正しくない when not 実在する(郵便番号)
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 氏名の形(氏名)
+  入力の検査.届け先を確かめる is 電話番号が正しくない when not 電話番号の形(電話番号)
+PRIORITY
+}`
+
+// 文字列の条件の重なりと漏れを、正規表現を解いて調べる。
+func TestValuesTextOverlap(t *testing.T) {
+	diags := func(prio string) []string {
+		var out []string
+		for _, d := range build(t, deliverySpec, strings.Replace(deliveryValues, "PRIORITY", prio, 1)) {
+			if strings.HasPrefix(d.Path, "b.") && !strings.Contains(d.Msg, "read but not checked yet") {
+				out = append(out, d.Msg)
+			}
+		}
+		return out
+	}
+	if got := diags("  priority 入力の検査.届け先を確かめる: 郵便番号が正しくない, 氏名が正しくない, 電話番号が正しくない"); len(got) != 0 {
+		t.Fatalf("with priority: %q", got)
+	}
+	got := diags("")
+	want := `the conditions of "郵便番号が正しくない" and "氏名が正しくない" of "入力の検査.届け先を確かめる" overlap, for example when "氏名" is "" and 実在する(郵便番号) does not hold. write priority for "入力の検査.届け先を確かめる", or narrow the conditions`
+	if len(got) != 3 || !containsString(got, want) {
+		t.Fatalf("diags = %q", got)
+	}
+}
+
+// 文字列の漏れ。氏名が51文字のとき、どの行き先にも入らない。例の文字列は、読みやすい文字で作る。
+func TestValuesTextGap(t *testing.T) {
+	var got []string
+	for _, d := range build(t, deliverySpec, `values V {
+  item 氏名: text 0..60 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
+  入力の検査.届け先を確かめる is 正しい when 氏名 matches "(?s).{1,50}"
+  入力の検査.届け先を確かめる is 郵便番号が正しくない when 氏名 matches "x{52,}"
+  入力の検査.届け先を確かめる is 氏名が正しくない when 氏名 is ""
+  入力の検査.届け先を確かめる is 電話番号が正しくない external "相手が決める"
+  priority 入力の検査.届け先を確かめる: 郵便番号が正しくない, 氏名が正しくない
+}`) {
+		if strings.HasPrefix(d.Path, "b.") && !strings.Contains(d.Msg, "read but not checked yet") {
+			got = append(got, d.Msg)
+		}
+	}
+	want := `the conditions of "入力の検査.届け先を確かめる" do not cover every value, for example when "氏名" is "`
+	if len(got) != 1 || !strings.HasPrefix(got[0], want) || !strings.Contains(got[0], `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`) {
+		t.Fatalf("diags = %q", got)
+	}
+}

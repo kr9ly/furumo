@@ -1,0 +1,478 @@
+package model
+
+import (
+	"sort"
+)
+
+// 文字列の理論。
+//
+// text の項目ごとに、真にした正規表現と、偽にした正規表現と、文字の数の範囲をかけた言語が、空かを調べる。
+// 項目どうしの is（真）でつながった項目は1つのまとまりにし、まとまりの条件を全部かける。
+// 項目どうしの is not は、まとまりに違う文字列を選べるかを調べる（まとまりごとに、言語の文字列を少しだけ作って割り当てる）。
+// 文字列の定数との比較（is "…"）は、その文字列だけの自動機械として、正規表現と同じに扱う。
+//
+// 積の自動機械は、状態の組を幅優先で、届くものだけ作る。状態の上限を超えたら、解けなかったと報告する。
+// 結果は、（文字の数の範囲、真の自動機械の番号の並び、偽の番号の並び）を鍵にして、ブロックの検査ごとの表に覚える。
+
+// 積の自動機械の状態の上限。
+const maxProductStates = 4096
+
+// まとまりごとに作る文字列の数の上限（is not の割り当てに使う）。
+const maxTextSamples = 8
+
+// 言語の結果。
+type textLang struct {
+	nonempty bool
+	unknown  bool
+	samples  []string // 短い順。最大 maxTextSamples
+}
+
+// 結果の表。鍵は番号の並び。ブロックの検査ごとに1つ作り、並行の処理どうしで共有しない。
+type textCache struct {
+	tab  setTable
+	vals []*textLang
+}
+
+func (c *textCache) get(key []uint64) (*textLang, bool) {
+	if id, ok := c.tab.find(key); ok {
+		return c.vals[id], true
+	}
+	return nil, false
+}
+
+func (c *textCache) put(key []uint64, v *textLang) {
+	c.tab.insert(key, int32(len(c.vals)))
+	c.vals = append(c.vals, v)
+}
+
+// 自動機械の番号。正規表現は文字列の番号、定数は文字列の番号に印を付けたもの。
+const constMark = 1 << 30
+
+func (b *vBlock) automaton(id int32) *vDFA {
+	if id&constMark != 0 {
+		return b.cx[id&^constMark]
+	}
+	return b.rx[id].dfa
+}
+
+// まとまりの条件。
+type textClass struct {
+	items []int32
+	lo    int64
+	hi    int64 // -1 なら上の端が無い
+	pos   []int32
+	neg   []int32
+	lang  *textLang
+}
+
+// いまの状態の、文字列の条件が両立するか。解けなかったら s.why を置いて偽。
+// pick が真なら、まとまりごとに選んだ文字列も返す。
+func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string) {
+	b := s.b
+	if b.alpha == nil {
+		return true, nil, nil
+	}
+	// 項目どうしの is でまとまりを作る
+	var items []int32
+	parent := make([]int32, len(b.items))
+	for i := range parent {
+		parent[i] = -1
+	}
+	find := func(x int32) int32 {
+		for parent[x] != x {
+			x = parent[x]
+		}
+		return x
+	}
+	add := func(x int32) {
+		if parent[x] < 0 {
+			parent[x] = x
+			items = append(items, x)
+		}
+	}
+	type neq struct{ a, c int32 }
+	var neqs []neq
+	for _, o := range st.opaque {
+		k := o.key
+		switch k.kind {
+		case 1:
+			if b.rx[k.b] == nil || b.rx[k.b].dfa == nil {
+				continue
+			}
+			add(k.a)
+		case 3:
+			if b.cx[k.b] == nil {
+				continue
+			}
+			add(k.a)
+		case 2:
+			add(k.a)
+			add(k.b)
+			if o.pos {
+				ra, rc := find(k.a), find(k.b)
+				if ra != rc {
+					parent[ra] = rc
+				}
+			} else {
+				neqs = append(neqs, neq{k.a, k.b})
+			}
+		}
+	}
+	if len(items) == 0 {
+		return true, nil, nil
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i] < items[j] })
+	var classes []textClass
+	classOf := make([]int, len(b.items))
+	for _, it := range items {
+		r := find(it)
+		ci := classOf[r] - 1
+		if ci < 0 {
+			ci = len(classes)
+			classOf[r] = ci + 1
+			classes = append(classes, textClass{lo: 0, hi: -1})
+		}
+		c := &classes[ci]
+		c.items = append(c.items, it)
+		p := b.prep
+		if p != nil && int(it) < len(p.tlo) {
+			if p.tlo[it] > c.lo {
+				c.lo = p.tlo[it]
+			}
+			if p.thiHas[it] && (c.hi < 0 || p.thi[it] < c.hi) {
+				c.hi = p.thi[it]
+			}
+		}
+	}
+	for _, o := range st.opaque {
+		k := o.key
+		var id int32
+		switch k.kind {
+		case 1:
+			if b.rx[k.b] == nil || b.rx[k.b].dfa == nil {
+				continue
+			}
+			id = k.b
+		case 3:
+			if b.cx[k.b] == nil {
+				continue
+			}
+			id = k.b | constMark
+		default:
+			continue
+		}
+		c := &classes[classOf[find(k.a)]-1]
+		if o.pos {
+			c.pos = append(c.pos, id)
+		} else {
+			c.neg = append(c.neg, id)
+		}
+	}
+	// まとまりごとの言語
+	for i := range classes {
+		c := &classes[i]
+		if c.hi >= 0 && c.hi < c.lo {
+			return false, nil, nil
+		}
+		c.lang = s.language(c)
+		if c.lang.unknown {
+			s.why = whyText
+			return false, nil, nil
+		}
+		if !c.lang.nonempty {
+			return false, nil, nil
+		}
+	}
+	// is not: まとまりに、違う文字列を割り当てられるか
+	adj := make([][]int, len(classes))
+	for _, n := range neqs {
+		a, c := classOf[find(n.a)]-1, classOf[find(n.c)]-1
+		if a == c {
+			return false, nil, nil
+		}
+		adj[a] = append(adj[a], c)
+		adj[c] = append(adj[c], a)
+	}
+	if len(neqs) == 0 && !pick {
+		return true, classes, nil
+	}
+	chosen := make([]string, len(classes))
+	cands := make([][]string, len(classes))
+	for i := range classes {
+		cands[i] = s.textCandidates(&classes[i])
+	}
+	steps := 0
+	var assign func(i int) bool
+	assign = func(i int) bool {
+		if i == len(classes) {
+			return true
+		}
+		for _, cand := range cands[i] {
+			steps++
+			if steps > 10000 {
+				return false
+			}
+			ok := true
+			for _, j := range adj[i] {
+				if j < i && chosen[j] == cand {
+					ok = false
+					break
+				}
+			}
+			if !ok {
+				continue
+			}
+			chosen[i] = cand
+			if assign(i + 1) {
+				return true
+			}
+		}
+		return false
+	}
+	if !assign(0) {
+		if steps > 10000 {
+			s.why = whyText
+		}
+		return false, nil, nil
+	}
+	return true, classes, chosen
+}
+
+// まとまりの文字列の候補。書く側の例の値が当てはまれば、それを先にする。
+func (s *tsolver) textCandidates(c *textClass) []string {
+	var out []string
+	p := s.b.prep
+	for _, it := range c.items {
+		if p == nil || int(it) >= len(p.tex) || !p.texHas[it] {
+			continue
+		}
+		if s.inClass(c, p.tex[it]) && !containsString(out, p.tex[it]) {
+			out = append(out, p.tex[it])
+		}
+	}
+	for _, x := range c.lang.samples {
+		if !containsString(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// 文字列が、まとまりの条件に当てはまるか。
+func (s *tsolver) inClass(c *textClass, str string) bool {
+	n := int64(len([]rune(str)))
+	if n < c.lo || (c.hi >= 0 && n > c.hi) {
+		return false
+	}
+	for _, id := range c.pos {
+		if !s.b.automaton(id).matches(s.b.alpha, str) {
+			return false
+		}
+	}
+	for _, id := range c.neg {
+		if s.b.automaton(id).matches(s.b.alpha, str) {
+			return false
+		}
+	}
+	return true
+}
+
+// まとまりの言語を調べる。表に覚えた結果を使う。
+func (s *tsolver) language(c *textClass) *textLang {
+	pos := append([]int32(nil), c.pos...)
+	neg := append([]int32(nil), c.neg...)
+	sort.Slice(pos, func(i, j int) bool { return pos[i] < pos[j] })
+	sort.Slice(neg, func(i, j int) bool { return neg[i] < neg[j] })
+	pos, neg = uniqInt32(pos), uniqInt32(neg)
+	key := []uint64{uint64(c.lo), uint64(c.hi), uint64(len(pos))}
+	for _, x := range pos {
+		key = append(key, uint64(x))
+	}
+	for _, x := range neg {
+		key = append(key, uint64(x))
+	}
+	if s.tc != nil {
+		if v, ok := s.tc.get(key); ok {
+			return v
+		}
+	}
+	v := s.b.productLanguage(pos, neg, c.lo, c.hi)
+	if s.tc != nil {
+		s.tc.put(key, v)
+	}
+	return v
+}
+
+func uniqInt32(a []int32) []int32 {
+	out := a[:0]
+	for i, x := range a {
+		if i == 0 || x != a[i-1] {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// 真の自動機械と、偽の自動機械（補）の積の言語。文字の数は lo から hi（hi が負なら上の端が無い）。
+func (b *vBlock) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
+	var dfas []*vDFA
+	var isNeg []bool
+	for _, id := range pos {
+		dfas, isNeg = append(dfas, b.automaton(id)), append(isNeg, false)
+	}
+	for _, id := range neg {
+		dfas, isNeg = append(dfas, b.automaton(id)), append(isNeg, true)
+	}
+	k := b.alpha.n
+	words := (len(dfas) + 1) / 2
+	if words == 0 {
+		words = 1
+	}
+	encInto := func(w []uint64, t []int32) {
+		for i := range w {
+			w[i] = 0
+		}
+		for i, x := range t {
+			w[i/2] |= uint64(uint32(x)) << uint(32*(i%2))
+		}
+	}
+	tab := &setTable{words: words}
+	var tuples [][]int32
+	var acc []bool
+	key := make([]uint64, words)
+	addT := func(t []int32) (int32, bool) {
+		encInto(key, t)
+		if id, ok := tab.find(key); ok {
+			return id, true
+		}
+		if len(tuples) >= maxProductStates {
+			return 0, false
+		}
+		id := int32(len(tuples))
+		tab.insert(append([]uint64(nil), key...), id)
+		tuples = append(tuples, append([]int32(nil), t...))
+		a := true
+		for i, d := range dfas {
+			if d.acc[t[i]] == isNeg[i] {
+				a = false
+				break
+			}
+		}
+		acc = append(acc, a)
+		return id, true
+	}
+	nt := make([]int32, len(dfas))
+	prev := make([]int32, len(dfas))
+	addT(nt)
+	next := make([]int32, 0, k*256) // next[p*k+sym]
+	for p := 0; p < len(tuples); p++ {
+		t := tuples[p]
+		prevID := int32(-1)
+		for sym := 0; sym < k; sym++ {
+			for i, d := range dfas {
+				nt[i] = d.step(t[i], int32(sym))
+			}
+			// 隣の記号と同じ行き先なら、引き直さない
+			if prevID >= 0 && equalInt32(nt, prev) {
+				next = append(next, prevID)
+				continue
+			}
+			id, ok := addT(nt)
+			if !ok {
+				return &textLang{unknown: true}
+			}
+			next = append(next, id)
+			copy(prev, nt)
+			prevID = id
+		}
+	}
+	n := len(tuples)
+	// 遷移先の重なりを除いた並び
+	succ := make([][]int32, n)
+	stamp := make([]int32, n)
+	for p := 0; p < n; p++ {
+		for sym := 0; sym < k; sym++ {
+			q := next[p*k+sym]
+			if stamp[q] != int32(p+1) {
+				stamp[q] = int32(p + 1)
+				succ[p] = append(succ[p], q)
+			}
+		}
+	}
+	// 調べる長さの上の端。上の端が無いか大きければ、lo + 状態の数で足りる（それより長い文字列があれば、短くできる）
+	hiEff := lo + int64(n)
+	if hi >= 0 && hi < hiEff {
+		hiEff = hi
+	}
+	// back[r]: r 文字で受理に着ける状態
+	sw := (n + 63) / 64
+	flat := make([]uint64, int(hiEff+1)*sw)
+	back := make([][]uint64, hiEff+1)
+	for r := range back {
+		back[r] = flat[r*sw : (r+1)*sw]
+	}
+	for p := 0; p < n; p++ {
+		if acc[p] {
+			back[0][p/64] |= 1 << uint(p%64)
+		}
+	}
+	for r := int64(1); r <= hiEff; r++ {
+		cur := back[r]
+		prev := back[r-1]
+		for p := 0; p < n; p++ {
+			for _, q := range succ[p] {
+				if prev[q/64]&(1<<uint(q%64)) != 0 {
+					cur[p/64] |= 1 << uint(p%64)
+					break
+				}
+			}
+		}
+	}
+	has := func(r int64, p int32) bool { return back[r][p/64]&(1<<uint(p%64)) != 0 }
+	lang := &textLang{}
+	for L := lo; L <= hiEff && len(lang.samples) < maxTextSamples; L++ {
+		if !has(L, 0) {
+			continue
+		}
+		lang.nonempty = true
+		// 長さ L の文字列を、記号の番号の順に作る
+		buf := make([]rune, L)
+		var dfs func(p int32, depth int64) bool
+		dfs = func(p int32, depth int64) bool {
+			if depth == L {
+				lang.samples = append(lang.samples, string(buf))
+				return len(lang.samples) >= maxTextSamples
+			}
+			for sym := 0; sym < k; sym++ {
+				q := next[int(p)*k+sym]
+				if has(L-depth-1, q) {
+					buf[depth] = b.alpha.rep[sym]
+					if dfs(q, depth+1) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		dfs(0, 0)
+	}
+	return lang
+}
+
+func equalInt32(a, b []int32) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

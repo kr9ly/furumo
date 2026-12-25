@@ -160,6 +160,7 @@ type vBlock struct {
 	strRule []*vRule
 	rx      []*vRegex // 文字列の番号ごとの正規表現。作れなかったものと、正規表現でないものは nil
 	alpha   *vAlpha
+	cx      []*vDFA // 文字列の番号ごとの、文字列の定数の自動機械
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
