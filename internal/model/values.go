@@ -162,6 +162,8 @@ type vBlock struct {
 	alpha   *vAlpha
 	cx      []*vDFA // 文字列の番号ごとの、文字列の定数の自動機械
 	afters  []*vAfter
+	// 条件の行の式（名前の解決のあと）。range を使う項目を探すのに使う
+	rowExprs []*vExpr
 }
 
 // after の宣言。結果に着いた直後の値と、結果に付く値。

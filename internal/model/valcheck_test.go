@@ -608,3 +608,54 @@ func TestValuesFromEntryResult(t *testing.T) {
 		t.Fatalf("diags = %q", got)
 	}
 }
+
+// range: 両端が定数の時刻の範囲が日をまたげばエラー。境界の range は「下 <= 上」を仮定に足す。
+func TestValuesRanges(t *testing.T) {
+	got := valuesDiags(t, `values V {
+  item 時刻: time minute of environment
+  example 時刻 is 12:00
+  bound 開店: time minute of サーバー
+  bound 閉店: time minute of サーバー
+  range 深夜営業: 22:00 ..< 02:00
+  range 営業時間: 開店 ..< 閉店
+  商品.在庫 is 有る when 時刻 in 営業時間
+  商品.在庫 is 無い when 時刻 < 開店 or 時刻 >= 閉店
+}`)
+	want := `range "深夜営業" has its lower end 22:00 after its upper end 02:00. a range of time does not cross midnight. write it as two comparisons joined by or, or with datetime`
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("diags = %q", got)
+	}
+	// 漏れは、閉店が開店より前のときだけ起きる。range を書けば、開店 < 閉店 を仮定に足すので、漏れは無い
+	rows := `  item 時刻: time minute of environment
+  example 時刻 is 12:00
+  bound 開店: time minute of サーバー
+  bound 閉店: time minute of サーバー
+  商品.在庫 is 有る when 時刻 >= 開店
+  商品.在庫 is 無い when 時刻 < 閉店 and 時刻 < 開店
+`
+	if got := valuesDiags(t, "values V {\n"+rows+"  range 営業時間: 開店 ..< 閉店\n}"); len(got) != 0 {
+		t.Fatalf("with range: %q", got)
+	}
+	if got := valuesDiags(t, "values V {\n"+rows+"}"); len(got) != 1 || !strings.Contains(got[0], "do not cover every value") {
+		t.Fatalf("without range: %q", got)
+	}
+}
+
+// 一覧の条件（any、all、count）も、経路の条件として解く。
+func TestValuesPathMany(t *testing.T) {
+	got := pathDiags(t, `values V {
+  item 在庫数: int 0.. of サーバー.商品
+  item 明細: many 0..3 of サーバー.カート { item 数: int 1..9 }
+  example 在庫数 is 10
+  example 明細.数 is 1
+  example count 明細 is 1
+  商品.在庫 is 無い when count 明細 is 0
+  商品.在庫 is 有る when count 明細 >= 1
+  データベース.在庫と数を比べる is 足りる when count 明細 is 0 and all 明細.数 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when count 明細 >= 1 or any 明細.数 > 在庫数
+}`)
+	want := `scenario "入れる" has no values that reach it: "商品.在庫" is 有る and "データベース.在庫と数を比べる" returns 足りる cannot happen together under values "V"`
+	if !containsString(got, want) {
+		t.Fatalf("diags = %q", got)
+	}
+}

@@ -165,3 +165,74 @@ func operandText(b *vBlock, o vOperand) string {
 	}
 	return o.lit
 }
+
+// range の検査と、range が仮定に足すもの（下 <= 上。..< なら 下 < 上）。並行でない処理から呼ぶ。
+// 両端が定数の範囲は、使う項目の型で読み、下の端が上の端より後ならエラーにする。time の範囲は日をまたがない。
+func (c *compiler) compileRanges() []vDiag {
+	b := c.b
+	var diags []vDiag
+	for ri, rg := range b.ranges {
+		op := "<="
+		if rg.decl.Exclusive {
+			op = "<"
+		}
+		if rg.low.item >= 0 || rg.high.item >= 0 {
+			c.at = rg.decl
+			b.assumeF = append(b.assumeF, c.compare(op, rg.low, rg.high, ""))
+			continue
+		}
+		it := b.rangeUser(int32(ri))
+		if it == nil {
+			// 使う項目が無ければ、定数の書き方で型を決める（時刻だけ。日またぎを見つけるため）
+			if !strings.Contains(rg.low.lit, ":") || strings.Contains(rg.low.lit, "T") {
+				continue
+			}
+			unit := "minute"
+			if strings.Count(rg.low.lit, ":") == 2 {
+				unit = "second"
+			}
+			it = &vItem{kind: vTime, unit: unit}
+		}
+		lo, m1 := parseConst(rg.low.lit, it.kind, it.unit)
+		hi, m2 := parseConst(rg.high.lit, it.kind, it.unit)
+		if m1 != "" || m2 != "" {
+			continue
+		}
+		if lo < hi || (lo == hi && !rg.decl.Exclusive) {
+			continue
+		}
+		msg := fmt.Sprintf("range %q has its lower end %s after its upper end %s", rg.decl.Name, rg.low.lit, rg.high.lit)
+		if it.kind == vTime {
+			msg += ". a range of time does not cross midnight. write it as two comparisons joined by or, or with datetime"
+		}
+		diags = append(diags, vDiag{at: rg.decl, msg: msg})
+	}
+	return diags
+}
+
+// range を in で使う、最初の項目。
+func (b *vBlock) rangeUser(ri int32) *vItem {
+	var found *vItem
+	var walk func(e *vExpr)
+	walk = func(e *vExpr) {
+		if e == nil || found != nil {
+			return
+		}
+		if e.kind == exIn && e.rng == ri && e.l.item >= 0 {
+			found = &b.items[e.l.item]
+			return
+		}
+		walk(e.a)
+		walk(e.b)
+	}
+	for _, rl := range b.rules {
+		walk(rl.body)
+	}
+	for _, a := range b.assumes {
+		walk(a)
+	}
+	for _, e := range b.rowExprs {
+		walk(e)
+	}
+	return found
+}

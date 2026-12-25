@@ -47,6 +47,7 @@ func (m *Model) compileValues() {
 				r := &pt.rows[i]
 				if r.expr != nil {
 					c.at = r.decl
+					b.rowExprs = append(b.rowExprs, r.expr)
 					r.f = c.node(r.expr)
 					b.rowF = append(b.rowF, r.f)
 					flush(r.decl)
@@ -59,6 +60,10 @@ func (m *Model) compileValues() {
 		c.at = b.decl
 		for _, a := range b.assumes {
 			b.assumeF = append(b.assumeF, c.node(a))
+		}
+		flush(b.decl)
+		for _, d := range c.compileRanges() {
+			m.errf(d.at, "%s", d.msg)
 		}
 		flush(b.decl)
 		for _, d := range append(b.buildRegexes(), b.checkRuleExamples()...) {
@@ -743,28 +748,17 @@ func substItem(n *fNode, x int32, ref vref, c int64) *fNode {
 
 // まだ検査しない構文の名前。書いた順でなく、決まった順に並べる。
 func (b *vBlock) uncheckedSyntax() []string {
-	var owner, timeRange bool
+	var owner bool
 	for _, d := range b.decl.Items {
-		switch d.(type) {
-		case *syntax.Owner:
+		if _, ok := d.(*syntax.Owner); ok {
 			owner = true
-		}
-	}
-	for _, rg := range b.ranges {
-		for _, o := range []vOperand{rg.low, rg.high} {
-			if it := b.itemOfOperand(o); it != nil && it.kind == vTime {
-				timeRange = true
-			}
-		}
-		if rg.low.item < 0 && rg.high.item < 0 && strings.Contains(rg.low.lit, ":") {
-			timeRange = true
 		}
 	}
 	var out []string
 	for _, x := range []struct {
 		on   bool
 		name string
-	}{{owner, "owner"}, {timeRange, "ranges of time"}} {
+	}{{owner, "owner"}} {
 		if x.on {
 			out = append(out, x.name)
 		}
