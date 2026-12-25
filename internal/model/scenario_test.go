@@ -193,3 +193,44 @@ usecase U { from サーバー.試す
 		}
 	}
 }
+
+// 画面と同じ名前のgivenの条件を、caseに書ける。名前の解決で、fromのトリガーから見えるgivenを先に引く。
+// 前は、名前の最初の部分が画面の名前なので、離れて戻る経路のcaseと読み、「画面に、そのstateが無い」のエラーになった。
+func TestUsecaseGivenNamedLikeScreen(t *testing.T) {
+	src := `actor 人
+shape 端末の中 { }
+system アプリ as 端末の中 { leave { untested "題材" }
+  entity 下書き exit keep { state 状態: 空 { describe "空の下書き" } | 書いた { describe "書いた下書き" } }
+  on 起動する by 人 { go replace 下書き }
+  screen 下書き {
+    state 表示: 編集中 { show "編集中" } | 保存した { show "保存した" }
+    given 下書き: 下書き "開いている下書き"
+    on 保存する by 人 {
+      when 表示 is 保存した { ignore }
+      when 表示 is 編集中 {
+        when 下書き.状態 is 空 { show "空なので保存しない" }
+        when 下書き.状態 is 書いた { move 表示: 編集中 to 保存した }
+      }
+    }
+  }
+}
+usecase 保存する {
+  from アプリ.下書き.保存する {
+    case 表示 is 編集中 {
+      case 下書き.状態 is 書いた { scenario 保存する }
+      case 下書き.状態 is 空 { scenario 空なら保存しない }
+    }
+    case 表示 is 保存した { scenario 何もしない }
+  }
+}
+`
+	var msgs []string
+	for _, d := range build(t, src) {
+		if !d.Note {
+			msgs = append(msgs, d.Error())
+		}
+	}
+	if all := strings.Join(msgs, "\n"); all != "" {
+		t.Errorf("エラーがある:\n%s", all)
+	}
+}

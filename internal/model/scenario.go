@@ -75,10 +75,11 @@ func samePath(a, b []string) bool { return strings.Join(a, ".") == strings.Join(
 // 離れて戻る経路のcase（case 画面.state is 値）が、いまの位置に並んでいれば、全部と、その次の位置を返す。
 // 戻る先の画面は、1つの経路で1つなので、別々の画面のcaseを兄弟に並べたら、どれか1つの意味で読む。
 // ほかのcaseと違い、対象（画面とstate）が違っても、1つの分岐にまとめる。
-func returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
+func (m *Model) returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
 	if sys == nil {
 		return nil, p.idx
 	}
+	rc := m.returnCases()
 	var fork []*syntax.Case
 	i := p.idx
 	for ; i < len(p.items); i++ {
@@ -86,7 +87,7 @@ func returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
 		case *syntax.Annotation:
 			continue
 		case *syntax.Case:
-			if it.LeaveRest || it.Cond != nil && !it.Cancel && len(it.Cond.Path) == 2 && sys.Screens[it.Cond.Path[0]] != nil {
+			if it.LeaveRest || rc[it] != nil && sys.Screens[it.Cond.Path[0]] == rc[it] {
 				fork = append(fork, it)
 				continue
 			}
@@ -94,6 +95,70 @@ func returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
 		break
 	}
 	return fork, i
+}
+
+// usecaseのcaseのうち、離れて戻る経路のcase（case 画面.state is 値）と、その画面。名前の解決の結果で決め、準備で1回作る。
+// 「画面.state」の形でも、fromのトリガーから見えるgiven（画面のgiven、トリガーのgiven、entryの引数）に同じ名前が
+// あれば、そのgivenのentityのstateの条件として読む。前は、名前の最初の部分が画面の名前かだけで見分けたので、
+// 画面と同じ名前のgivenの条件を書くと、「画面に、そのstateが無い」のエラーになった。
+func (m *Model) returnCases() map[*syntax.Case]*Screen {
+	if m.retCases != nil {
+		return m.retCases
+	}
+	m.mustNotPrepare(preparedDecls, "returnCases")
+	out := map[*syntax.Case]*Screen{}
+	var walk func(items []syntax.Item, sys *System, givens map[string]bool)
+	walk = func(items []syntax.Item, sys *System, givens map[string]bool) {
+		for _, it := range items {
+			c, ok := it.(*syntax.Case)
+			if !ok {
+				continue
+			}
+			if a := c.Cond; a != nil && !c.Cancel && !c.LeaveRest && len(a.Path) == 2 && !givens[a.Path[0]] {
+				if scr := sys.Screens[a.Path[0]]; scr != nil {
+					out[c] = scr
+				}
+			}
+			walk(c.Items, sys, givens)
+		}
+	}
+	ctx := func(from *syntax.From) (*System, map[string]bool) {
+		sys := m.Systems[from.Path[0]]
+		if sys == nil {
+			return nil, nil
+		}
+		givens := map[string]bool{}
+		if body, _, sc, ok := m.trigger(from.Path); ok {
+			for name := range sc.givens {
+				givens[name] = true
+			}
+			for _, it := range body {
+				if g, ok := it.(*syntax.Given); ok {
+					givens[g.Name] = true
+				}
+			}
+		}
+		return sys, givens
+	}
+	for _, u := range m.Usecases {
+		var sys *System
+		var givens map[string]bool
+		for _, it := range u.Items {
+			from, ok := it.(*syntax.From)
+			switch {
+			case ok && len(from.Path) > 0 && from.HasBlock:
+				if s, g := ctx(from); s != nil {
+					walk(from.Items, s, g)
+				}
+			case ok && len(from.Path) > 0:
+				sys, givens = ctx(from)
+			case sys != nil:
+				walk([]syntax.Item{it}, sys, givens)
+			}
+		}
+	}
+	m.retCases = out
+	return out
 }
 
 // 探索している経路1本についての情報。
@@ -292,7 +357,7 @@ func (w *walker) end(st pstate) {
 		// 離れて戻る経路のcaseだけを書いた位置で、戻らずに終わった経路（戻る操作が、ある値では何もしない）。
 		// 戻る経路だけを確かめる from なので、欠落に数えない。
 		for _, sys := range w.f.m.Systems {
-			if rf, _ := returnFork(p, sys); len(rf) > 0 {
+			if rf, _ := w.f.m.returnFork(p, sys); len(rf) > 0 {
 				return
 			}
 		}
@@ -316,7 +381,7 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 		return st, false
 	}
 	fork, next := caseFork(p)
-	if rf, rnext := returnFork(p, w.f.m.Systems[w.curSys]); len(rf) > 0 && wn.Outcome == "" && wn.Cond == nil {
+	if rf, rnext := w.f.m.returnFork(p, w.f.m.Systems[w.curSys]); len(rf) > 0 && wn.Outcome == "" && wn.Cond == nil {
 		// 離れて戻る経路のcase。別々の画面のcaseも、1つの分岐として読む。case leave rest は、どの画面の値も取りうる
 		fork, next = nil, rnext
 		for _, c := range rf {
@@ -2272,7 +2337,7 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 		return false
 	}
 	sys := fc.sc.sys
-	fork, rnext := returnFork(p, sys)
+	fork, rnext := w.f.m.returnFork(p, sys)
 	if len(fork) == 0 {
 		return false
 	}

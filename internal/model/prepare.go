@@ -27,6 +27,7 @@ func (m *Model) prepareDecls() {
 	m.screenStateKeys()
 	m.screenOfState(nil, nil)
 	m.systemOf(nil)
+	m.returnCases()
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		m.topStates(sys)

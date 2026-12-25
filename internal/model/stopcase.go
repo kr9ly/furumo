@@ -209,7 +209,7 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 				}, func(list string) string {
 					return fmt.Sprintf("%q needs \"by <trigger>\". %s all cancel the call", text, list)
 				})
-			case len(c.Cond.Path) == 2 && sys.Screens[c.Cond.Path[0]] != nil:
+			case m.returnCases()[c] != nil && sys.Screens[c.Cond.Path[0]] == m.returnCases()[c]:
 				owner := sys.Screens[c.Cond.Path[0]]
 				below := sys.topOf(owner)
 				if owner.States[c.Cond.Path[1]] == nil {

@@ -82,6 +82,7 @@ var allowedConcurrentWrites = map[string]string{
 	"Model.screenStateKeys screenKeys": "prepareDecls で作る",
 	"Model.screenOfState stScr":        "prepareDecls で作る",
 	"Model.triggerInfos trigInfos":     "prepareDecls で作る",
+	"Model.returnCases retCases":       "prepareDecls で作る",
 	"Model.goTargets goTo":             "prepareFlows で作る",
 	"Model.navTargets navTo":           "prepareFlows で作る",
 	// キーごとに書き足す覚え書き。パッケージの変数のロックで守る

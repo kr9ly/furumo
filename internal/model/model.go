@@ -44,6 +44,7 @@ type Model struct {
 	scope       map[string]bool                 // シナリオテスト仕様書で、見ているsystem。nilなら、全部
 	cover       []Coverage                      // 起点ごとの、scenarioのカバレッジ。usecaseの検査が集める
 	entryTraces map[string][]traceEvent
+	retCases    map[*syntax.Case]*Screen // 離れて戻る経路のcaseと、その画面（returnCases）
 	// 通しのテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
 	entryPathCache map[string][]entryPath
 	e2eSteps       map[string]stepResult
