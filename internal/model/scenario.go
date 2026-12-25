@@ -124,8 +124,11 @@ type pstate struct {
 	// 戻る先の画面のうち、caseに書いた画面（入れ子の画面なら、そのタブ）。戻ったときに表示されている画面を決める
 	backScr *Screen
 	// ここまでに通った、離れて戻る経路の値と、cancelの文で止められた呼び出し。scenarioに到達したら、カバーしたと数える
-	leaveRefs  []*syntax.Value
-	leaveBys   []string // leaveRefsごとの、離れた操作。systemの直下のトリガーなら、その名前。分からないか、画面のトリガーなら""
+	leaveRefs []*syntax.Value
+	leaveBys  []string // leaveRefsごとの、離れた操作。systemの直下のトリガーなら、その名前。分からないか、画面のトリガーなら""
+	// go back で戻った画面の値が、離れて戻る経路の分岐に入らない経路（離れたときの値に leave to が無い）。分岐のあとの文へ進む。
+	// scenarioに着かずに終わっても、欠落に数えない（戻る経路を分けるための from で、戻っても変わらない経路）
+	returnRest bool
 	cancelRefs []*syntax.Call
 	// 離れて戻る経路で、scenarioに到達したあとに、戻った画面が自分で始める処理を読み始めた位置（traceの長さ）。0なら、読んでいない
 	tailAt int
@@ -278,6 +281,9 @@ func (w *walker) end(st pstate) {
 		return
 	}
 	labels := strings.Join(st.labels, " → ")
+	if st.returnRest {
+		return
+	}
 	if p := normPos(st.pos); p != nil && p != deadPos {
 		// 離れて戻る経路のcaseだけを書いた位置で、戻らずに終わった経路（戻る操作が、ある値では何もしない）。
 		// 戻る経路だけを確かめる from なので、欠落に数えない。
@@ -2074,11 +2080,18 @@ func (w *walker) returnCase(st pstate, fc fctx, k func(pstate)) bool {
 		return false
 	}
 	sys := fc.sc.sys
-	fork, _ := returnFork(p, sys)
+	fork, rnext := returnFork(p, sys)
 	if len(fork) == 0 {
 		return false
 	}
 	f := w.f
+	// 離れたときの値に leave to が無い経路（戻っても画面が変わらない）は、分岐に入れず、分岐のあとの文へ進む。
+	// 戻る先の画面と値は追わない（分岐が無いときと同じ）。leave to の催促と、離れて戻る経路の case は、leave to のある
+	// 値の経路を分けるためのもの。戻る先の画面を数えずに、この経路を1本置く（近似。戻る先の画面の値が、どれも
+	// leave to を持つときにも置く）。
+	rest := st
+	rest.pos, rest.returnRest = &ucPos{p.items, rnext, p.parent}, true
+	k(rest)
 	// 兄弟に並んだcaseは、戻る先の画面ごとに、どれか1つ。書いていない画面と値の経路は、作らない（欠落は coverage が催促する）。
 	for _, c := range fork {
 		// 戻る先の画面のstateを持つ画面。入れ子の画面（タブ）のstateなら、その画面の名前で書く。戻るのは、そのトップレベルの画面。

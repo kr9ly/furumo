@@ -283,3 +283,65 @@ func TestReturnByComparesScreen(t *testing.T) {
 		t.Errorf("画面まで含めた by が通らない:\n%s\n%s", msgs, doc)
 	}
 }
+
+// 呼び出しに付けた policy の go push（ログインし直す画面へ、など）でも、画面を離れる。経路の検査は、離れる操作に数え、
+// 離れて戻る経路を分ける。離れたときの値に leave to が無い経路（入るへ、で済みかまだのまま離れる）は、分岐に入らず、
+// 分岐のあとのシナリオへ進む。
+const leavePolicySrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない; fail 切れた }
+system サーバー as 遠い {
+  entity 記録 { }
+  entry 読む query() by アプリ {
+    given r: 記録 "読む記録"
+    result 読めた
+  }
+}
+system アプリ as 端末の中 {
+  policy 入り直す {
+    when fail 切れた { go push 入る }
+  }
+  on 起動する by 人 { describe "アプリを起動する"; go replace 一覧 }
+  screen 一覧 {
+    describe "一覧の画面"
+    state 表示: まだ { show "まだ" } | 読み込み中 { show "読み込み中"; leave to まだ } | 済み { show "済み" }
+    on 入るへ by 人 { describe "入るへ"; when 表示 is 済み | まだ { go push 入る } when 表示 is 読み込み中 { ignore } }
+    on 開く by 人 {
+      describe "開く"
+      when 表示 is 読み込み中 { ignore }
+      when 表示 is まだ | 済み {
+        move 表示: まだ | 済み to 読み込み中
+        call サーバー.読む() {
+          policy 入り直す
+          when result 読めた { move 表示: 読み込み中 to 済み }
+          when fail 通信できない { move 表示: 読み込み中 to まだ }
+        }
+      }
+    }
+  }
+  screen 入る {
+    describe "入る画面"
+    on 戻る by 人 { describe "戻る"; go back }
+  }
+}
+usecase 戻る by 人 {
+  from アプリ.入る.戻る {
+    case 一覧.表示 is 読み込み中 by アプリ.一覧.開く { scenario 読み込み中に入って戻る }
+    scenario 入って戻る
+  }
+}
+`
+
+func TestReturnLeaveByPolicyAndRest(t *testing.T) {
+	doc := leaveContDoc(t, leavePolicySrc)
+	for _, want := range []string{
+		"| 1 | 読み込み中に入って戻る |",
+		"| 2. 開く | 1. 読み込み中<br>2. 入る画面へ遷移する |  |",
+		"| 2 | 入って戻る |",
+		"| 2. 入るへ | 入る画面へ遷移する |  |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q がテスト仕様書に無い:\n%s", want, doc)
+		}
+	}
+}

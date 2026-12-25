@@ -440,6 +440,10 @@ func (m *Model) leaversOf(sys *System, owner *Screen, st *syntax.State, value st
 					walk(it.Body, conds)
 				case *syntax.Tx:
 					walk(it.Body, conds)
+				case *syntax.PolicyUse:
+					if p := m.policy(it.Name, scope{sys: sys, screen: t.screen}); p != nil {
+						walk(p.Items, conds)
+					}
 				}
 			}
 		}

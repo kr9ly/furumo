@@ -82,6 +82,12 @@ func (m *Model) collectTriggerInfos(sys *System) []*trigInfo {
 					walk(it.Body, scr)
 				case *syntax.Cancel:
 					ti.cancels = append(ti.cancels, it)
+				case *syntax.PolicyUse:
+					// 呼び出しに付けた policy の受け取るブロックも、トリガーの中のもの（go push でログインし直す画面へ、など）。
+					// 画面ごとに同じ when fail を書いた場合と、同じに数える
+					if p := m.policy(it.Name, scope{sys: sys, screen: scr}); p != nil {
+						walk(p.Items, scr)
+					}
 				case *syntax.Go:
 					if it.To == "back" {
 						ti.backs = append(ti.backs, it)
