@@ -354,6 +354,20 @@ func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 // 手順を導けるものを選ぶ。続きの読み込みも、サーバーの記録を読むので、続きの選び方で、始める前の値が変わる。
 // 候補は、失敗の少ない順に試す。どれでも導けなければ、3つ目の戻り値がfalse。
 func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
+	// 続きの読み込みが、起点の経路が書いた値と合う候補を先に試す（同じ種類のentityは同じ1件とみなす）
+	if m.scope == nil && p.tailAt > 0 && len(p.alts) >= 2 && !m.contConsistent(sq, p) {
+		alts := append([]keptPath(nil), p.alts...)
+		sort.SliceStable(alts, func(i, j int) bool { return betterTrace(alts[i].trace, alts[j].trace) })
+		for _, alt := range alts {
+			alt.alts, alt.setup = p.alts, p.setup
+			if !m.contConsistent(sq, alt) {
+				continue
+			}
+			if r, ok := m.caseSteps(sq, alt); ok {
+				return alt, r, true
+			}
+		}
+	}
 	sr, ok := m.caseSteps(sq, p)
 	if ok || len(p.alts) < 2 {
 		return p, sr, ok
@@ -1022,4 +1036,77 @@ func (m *Model) checkCappedE2E() {
 		seen[sq.scen] = true
 		m.notef(sq.scen, "%d e2e test case(s) of scenario %q are left out of the e2e test spec because the search for their steps stopped after %d states. they may still be possible to set up by running the systems together", n, sq.scen.Name, m.e2eCapLimit)
 	}
+}
+
+// 通しで、続き（戻った画面の読み込み直しなど。tailAt より後）が読む値が、どの値になっているはずか。stateごとの値と、
+// 書いたキー。起点の経路が続きより前に書いた値と、meanwhile で指したシナリオが書いた値（起点の操作の直前に行う）。
+// 同じ種類のentityは、同じ1件とみなす（通しの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
+type contWrite struct {
+	idx int
+	key string
+}
+
+func (m *Model) contWrites(sq sequence, p keptPath) map[*syntax.State]contWrite {
+	out := map[*syntax.State]contWrite{}
+	for _, pr := range sq.scen.Priors {
+		if pr.Kind != "meanwhile" || !m.performs(sq, pr) {
+			continue
+		}
+		if ps := m.priorSeq(pr); ps != nil {
+			for st, value := range produced(ps) {
+				if i := valueIndex(st, value); i != absent {
+					out[st] = contWrite{idx: i}
+				}
+			}
+		}
+	}
+	for _, ev := range p.trace[:min(p.tailAt, len(p.trace))] {
+		if ev.kind != "move" || ev.many || ev.key == "" {
+			continue
+		}
+		v := p.vars[ev.key]
+		if v == nil || v.many {
+			continue
+		}
+		if i := valueIndex(v.st, ev.moved); i != absent {
+			out[v.st] = contWrite{idx: i, key: ev.key}
+		}
+	}
+	return out
+}
+
+// 続きで読むキーの、始める前の値が、contWrites の値と合うか。書いたキーそのものは、書く前の値を読むので、見ない。
+func (m *Model) contConsistent(sq sequence, p keptPath) bool {
+	ws := m.contWrites(sq, p)
+	for k, set := range p.origin {
+		v := p.vars[k]
+		if v == nil || v.many {
+			continue
+		}
+		if w, ok := ws[v.st]; ok && k != w.key && tailRead(p, k) && !set[w.idx] {
+			return false
+		}
+	}
+	return true
+}
+
+// キーを、続き（tailAt より後）で読んでいるか。続きの候補のあいだで、始める前の値が違えば、続きで読んでいる。
+// 候補は、tailAt より前が同じ経路なので、違いは続きから来る。
+func tailRead(p keptPath, key string) bool {
+	if len(p.alts) < 2 {
+		return false
+	}
+	first := p.alts[0].origin[key]
+	for _, a := range p.alts[1:] {
+		set := a.origin[key]
+		if len(set) != len(first) {
+			return true
+		}
+		for x := range set {
+			if !first[x] {
+				return true
+			}
+		}
+	}
+	return false
 }

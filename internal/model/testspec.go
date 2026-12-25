@@ -785,6 +785,20 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
+	// 通しで、起点の操作のあとの続き（戻った画面の読み込み直し）が読む値のうち、起点の経路が書いた値。同じ種類のentityは
+	// 同じ1件とみなすので、続きが読むのは、書いたあとの値。始める前に用意するものではない。
+	if m.scope == nil && p.tailAt > 0 {
+		ws := m.contWrites(sq, p)
+		for key, set := range p.origin {
+			v := p.vars[key]
+			if v == nil || v.many {
+				continue
+			}
+			if w, ok := ws[v.st]; ok && key != w.key && len(set) == 1 && set[w.idx] && tailRead(p, key) {
+				made[key] = true
+			}
+		}
+	}
 	// 通しで、手順の中で呼び出したentryが、起点の経路が読む値に変えたサーバーの記録。手順が作るので、事前条件に書かない。
 	var writes map[*syntax.State]int
 	if m.scope == nil && derived {
