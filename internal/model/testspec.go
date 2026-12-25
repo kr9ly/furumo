@@ -1064,6 +1064,12 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				continue
 			}
 			if text, ok := originText(key, v, need[key]); ok && text != "" {
+				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の始める前の値（origin）と同じ。
+				// 前は、指したシナリオが要るデータにだけ、付けていなかった（「返品していない注文」とだけ出た）
+				if sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] {
+					name := strings.TrimSuffix(v.prefix, ".")
+					text = "「" + orName(ps.all[0].givens[name], name) + "」: " + text
+				}
 				if derived {
 					originRow = 0
 				}

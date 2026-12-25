@@ -1,0 +1,72 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+// meanwhile で指したシナリオが始める前に要るデータも、同じ state の given が2つあれば、どの given のことかを書く。
+// 見る注文と返品する注文は、どちらも注文の返品の状態を持つ。前は、指したシナリオが要るデータ（返品する注文が、
+// 返品していない）を、「返品していない注文」とだけ書いていた。
+const priorGivenSrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない not applied }
+system サーバー as 遠い {
+  entity 注文 {
+    state 返品: 無し { describe "返品していない注文" } | 受付済み { describe "返品を受け付けた注文" }
+  }
+  entry 詳細を読む query() by アプリ {
+    given 品: 注文 "見る注文"
+    when 品.返品 is 無し { result 返品できた }
+    when 品.返品 is 受付済み { result 受付済みだった }
+  }
+  entry 返品する command() by アプリ {
+    given 対象: 注文 "返品する注文"
+    when 対象.返品 is 無し { move 対象.返品: 無し to 受付済み; result 受け付けた }
+    when 対象.返品 is 受付済み { result 済みだった }
+  }
+}
+system アプリ as 端末の中 {
+  on 起動する by 人 { describe "アプリを起動する"; go replace 注文 }
+  screen 注文 {
+    describe "注文の画面"
+    state 表示: まだ { show "読み込み中と表示される" } | 読み込み中 { show "読み込み中と表示される"; leave to まだ } | 返品できる { show "返品するボタンが表示される"; leave to まだ } | 受付済み { show "返品を受け付けたと表示される" } | 失敗 { show "読み込めなかったと表示される" }
+    do 読み込む while 表示 is まだ {
+      describe "注文を読み込む"
+      move 表示: まだ to 読み込み中
+      call サーバー.詳細を読む() {
+        when result 返品できた { move 表示: 読み込み中 to 返品できる }
+        when result 受付済みだった { move 表示: 読み込み中 to 受付済み }
+        when fail 通信できない { move 表示: 読み込み中 to 失敗 }
+      }
+    }
+    on 返品へ進む by 人 { describe "返品へ進む"; when 表示 is 返品できる { go push 返品 } when 表示 is まだ | 読み込み中 | 受付済み | 失敗 { ignore } }
+  }
+  screen 返品 {
+    describe "返品の画面"
+    on 申し込む by 人 {
+      describe "申し込む"
+      call サーバー.返品する() {
+        when result 受け付けた { show "受け付けたと表示される"; go back }
+        when result 済みだった { show "もう受け付けてあると表示される"; go back }
+        when fail 通信できない { show "申し込めなかったと表示される" }
+      }
+    }
+  }
+}
+usecase 返品する by 人 {
+  from アプリ.返品.申し込む {
+    case サーバー.返品する is 受け付けた { case 注文.表示 is 返品できる { scenario 返品を申し込む { e2e } } }
+    case サーバー.返品する is 済みだった { case 注文.表示 is 返品できる { scenario 別の端末で申し込んだあとに申し込む { e2e; meanwhile 返品を申し込む by other 人 } } }
+    case サーバー.返品する is 通信できない { untested "通信" }
+  }
+}
+`
+
+func TestPriorNeedNamesGiven(t *testing.T) {
+	doc := testsText(t, buildE2E(t, priorGivenSrc))
+	want := "| 2 | 別の端末で申し込んだあとに申し込む | - 「見る注文」: 返品していない注文<br>- 「返品する注文」: 返品していない注文 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が通しのテスト仕様書に無い:\n%s", want, doc)
+	}
+}
