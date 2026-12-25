@@ -1,0 +1,31 @@
+item 使った回数: int 0..使える回数 of サーバー.利用 { describe "その会員が、そのクーポンを使った回数"; example 1 }
+bound 使える回数: int of サーバー.クーポン { describe "1人がそのクーポンを使える回数の上限"; example 3 }
+assume 使える回数 >= 1
+assume 注文.クーポン is 使っている implies 使った回数 >= 1
+
+values クーポンを使う {
+  describe "クーポンを使うときの、日付、金額、回数"
+
+  item 有効期限: date of サーバー.クーポン { describe "クーポンの有効期限の日"; example 2027-01-31 }
+  item 今日: date of environment { describe "クーポンを使う日"; example 2027-01-15 }
+  item 合計金額: int 1.. of サーバー.注文 { describe "注文の合計金額（円）"; example 5000 }
+  item 最低の購入金額: int 0.. of サーバー.クーポン { describe "クーポンを使える、注文の合計金額の下限（円）"; example 3000 }
+
+  サーバー.使えるかを確かめる is 使える when 今日 <= 有効期限 and 使った回数 < 使える回数 and 合計金額 >= 最低の購入金額
+  サーバー.使えるかを確かめる is 期限が切れている when 今日 > 有効期限
+  サーバー.使えるかを確かめる is 使える回数を超えた when 使った回数 is 使える回数
+  サーバー.使えるかを確かめる is 合計金額が足りない when 合計金額 < 最低の購入金額
+  priority サーバー.使えるかを確かめる: 期限が切れている, 使える回数を超えた, 合計金額が足りない
+
+  after サーバー.クーポンを使う is 使った {
+    使った回数 to 使った回数 + 1
+  }
+}
+
+values クーポンを外す {
+  describe "クーポンを外すときの回数"
+
+  after サーバー.クーポンを外す is 外した {
+    使った回数 to 使った回数 - 1
+  }
+}

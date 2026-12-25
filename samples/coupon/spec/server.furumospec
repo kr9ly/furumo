@@ -1,0 +1,62 @@
+system サーバー as ネットワーク越し {
+  describe "ネットショップのサーバー"
+
+  entity クーポン {
+    state 登録: 無い { describe "入れたコードのクーポンが無い" }
+              | 有る {
+                  describe "入れたコードのクーポンがある"
+                  external "運営者がクーポンを作る。このfurumospecには書かない"
+                  @note "クーポンを消す操作は、このfurumospecでは扱わない。有るのまま終わるのは意図どおり"
+                }
+  }
+
+  entity 注文 {
+    state クーポン: 使っていない { describe "注文にクーポンを使っていない" }
+                  | 使っている { describe "注文にクーポンを1枚使っている" }
+  }
+
+  entity 利用 {
+    @note "その会員とそのクーポンの組。使った回数を持つ（値の層の項目）"
+  }
+
+  decision 使えるかを確かめる() {
+    describe "クーポンの有効期限、使った回数、注文の合計金額から、クーポンを使えるかを確かめる"
+    result 使える
+    fail 期限が切れている
+    fail 使える回数を超えた
+    fail 合計金額が足りない
+  }
+
+  entry クーポンを使う command by アプリ {
+    describe "注文に、コードを入れたクーポンを使う"
+    given 注文: 注文 "クーポンを使う注文"
+    given クーポン: クーポン "入れたコードのクーポン"
+
+    when 注文.クーポン is 使っている { fail すでにクーポンを使っている }
+    when 注文.クーポン is 使っていない {
+      when クーポン.登録 is 無い { fail クーポンが無い }
+      when クーポン.登録 is 有る {
+        call 使えるかを確かめる() {
+          when result 使える {
+            move 注文.クーポン: 使っていない to 使っている
+            result 使った
+          }
+          when fail 期限が切れている { fail 期限が切れている }
+          when fail 使える回数を超えた { fail 使える回数を超えた }
+          when fail 合計金額が足りない { fail 合計金額が足りない }
+        }
+      }
+    }
+  }
+
+  entry クーポンを外す command by アプリ {
+    describe "注文に使ったクーポンを外す"
+    given 注文: 注文 "クーポンを外す注文"
+
+    when 注文.クーポン is 使っていない { fail クーポンを使っていない }
+    when 注文.クーポン is 使っている {
+      move 注文.クーポン: 使っている to 使っていない
+      result 外した
+    }
+  }
+}

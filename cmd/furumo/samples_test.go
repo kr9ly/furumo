@@ -26,6 +26,7 @@ func TestSamples(t *testing.T) {
 	}{
 		{"../../samples/meeting-room", map[string]string{"アプリ": "scenario-tests.app.md", "予約サーバー": "scenario-tests.server.md"}},
 		{"../../samples/order-payment", map[string]string{"注文サーバー": "scenario-tests.server.md"}},
+		{"../../samples/coupon", map[string]string{"サーバー": "scenario-tests.server.md"}},
 		{"../../samples/order-payment-app", map[string]string{"アプリ": "scenario-tests.app.md"}},
 		{"../../samples/shop", map[string]string{"": "scenario-tests/通し", "アプリ": "scenario-tests/アプリ", "サーバー": "scenario-tests/サーバー"}},
 	}
