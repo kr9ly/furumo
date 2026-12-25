@@ -125,6 +125,10 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		}
 		secs = append(secs, sec)
 	}
+	conds := make([][][]vDestCond, len(vl.blocks))
+	for bi, b := range vl.blocks {
+		conds[bi] = blockConds(vl, b)
+	}
 	outs := make([]vRowsOut, len(jobs))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
@@ -135,7 +139,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			j := jobs[i]
-			outs[i] = deriveValueRows(vl, vl.blocks[j.block], j.cases, rank[j.block], hint[j.block])
+			outs[i] = deriveValueRowsWith(vl, vl.blocks[j.block], j.cases, rank[j.block], hint[j.block], conds[j.block])
 		}(i)
 	}
 	wg.Wait()

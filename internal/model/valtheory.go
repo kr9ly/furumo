@@ -376,10 +376,9 @@ func (b *vBlock) components(f *fNode) [][]*fNode {
 		}
 		return [][]*fNode{conj}
 	}
-	parent := make([]int32, len(b.items)+1) // 最後は、項目を持たない式
-	for i := range parent {
-		parent[i] = int32(i)
-	}
+	// つながりは、式に出る項目と、そこから一覧の親と範囲の端でたどれる項目だけで作る（ブロックの全部の項目を回らない）
+	local := map[int32]int32{} // 項目 → parent の番号
+	var parent []int32
 	var find func(int32) int32
 	find = func(x int32) int32 {
 		for parent[x] != x {
@@ -394,17 +393,25 @@ func (b *vBlock) components(f *fNode) [][]*fNode {
 			parent[ra] = rc
 		}
 	}
-	none := int32(len(b.items))
-	for i := range b.items {
-		if b.items[i].parent >= 0 {
-			union(int32(i), b.items[i].parent)
+	var node func(it int32) int32
+	node = func(it int32) int32 {
+		if v, ok := local[it]; ok {
+			return v
+		}
+		v := int32(len(parent))
+		local[it] = v
+		parent = append(parent, v)
+		if p := b.items[it].parent; p >= 0 {
+			union(v, node(p))
 		}
 		if b.prep != nil {
-			for _, l := range b.prep.links[i] {
-				union(int32(i), l)
+			for _, l := range b.prep.links[it] {
+				union(v, node(l))
 			}
 		}
+		return v
 	}
+	none := int32(-1) // 項目を持たない式
 	first := make([]int32, len(conj))
 	var items []int32
 	for ci, k := range conj {
@@ -413,10 +420,18 @@ func (b *vBlock) components(f *fNode) [][]*fNode {
 			first[ci] = none
 			continue
 		}
+		a := node(items[0])
 		for _, it := range items[1:] {
-			union(items[0], it)
+			union(a, node(it))
 		}
-		first[ci] = items[0]
+		first[ci] = a
+	}
+	noneAt := int32(len(parent))
+	parent = append(parent, noneAt)
+	for ci := range first {
+		if first[ci] == none {
+			first[ci] = noneAt
+		}
 	}
 	var out [][]*fNode
 	idx := make([]int32, len(parent))

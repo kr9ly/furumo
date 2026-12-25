@@ -128,6 +128,33 @@ type vChecker struct {
 	b   *vBlock
 	out []vDiag
 	tc  textCache // 文字列の言語の結果。このブロックの検査の中だけで使う
+	// 項目ごとの、その項目が出る条件の行（分岐点の順、行の順）。rowsOf が最初に使うときに作る
+	itemRows [][]*vRow
+}
+
+// 項目 x が出る条件の行。項目ごとに全部の行を回らないよう、ブロックで1回だけ表を作る。
+func (k *vChecker) rowsOf(x int32) []*vRow {
+	if k.itemRows == nil {
+		k.itemRows = make([][]*vRow, len(k.b.items))
+		var tmp []int32
+		for _, pi := range k.b.points {
+			pt := k.vl.points[pi]
+			for ri := range pt.rows {
+				r := &pt.rows[ri]
+				if r.f == nil {
+					continue
+				}
+				tmp = nodeItems(r.f, tmp[:0])
+				for i, it := range tmp {
+					// rule の引数の番号は、ブロックの項目の番号のあとに続くので、表に入れない
+					if it >= 0 && int(it) < len(k.itemRows) && !containsInt32(tmp[:i], it) {
+						k.itemRows[it] = append(k.itemRows[it], r)
+					}
+				}
+			}
+		}
+	}
+	return k.itemRows[x]
 }
 
 func (k *vChecker) solve(f *fNode) solveResult {
@@ -624,12 +651,8 @@ func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy
 	for _, l := range k.b.prep.ranges[x] {
 		rs = append(rs, substItem(leaf(l), x, ref, c))
 	}
-	for _, pi := range k.b.points {
-		pt := k.vl.points[pi]
-		for _, r := range pt.rows {
-			if r.f == nil || !containsInt32(nodeItems(r.f, tmp[:0]), x) {
-				continue
-			}
+	for _, r := range k.rowsOf(x) {
+		{
 			bs, all := branches(r.f)
 			if !all {
 				why = whyBranches
@@ -825,12 +848,8 @@ func (k *vChecker) outsideText(x int32) {
 func (k *vChecker) receivesText(x int32, n int64) (bool, unknownWhy) {
 	var why unknownWhy
 	var tmp []int32
-	for _, pi := range k.b.points {
-		pt := k.vl.points[pi]
-		for _, r := range pt.rows {
-			if r.f == nil || !containsInt32(nodeItems(r.f, tmp[:0]), x) {
-				continue
-			}
+	for _, r := range k.rowsOf(x) {
+		{
 			bs, all := branches(r.f)
 			if !all {
 				why = whyBranches

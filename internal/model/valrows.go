@@ -113,6 +113,20 @@ const maxComboRows = 50
 // 値の行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
 // hintOnly は、範囲の中に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
 func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool) vRowsOut {
+	return deriveValueRowsWith(vl, b, cases, rank, hintOnly, blockConds(vl, b))
+}
+
+// 分岐点ごとの行き先の条件。ブロックごとに1回作り、節ごとの導出で使い回す（読むだけ）。
+func blockConds(vl *valueLayer, b *vBlock) [][]vDestCond {
+	k := &vChecker{vl: vl, b: b}
+	conds := make([][]vDestCond, len(vl.points))
+	for _, pi := range b.points {
+		conds[pi] = k.conds(vl.points[pi])
+	}
+	return conds
+}
+
+func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool, conds [][]vDestCond) vRowsOut {
 	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}}
 	// 例のある境界は、その値に固めて解く（境界は、テストする環境で決まっていて、動かせない）
 	var fixed []*fNode
@@ -127,10 +141,7 @@ func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, 
 	if len(fixed) > 0 {
 		d.fixed = fAndOf(fixed...)
 	}
-	d.conds = make([][]vDestCond, len(vl.points))
-	for _, pi := range b.points {
-		d.conds[pi] = d.k.conds(vl.points[pi])
-	}
+	d.conds = conds
 	var out vRowsOut
 	for ci, c := range cases {
 		d.unknown = false
