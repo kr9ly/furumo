@@ -19,8 +19,10 @@ import (
 //     （e2eCtx.at が重ねたもの）に合うものだけで、その記録は、この範囲の中に入る
 //  2. goal が求める画面のstateの値を、手順の探索と同じところ（stepGoalOf）から取る。起点の画面のcaseの値と、
 //     離れて戻る経路の、離れたときの値（leave to でその値になる値も含める）
-//  3. 求める値ごとに、作れるかを見る。その値へのmoveのどれかが、作れない結果の分岐（範囲に合う経路が1本も無い
-//     entryの結果を受け取るwhen）の外にあれば、作れる
+//  3. 求める値ごとに、作れるかを見る。stateごとに、作れる値の集合を不動点で求める。初期値から始め、作れない結果の
+//     分岐（範囲に合う経路が1本も無いentryの結果を受け取るwhen）の外にあるmoveのうち、遷移元が無いか、遷移元のどれかが
+//     作れるものの行き先を足す。前は遷移元を見ず、取り消しの確認の画面のように、アクターの操作で作る値でも、その
+//     遷移元（支払い待ち、発送前）が選べない結果の中でしか作れないものを、作れるとしていた（2026-12-25）
 //  4. あるstateについて、求める値が1つも作れなければ、通して作れない
 //
 // 誤らない側に倒す。次の場合は判定せず、探索に任せる（作れるものとする）。
@@ -97,6 +99,7 @@ type e2eReach struct {
 	m    *Model
 	sys  *System
 	wide *e2eCtx
+	made map[*syntax.State]map[string]bool
 }
 
 // 手順の中の記録が取りうる値の範囲。1の繰り返し。
@@ -206,7 +209,9 @@ func walkItems(items []syntax.Item, fn func(syntax.Item)) {
 	}
 }
 
-// 画面のstate st を、値 v にできるか（3）。
+// 画面のstate st を、値 v にできるか（3）。stateごとに、作れる値の集合を1回求めて覚える。
+// 深さ優先で値ごとに求め、途中の結果を覚える形は、循環（A は B から、B は A か初期値から）のときに、作れる値を
+// 作れないと覚えることがあるので、使わない。不動点は、whenの条件を見ないぶん、探索が作る値より広い。
 func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 	if len(st.Values) == 0 || st.Values[0].Name == v {
 		return true
@@ -223,16 +228,25 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 			}
 		}
 	}
-	made := false
+	if c.made == nil {
+		c.made = map[*syntax.State]map[string]bool{}
+	}
+	if got, ok := c.made[st]; ok {
+		return got[v]
+	}
+	// 値ごとの、そこへのmove（遷移元の値。空なら、どこからでも）。作れない結果の分岐の中のものは数えない。
+	type edge struct {
+		from []string
+		to   string
+	}
+	var edges []edge
+	anyMade := false // 解決できないmove。どの値も作れるものとする
 	var walk func(scr *Screen, items []syntax.Item, blocked bool)
 	walk = func(scr *Screen, items []syntax.Item, blocked bool) {
 		for _, it := range items {
-			if made {
-				return
-			}
 			switch it := it.(type) {
 			case *syntax.Move:
-				if len(it.Target) != 1 || it.To != v || blocked {
+				if len(it.Target) != 1 || blocked {
 					continue
 				}
 				resolved := false
@@ -240,12 +254,14 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 					for _, s := range c.sys.chain(scr) {
 						if s.Def != nil && s.States[it.Target[0]] != nil {
 							resolved = true
-							made = made || s.States[it.Target[0]] == st
+							if s.States[it.Target[0]] == st {
+								edges = append(edges, edge{it.From, it.To})
+							}
 							break
 						}
 					}
 				}
-				made = made || !resolved
+				anyMade = anyMade || !resolved
 			case *syntax.When:
 				walk(scr, it.Body, blocked)
 			case *syntax.Tx:
@@ -267,11 +283,31 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 		}
 	}
 	c.m.eachSystemBody(c.sys, func(scr *Screen, items []syntax.Item) {
-		if !made {
-			walk(scr, items, false)
-		}
+		walk(scr, items, false)
 	})
-	return made
+	made := map[string]bool{st.Values[0].Name: true}
+	for _, x := range st.Values {
+		if anyMade {
+			made[x.Name] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, e := range edges {
+			if made[e.to] {
+				continue
+			}
+			ok := len(e.from) == 0
+			for _, f := range e.from {
+				ok = ok || made[f]
+			}
+			if ok {
+				made[e.to], changed = true, true
+			}
+		}
+	}
+	c.made[st] = made
+	return made[v]
 }
 
 // 範囲の中のentryの呼び出しが、結果 w を、広げた範囲のどの記録でも返さないか（e2eCtx.resolve が ok=false にするか）。
@@ -295,6 +331,9 @@ var (
 
 // VerifyE2ECannot は、テストが立てる。
 func VerifyE2ECannot(on bool) { verifyE2ECannot = on }
+
+// E2ECannotChecks は、確かめのモードで、判定したテストケースを探して確かめた回数。テストが、確かめが働いたかを見る。
+func E2ECannotChecks() int64 { return e2eCannotChecked.Load() }
 
 func (m *Model) checkE2ECannot(sq sequence, e *e2eCtx, limit int) {
 	if !verifyE2ECannot {

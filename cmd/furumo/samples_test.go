@@ -173,3 +173,22 @@ func TestSampleE2ECoverage(t *testing.T) {
 		}
 	}
 }
+
+// ネットショップの見本の coverage の通しの節は、印の無いシナリオの通しの手順も求める（通っていない呼び出しを、通す
+// シナリオの名前と一緒に出すため）。そのうち、通しの読み方では作れないテストケース（注文の取り消しを、発送したあとの
+// 記録で行う、など）は、探す前の判定が外す。確かめのモードは、判定したテストケースを上限まで探し、見つからないことを
+// 確かめる（見つかれば panic）。ここでは、coverage の経路で、その確かめが働くことを見る。
+func TestShopCoverageE2ECannot(t *testing.T) {
+	var so, se bytes.Buffer
+	if code := run([]string{"check", "../../samples/shop/spec"}, &so, &se); code != 0 {
+		t.Fatalf("check: 終了コード %d", code)
+	}
+	before := model.E2ECannotChecks()
+	so.Reset()
+	if code := run([]string{"coverage", "../../samples/shop/spec"}, &so, &se); code != 0 {
+		t.Fatalf("coverage: 終了コード %d: %s", code, se.String())
+	}
+	if n := model.E2ECannotChecks() - before; n < 20 {
+		t.Errorf("coverage で、探す前の判定を確かめた回数が %d。印の無いシナリオの、作れないテストケースを判定しているはず", n)
+	}
+}
