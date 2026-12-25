@@ -25,7 +25,7 @@ func (m *Model) Views() []view.Doc {
 // NothingReason は、文書に載せるものが無いときの、理由の文（". " で始まる）。理由を言えなければ ""。
 // -system を付けずに出すテストの文書は、通しの印（e2e）を付けたシナリオだけを載せる。
 func (m *Model) NothingReason(kind string) string {
-	if kind == "value-tests" && m.noE2E() {
+	if kind == "test-data" && m.noE2E() {
 		return ". without -system, it lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to list the values for that system's tests, or mark the scenarios to pass end to end with e2e"
 	}
 	return ""

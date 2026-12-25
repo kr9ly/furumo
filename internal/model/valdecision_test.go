@@ -60,7 +60,7 @@ func decisionModel(t *testing.T, src string) (*Model, []string) {
 	return m, out
 }
 
-// decision の結果を、値の条件で決める分岐点として読む。値の一覧に、その system のテストの値が出る。
+// decision の結果を、値の条件で決める分岐点として読む。テストデータに、その system のテストの値が出る。
 func TestDecisionValues(t *testing.T) {
 	m, errs := decisionModel(t, decisionSpec+decisionRows)
 	if len(errs) > 0 {

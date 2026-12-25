@@ -63,7 +63,7 @@ func TestValuesCheck(t *testing.T) {
 			[]string{`the example of "数" is 10, outside its range`}},
 		{"観点の名前", `  item 数: int 1..9 of サーバー.商品 { untested empty "x"; untested under "y" }`,
 			[]string{`"empty" is not an aspect of 数. write one of: min, max, under, over`, `under is an aspect of an item entered by an actor. "数" is not entered with by`}},
-		// 書いても値の一覧と検査を変えない名前は、書けない
+		// 書いてもテストデータと検査を変えない名前は、書けない
 		{"効かない観点の名前", `  item 月: month of environment { example 2027-01; untested same "x" }
   item 明細: many 0..9 of サーバー.カート { untested one "y" }`,
 			[]string{`"same" is not an aspect of 月. write one of: newyear`, `"one" is not an aspect of 明細. write one of: none, max`}},

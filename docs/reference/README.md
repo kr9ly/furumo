@@ -132,7 +132,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 |---|---|---|---|
 | `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「値の条件」）、`priority`、`after` を書く |
 | `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない。列挙の値の `{ }` に `describe` を書くと、テスト仕様書の条件の文がそれになる |
-| `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。持つものは、`item` と同じ書き方か、`system` だけ（その `system` の設定）。比べる式と、項目の範囲の端に書ける。例が無ければ、テストで使う値の一覧は、ほかの項目を境界からの差で書く |
+| `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。持つものは、`item` と同じ書き方か、`system` だけ（その `system` の設定）。比べる式と、項目の範囲の端に書ける。例が無ければ、テストデータは、ほかの項目を境界からの差で書く |
 | `range` | トップレベル、`values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
 | `rule` | トップレベル、`values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
 | `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
@@ -187,7 +187,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## テスト仕様書の種類
 
-- 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文から値の条件の文になる。`furumo views value-tests` は、テストケースごとに、テストで使う値の一覧を出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで用意する値が無ければ、何も出さない）
+- 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文から値の条件の文になる。`furumo views test-data` は、テストケースごとに、テストで使う値の組を並べたテストデータを出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで用意する値が無ければ、何も出さない）
 - `furumo views scenario-tests` は、`-system` が無ければ通しのテスト（中身の無い `system` が返す結果だけを用意し、`e2e` の印を付けたシナリオの経路を全部載せる。中身のある `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（範囲の外が返す結果を用意する）
 
 ## 文の区切り、コメント、アノテーション

@@ -607,7 +607,7 @@ func (k *vChecker) constRange(it *vItem) (int64, int64, bool) {
 	return lo, hi, true
 }
 
-// 型ごとの観点の名前。untested に書けるのは、値の一覧の行か検査を変えるものだけ（書いても効かない名前は、エラーにする）。
+// 型ごとの観点の名前。untested に書けるのは、テストデータの行か検査を変えるものだけ（書いても効かない名前は、エラーにする）。
 func aspectsOf(it *vItem) []string {
 	switch it.kind {
 	case vInt:

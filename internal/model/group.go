@@ -84,7 +84,7 @@ type SplitDoc struct {
 }
 
 // groupを書いたときに、groupごとのファイルに分ける文書の種類。
-var splitKinds = map[string]bool{"scenario-tests": true, "value-tests": true, "sequences": true}
+var splitKinds = map[string]bool{"scenario-tests": true, "test-data": true, "sequences": true}
 
 // SplitKind は、その種類の文書を、groupごとのファイルに分けるかどうかを返す。groupを書いていなければfalse。
 func (m *Model) SplitKind(kind string) bool {
@@ -108,13 +108,13 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 			d, counts = m.groupTestsDoc(g)
 			kind, intro := m.testsKind()
 			index.Title, index.Intro = "シナリオテスト仕様書（"+kind+"）", []string{intro}
-		case "value-tests":
+		case "test-data":
 			var links map[*syntax.Scenario]bool
 			d, links, counts.cases = m.valueTestsDocOf(g)
 			d.ID, d.Title = groupFile(g.Name), g.Name
 			counts.usecases, counts.scenarios = len(d.Blocks), len(links)
 			kind, _ := m.testsKind()
-			index.Title = "テストで使う値の一覧（" + kind + "）"
+			index.Title = "テストデータ（" + kind + "）"
 		case "sequences":
 			d, counts = m.groupSequencesDoc(g)
 			index.Title = "シーケンス図"
@@ -133,8 +133,8 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 			tbl.Rows[i] = tbl.Rows[i][:4]
 		}
 	}
-	// 値の一覧は、載せるものが1つも無ければ、目次も作らない
-	if kind == "value-tests" && len(out) == 0 {
+	// テストデータは、載せるものが1つも無ければ、目次も作らない
+	if kind == "test-data" && len(out) == 0 {
 		return nil
 	}
 	if kind == "scenario-tests" && m.scope == nil && !m.anyE2E() {

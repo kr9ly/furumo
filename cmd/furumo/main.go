@@ -48,13 +48,13 @@ print a document
         navigation       navigation diagram
         sequences        sequence diagrams
         scenario-tests   scenario test spec
-        value-tests      values to use in the scenario tests
+        test-data        values to use in the scenario tests
         open-issues      list of open issues
         scenario-test-changes   scenario test diff. use with -since or -before
 
 flags for views
   -out <file|directory>    write to this file instead of standard output. when the furumospec has a group,
-                           sequences, scenario-tests and value-tests need a directory: one file per group and README.md
+                           sequences, scenario-tests and test-data need a directory: one file per group and README.md
   -since <git revision>    limit to changes. read the previous furumospec from this git revision
   -before <directory>      limit to changes. read the previous furumospec from this directory
   -table md|csv             table format. md if not given
@@ -76,7 +76,7 @@ for checking furumo itself
   furumo debug graph <root>           print a summary of the state transition graph`
 
 // viewsで選べる、文書の種類。文書のファイルの名前と同じ。
-var docKinds = map[string]bool{"screens": true, "navigation": true, "sequences": true, "scenario-tests": true, "value-tests": true, "open-issues": true, "scenario-test-changes": true}
+var docKinds = map[string]bool{"screens": true, "navigation": true, "sequences": true, "scenario-tests": true, "test-data": true, "open-issues": true, "scenario-test-changes": true}
 
 // 出力先。テストが、プロセスを起動せずに確かめられるように、変数にしてある。runが設定する。
 var stdout, stderr io.Writer = os.Stdout, os.Stderr
@@ -393,7 +393,7 @@ func coverage(root string) int {
 				fmt.Fprintf(stdout, "  %s:%d: scenario %s\n    %d path(s) reach it\n", sc.File, sc.Line, sc.Name, sc.Paths)
 			}
 		}
-		// case leave rest が、まとめて untested にした経路。戻る先の画面の値の一覧
+		// case leave rest が、まとめて untested にした経路。戻る先の画面のテストデータ
 		for _, r := range c.Rests {
 			fmt.Fprintf(stdout, "  %s:%d: case leave rest, untested %q\n    %d value(s) with leave to, left and come back to:\n", r.File, r.Line, r.Reason, len(r.Values))
 			for i, v := range r.Values {

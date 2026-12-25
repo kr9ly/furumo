@@ -321,7 +321,7 @@ func (d *rowDeriver) pathCond(hits []pathHit) (f *fNode, parts []*fNode, exts []
 
 // 値の分岐を通らない経路の行。経路が着いた after の式が読む項目があれば（クーポンを外すと、使った回数が1減る）、
 // その項目を、assume とピンのもとで解いた代表の行と、結果のあとの値が範囲の端に着く行（使った回数が1）を出す。
-// 行が無いと、テストで用意する値が、値の一覧のどこにも出ない。
+// 行が無いと、テストで用意する値が、テストデータのどこにも出ない。
 func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 	b := d.k.b
 	vl := d.k.vl

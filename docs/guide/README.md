@@ -15,7 +15,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 | 1 | furumospecを書く。furumoは、コマンドに渡したディレクトリの下の `.furumospec` を、全部まとめて読む | |
 | 2 | `furumo check <furumospecのディレクトリ>` を実行し、エラーを直す | 直し方で、利用者に見える動きが変わるエラーは、直し方を選んでもらう。指摘（エラーではない報告。`check` の終了コードを変えない）は、そのままにするか直すかを決めてもらう。そのままにするなら、理由をアノテーションに書く |
 | 3 | `furumo coverage <furumospecのディレクトリ>` を実行し、`scenario` も `untested` も無い分岐に、`scenario` を書く | テストしない分岐を決めてもらい、理由を `untested` に書く |
-| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。`group` を書かないときは、種類の名前のファイルに書き出す。`-system` を付けたものは、`docs/scenario-tests.server.md` のように、その `system` を表す語を付ける（通しは `docs/scenario-tests.md`。`value-tests` も同じ形）。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確かめる | 仕様書を読んで、作りたいものと合っているかを確かめてもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
+| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。`group` を書かないときは、種類の名前のファイルに書き出す。`-system` を付けたものは、`docs/scenario-tests.server.md` のように、その `system` を表す語を付ける（通しは `docs/scenario-tests.md`。`test-data` も同じ形）。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確かめる | 仕様書を読んで、作りたいものと合っているかを確かめてもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
 | 5 | コードとテストを書き、マーカーを置く。`furumo drift -code <コードのディレクトリ> <furumospecのディレクトリ>` を実行し、報告が無くなるまで直す | |
 
 完了の条件は、次の4つ。

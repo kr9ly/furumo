@@ -59,7 +59,7 @@ type vLink struct {
 	ops []int32
 	// linkListSum の一覧の番号。ほかは使わない
 	many int32
-	// 割り算の端数の切り替わりの点（値の一覧が、境界の点として出す）。ほかはnil
+	// 割り算の端数の切り替わりの点（テストデータが、境界の点として出す）。ほかはnil
 	ends []vAtom
 }
 
@@ -725,7 +725,7 @@ func (s *vShared) sumName(many int32, ts []linTerm, k int64) string {
 	return m + "ごとの、" + inner + "の合計"
 }
 
-// 補助の項目の名前。式の文にする（「xにyを足した数」）。値の一覧の境界の文が、そのまま使う。
+// 補助の項目の名前。式の文にする（「xにyを足した数」）。テストデータの境界の文が、そのまま使う。
 func (s *vShared) auxName(kind uint8, ts []linTerm, k int64) string {
 	name := func(r vref) string {
 		it := &s.items[r.item]

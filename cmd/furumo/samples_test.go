@@ -19,7 +19,7 @@ func TestSamples(t *testing.T) {
 	opts := view.Options{Table: "md", Graph: "mermaid", Seq: "mermaid"}
 	// systemsは、-system を付けて出したシナリオテスト仕様書の置き場所。キーは -system に渡す名前、値は docs/ からのパス。
 	// groupを書いた見本では、置き場所はディレクトリになる。キーが空の行は、-system を付けない仕様書の置き場所。
-	// テストで使う値の一覧（value-tests）は、置き場所の scenario-tests を value-tests に替えた場所に置く。
+	// テストデータ（test-data）は、置き場所の scenario-tests を test-data に替えた場所に置く。
 	samples := []struct {
 		dir     string
 		systems map[string]string
@@ -103,7 +103,7 @@ func TestSamples(t *testing.T) {
 }
 
 // -system で中身が変わる種類。
-func scoped(id string) bool { return id == "scenario-tests" || id == "value-tests" }
+func scoped(id string) bool { return id == "scenario-tests" || id == "test-data" }
 
 // compareDir は、dirの下に置いたファイルが、wantと同じであることを確かめる。wantのキーは、dirからのパス。
 // 置いていないファイルも、wantに無いファイルも、失敗にする。

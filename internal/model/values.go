@@ -246,7 +246,7 @@ type vAfterTo struct {
 	hiEq, hiGt     *fNode
 	loEq, loLt     *fNode
 	hiText, loText string
-	// 式が、項目の範囲の端と同じになる（結果のあとの値が端に着く）。値の一覧の、値の分岐の無い経路の行に使う
+	// 式が、項目の範囲の端と同じになる（結果のあとの値が端に着く）。テストデータの、値の分岐の無い経路の行に使う
 	atHi, atLo *fNode
 	// 項目で割る割り算の、割る項が0になる式と、その割る項
 	divZero []*fNode

@@ -19,7 +19,7 @@ func renderValueTests(t *testing.T, m *Model) string {
 	return string(data)
 }
 
-// 値の一覧は、テスト仕様書と同じ番号で、1行に値の組と、その値が満たす条件を並べる。列の見出しは項目の名前。
+// テストデータは、テスト仕様書と同じ番号で、1行に値の組と、その値が満たす条件を並べる。列の見出しは項目の名前。
 // 結果のあとの値だけ、見出しに「結果のあと:」を付ける。経路が読まない項目は「-」。
 func TestValueTestsDoc(t *testing.T) {
 	doc := renderValueTests(t, loadRowsShop(t, nil))

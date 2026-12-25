@@ -89,7 +89,7 @@ func TestOpenIssuesEmpty(t *testing.T) {
 	}
 }
 
-// 通しの印の無い furumospec で、-system を付けずに値の一覧を出すと、出すものが無い理由と、-system を付ける案内を言う。
+// 通しの印の無い furumospec で、-system を付けずにテストデータを出すと、出すものが無い理由と、-system を付ける案内を言う。
 func TestValueTestsWithoutE2E(t *testing.T) {
 	dir := t.TempDir()
 	src := `shape 中 { }
@@ -116,7 +116,7 @@ values 乙 {
 `
 	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644)
 	var o, e bytes.Buffer
-	if code := run([]string{"views", "value-tests", dir}, &o, &e); code != 0 {
+	if code := run([]string{"views", "test-data", dir}, &o, &e); code != 0 {
 		t.Fatalf("終了コード %d: %s", code, e.String())
 	}
 	if !strings.Contains(e.String(), "no scenario is marked e2e. pass -system <name>") {
@@ -125,8 +125,8 @@ values 乙 {
 	o.Reset()
 	e.Reset()
 	run(nil, &o, &e)
-	if !strings.Contains(e.String(), "value-tests      values to use in the scenario tests") {
-		t.Errorf("使い方の種類の一覧に value-tests が無い")
+	if !strings.Contains(e.String(), "test-data        values to use in the scenario tests") {
+		t.Errorf("使い方の種類の一覧に test-data が無い")
 	}
 }
 

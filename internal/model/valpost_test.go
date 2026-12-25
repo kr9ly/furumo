@@ -60,7 +60,7 @@ func TestAfterTextsIs(t *testing.T) {
 	}
 }
 
-// 値の一覧の「結果のあと:」の列にも、範囲の中の system が返す値を出す。その値を決める条件が読む項目（会員の種類）も、列に出す。
+// テストデータの「結果のあと:」の列にも、範囲の中の system が返す値を出す。その値を決める条件が読む項目（会員の種類）も、列に出す。
 func TestValueTestsAfterReturned(t *testing.T) {
 	m := loadGuideLibrary(t)
 	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
