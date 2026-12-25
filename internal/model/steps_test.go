@@ -702,7 +702,7 @@ usecase U by 利用者 {
 // ネットショップの見本では、7件を打ち切る（上限を外すと、探し尽くして、どれも見つからない）。
 func TestCheckReportsCappedE2ESearch(t *testing.T) {
 	_, diags := Build(loadSampleFiles(t, "shop/spec", nil))
-	want := `7 e2e test case(s) of scenario "返品を申し込んで注文の画面に戻ると集荷を待っていると出る" are left out of the e2e test spec because the search for their steps stopped after 5000 states`
+	want := `7 e2e test case(s) of scenario "返品を申し込んで注文の画面に戻ると集荷を待っていると出る" are left out of the e2e test spec because the search for their steps stopped after 1500 states`
 	found := false
 	for _, d := range diags {
 		found = found || d.Note && strings.Contains(d.Msg, want)

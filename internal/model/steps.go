@@ -935,31 +935,42 @@ func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (st
 	}
 }
 
-// 探索の上限。取り出した状態の数（同じキーで捨てたものも数える）。起動から探すふつうの探索は、記録を1つ作って
+// 探索の上限。取り出した、違う状態の数（同じキーで捨てたものは数えない）。起動から探すふつうの探索は、記録を1つ作って
 // 使い回すので（steplog.go）、上限を大きくしても、どのシナリオも見つかるかぎり、時間は変わらない。
 // 記録を使わない探索（通しのテストケース、離れて戻る経路、setupの続き）は、テストケースやシナリオごとに探すので、
-// 上限を小さくしておく。通して作れない組み合わせは、探し尽くすまでに数十万の状態をたどることがある。
+// 上限を小さくしておく。通して作れない組み合わせは、探し尽くすまでに数万から数十万の違う状態をたどることがある。
 // 変数なのは、テストが小さくして、打ち切ったときの報告を確かめるため。
 var (
-	maxStepPopsLogged = 500000
-	maxStepPops       = 5000
+	maxStepPopsLogged = 50000
+	maxStepPops       = 1500
 )
 
 // 探索1つ。取り出す順は、アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないもの。
 // 並びが同じものは、足した順。next は、同じキーの状態を捨てて、次の状態を返す。返した状態を広げるのは、次に next を
 // 呼んだとき（goal に合って止まるなら、広げない。前と同じ）。
+//
+// 同じキーの状態は、待ち行列に入れるときにも捨てる。同じキーの状態のうち、返すのは、取り出す順で最初のものだけ。
+// 入れようとする状態は、足した順がいちばん後ろなので、同じキーの状態がもう取り出されているか、待ち行列にある状態の
+// 並び（操作、応答を待たずにした操作、失敗の数）が、入れようとする状態のもの以下なら、返されることはない。
+// 捨てても、返す状態とその順は変わらない。待ち行列には、あとで捨てるだけの状態がたまらない。
 type stepSearch struct {
 	sp      *stepper
 	queue   *stepQueue
-	seen    map[string]bool
-	limit   int        // 取り出す数の上限
-	capped  bool       // 上限で打ち切った（待ち行列に状態が残っていた）
-	n       int        // 取り出した数
-	pending *stepState // 返したが、まだ広げていない状態
+	keys    map[string]*stepMark // 入れたキーと、そのキーの状態のうち、取り出す順で最初のもの
+	limit   int                  // 取り出す、違う状態の数の上限
+	capped  bool                 // 上限で打ち切った（取り出していない、違う状態が残っていた）
+	n       int                  // 取り出した、違う状態の数
+	pending *stepState           // 返したが、まだ広げていない状態
+}
+
+// 入れたキー1つの印。taken は、そのキーの状態を、もう取り出した。
+type stepMark struct {
+	acts, races, fails int
+	taken              bool
 }
 
 func (sp *stepper) newSearch(starts []stepState) *stepSearch {
-	x := &stepSearch{sp: sp, queue: &stepQueue{}, seen: map[string]bool{}, limit: maxStepPops}
+	x := &stepSearch{sp: sp, queue: &stepQueue{}, keys: map[string]*stepMark{}, limit: maxStepPops}
 	for _, s := range starts {
 		x.push(s)
 	}
@@ -967,8 +978,28 @@ func (sp *stepper) newSearch(starts []stepState) *stepSearch {
 }
 
 func (x *stepSearch) push(s stepState) {
+	key := s.keyWith(x.sp.returning)
+	if m := x.keys[key]; m != nil {
+		if m.taken || !takenBefore(s, m) {
+			return
+		}
+		m.acts, m.races, m.fails = s.acts, s.races, s.fails
+	} else {
+		x.keys[key] = &stepMark{acts: s.acts, races: s.races, fails: s.fails}
+	}
 	x.queue.seq++
-	heap.Push(x.queue, queuedStep{s, x.queue.seq})
+	heap.Push(x.queue, queuedStep{s, key, x.queue.seq})
+}
+
+// sを、印の状態より先に取り出すか。並びが同じなら、あとから足したsが後ろ。
+func takenBefore(s stepState, m *stepMark) bool {
+	if s.acts != m.acts {
+		return s.acts < m.acts
+	}
+	if s.races != m.races {
+		return s.races < m.races
+	}
+	return s.fails < m.fails
 }
 
 func (x *stepSearch) next() (stepState, bool) {
@@ -977,18 +1008,21 @@ func (x *stepSearch) next() (stepState, bool) {
 		x.pending = nil
 		x.expand(cur)
 	}
-	for x.queue.Len() > 0 && x.n < x.limit {
-		cur := heap.Pop(x.queue).(queuedStep).s
-		x.n++
-		key := cur.keyWith(x.sp.returning)
-		if x.seen[key] {
-			continue
+	for x.queue.Len() > 0 {
+		q := heap.Pop(x.queue).(queuedStep)
+		m := x.keys[q.key]
+		if m.taken {
+			continue // 同じキーの、先に取り出す順の状態を、あとから入れた
 		}
-		x.seen[key] = true
-		x.pending = &cur
-		return cur, true
+		if x.n >= x.limit {
+			x.capped = true
+			return stepState{}, false
+		}
+		m.taken = true
+		x.n++
+		x.pending = &q.s
+		return q.s, true
 	}
-	x.capped = x.queue.Len() > 0
 	return stepState{}, false
 }
 
@@ -1678,6 +1712,7 @@ func originNeeds(sq sequence, sys *System, scr *Screen) map[string][]string {
 // 探索の待ち行列。手順の短いものから取り出す。
 type queuedStep struct {
 	s   stepState
+	key string
 	seq int
 }
 
