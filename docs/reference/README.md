@@ -124,13 +124,13 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ### `values`
 
-値の層。どの値のとき、振る舞いの層のどの分岐に入るかを書く。`furumo` は、分岐点ごとに、行き先の条件の漏れと重なり、例の値、入れる値の範囲の外を調べる。`matches` と `text` の比較は、正規表現から自動機械を作って解く。経路ごとの値の範囲と `after` も調べる。`owner` は、まだ調べない（使うと `check` が指摘で知らせる）。
+値の層。どの値のとき、振る舞いの層のどの分岐に入るかを書く。`furumo` は、分岐点ごとに、行き先の条件の漏れと重なり、例の値、入れる値の範囲の外を調べる。シナリオごとに、通れる値があるか、`after` の値が範囲に収まるかも調べる。`matches` と `text` の比較は、正規表現から自動機械を作って解く。`owner` は、まだ調べない（使うと `check` が指摘で知らせる）。1つの分岐点の行き先は、1つのブロックにだけ書く。ブロックの中の項目はそのブロックだけのもので、2つのブロックが使う項目と `bound` は、トップレベルに書く。書き方は `furumo guide values` と `furumo guide value-types`。
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
-| `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、項目、条件の行（下の「値の条件」）、ほかの宣言を書く。振る舞いの層には何も足さない |
-| `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない |
-| `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。比べる式と、項目の範囲の端に書ける |
+| `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「値の条件」）、`priority`、`after` を書く。振る舞いの層には何も足さない |
+| `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない。列挙の値の `{ }` に `describe` を書くと、テスト仕様書の条件の文がそれになる |
+| `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。持つものは、`item` と同じ書き方か、`system` だけ（その `system` の設定）。比べる式と、項目の範囲の端に書ける。例が無ければ、テストで使う値の一覧は、ほかの項目を境界からの差で書く |
 | `range` | トップレベル、`values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
 | `rule` | トップレベル、`values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
 | `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
@@ -139,7 +139,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `priority` | `values` | `priority 呼び出し: 行き先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの行き先の条件が重なるときの順。`external` は、相手が順を決めること |
 | `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に着いた直後の値と、結果に付く値 |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
-| `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点（`min`、`max`、`under`、`over`、`empty`、`none`、`one`、`monthend`、`leapday`、`newyear`、`midnight`）のうち、テストしないもの |
+| `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点（`min`、`max`、`under`、`over`、`empty`、`none`、`one`、`monthend`、`leapday`、`newyear`、`midnight`）のうち、テストしないもの。`under` と `over` は入れる整数、`empty` は入れる文字列、`none` と `one` は一覧、`monthend`、`leapday`、`newyear`、`midnight` は、足し引きして比べる日付と時刻の項目に付く |
 
 ### `paths`
 
@@ -184,6 +184,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## テスト仕様書の種類
 
+- 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文から値の条件の文になる。`furumo views value-tests` は、テストケースごとに、テストで使う値の一覧を出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで用意する値が無ければ、何も出さない）
 - `furumo views scenario-tests` は、`-system` が無ければ通しのテスト（中身の無い `system` が返す結果だけを用意し、`e2e` の印を付けたシナリオの経路を全部載せる。中身のある `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（範囲の外が返す結果を用意する）
 
 ## 文の区切り、コメント、アノテーション

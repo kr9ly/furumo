@@ -25,6 +25,15 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `… may be … when go push at … leaves the screen, while a call is waiting` | 待っている値のまま離れたあとの値を、その値に `leave to` で書く。書かないと人が決めたら `leave { untested "理由" }`（`furumo guide go`） |
 | `call …() does not handle cancel` | ほかのトリガーの `cancel` で止められうる呼び出しに、`when cancel { … }` を書く（`furumo guide call`） |
 | `usecase … is not in any group` | `group` を1つでも書いたら、全部の `usecase` をどれかの `group` に入れる（`furumo guide usecase`） |
+| `the conditions of … do not cover every value, for example when …` | 値の条件の漏れ。例の値の組を受ける条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |
+| `the conditions of … and … of … overlap, for example when …` | 値の条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
+| `item … is entered by … and can be …, outside …, but no branch receives it` | 入れる値の範囲の外を受ける分岐を足す。入れる画面が範囲の外を入れさせないなら、`untested under` / `over` に理由を書く |
+| `scenario … has no values that reach it: … cannot happen together under …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
+| `after … is …, … can become …, outside …` | 結果のあとの値が範囲を出る。結果に着く条件を狭めるか、範囲の外を受ける分岐を足す |
+| `the examples of values … do not reach a result on any path` | `example` を、どれかの成功の経路の条件を満たす値にする |
+| `… is also written in values …` | 1つの分岐点の行き先を、1つの値のブロックにまとめる |
+| `item … needs an example`、`many … needs an example of its count` | 項目に `example` を書く |
+| `example … of rule … does not satisfy …`、`example not … of rule … satisfies the rule` | `rule` の式か、例の値を直す（`furumo guide value-types`） |
 | `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、通しのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
 
 よく出る指摘。
@@ -40,6 +49,11 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、起点の操作の1行しか載らない |
 | `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | 通しのテストケースの手順を探したが、上限で打ち切ったので、通しの仕様書に載せていない。通して作れないとは限らない。エージェントは、人に報告する |
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（通し、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
+| `scenario … has N test case(s) that no values reach: …` | 値の層から見て、そのシナリオのテストケースの一部は起きない。並んだ条件が両立しない。テスト仕様書の事前条件に「値の条件からは起きない」と出る。意図どおりでなければ、条件か `case` を直す |
+| `item … of values … and item … of values … have the same name and the same source` | 2つの値のブロックに、同じ名前と出どころの別の項目があり、同じ経路で両方を読む。同じ値なら、トップレベルに1つ書く（`furumo guide values`） |
+| `… is declared at the top level, but no values block uses it` | どの値のブロックも使わない、トップレベルの宣言 |
+| `rule … says nothing about …` | 2つの条件の関係が書かれていない。片方を満たせばもう片方も満たすなら、`requires` を書く（`furumo guide value-types`） |
+| `could not decide …` | 値の層が、上限で解けなかった。通ったことにはしていない。エージェントは、人に報告する |
 | `there are too many …, so … was skipped` | 1つのトリガーの中の組み合わせが多く、検査を省いた。文の前半が、どの上限に当たったかを言う（1つのトリガーの `state` の組み合わせ、1回の実行の経路、`given` を件に関連づける方法）。そのトリガーの `when` の条件で読む `state` の数か、`given` の数を見直す |
 
 ### 文の下に、経路が付く報告
