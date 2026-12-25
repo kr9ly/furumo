@@ -187,3 +187,15 @@ usecase 入れる {
 		t.Errorf("0時より前の時刻がある:\n%s", doc)
 	}
 }
+
+// 組み合わせの行は、等号の点の文に加えて、等号でない水準を、行の値の側の不等式の文で書く。値の条件の文が空の行は出ない。
+func TestValueTestsComboInner(t *testing.T) {
+	doc := renderValueTests(t, loadShopSample(t, nil))
+	want := "| 4 | 4-c | 在庫数が1より大きい。カートの数に1を足した数が、在庫数より小さい。カートの数が、カートの上限から1を引いた数より小さい | 99 | 10 | 1 | 2 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	}
+	if strings.Contains(doc, "| 4 | 4-c |  |") {
+		t.Errorf("値の条件の文が空の組み合わせの行がある")
+	}
+}

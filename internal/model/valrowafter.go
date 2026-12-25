@@ -153,12 +153,30 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 			if fix == nil {
 				fix = modelFix(b, r.model, r.reads)
 			}
-			if d.solveQuiet(fAndOf(nonNil(d.formulas[r.model]), fix, is.f)).status != solveSat {
+			res := d.solveQuiet(fAndOf(nonNil(d.formulas[r.model]), fix, is.f))
+			if res.status != solveSat {
 				continue
 			}
 			// 満たす行は1つ（行どうしの重なりは検査がエラーにする）
-			if v, ok := val(&b.items[is.item], is.val); ok {
-				out = append(out, vAfterVal{item: is.item, v: v})
+			v, ok := val(&b.items[is.item], is.val)
+			if !ok {
+				continue
+			}
+			out = append(out, vAfterVal{item: is.item, v: v})
+			// 条件が、行の値の組では決まらない項目を読むなら（会員の種類で返却までの日数が決まる）、その項目の値を、
+			// 条件を満たす値に決めて行に足す。足さないと、結果のあとの値がどの値から来たかを、表から読めない
+			for _, it := range nodeItems(is.f, nil) {
+				if containsInt32(r.reads, it) || containsInt32(r.afterReads, it) {
+					continue
+				}
+				if r.model.has(it) || !res.model.has(it) {
+					continue
+				}
+				m := r.model.with(res.model, it)
+				d.formulas[m] = d.formulas[r.model]
+				r.model = m
+				r.afterReads = insertSorted(r.afterReads, it)
+				fix = nil
 			}
 		}
 	}
@@ -172,4 +190,35 @@ func containsAfterItem(xs []vAfterVal, item int32) bool {
 		}
 	}
 	return false
+}
+
+// 項目 item の値（整数か列挙）を持つか。一覧の写しは見ない。
+func (m *vModel) has(item int32) bool {
+	for _, a := range m.ints {
+		if a.ref == (vref{item: item}) {
+			return true
+		}
+	}
+	for _, a := range m.enums {
+		if a.ref == (vref{item: item}) {
+			return true
+		}
+	}
+	return false
+}
+
+// m に、from が持つ項目 item の値を足した写し。
+func (m *vModel) with(from *vModel, item int32) *vModel {
+	c := *m
+	for _, a := range from.ints {
+		if a.ref == (vref{item: item}) {
+			c.ints = append(append([]vAssign(nil), m.ints...), a)
+		}
+	}
+	for _, a := range from.enums {
+		if a.ref == (vref{item: item}) {
+			c.enums = append(append([]vAssign(nil), m.enums...), a)
+		}
+	}
+	return &c
 }

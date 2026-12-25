@@ -230,6 +230,20 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			used[i] = true
 		}
 	}
+	// 結果のあとの値を決める条件が読む項目も、列に出す（その値を用意すると、結果のあとの値が決まる）
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			shown := false
+			for _, a := range r.afters {
+				shown = shown || m.afterShown(a.item, calls, near)
+			}
+			for _, i := range r.afterReads {
+				if shown && m.providable(&vl.items[root(i)], calls) {
+					used[root(i)] = true
+				}
+			}
+		}
+	}
 	if len(used) == 0 {
 		return nil, nil
 	}
@@ -263,7 +277,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
 			for _, a := range r.afters {
-				if near[a.item] && m.providable(&vl.items[a.item], calls) {
+				if m.afterShown(a.item, calls, near) {
 					hasAfter[a.item] = true
 				}
 			}
@@ -289,12 +303,18 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		}
 		return x.sub < y.sub
 	})
+	// 値の条件の文も、値の組も同じ行は、テストケースの中で1つにする（記号は、残った行に振り直す）
+	seen := map[string]bool{}
+	nth := map[int]int{}
 	for _, rf := range refs {
 		r := s.blocks[rf.g].rows[rf.i]
 		num := s.cases[r.tcase].num
-		row := []string{num, fmt.Sprintf("%s-%c", num, 'a'+r.sub), rw.rowCondition(&r)}
+		row := []string{num, "", rw.rowCondition(&r)}
 		reads := map[int32]bool{}
 		for _, i := range r.reads {
+			reads[root(i)] = true
+		}
+		for _, i := range r.afterReads {
 			reads[root(i)] = true
 		}
 		for _, i := range r.assumed {
@@ -324,6 +344,13 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			}
 			row = append(row, v)
 		}
+		key := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[r.tcase])
+		nth[r.tcase]++
 		tbl.Rows = append(tbl.Rows, row)
 	}
 	return items, tbl

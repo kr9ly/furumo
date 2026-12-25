@@ -89,10 +89,22 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 			}
 			add(rw.atomSentence(c.atom, c.atom.l.c))
 		case citeCombo:
-			// 等号の点の式だけ。内側の水準は点でなく範囲なので、値の列で読む
+			// 等号の点は等号の文、内側の水準は不等式の文（どちらも、値の列を読めば確かめられる）。
+			// 等号の点で値が1つに決まる項目（「使った回数が0」）の、定数との不等式（「使った回数が1より小さい」）は省く
+			pinned := map[int32]bool{}
 			for i, a := range c.atoms {
-				if c.levels[i] {
+				if c.levels[i] && (a.l.x.item < 0) != (a.l.y.item < 0) {
+					pinned[a.l.x.item] = true
+					pinned[a.l.y.item] = true
+				}
+			}
+			for i, a := range c.atoms {
+				switch {
+				case c.levels[i]:
 					add(rw.atomSentence(a, a.l.c))
+				case (a.l.x.item < 0) != (a.l.y.item < 0) && (pinned[a.l.x.item] && a.l.x.item >= 0 || pinned[a.l.y.item] && a.l.y.item >= 0):
+				default:
+					add(rw.innerSentence(a, r.model))
 				}
 			}
 		case citeAspect:
@@ -255,6 +267,99 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 		sep = "が"
 	}
 	return rw.quantify(a, ls+sep+pred)
+}
+
+// 比べる式 a（x - y <= c）の、等号の点でない水準の文。書いた式の左右で、不等式にする
+// （「カートの数に1を足した数が、在庫数より小さい」）。等号の点の文（atomSentence）と、同じ式の形を使う。
+// 組み合わせの水準は、等号の点か、そうでないかの2つなので、どちらの側（x - y < c か、x - y > c か）かは、行の値の組 m で決める。
+func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
+	vl := rw.vl
+	x, y, c := a.l.x, a.l.y, a.l.c
+	if m != nil && !atomHolds(m, a.l) {
+		// x - y > c は、y - x < -c
+		x, y, c = y, x, -c
+	}
+	if x.item < 0 && y.item < 0 {
+		return ""
+	}
+	if x.item < 0 || y.item < 0 {
+		// 定数との比較。x - 0 < c なら「…より小さい」、0 - y < c なら「…より大きい」
+		ref, v, op := x, c, "<"
+		if x.item < 0 {
+			ref, v, op = y, -c, ">"
+		}
+		it := &vl.items[ref.item]
+		if ref.count {
+			pred := map[string]string{"<": "件より少ない", ">": "件より多い"}[op]
+			return vl.items[ref.item].name + "が" + fmt.Sprint(v) + pred
+		}
+		subj := rw.w.name(vOperand{item: ref.item}, false)
+		for _, s := range rw.srcs[itemPair(ref.item, -1)] {
+			side := s.l
+			if side.item < 0 {
+				side = s.r
+			}
+			if side.item == ref.item && len(side.terms) > 0 {
+				if add, ok := termsValue(side.terms, it); ok {
+					subj = rw.w.operand(side, it, false)
+					v += add
+				}
+				break
+			}
+		}
+		timeKind := it.kind == vMonth || it.kind == vDate || it.kind == vTime || it.kind == vDatetime
+		return join(subj, comparePred(op, formatValue(it, v), timeKind, false), false, false)
+	}
+	// 項目どうし。D = 左辺 - 右辺。等号の点は D = delta。内側は、左辺が x なら D < delta、y なら D > delta
+	l, r := vOperand{item: x.item, count: x.count}, vOperand{item: y.item, count: y.count}
+	delta, op := c, "<"
+	for _, s := range rw.srcs[itemPair(x.item, y.item)] {
+		if s.l.item < 0 || s.r.item < 0 {
+			continue
+		}
+		la, ok1 := termsValue(s.l.terms, rw.w.item(s.l))
+		rb, ok2 := termsValue(s.r.terms, rw.w.item(s.r))
+		if !ok1 || !ok2 {
+			continue
+		}
+		l, r = s.l, s.r
+		if s.l.item == x.item {
+			delta = c + la - rb
+		} else {
+			delta, op = -c+la-rb, ">"
+		}
+		break
+	}
+	of := rw.w.item(l)
+	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
+	if timeKind {
+		// 月、日、時刻は、足し引きをまとめて、右辺の項目に寄せる（「入庫した時刻の31分後より前」）
+		if l.item == x.item {
+			delta = c
+		} else {
+			delta = -c
+		}
+		l.terms, r.terms = nil, nil
+	}
+	if delta != 0 {
+		unit := ""
+		if of != nil {
+			switch of.kind {
+			case vMonth:
+				unit = "month"
+			case vDate:
+				unit = "day"
+			case vTime, vDatetime:
+				unit = of.unit
+			}
+		}
+		t := syntaxTerm{Sign: 1, N: delta, Unit: unit}
+		if delta < 0 {
+			t.Sign, t.N = -1, -delta
+		}
+		r.terms = append(append([]syntaxTerm(nil), r.terms...), t)
+	}
+	return join(rw.w.operand(l, of, false), comparePred(op, rw.w.operand(r, of, false), timeKind, true), false, true)
 }
 
 // 単位の付いた項の和（項目の単位で）。

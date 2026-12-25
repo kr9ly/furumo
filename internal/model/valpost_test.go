@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 // 事後条件の文の並び（テストケースごとに1つ）。
@@ -53,6 +54,33 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 
 // 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。範囲の中の system が返す値も出す。
 func TestAfterTextsIs(t *testing.T) {
+	m := loadGuideLibrary(t)
+	if posts := postTexts(m); !hasPostPair(posts, "借りている冊数が1増える", "返却までの日数が、会員の種類が学生なら21、一般なら14") {
+		t.Errorf("結果のあとの値の文が無い:\n%s", strings.Join(posts, "\n"))
+	}
+}
+
+// 値の一覧の「結果のあと:」の列にも、範囲の中の system が返す値を出す。その値を決める条件が読む項目（会員の種類）も、列に出す。
+func TestValueTestsAfterReturned(t *testing.T) {
+	m := loadGuideLibrary(t)
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	for _, want := range []string{
+		"| 延滞している冊数 | 会員の種類 | 結果のあと: 借りている冊数 | 結果のあと: 返却までの日数 |",
+		"| 1 | 1-a | 借りている冊数に1を足した数が、貸し出しの上限と同じ。延滞している冊数が0 | 10 | 9 | 0 | 学生 | 10 | 21 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}
+
+// ガイドの values のページの、例の全体（図書館）。範囲は図書館。
+func loadGuideLibrary(t *testing.T) *Model {
+	t.Helper()
 	src, err := os.ReadFile("../../docs/guide/values.md")
 	if err != nil {
 		t.Fatal(err)
@@ -69,9 +97,7 @@ func TestAfterTextsIs(t *testing.T) {
 	if err := m.SetScope([]string{"図書館"}); err != nil {
 		t.Fatal(err)
 	}
-	if posts := postTexts(m); !hasPostPair(posts, "借りている冊数が1増える", "返却までの日数が、会員の種類が学生なら21、一般なら14") {
-		t.Errorf("結果のあとの値の文が無い:\n%s", strings.Join(posts, "\n"))
-	}
+	return m
 }
 
 // 呼び出し元の一覧から作る、範囲の中から外への呼び出しは、全部の経路を読んで集めたものと同じ。

@@ -8,8 +8,7 @@ import (
 // テスト仕様書の事後条件に添える、結果のあとの値の文。
 //
 // 経路が着いた after（呼び出しの結果ごとの「項目 to 式」「項目 is 定数 when 条件」）を、経路の順に文にする。
-// 出すのは、見ている範囲で用意できる項目で、範囲のテストが値を決める分岐点の条件に出る項目（値の一覧の列と同じ線引き）と、
-// 範囲の中の system が返す値（of system.呼び出し）。返す値は、用意するものではなく、範囲のテストが確かめるもの。
+// 出すのは、値の一覧の「結果のあと:」の列と同じ項目（afterShown）。
 // 同じ項目を2回変えたときは、終わったときの文だけを書く。
 
 // 経路 trace が着いた after の文。値の層が無ければ nil。読むだけ。並行に呼んでよい。
@@ -73,17 +72,7 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 							calls = m.outgoingCalls()
 							near = m.nearItems(calls)
 						}
-						shown := func(item int32) bool {
-							it := w.item(vOperand{item: item})
-							if it == nil {
-								return false
-							}
-							// 範囲の中の system が返す値は、範囲のテストが確かめる
-							if it.src == srcCall && len(it.srcRefs) > 0 && m.inScope(it.srcRefs[0][0]) {
-								return true
-							}
-							return near[item] && m.providable(it, calls)
-						}
+						shown := func(item int32) bool { return m.afterShown(item, calls, near) }
 						for _, t := range a.tos {
 							if shown(t.item) {
 								put(t.item, w.afterTo(t))
@@ -193,4 +182,22 @@ func (m *Model) collectCallers() {
 		}
 	}
 	vl.callers = out
+}
+
+// 結果のあとの値を、見ている範囲の文書（テスト仕様書の事後条件、値の一覧の「結果のあと:」の列）に出す項目か。
+// 範囲で用意できる項目で、範囲のテストが値を決める分岐点の条件に出る項目（値の一覧の列と同じ線引き）と、
+// 範囲の中の system が返す値（of system.呼び出し）。返す値は、用意するものではなく、範囲のテストが確かめるもの。
+func (m *Model) afterShown(item int32, calls map[[2]string]bool, near map[int32]bool) bool {
+	vl := m.vals
+	if item < 0 || int(item) >= len(vl.items) {
+		return false
+	}
+	it := &vl.items[item]
+	if it.parent >= 0 {
+		it = &vl.items[it.parent]
+	}
+	if it.src == srcCall && len(it.srcRefs) > 0 && m.inScope(it.srcRefs[0][0]) {
+		return true
+	}
+	return near[item] && m.providable(it, calls)
 }

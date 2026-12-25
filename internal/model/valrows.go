@@ -95,6 +95,8 @@ type vValRow struct {
 	// 行を導いた経路の番号（vRowCase.paths の番号）。結果のあとの値は、この経路が着いた after から求める
 	at     int
 	afters []vAfterVal
+	// 結果のあとの値を決める条件だけが読む項目（after の is … when の条件）。値は model に足してある
+	afterReads []int32
 	// assume で、行の値の組から値が1つに決まる項目（reads に無いもの）。値の表は、節のどれかの行が読む項目だけを出す
 	assumed []int32
 }
