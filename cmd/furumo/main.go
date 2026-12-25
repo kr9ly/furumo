@@ -81,6 +81,8 @@ var docKinds = map[string]bool{"screens": true, "navigation": true, "sequences":
 var stdout, stderr io.Writer = os.Stdout, os.Stderr
 
 func main() {
+	// 状態のグラフに時間がかかるスライスの途中経過を、標準エラーに出す。テストが呼ぶrunでは出さない
+	model.SetProgress(os.Stderr)
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

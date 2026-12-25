@@ -20,7 +20,6 @@ import (
 // entityは、1つのトリガーが同時に使う最大の件数だけ持つ。givenは、そのどれかに関連づける。
 
 const (
-	maxNodes    = 20000
 	maxBindings = 4096
 	// 同時に進んでいる呼び出しの数の上限。待っている呼び出しを数える（呼び出し先があとで処理を実行するかもしれない
 	// 呼び出しは、ノードに持たないので数えない）。2つあれば、割り込みと、同じトリガーが2本走る場合が出る。
@@ -125,6 +124,7 @@ type graph struct {
 	ids     map[string]int32
 	names   []string
 	partial bool
+	limit   int // 途中でやめた理由（limitEnvs など）
 	// 待っている呼び出しのキーごとに、結果を受け取ってからの続き、呼び出し先があとで処理を実行する場合の続き、
 	// 呼び出したトリガー。
 	conts map[int32]func(env)
@@ -413,12 +413,12 @@ func (m *Model) buildGraph(sl *slice) *graph {
 	start := g.f.newEnv()
 	g.buildPerms()
 	g.intern(gnode{env: start})
+	prog := newProgress(m, sl)
 	for id := 0; !g.partial; {
 		for ; id < len(g.nodes) && !g.partial; id++ {
 			g.expand(id)
-			if g.f.aborted || g.w.aborted || len(g.nodes) > maxNodes {
-				g.partial = true
-			}
+			g.checkLimits()
+			prog.tick(len(g.nodes))
 		}
 		// 展開の途中で見つかった、あとで処理を実行する呼び出しを、それより前のノードにも足す。足すと、新しいノードが
 		// できることがあるので、展開を続ける。グラフを作り直すと、時間が倍になった。
@@ -437,9 +437,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 				g.dupOnly = g.lateSelf[key] && n == since-1
 				g.lateEdge(n, key)
 				g.dupOnly = false
-				if g.f.aborted || g.w.aborted || len(g.nodes) > maxNodes {
-					g.partial = true
-				}
+				g.checkLimits()
 			}
 		}
 		if !backlog {
@@ -449,8 +447,29 @@ func (m *Model) buildGraph(sl *slice) *graph {
 	if !g.partial {
 		g.checkIdempotent()
 	}
+	prog.done(len(g.nodes))
 	return g
 }
+
+// 上限で打ち切ったかを調べる。ノードの数には上限を置かない。打ち切るのは、1つのトリガーの組み合わせ（maxEnvs）と、
+// トリガーの本体を1回読むあいだに終わる経路の数（maxPaths）。どちらも、グラフを作る途中で、1回の実行が大きすぎる
+// ことを表す。
+func (g *graph) checkLimits() {
+	switch {
+	case g.partial:
+	case g.f.aborted:
+		g.partial, g.limit = true, limitEnvs
+	case g.w.aborted:
+		g.partial, g.limit = true, limitPaths
+	}
+}
+
+// グラフを途中でやめた理由。
+const (
+	limitEnvs = iota + 1
+	limitPaths
+	limitBindings
+)
 
 // entityの件の名前を返す。件の入れ替えは、名前の文字列を置き換えて行う。
 // ほかの名前の一部と重ならないように、前後を「<」と「>」で囲む。
@@ -475,7 +494,9 @@ func (g *graph) bindings(givens map[string]*syntax.Entity) []map[string]string {
 			}
 		}
 		if len(next) > maxBindings {
-			g.partial = true
+			if !g.partial {
+				g.partial, g.limit = true, limitBindings
+			}
 			return out
 		}
 		if len(next) > 0 {
@@ -2146,7 +2167,12 @@ func (m *Model) reportGraphs() {
 			for _, st := range sl.ordered {
 				names = append(names, labels[st])
 			}
-			m.notef(sl.root, "there are too many state combinations, so the check that builds the state transition graph was skipped. states that depend on each other: %s", sample(names))
+			why := map[int]string{
+				limitEnvs:     fmt.Sprintf("there are too many state combinations in one run of a trigger (more than %d)", maxEnvs),
+				limitPaths:    fmt.Sprintf("there are too many paths in one run of a trigger (more than %d)", maxPaths),
+				limitBindings: fmt.Sprintf("there are too many ways to relate the givens of a trigger to instances (more than %d)", maxBindings),
+			}[g.limit]
+			m.notef(sl.root, "%s, so the check that builds the state transition graph was skipped. states that depend on each other: %s", why, sample(names))
 		}
 		for site, msgs := range g.bads {
 			for msg, by := range msgs {
