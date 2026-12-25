@@ -78,6 +78,8 @@ type stepWait struct {
 	whens []*syntax.When
 	cont  func(wn *syntax.When, st stepState)
 	sp    *stepper // 応答待ちを作った stepper。続きは、この stepper の上で動く（resume）
+	// 呼び出しをしたトリガーの名前。続きの中で go push で離れたら、離れた操作はこのトリガー（leftBy）
+	by string
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -282,8 +284,10 @@ func (s *stepState) show(texts ...string) {
 
 type stepper struct {
 	// ほかの stepper が、この stepper の作った応答待ちの続きを読むとき（resume）と、起動からの記録を延ばすときに取る
-	mu     sync.Mutex
-	acting string // いま実行しているトリガーの名前
+	mu sync.Mutex
+	// いま実行しているトリガーの名前。トリガーの本体を読み始めるとき（fire）と、応答待ちの続きを読むとき（resume）に立てる。
+	// go push で離れたときの leftBy に入る
+	acting string
 	m      *Model
 	sys    *System
 	sink   func(stepState) // トリガーが終わった状態と、応答を待つ状態の、渡し先
@@ -297,8 +301,6 @@ type stepper struct {
 	closers map[*syntax.On]bool
 	// 起動から探すふつうの探索の記録（steplog.go）。nilなら、記録を使わずに探す
 	logs *stepLogs
-	// 離れて戻る経路の、1つ目の段階を探している。記録を使わない
-	backFirst bool
 	// 最後の探索が、見つからずに、上限で打ち切って終わったなら、その上限。そうでなければ0
 	capped int
 	// トリガーの一覧（trigsAt）と、トリガーの本体を読むスコープ（fire）を、画面の組ごとに覚える。stepperごと
@@ -731,15 +733,16 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 			next(st)
 			return
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting}
 		sp.sink(st)
 	}
 }
 
-// トリガーの本体を、いまの状態から実行して、進んだ先の状態を全部返す。
+// トリガーの本体を、いまの状態から実行して、進んだ先の状態を全部返す。nameは、トリガーの名前。
 // 終わった状態と、応答を待つ状態で止まった状態の、両方を返す。
-func (sp *stepper) fire(body []syntax.Item, st stepState, sc scope) []stepState {
+func (sp *stepper) fire(name string, body []syntax.Item, st stepState, sc scope) []stepState {
 	var out []stepState
+	sp.acting = name
 	sp.sink = func(s stepState) { out = append(out, s) }
 	sp.run(statements(body), 0, st.clone(), sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
 	return out
@@ -765,6 +768,7 @@ func (sp *stepper) fireScope(sc scope, body []syntax.Item) scope {
 
 // 応答を待っている呼び出しが、結果を1つ受け取ったあとを実行して、進んだ先の状態を全部返す。
 //
+// 続きの中で go push で離れたら、離れた操作は、呼び出しをしたトリガー（w.by）。
 // 続き（cont）は、応答待ちを作った stepper の上で動き、その stepper の sink に状態を渡す。ほかの stepper が作った
 // 応答待ち（起動からの記録の状態、setupで指したシナリオが終わった状態）の続きを読むときは、作った stepper を
 // ロックして、その sink を一時的に差し替える。前は、自分の sink を立てていたので、続きの状態を受け取れなかった。
@@ -779,7 +783,10 @@ func (sp *stepper) resume(w *stepWait, wn *syntax.When, st stepState) []stepStat
 		defer func() { owner.sink = saved }()
 	}
 	owner.sink = func(s stepState) { out = append(out, s) }
+	saved := owner.acting
+	owner.acting = w.by
 	w.cont(wn, st)
+	owner.acting = saved
 	return out
 }
 
@@ -826,7 +833,7 @@ func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
 		return sp.searchFrom([]stepState{sp.e2e.start.clone()}, goal)
 	}
 	// 始まりは、systemの直下の、アクターの操作。アプリの起動にあたる。
-	if sp.logs != nil && sp.e2e == nil && !sp.returning && !sp.backFirst {
+	if sp.logs != nil && sp.e2e == nil && !sp.returning {
 		l := sp.logs.of(sp.m, sp.sys)
 		st, ok := l.find(goal)
 		sp.capped = 0
@@ -876,7 +883,7 @@ func (sp *stepper) launches(cur stepState) []stepState {
 		st.exited = false
 		st.acts++
 		st.lines = st.lines.add(sp.act(on, false))
-		out = append(out, sp.fire(on.Body, st, scope{sys: sp.sys})...)
+		out = append(out, sp.fire(on.Name, on.Body, st, scope{sys: sp.sys})...)
 	}
 	return out
 }
@@ -941,8 +948,7 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 			st.races++
 		}
 		st.lines = st.lines.add(sp.act(t.on, cur.wait != nil))
-		sp.acting = t.on.Name
-		out = append(out, sp.fire(t.on.Body, st, t.sc)...)
+		out = append(out, sp.fire(t.on.Name, t.on.Body, st, t.sc)...)
 	}
 	return out
 }
@@ -1088,7 +1094,11 @@ func (x *stepSearch) expand(cur stepState) {
 		}
 		return
 	}
-	trigs := sp.trigsAt(top, sp.returning)
+	sp.successors(cur, sp.trigsAt(top, sp.returning), x.push)
+}
+
+// 画面のある状態1つから、次の状態を全部、emitに渡す。応答の続き、画面が自分で始める処理、アクターの操作（trigs）。
+func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepState)) {
 	if cur.wait != nil {
 		// 応答が届く。受け取りうる結果ごとに、続きをたどる。
 		w := cur.wait
@@ -1130,7 +1140,7 @@ func (x *stepSearch) expand(cur stepState) {
 			choice.notes = s.lines.len() - before
 			s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)
 			for _, r := range sp.resume(w, wn, s) {
-				x.push(r)
+				emit(r)
 			}
 		}
 	}
@@ -1144,9 +1154,9 @@ func (x *stepSearch) expand(cur stepState) {
 				continue
 			}
 			if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
-				for _, s := range sp.fire(t.do.Body, cur, t.sc) {
+				for _, s := range sp.fire(t.do.Name, t.do.Body, cur, t.sc) {
 					pending = pending || s.key() != cur.key()
-					x.push(s)
+					emit(s)
 				}
 			}
 		}
@@ -1154,72 +1164,57 @@ func (x *stepSearch) expand(cur stepState) {
 	// アクターの操作。応答を待つ間にも、起こせる。
 	if !pending {
 		for _, s := range sp.actorMoves(cur, trigs) {
-			x.push(s)
+			emit(s)
 		}
 	}
-}
-
-// 画面が自分で始める処理が、いまの状態から始まって、状態を変えるか。そのあいだは、アクターは操作しない。
-func (sp *stepper) pendingDo(cur stepState, trigs []stepTrig) bool {
-	if cur.wait != nil {
-		return false
-	}
-	for _, t := range trigs {
-		if t.do == nil {
-			continue
-		}
-		if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
-			for _, s := range sp.fire(t.do.Body, cur, t.sc) {
-				if s.key() != cur.key() {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // 離れて戻る経路の手順を探す。離れて戻る経路でなければ、ふつうに探す。
 //
-// 2つの段階に分ける。1つ目は、離れる画面が求める値になり、その値のまま、その画面を go push で離れる操作を起こせる状態を探す。
+// 2つの段階に分ける。1つ目は、次の1歩で、離れる画面を、求める値のまま go push で離れる状態を探す。次の1歩は、
+// ふつうの探索が広げるもの（応答の続き、画面が自分で始める処理、アクターの操作）に、systemの直下のアクターの操作
+// （通知を開く）を足したもの。応答を受け取った続きの中や、画面が自分で始める処理の中で離れる形も、ここで拾う。
+// 離れた操作（leftBy）は、go push を書いたトリガー（続きなら、呼び出しをしたトリガー）。
 // 2つ目は、離れたあとの状態から、goalに至る手順を探す。1つにまとめて探すと、画面を離れたときの値と、
 // systemの直下の操作（どの画面からでも起こせる）の分だけ、探す状態が掛け算で増え、上限の手数で打ち切られる。
 // 1つ目の段階で最初に見つけた状態から、2つ目の段階で至れなければ、導けないものとする。
+//
+// 1つ目の段階は、ふつうの探索と同じ設定で探すので、起動からの記録を使う。goal は記録の状態を広げるだけで、書き換えない
+// （広げるのは写した状態。記録の状態の続きは、記録の stepper の上で読む）。
 func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep bool) (stepState, bool) {
 	if !sp.returning {
 		return sp.search(goal)
 	}
-	topName := sp.sys.topOf(sp.sys.Screens[ret.screen]).Def.Name
-	key := valKey(ret.screen, ret.state)
-	var leaves []stepState
-	sp.returning, sp.backFirst = false, true
-	_, found := sp.search(func(s stepState) bool {
-		top := s.top()
-		if top == nil || top.scr != topName || !contains(ret.values, top.vals[key]) {
-			return false
-		}
-		trigs := sp.trigsAt(top, true)
-		if sp.pendingDo(s, trigs) {
-			return false
-		}
-		at := len(s.stack) - 1
-		for _, x := range sp.actorMoves(s, trigs) {
-			if len(x.stack) <= at+1 {
-				continue
-			}
-			f := x.stack[at]
-			if f.scr != topName || f.left == nil || !contains(ret.values, f.left[key]) || (ret.by != "" && f.leftBy != ret.by) {
-				continue
-			}
-			leaves = append(leaves, x)
-		}
-		return len(leaves) > 0
-	})
-	sp.returning, sp.backFirst = true, false
+	sp.returning = false
+	st, found := sp.search(func(s stepState) bool { return len(sp.leavesFrom(s, ret)) > 0 })
+	sp.returning = true
 	if !found {
 		return stepState{}, false
 	}
-	return sp.searchFrom(leaves, goal)
+	return sp.searchFrom(sp.leavesFrom(st, ret), goal)
+}
+
+// 状態sから次の1歩で、離れて戻る経路の画面を、求める値のまま、離れた操作（leftByOK）で go push で離れた状態を、全部返す。
+func (sp *stepper) leavesFrom(s stepState, ret *returnNeed) []stepState {
+	topName := sp.sys.topOf(sp.sys.Screens[ret.screen]).Def.Name
+	top := s.top()
+	if top == nil || top.scr != topName {
+		return nil
+	}
+	key := valKey(ret.screen, ret.state)
+	at := len(s.stack) - 1
+	var out []stepState
+	sp.successors(s, sp.trigsAt(top, true), func(x stepState) {
+		if len(x.stack) <= at+1 {
+			return
+		}
+		f := x.stack[at]
+		if f.scr != topName || f.left == nil || !contains(ret.values, f.left[key]) || !sp.leftByOK(ret, f) {
+			return
+		}
+		out = append(out, x)
+	})
+	return out
 }
 
 // シナリオの始まりの操作に至る手順を返す。最後の行が、始まりの操作。
@@ -1279,7 +1274,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 			if below.scr != topName || below.left == nil || !contains(ret.values, below.left[valKey(ret.screen, ret.state)]) {
 				return false
 			}
-			if ret.by != "" && below.leftBy != ret.by {
+			if !sp.leftByOK(ret, below) {
 				return false
 			}
 		}
@@ -1690,6 +1685,25 @@ type returnNeed struct {
 	screen, state string
 	values        []string
 	by            string // 離れる操作の名前。caseにbyが無ければ""
+	c             *syntax.Case
+}
+
+// 画面fが、離れて戻る経路の離れた操作で離れたか。caseにbyがあれば、その操作。無ければ、経路の検査が離れた操作を
+// 1つに決めるとき（systemLeaver が名前を返すとき）は、その操作。決めないとき（画面の操作で離れる）は、どれでもよい。
+// 経路の検査と同じ関数で決めるので、経路が通知を開いて離れるのに、手順が別の操作（policyの中の go push）で離れる、
+// のような食い違いが起きない。
+func (sp *stepper) leftByOK(ret *returnNeed, f stepFrame) bool {
+	if ret.by != "" {
+		return f.leftBy == ret.by
+	}
+	scr := sp.sys.Screens[ret.screen]
+	if scr == nil || ret.c == nil {
+		return true
+	}
+	if by := sp.m.systemLeaver(sp.sys, scr, scr.States[ret.state], f.left[valKey(ret.screen, ret.state)], ret.c); by != "" {
+		return f.leftBy == by
+	}
+	return true
 }
 
 // scenarioに至るまでのcaseのうち、離れて戻る経路のものを返す。無ければnil。
@@ -1709,7 +1723,7 @@ func returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scenario) *retu
 				continue
 			}
 			if a := it.Cond; r.screen == "" && a != nil && len(a.Path) == 2 && !it.Cancel && sys.Screens[a.Path[0]] != nil {
-				r.screen, r.state, r.values = a.Path[0], a.Path[1], a.Values
+				r.screen, r.state, r.values, r.c = a.Path[0], a.Path[1], a.Values, it
 				if len(it.By) > 0 {
 					r.by = it.By[len(it.By)-1]
 				}
@@ -2083,7 +2097,7 @@ func (sp *stepper) closes(on *syntax.On) bool {
 	// 画面が1つあるものとして本体を読み、全部の行き先が、閉じたあとの状態かを見る。
 	probe := stepState{stack: []stepFrame{{scr: "", vals: map[string]string{}, on: map[string]bool{}}}, lines: (*lineList)(nil).add(stepLine{})}
 	saved := sp.sink
-	outs := sp.fire(on.Body, probe, scope{sys: sp.sys})
+	outs := sp.fire(on.Name, on.Body, probe, scope{sys: sp.sys})
 	sp.sink = saved
 	v := len(outs) > 0
 	for _, s := range outs {

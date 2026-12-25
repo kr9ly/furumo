@@ -247,7 +247,7 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 		if !ok {
 			return nil
 		}
-		states = sp.fire(on.Body, st, scope{sys: sys})
+		states = sp.fire(on.Name, on.Body, st, scope{sys: sys})
 	default:
 		scr := sys.Screens[path[len(path)-2]]
 		if scr == nil {
@@ -256,9 +256,9 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 		sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
 		switch t := scr.Triggers[path[len(path)-1]].(type) {
 		case *syntax.On:
-			states = sp.fire(t.Body, st, sc)
+			states = sp.fire(t.Name, t.Body, st, sc)
 		case *syntax.Do:
-			states = sp.fire(t.Body, st, sc)
+			states = sp.fire(t.Name, t.Body, st, sc)
 		default:
 			return nil
 		}
@@ -315,7 +315,7 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 				continue
 			}
 			if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
-				for _, s := range sp.fire(t.do.Body, cur, t.sc) {
+				for _, s := range sp.fire(t.do.Name, t.do.Body, cur, t.sc) {
 					if s.key() != cur.key() {
 						cur, moved = s, true
 						break

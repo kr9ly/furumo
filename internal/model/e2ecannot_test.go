@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -60,8 +61,9 @@ usecase 返品する by 人 {
 }
 `
 
-// 経路の検査は、この題材では、届いていない注文のテストケースを、もともと通しに載せない（読んだ結果と離れたときの値を
-// つないで外す）。そこで、テストケースの記録（e2eCtx）を直接作って、判定と、探し尽くした探索を比べる。
+// この題材では、断られると返品の画面に残り、注文の画面へ戻らない。離れて戻る経路の case は、戻った経路だけを分けるので、
+// 届いていない注文の経路は、もともと無い。そこで、テストケースの記録（e2eCtx）を直接作って、判定と、探し尽くした探索を比べる。
+// 経路から通しの仕様書までを通して確かめるのは、TestE2ECannotFromPaths。
 func TestE2ECannotBeforeSearch(t *testing.T) {
 	f, errs := syntax.Parse("a.furumospec", e2eCannotSrc)
 	if len(errs) > 0 {
@@ -105,5 +107,30 @@ func TestE2ECannotBeforeSearch(t *testing.T) {
 		if cannot == r.ok || cannot != (v.Name == "未着") {
 			t.Errorf("%s: 判定は作れない=%v、探索は見つけた=%v。作れないのは、届いていない注文だけのはず", v.Name, cannot, r.ok)
 		}
+	}
+}
+
+// 断られたときも注文の画面へ戻る形（ネットショップの見本と同じ）。経路の検査は、離れたときの値を、読んだサーバーの記録と
+// 関係づけないので、届いていない注文の経路も残る。その経路は、探す前の判定が外し、通しの仕様書には、届いた注文の1件だけが載る。
+// アプリの側の仕様書には、断られた経路も載る（表示しているあいだに記録が変わる場合を、アプリのテストでは確かめる）。
+func TestE2ECannotFromPaths(t *testing.T) {
+	src := strings.Replace(e2eCannotSrc, `when result 断った { show "返品できないと表示される" }`, `when result 断った { show "返品できないと表示される"; go back }`, 1)
+	m := buildE2E(t, src)
+	for i := range m.seqs {
+		if sq := m.seqs[i]; sq.scen.Name == "返品を申し込む" {
+			if n := len(m.casePaths(sq)); n != 2 {
+				t.Errorf("経路の数が %d。届いた注文と届いていない注文の2本のはず", n)
+			}
+		}
+	}
+	doc := testsText(t, m)
+	if !strings.Contains(doc, "| 1 | 返品を申し込む | 届いた注文 |") || strings.Contains(doc, "| 2 |") || strings.Contains(doc, "届いていない注文") {
+		t.Errorf("通しの仕様書が、届いた注文の1件でない:\n%s", doc)
+	}
+	if err := m.SetScope([]string{"アプリ"}); err != nil {
+		t.Fatal(err)
+	}
+	if doc := testsText(t, m); !strings.Contains(doc, "「断った」を返す") {
+		t.Errorf("アプリの側の仕様書に、断られた経路が無い:\n%s", doc)
 	}
 }

@@ -13,9 +13,7 @@ import (
 // 記録の中で同じに数えるので、見つかる状態も、見つからないことも、前と同じ。
 //
 // 使うのは、stepperの設定が記録と同じ探索だけ。離れて戻る経路を探す stepper（returning）、通しのテストケースの
-// stepper（e2e）は使わない。離れて戻る経路の1つ目の段階も使わない。その goal は、中でアクターの操作を起こし、
-// stepper の acting を書き換える。acting は、画面を go push で離れたときの leftBy に入るので、記録の stepper とは
-// 違う状態になりうる。
+// stepper（e2e）は使わない。離れて戻る経路の1つ目の段階は、ふつうの探索と同じ設定なので、使う。
 //
 // 記録は、手順をまとめて求める処理（deriveAllSteps）が持ち、並行の処理に渡す。Modelには書かない。
 type stepLogs struct {
