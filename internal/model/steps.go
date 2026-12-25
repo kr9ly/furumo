@@ -710,6 +710,15 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 				outcome(wn, s.clone())
 			}
 		}, byName)
+	case len(c.Target) == 1 && sc.sys.decisionFor(c.Target[0], sc.screen) != nil:
+		// 自分のsystemの中の判断。どの結果になるかは、テストが値で決める。受け取るブロックを、全部たどる。待たない。
+		if len(whens) == 0 {
+			next(st)
+			return
+		}
+		for _, wn := range whens {
+			outcome(wn, st.clone())
+		}
 	case len(c.Target) == 1:
 		var p *syntax.Process
 		for _, scr := range sc.sys.chain(sc.screen) {

@@ -355,7 +355,7 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 	// 画面を遷移したら、見えるものが替わるので、直前の表示を忘れる。トリガーの中のshowと「表示は変わらない」は、毎回描く。
 	shown := ""
 	for i, ev := range sq.path.trace {
-		if ev.kind == "move" || ev.kind == "given" {
+		if ev.kind == "move" || ev.kind == "given" || ev.kind == "decision" {
 			continue
 		}
 		switch {

@@ -903,6 +903,10 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 		rets.merge(r)
 		plain = ft
 		branch = func(string) envSet { return ft }
+	case len(c.Target) == 1 && fc.sc.sys.decisionFor(c.Target[0], fc.sc.screen) != nil:
+		// 自分のsystemの中の判断。stateを変えずに、宣言した結果のどれにも分かれる。どれになるかは、値の層が決める。
+		// 待つ呼び出しではない（f.waitedを立てない）。
+		plain = envSet{}
 	case len(c.Target) == 1:
 		p, def := f.findProcess(c.Target[0], fc.sc)
 		if p == nil {

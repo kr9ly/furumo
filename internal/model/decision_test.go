@@ -100,3 +100,104 @@ system サーバー as 中 {
 		}
 	}
 }
+
+// decisionの呼び出しは、宣言した結果の全部に分かれる。usecaseは「system.名前」で結果を書く。
+func TestDecisionBranches(t *testing.T) {
+	const srv = `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 予約 { state 状況: 仮 { describe "仮の予約" } | 確定 { describe "確定した予約" } }
+  decision 空きを確かめる() {
+    result 空いている
+    fail 満室
+  }
+  entry 確定する command by 呼ぶ側 {
+    given 予約: 予約 "確定する予約"
+    when 予約.状況 is 確定 { fail 確定済み }
+    when 予約.状況 is 仮 {
+      call 空きを確かめる() {
+        when result 空いている { move 予約.状況: 仮 to 確定; result 確定した }
+        when fail 満室 { fail 満室 }
+      }
+    }
+  }
+}
+`
+	cases := []struct {
+		name, src string
+		want      []string
+	}{
+		{"結果ごとのcase", srv + `usecase U { from サーバー.確定する
+			case 予約.状況 is 仮 {
+				case サーバー.空きを確かめる is 空いている { scenario 確定する }
+				case サーバー.空きを確かめる is 満室 { scenario 満室 }
+			}
+			case 予約.状況 is 確定 { scenario 確定済み } }`, nil},
+		{"名前1つのcase", srv + `usecase U { from サーバー.確定する
+			case 空きを確かめる is 空いている { scenario 確定する }
+			scenario ほか }`, []string{`"空きを確かめる" is a decision. a case names its result with the system's name, as in "case サーバー.空きを確かめる is …"`}},
+	}
+	for _, c := range cases {
+		var msgs []string
+		for _, d := range build(t, c.src) {
+			msgs = append(msgs, d.Error())
+		}
+		all := strings.Join(msgs, "\n")
+		for _, want := range c.want {
+			if !strings.Contains(all, want) {
+				t.Errorf("%s: %q が報告されない。報告:\n%s", c.name, want, all)
+			}
+		}
+		if len(c.want) == 0 && all != "" {
+			t.Errorf("%s: 報告がある:\n%s", c.name, all)
+		}
+	}
+	// グラフ: 空いているの結果のあとのmoveで、確定に着く。待つ呼び出しではないので、待っているノードは無い。
+	for _, d := range buildAll(t, srv) {
+		if strings.Contains(d.Msg, "become \"確定\"") || strings.Contains(d.Msg, "waiting for the call") {
+			t.Errorf("グラフがdecisionの結果に分かれない: %s", d.Error())
+		}
+	}
+}
+
+// 画面の操作から、同じsystemのdecisionを呼べる。
+func TestDecisionFromScreen(t *testing.T) {
+	src := `shape 端末の中 { }
+actor 利用者
+system アプリ as 端末の中 { leave { untested "テストの題材" }
+  decision 入力を確かめる() {
+    result 正しい
+    fail 足りない
+  }
+  on 起動 by 利用者 { go replace 入力 }
+  screen 入力 {
+    state 表示: 入力中 | 送った | 足りない
+    on 送る by 利用者 {
+      when 表示 is 送った | 足りない { ignore }
+      when 表示 is 入力中 {
+        call 入力を確かめる() {
+          when result 正しい { move 表示: 入力中 to 送った }
+          when fail 足りない { move 表示: 入力中 to 足りない }
+        }
+      }
+    }
+  }
+}
+usecase U { from アプリ.入力.送る
+  case 表示 is 入力中 {
+    case アプリ.入力を確かめる is 正しい { scenario 送る }
+    case アプリ.入力を確かめる is 足りない { scenario 足りない }
+  }
+  case 表示 is 送った | 足りない { scenario 何もしない } }
+`
+	var msgs []string
+	for _, d := range build(t, src) {
+		// 結果だけが違う2つのテストケースは、値の層が条件の文を足すまで、仕様書の上で同じになる。
+		if !strings.Contains(d.Msg, "same in every column") {
+			msgs = append(msgs, d.Error())
+		}
+	}
+	if all := strings.Join(msgs, "\n"); all != "" {
+		t.Errorf("報告がある:\n%s", all)
+	}
+}

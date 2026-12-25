@@ -234,3 +234,47 @@ usecase 取り消す {
 		t.Errorf("事前条件の文が違う:\n%s", o.String())
 	}
 }
+
+// decisionの呼び出しは、シーケンス図とテスト仕様書の手順に出ない（自分のsystemの中の判断で、テストが用意するものではない）。
+func TestDecisionNotInSequences(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(`shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 予約 { state 状況: 仮 { describe "仮の予約" } | 確定 { describe "確定した予約" } }
+  decision 空きを確かめる() {
+    result 空いている
+    fail 満室
+  }
+  entry 確定する command by 呼ぶ側 {
+    given 予約: 予約 "確定する予約"
+    when 予約.状況 is 確定 { fail 確定済み }
+    when 予約.状況 is 仮 {
+      call 空きを確かめる() {
+        when result 空いている { move 予約.状況: 仮 to 確定; result 確定した }
+        when fail 満室 { fail 満室 }
+      }
+    }
+  }
+}
+usecase U { from サーバー.確定する
+  case 予約.状況 is 仮 {
+    case サーバー.空きを確かめる is 空いている { scenario 確定する }
+    case サーバー.空きを確かめる is 満室 { scenario 満室 }
+  }
+  case 予約.状況 is 確定 { scenario 確定済み } }
+`), 0o644)
+	for _, kind := range []string{"sequences", "scenario-tests"} {
+		var o, e bytes.Buffer
+		args := []string{"views", kind, dir}
+		if kind == "scenario-tests" {
+			args = []string{"views", kind, "-system", "サーバー", dir}
+		}
+		if code := run(args, &o, &e); code != 0 {
+			t.Fatalf("%s: 終了コード %d: %s", kind, code, e.String())
+		}
+		if strings.Contains(o.String(), "空きを確かめる") || strings.Contains(o.String(), "空いている") {
+			t.Errorf("%s に decision の呼び出しが出る:\n%s", kind, o.String())
+		}
+	}
+}

@@ -198,6 +198,14 @@ func traceLines(paths []keptPath) []string {
 			if ev.kind == "return" && ev.fail {
 				verb = "fail returns"
 			}
+			if ev.kind == "decision" {
+				// 自分のsystemの中の判断の結果。どの判断かを名前で書く。
+				if line := "decides: " + ev.from + ": " + ev.callee + " is " + ev.label; !seen[line] {
+					seen[line] = true
+					out = append(out, line)
+				}
+				continue
+			}
 			line := verb + ": "
 			switch {
 			case ev.from != "" && ev.to != "":

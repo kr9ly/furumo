@@ -443,7 +443,8 @@ func (w *walker) caseSplit(st pstate, a *syntax.Atom, subject string) []casePart
 	return parts
 }
 
-// 経路で起きたこと1つ。kindは、"call"、"return"、"send"、"note"、"show"、"cond"、"self"、"move"、"given"。
+// 経路で起きたこと1つ。kindは、"call"、"return"、"send"、"note"、"show"、"cond"、"self"、"move"、"given"、"decision"。
+// "decision"は、自分のsystemの中の判断（from）の結果。calleeがdecisionの名前、labelが結果の名前。値の層が読む。図と仕様書には書かない。
 // "cond"は、条件を見て分かれた点。"self"は、systemが自分で始める処理。
 // "move"は、stateの変更。"given"は、経路が通った条件。どちらも、シーケンス図には書かない。シナリオテスト仕様書に書く。
 type traceEvent struct {
@@ -981,6 +982,13 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 	}
 	whens, rest := f.m.splitCall(c, fc.sc)
 	target := strings.Join(c.Target, ".")
+	var dec *syntax.Decision
+	if len(c.Target) == 1 && !c.Inline {
+		if dec = fc.sc.sys.decisionFor(c.Target[0], fc.sc.screen); dec != nil {
+			// decisionの結果は、usecaseと値の層で「system.名前」と書く。名前1つのprocessの結果と取り違えない。
+			target = fc.sc.sys.Name + "." + c.Target[0]
+		}
+	}
 	if w.points != nil && len(whens) > 0 {
 		file, line := c.Pos()
 		key := fmt.Sprintf("%s\x00%s\x00%d", target, file, line)
@@ -1055,6 +1063,13 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 	switch {
 	case c.Inline:
 		w.walk(statements(rest), 0, st, fc, fr, each, ret)
+	case dec != nil:
+		// 宣言した結果ごとに分かれる。矢印は置かない。値の層が、どの結果になったかを読む記録を1つ置く。
+		for _, it := range dec.Items {
+			if o, ok := it.(*syntax.Outcome); ok {
+				outcome(o.Name, st.traced(w, traceEvent{from: fc.sc.sys.Name, kind: "decision", callee: c.Target[0], label: o.Name, fail: o.Fail}))
+			}
+		}
 	case len(c.Target) == 1:
 		p, def := f.findProcess(c.Target[0], fc.sc)
 		if st.depth++; p == nil || st.depth > 30 {
@@ -1590,7 +1605,11 @@ func (m *Model) collectSubjects(items []syntax.Item, sc scope, seen map[*syntax.
 		case *syntax.Call:
 			whens, rest := m.splitCall(it, sc)
 			if len(whens) > 0 {
-				out[strings.Join(it.Target, ".")] = true
+				if len(it.Target) == 1 && !it.Inline && sc.sys.decisionFor(it.Target[0], sc.screen) != nil {
+					out[sc.sys.Name+"."+it.Target[0]] = true
+				} else {
+					out[strings.Join(it.Target, ".")] = true
+				}
 			}
 			m.collectSubjects(rest, sc, seen, out)
 			for _, wn := range whens {
@@ -1608,6 +1627,19 @@ func (m *Model) collectSubjects(items []syntax.Item, sc scope, seen map[*syntax.
 			}
 		}
 	}
+}
+
+// 名前1つのdecisionを持つsystemの名前。無ければ""。
+func (m *Model) decisionNamed(name string) string {
+	if strings.Contains(name, ".") {
+		return ""
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		if m.Systems[sname].Decisions[name] != nil {
+			return sname
+		}
+	}
+	return ""
 }
 
 // orでつないだwhenを、caseが分けられないことを言う文。
@@ -1630,6 +1662,8 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 			subject := strings.Join(it.Cond.Path, ".")
 			switch {
 			case !live:
+			case !w.subjects[subject] && m.decisionNamed(subject) != "":
+				m.errf(it, "%q is a decision. a case names its result with the system's name, as in \"case %s.%s is …\"", subject, m.decisionNamed(subject), subject)
 			case !w.subjects[subject] && w.subjects[joinedKey+subject]:
 				m.errf(it, "%q is checked on this trigger's path only in a when joined with or%s", subject, orHint)
 			case !w.subjects[subject]:

@@ -418,7 +418,7 @@ func (m *Model) checkDecision(d *syntax.Decision) {
 
 // 名前1つのcallが指すdecision。同じ名前のprocess（画面の中を含む）があれば、processを指すので、nil。
 func (s *System) decisionFor(name string, scr *Screen) *syntax.Decision {
-	if s.Processes[name] != nil {
+	if len(s.Decisions) == 0 || s.Processes[name] != nil {
 		return nil
 	}
 	for _, c := range s.chain(scr) {
