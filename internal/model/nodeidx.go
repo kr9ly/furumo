@@ -8,7 +8,8 @@ package model
 // 件の入れ替えの代表を選ぶのは、引けなかったときだけで、そこでは今までどおり文字列の大小で選ぶ。
 
 type nodeIndex struct {
-	heads map[uint64]int32 // ハッシュから、entriesの最初の番号へ。同じハッシュの並びは、nextでつなぐ
+	// 開番地法の表。上位32ビットはハッシュの上位、下位32ビットはentsの番号+1（0は空き）。半分を超えたら倍にする
+	slots []uint64
 	ents  []nodeEntry
 	keys  []int32 // 並びを、続けて置く
 }
@@ -16,7 +17,6 @@ type nodeIndex struct {
 type nodeEntry struct {
 	off, n int32 // keysの中の位置と長さ
 	id     int32 // ノードの番号
-	next   int32 // 同じハッシュの次。無ければ-1
 }
 
 // ノードを、整数の並びにする。アクティブなscreenの番号（無ければ-1）、待っている呼び出しの数と番号、値の並び。
@@ -61,31 +61,49 @@ func hashVec(v []int32) uint64 {
 }
 
 func (x *nodeIndex) find(v []int32) (int, bool) {
-	at, ok := x.heads[hashVec(v)]
-	if !ok {
+	if len(x.slots) == 0 {
 		return 0, false
 	}
-	for ; at >= 0; at = x.ents[at].next {
-		e := x.ents[at]
+	h := hashVec(v)
+	mask := uint64(len(x.slots) - 1)
+	for i := h & mask; ; i = (i + 1) & mask {
+		s := x.slots[i]
+		if s == 0 {
+			return 0, false
+		}
+		if s>>32 != h>>32 {
+			continue
+		}
+		e := x.ents[uint32(s)-1]
 		if int(e.n) == len(v) && equalVec(x.keys[e.off:e.off+e.n], v) {
 			return int(e.id), true
 		}
 	}
-	return 0, false
 }
 
 func (x *nodeIndex) add(v []int32, id int) {
-	if x.heads == nil {
-		x.heads = map[uint64]int32{}
+	if 2*(len(x.ents)+1) > len(x.slots) {
+		x.grow()
 	}
-	h := hashVec(v)
-	next := int32(-1)
-	if at, ok := x.heads[h]; ok {
-		next = at
-	}
-	x.heads[h] = int32(len(x.ents))
-	x.ents = append(x.ents, nodeEntry{off: int32(len(x.keys)), n: int32(len(v)), id: int32(id), next: next})
+	x.ents = append(x.ents, nodeEntry{off: int32(len(x.keys)), n: int32(len(v)), id: int32(id)})
 	x.keys = append(x.keys, v...)
+	x.place(hashVec(v), len(x.ents))
+}
+
+func (x *nodeIndex) place(h uint64, ent int) {
+	mask := uint64(len(x.slots) - 1)
+	i := h & mask
+	for x.slots[i] != 0 {
+		i = (i + 1) & mask
+	}
+	x.slots[i] = h>>32<<32 | uint64(ent)
+}
+
+func (x *nodeIndex) grow() {
+	x.slots = make([]uint64, max(1024, 2*len(x.slots)))
+	for i, e := range x.ents {
+		x.place(hashVec(x.keys[e.off:e.off+e.n]), i+1)
+	}
 }
 
 func equalVec(a, b []int32) bool {

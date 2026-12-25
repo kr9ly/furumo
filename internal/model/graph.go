@@ -105,6 +105,12 @@ type graph struct {
 	byEntry   map[*syntax.Entry]*unit
 	nodes     []gnode
 	nodes2    nodeIndex
+	unitList  map[*Screen][]*unit
+	// 待っている呼び出しのキーごとの、結果を受け取るエッジのラベルと、その番号（番号は、初めてエッジを作るときに振る）
+	recvLabels map[int32]struct {
+		text string
+		id   int32
+	}
 	envSeen   map[*Screen]bool
 	keysAt    map[*Screen][]stateKey
 	screenIDs map[*Screen]int32
@@ -288,33 +294,38 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		called:    map[*syntax.Entry]bool{},
 		byEntry:   map[*syntax.Entry]*unit{},
 		screenIDs: map[*Screen]int32{},
-		envSeen:   map[*Screen]bool{},
-		keysAt:    map[*Screen][]stateKey{},
-		outSeen:   map[outKey]struct{}{},
-		resNames:  map[string]int32{"": 0},
-		lateSelf:  map[int32]bool{},
-		ids:       map[string]int32{},
-		names:     []string{""},
-		conts:     map[int32]func(env){},
-		lates:     map[int32]func(env){},
-		aborts:    map[int32]func(env){},
-		callOf:    map[int32]*syntax.Call{},
-		stopped:   map[*syntax.Call]map[string]bool{},
-		leftVals:  map[*syntax.Value]bool{},
-		missing:   map[*syntax.Value]*syntax.Go{},
-		pendOf:    map[int32]int32{},
-		anyLate:   map[int32]int{},
-		roots:     map[int32]*unit{},
-		bads:      map[syntax.Item]map[string]string{},
-		startBad:  map[syntax.Item]map[string]string{},
-		broken:    map[*syntax.Invariant]map[string]string{},
-		brokenAt:  map[*syntax.Invariant]map[string]trailAt{},
-		neverAt:   map[*syntax.When]map[string]trailAt{},
-		idemAt:    map[*syntax.Entry]trailAt{},
-		badAt:     map[syntax.Item]map[string]trailAt{},
-		nevers:    map[*syntax.When]map[string]string{},
-		idem:      map[*syntax.Entry]string{},
-		invs:      map[*unit][]unitInv{},
+		unitList:  map[*Screen][]*unit{},
+		recvLabels: map[int32]struct {
+			text string
+			id   int32
+		}{},
+		envSeen:  map[*Screen]bool{},
+		keysAt:   map[*Screen][]stateKey{},
+		outSeen:  map[outKey]struct{}{},
+		resNames: map[string]int32{"": 0},
+		lateSelf: map[int32]bool{},
+		ids:      map[string]int32{},
+		names:    []string{""},
+		conts:    map[int32]func(env){},
+		lates:    map[int32]func(env){},
+		aborts:   map[int32]func(env){},
+		callOf:   map[int32]*syntax.Call{},
+		stopped:  map[*syntax.Call]map[string]bool{},
+		leftVals: map[*syntax.Value]bool{},
+		missing:  map[*syntax.Value]*syntax.Go{},
+		pendOf:   map[int32]int32{},
+		anyLate:  map[int32]int{},
+		roots:    map[int32]*unit{},
+		bads:     map[syntax.Item]map[string]string{},
+		startBad: map[syntax.Item]map[string]string{},
+		broken:   map[*syntax.Invariant]map[string]string{},
+		brokenAt: map[*syntax.Invariant]map[string]trailAt{},
+		neverAt:  map[*syntax.When]map[string]trailAt{},
+		idemAt:   map[*syntax.Entry]trailAt{},
+		badAt:    map[syntax.Item]map[string]trailAt{},
+		nevers:   map[*syntax.When]map[string]string{},
+		idem:     map[*syntax.Entry]string{},
+		invs:     map[*unit][]unitInv{},
 	}
 	facts := newFlowFacts()
 	g.f = &flow{m: m, vars: map[string]*fvar{}, quiet: 1, initial: true, qualify: labels, graph: g, facts: &facts}
@@ -517,14 +528,22 @@ func (g *graph) expand(id int) {
 	g.inExpand, g.lateStart = true, false
 	n := g.nodes[id]
 	// トリガーが起きるエッジ。待っているノードからも出る。
-	units := append(append([]*unit{}, g.always...), g.unitsAt[n.active]...)
+	units, ok := g.unitList[n.active]
+	if !ok {
+		units = append(append([]*unit{}, g.always...), g.unitsAt[n.active]...)
+		g.unitList[n.active] = units
+	}
 	for _, u := range units {
 		if e, ok := u.at.(*syntax.Entry); ok && g.called[e] {
 			continue
 		}
-		for _, ub := range g.bindsOf(u) {
+		binds := g.bindsOf(u)
+		for bi := range binds {
+			ub := &binds[bi]
 			b, label := ub.b, ub.label
-			fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+			// トリガーの名前の置き換え（alias）は、呼び出し先やprocessの中で、新しい対応を作って書く。
+			// トリガーの本体の対応は空のままなので、作らない（書けばpanicする）
+			fc := fctx{sc: u.sc, same: b}
 			if !g.canStart(u, n.env, fc) {
 				continue
 			}
@@ -573,7 +592,10 @@ func (g *graph) expand(id int) {
 			if free {
 				g.f.free, g.freeing = nil, false
 			}
-			lid := g.id(label)
+			if ub.lid == 0 {
+				ub.lid = g.id(label)
+			}
+			lid := ub.lid
 			for _, r := range res {
 				if free {
 					r.env = g.inSlice(r.env)
@@ -587,9 +609,17 @@ func (g *graph) expand(id int) {
 		if i > 0 && n.waits[i-1] == key {
 			continue
 		}
-		g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits)-1, labelReceive+g.names[key]
+		rl := g.recvLabels[key]
+		if rl.text == "" {
+			rl.text = labelReceive + g.names[key]
+		}
+		g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits)-1, rl.text
 		res := g.memoKey('w', key, n.env, g.conts)
-		lid := g.id(labelReceive + g.names[key])
+		if rl.id == 0 {
+			rl.id = g.id(rl.text)
+		}
+		g.recvLabels[key] = rl
+		lid := rl.id
 		for _, r := range res {
 			g.arrive(id, g.cur, lid, r, key)
 		}
@@ -647,6 +677,7 @@ type unitBind struct {
 	label string    // エッジのラベル。同じentityを2件以上使うスライスでは、割り当てを添える
 	key   [2]string // 経路の結果を覚えるキーの前半。ほかに呼び出しが進んでいないとき、進んでいるとき
 	mkey  [2]memoPrefix
+	lid   int32 // labelの番号。初めてエッジを作るときに振る（番号を振る時点は、前と同じ）
 }
 
 // unitの割り当ての一覧を返す。初めて呼んだときに作って、覚えておく。
