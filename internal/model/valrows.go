@@ -90,6 +90,8 @@ type vValRow struct {
 	sub  int // テストケースの中の順。0から（記号の英小文字）。節の全部のブロックを通して振る
 	// 優先順位の行の、候補の番号。ブロックをまたいで、いちばん前の候補の行だけを残すのに使う
 	prioAt int
+	// 同じ priority の中の組の行。テストケースごとに全部残す（finish）
+	samePrio bool
 	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
 	rels     []vRel
 	premises []vPremise
@@ -115,6 +117,8 @@ type vRowCase struct {
 	// 優先順位の行の候補。後ろで調べる分岐点と、その誤りの行き先（1つずつ）。調べる順。
 	// ほかのブロックの分岐点も含む（番号を、ブロックをまたいで比べる）
 	prio []pathHit
+	// prio の先頭の、同じ priority の後ろの行き先の数。これらは、満たせるものを全部、行にする
+	prioSame int
 	// まとめた経路ごとの、このまとまりのブロックの after のうち、経路が着いたもの
 	afters [][]afterRef
 	// 誤りで終わるテストケースの、誤りの行き先を通った分岐（このまとまりの、最後のもの）。無ければ point が -1
@@ -484,9 +488,7 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	}
 	// 優先順位: fail で終わるテストケース
 	if !c.success {
-		if r, ok := d.prioRow(ci, c, firstF); ok {
-			rows = append(rows, r)
-		}
+		rows = append(rows, d.prioRows(ci, c, firstF)...)
 	}
 	if len(rows) == 0 && firstF == nil && !anyCond {
 		rows = d.afterOnlyRows(ci, c)
@@ -619,14 +621,20 @@ func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []path
 	return rows
 }
 
-// 優先順位の行。候補を順に、経路の条件と誤りの行き先の条件を合わせて解き、最初に満たせたもの。
+// 優先順位の行。候補を順に、経路の条件と誤りの行き先の条件を合わせて解く。同じ priority の後ろの行き先（先頭の
+// prioSame 個）は、満たせるものを全部、行にする（priority に並べたどの2つが重なっても、順を確かめる）。
+// それが無ければ、ほかの候補のうち、最初に満たせたもの。
 // テストケースが誤りで終わった分岐に値の条件があるときだけ出す。state の値だけで決まる誤りと、値の誤りの
 // どちらを先に返すかは、振る舞いの層の when の順が決めていて、値の組を選んで確かめるものではない
-func (d *rowDeriver) prioRow(ci int, c vRowCase, f *fNode) (vValRow, bool) {
+func (d *rowDeriver) prioRows(ci int, c vRowCase, f *fNode) []vValRow {
 	if !c.ownCond {
-		return vValRow{}, false
+		return nil
 	}
+	var out []vValRow
 	for at, h := range c.prio {
+		if at >= c.prioSame && len(out) > 0 {
+			break
+		}
 		if d.k.vl.groupOf[d.k.vl.points[h.point].block] != d.k.b.gid {
 			continue
 		}
@@ -643,9 +651,12 @@ func (d *rowDeriver) prioRow(ci int, c vRowCase, f *fNode) (vValRow, bool) {
 		if r.status != solveSat {
 			continue
 		}
-		return vValRow{tcase: ci, path: -1, aim: aimPrio, model: r.model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di, own: c.own}}, prioAt: at}, true
+		out = append(out, vValRow{tcase: ci, path: -1, aim: aimPrio, model: r.model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di, own: c.own}}, prioAt: at, samePrio: at < c.prioSame})
+		if at >= c.prioSame {
+			break
+		}
 	}
-	return vValRow{}, false
+	return out
 }
 
 // 組み合わせ。境界の点を因子にし（一覧の中の式は除く）、2つの因子の水準の組（等号の点か、内側か）を、決まった手順で覆う。

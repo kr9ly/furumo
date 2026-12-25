@@ -589,7 +589,8 @@ func refsIn(x, y [][2]string) bool {
 // 1つのブロックの、経路から見た検査（例の値、after、同じ entity の given が2つある経路）。読むだけ。
 // idxs は、このブロックを通る経路の番号。経路の条件は、全部のブロックの分岐の「かつ」（ps）。
 func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePath, idxs []int, twoBy [][]twoGivens, entOf func(*vItem, *vBlock) []*syntax.Entity) []vDiag {
-	// 解くときの assume は、全部のブロックのもの（経路の条件に、ほかのブロックの項目が出る）
+	// 解くときの assume は、トップレベルのもの（経路の条件に、ほかのブロックの項目が出る）。ブロックの中に書いた assume は、
+	// 経路の条件（pathFormula）が、経路が値を読むブロックのものを足してある
 	k := &vChecker{vl: vl, b: b, asm: vl.all}
 	conds := ps.conds
 	keyRes, keyNode, pathRes := ps.keyRes, ps.keyNode, ps.pathRes
@@ -708,9 +709,17 @@ func nonNil(f *fNode) *fNode {
 // 分岐の並びの条件の「かつ」。値で決まらない行き先（external）や、行の無い行き先を含む分岐は、条件にしない。
 func (k *vChecker) pathFormula(hits []pathHit, conds [][]vDestCond) *fNode {
 	var parts []*fNode
+	var blocks []int32
 	for _, h := range hits {
 		if f := k.hitFormula(h, conds); f != nil {
 			parts = append(parts, f)
+			blocks = appendUnique(blocks, k.vl.points[h.point].block)
+		}
+	}
+	// 経路が値を読むブロックの中に書いた assume
+	for _, bi := range blocks {
+		if a := k.vl.blocks[bi].ownAsm; a != nil {
+			parts = append(parts, a)
 		}
 	}
 	if len(parts) == 0 {
@@ -744,6 +753,9 @@ func (k *vChecker) conflictHits(hits []pathHit, conds [][]vDestCond) []pathHit {
 		f := k.hitFormula(h, conds)
 		if f == nil {
 			continue
+		}
+		if a := k.vl.blocks[k.vl.points[h.point].block].ownAsm; a != nil {
+			f = fAndOf(f, a)
 		}
 		if k.solve(k.withAssumes(f)).status == solveUnsat {
 			return []pathHit{h}

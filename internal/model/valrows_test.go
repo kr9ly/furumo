@@ -803,3 +803,43 @@ func TestValueRowsComboLevelsWithOr(t *testing.T) {
 		t.Fatal("組み合わせの行が無い")
 	}
 }
+
+// 同じ priority の後ろの行き先は、満たせるものを全部、優先の行にする。ほかの候補は、最初に満たせた1つ。
+func TestPrioRowsSamePriority(t *testing.T) {
+	m := buildModel(t, `actor 購入者
+shape 中 { }
+system 検査 as 中 {
+  operation 確かめる query { result 通る; fail 甲; fail 乙; fail 丙 }
+}
+values V {
+  item x: int 0..9 by 購入者 { example 0 }
+  item y: int 0..9 by 購入者 { example 0 }
+  item z: int 0..9 by 購入者 { example 0 }
+  検査.確かめる is 通る when x is 0 and y is 0 and z is 0
+  検査.確かめる is 甲 when x > 0
+  検査.確かめる is 乙 when y > 0
+  検査.確かめる is 丙 when z > 0
+  priority 検査.確かめる: 甲, 乙, 丙
+}
+`)
+	vl := m.vals
+	b := vl.blocks[0]
+	pt := b.points[0]
+	hit := func(d int) pathHit { return pathHit{point: pt, dests: 1 << uint(d)} }
+	count := func(same int) int {
+		c := vRowCase{paths: [][]pathHit{{hit(1)}}, ownCond: true, own: hit(1), prio: []pathHit{hit(2), hit(3)}, prioSame: same}
+		n := 0
+		for _, r := range deriveValueRows(vl, b, []vRowCase{c}, nil, false).rows {
+			if r.aim == aimPrio {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(2); n != 2 {
+		t.Errorf("同じ priority の組の行 = %d、want 2", n)
+	}
+	if n := count(0); n != 1 {
+		t.Errorf("ほかの候補の行 = %d、want 1", n)
+	}
+}

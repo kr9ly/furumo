@@ -218,18 +218,29 @@ func sortedIDs(on map[int32]bool) []int32 {
 	return out
 }
 
-// 全部のブロックを合わせたもの（vl.all）を作る。使う項目、分岐点、assume を合わせる。
+// 全部のブロックを合わせたもの（vl.all）を作る。使う項目、分岐点、トップレベルの assume を合わせる。
 // トップレベルの assume は、使うブロックごとに葉の木に直してあるので、元の式が同じものは1つにする。
+// ブロックの中に書いた assume は、そのブロックだけのもの。vl.all には入れず、ブロックの ownAsm に置く
+// （経路の条件を解くときに、経路が値を読むブロックのものだけを足す。pathFormula）。
 func (vl *valueLayer) joinBlocks() {
 	all := &vBlock{vShared: vl.vShared, decl: &syntax.Values{}}
 	seen := map[*vExpr]bool{}
 	items := map[int32]bool{}
+	top := map[*vExpr]bool{}
+	for _, a := range vl.top.assumes {
+		top[a] = true
+	}
 	for _, b := range vl.blocks {
 		all.points = append(all.points, b.points...)
 		for _, i := range b.use {
 			items[i] = true
 		}
+		var own []*fNode
 		for i, f := range b.assumeF {
+			if i < len(b.assumes) && !top[b.assumes[i]] {
+				own = append(own, f)
+				continue
+			}
 			if i < len(b.assumes) {
 				if seen[b.assumes[i]] {
 					continue
@@ -237,6 +248,9 @@ func (vl *valueLayer) joinBlocks() {
 				seen[b.assumes[i]] = true
 			}
 			all.assumeF = append(all.assumeF, f)
+		}
+		if len(own) > 0 {
+			b.ownAsm = fAndOf(own...)
 		}
 	}
 	all.use = sortedIDs(items)

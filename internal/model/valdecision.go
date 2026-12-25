@@ -74,10 +74,10 @@ func (m *Model) decisionCondTexts(system, name, result string) (out []condText, 
 	w := &condWriter{vl: vl}
 	for _, c := range vl.withoutImplied(conjuncts(x)) {
 		step := w.hasBy(c)
-		t := condText{text: w.sentence(c, step), step: step}
+		t := condText{text: w.sentence(c, step), step: step, reads: vl.readsOf(c)}
 		dup := false
 		for _, o := range out {
-			dup = dup || o == t
+			dup = dup || o.same(t)
 		}
 		if !dup {
 			out = append(out, t)

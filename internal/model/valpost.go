@@ -26,9 +26,6 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 	}
 	var calls map[[2]string]bool
 	var near map[int32]bool
-	type open struct{ sys, callee string }
-	var stack []open
-	fromEntry := sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
 	var items []int32
 	var texts []string
 	put := func(item int32, s string) {
@@ -46,6 +43,40 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 		texts = append(texts, s)
 	}
 	w := &condWriter{vl: vl}
+	m.walkAfters(sq, trace, func(a *vAfter) {
+		if near == nil {
+			calls = m.outgoingCalls()
+			near = m.nearItems(calls)
+		}
+		shown := func(item int32) bool { return m.afterShown(item, calls, near) }
+		for _, t := range a.tos {
+			if shown(t.item) {
+				put(t.item, w.afterTo(t))
+			}
+		}
+		for i := 0; i < len(a.iss); i++ {
+			item := a.iss[i].item
+			if !shown(item) {
+				continue
+			}
+			// 同じ項目の is の行は、続けて書いてある分を1つの文にする
+			k := i
+			for k+1 < len(a.iss) && a.iss[k+1].item == item {
+				k++
+			}
+			put(item, w.afterIs(a.iss[i:k+1]))
+			i = k
+		}
+	})
+	return texts
+}
+
+// 経路 trace が着いた after を、経路の順に渡す。読むだけ。並行に呼んでよい。
+func (m *Model) walkAfters(sq *sequence, trace []traceEvent, f func(a *vAfter)) {
+	vl := m.vals
+	type open struct{ sys, callee string }
+	var stack []open
+	fromEntry := sq != nil && sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
 	for ei, e := range trace {
 		switch e.kind {
 		case "call":
@@ -69,31 +100,8 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 				stack = stack[:j]
 				for _, b := range vl.blocks {
 					for _, a := range b.afters {
-						if a.call[0] != top.sys || a.call[1] != top.callee || a.result != e.label {
-							continue
-						}
-						if near == nil {
-							calls = m.outgoingCalls()
-							near = m.nearItems(calls)
-						}
-						shown := func(item int32) bool { return m.afterShown(item, calls, near) }
-						for _, t := range a.tos {
-							if shown(t.item) {
-								put(t.item, w.afterTo(t))
-							}
-						}
-						for i := 0; i < len(a.iss); i++ {
-							item := a.iss[i].item
-							if !shown(item) {
-								continue
-							}
-							// 同じ項目の is の行は、続けて書いてある分を1つの文にする
-							k := i
-							for k+1 < len(a.iss) && a.iss[k+1].item == item {
-								k++
-							}
-							put(item, w.afterIs(a.iss[i:k+1]))
-							i = k
+						if a.call[0] == top.sys && a.call[1] == top.callee && a.result == e.label {
+							f(a)
 						}
 					}
 				}
@@ -101,7 +109,30 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 			}
 		}
 	}
-	return texts
+}
+
+// 経路 trace が着いた after が書く項目（一覧の中の項目は、一覧の番号）。値の層が無ければ nil。
+func (m *Model) afterItems(sq *sequence, trace []traceEvent) []int32 {
+	vl := m.vals
+	if vl == nil || vl.all == nil {
+		return nil
+	}
+	var out []int32
+	add := func(id int32) {
+		if p := vl.items[id].parent; p >= 0 {
+			id = p
+		}
+		out = appendUnique(out, id)
+	}
+	m.walkAfters(sq, trace, func(a *vAfter) {
+		for _, t := range a.tos {
+			add(t.item)
+		}
+		for _, t := range a.iss {
+			add(t.item)
+		}
+	})
+	return out
 }
 
 // 「項目 to 式」の文。「使った回数が1増える」「カートの数が0になる」「カートの数が、新しい数になる」。

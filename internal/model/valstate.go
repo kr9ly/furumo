@@ -211,8 +211,8 @@ func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []c
 	var near map[int32]bool
 	var out []condText
 	w := &condWriter{vl: vl}
-	blocks := append([]*vBlock{vl.top}, vl.blocks...)
-	for _, b := range blocks {
+	// state を書いた assume は、トップレベルにだけ書ける
+	for _, b := range []*vBlock{vl.top} {
 		for _, x := range b.assumes {
 			if x == nil || x.kind != exImplies || !holds(x.a) {
 				continue
@@ -239,10 +239,10 @@ func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []c
 				continue
 			}
 			step := w.hasBy(x.b)
-			t := condText{text: w.sentence(x.b, step), step: step}
+			t := condText{text: w.sentence(x.b, step), step: step, reads: vl.readsOf(x.b)}
 			dup := false
 			for _, c := range out {
-				dup = dup || c == t
+				dup = dup || c.same(t)
 			}
 			if !dup {
 				out = append(out, t)

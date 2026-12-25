@@ -116,7 +116,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		}
 		errDests := sectionErrDests(all)
 		for ci, in := range ins {
-			prio := m.prioCandidates(pm, all, ci, in.hits[0], in.paths[0].trace, errDests)
+			prio, prioSame := m.prioCandidates(pm, all, ci, in.hits[0], in.paths[0].trace, errDests)
 			ownCond := false
 			if !in.succ {
 				for _, h := range in.hits[0] {
@@ -144,7 +144,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					}
 					rc.afters = append(rc.afters, ars)
 				}
-				rc.prio = prio
+				rc.prio, rc.prioSame = prio, prioSame
 				rc.pins = in.pins
 				perBlock[bi] = append(perBlock[bi], rc)
 			}
@@ -182,6 +182,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 }
 
 // 優先順位の行は、テストケースごとに、ブロックをまたいでいちばん前の候補の1行だけにする。
+// 同じ priority の中の組の行（prioAt が prioSame より前）は、全部残す。
 // 行の記号の順（sub）を、テストケースごとに、ねらいの順、ブロックの順、導いた順で振る。
 func (s *vSectionRows) finish() {
 	best := make([]int, len(s.cases))
@@ -200,7 +201,7 @@ func (s *vSectionRows) finish() {
 	for bi := range s.blocks {
 		rows := s.blocks[bi].rows[:0]
 		for _, r := range s.blocks[bi].rows {
-			if r.aim == aimPrio && r.prioAt != best[r.tcase] {
+			if r.aim == aimPrio && r.prioAt != best[r.tcase] && !(r.samePrio && best[r.tcase] >= 0) {
 				continue
 			}
 			rows = append(rows, r)
@@ -259,9 +260,9 @@ func sectionErrDests(all []sectionPath) map[int32]uint64 {
 // 経路から、この経路が読まなかった分岐点を読む（state の分岐を先に、呼び出しは経路の順）。state を読んだ位置は
 // 経路に残らないので、呼び出しより先に調べたものとして並べる。
 // 経路が最後に通った分岐点に priority があれば、その次の行き先を先に置く。
-func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []pathHit, trace []traceEvent, errDests map[int32]uint64) []pathHit {
+// nSame は、先頭の、同じ priority の後ろの行き先の数。
+func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []pathHit, trace []traceEvent, errDests map[int32]uint64) (out []pathHit, nSame int) {
 	vl := m.vals
-	var out []pathHit
 	// 最後に通った呼び出しの分岐の、priority の次の行き先
 	if len(hits) > 0 {
 		last := hits[len(hits)-1]
@@ -277,6 +278,7 @@ func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []p
 					after = true
 				}
 			}
+			nSame = len(out)
 			// priority に書いていない行き先が誤りの行き先なら、後ろに置く
 			for i := range pt.dests {
 				if after && errDests[last.point]&(1<<uint(i)) != 0 && !containsInt32(pt.prio, int32(i)) && int32(i) != d {
@@ -333,7 +335,7 @@ func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []p
 			}
 		}
 	}
-	return out
+	return out, nSame
 }
 
 func commonPrefix(a, b []traceEvent) int {

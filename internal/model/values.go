@@ -198,8 +198,11 @@ type vBlock struct {
 	// assume。トップレベルの assume のうち、使う項目に関わるものを含む
 	assumes []*vExpr
 	assumeF []*fNode // assume を葉の木に直したもの
-	rowF    []*fNode // 条件の行を葉の木に直したもの（全部の分岐点）
-	afters  []*vAfter
+	// このブロックの中に書いた assume の「かつ」（トップレベルの assume を除く）。無ければnil。
+	// 経路の条件を解くときは、経路が値を読むブロックのものだけを足す（joinBlocks）
+	ownAsm *fNode
+	rowF   []*fNode // 条件の行を葉の木に直したもの（全部の分岐点）
+	afters []*vAfter
 	// 条件の行の式（名前の解決のあと）。range を使う項目を探すのに使う
 	rowExprs []*vExpr
 }

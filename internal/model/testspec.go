@@ -694,8 +694,9 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		// manyのstateの前提は、複数の文になる。文ごとに、別の前提にする。
 		for _, line := range strings.Split(text, "\n") {
 			dup := line == ""
+			// 重複は、同じ行の中だけで除く（前の手順の条件と同じ文でも、あとの手順の条件として残す）
 			for _, c := range pre {
-				dup = dup || c.text == line
+				dup = dup || c.text == line && c.row == originRow
 			}
 			if !dup {
 				if about == "" {
@@ -1011,6 +1012,38 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		total[callAbout(m.partyText(o.call.to), o.call.label)]++
 	}
 	nth := map[string]int{}
+	// 通しで、前の行の setup が着いた after が書く項目と、最後に書いた行。値の条件の文に、どの手順のあとの値かを添える
+	wroteAt := map[int32]int{}
+	var wrote func(k int, s setupCase)
+	wrote = func(k int, s setupCase) {
+		// setup の中の setup が先に行われ、そのあとに setup のシナリオの経路と、手順の中で呼んだ entry の経路
+		for _, in := range s.c.p.setup {
+			wrote(k, in)
+		}
+		for _, it := range m.afterItems(s.ps, s.c.p.trace) {
+			wroteAt[it] = k
+		}
+		for _, tr := range s.traces {
+			for _, it := range m.afterItems(s.ps, tr) {
+				wroteAt[it] = k
+			}
+		}
+	}
+	for k, s := range p.setup {
+		wrote(k, s)
+	}
+	afterStep := func(t condText) string {
+		last := -1
+		for _, it := range t.reads {
+			if k, ok := wroteAt[it]; ok && k > last {
+				last = k
+			}
+		}
+		if last < 0 {
+			return t.text
+		}
+		return fmt.Sprintf("（手順%dのあと）%s", last+1, t.text)
+	}
 	var valueSteps []string // 値の条件のうち、入れる値を含む文。起点の操作の文の後ろに足す
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
@@ -1019,9 +1052,9 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
 			for _, t := range texts {
 				if t.step {
-					valueSteps = uniq(valueSteps, t.text)
+					valueSteps = uniq(valueSteps, afterStep(t))
 				} else {
-					addPre(about, t.text)
+					addPre(about, afterStep(t))
 				}
 			}
 			continue
@@ -1044,9 +1077,9 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 		for _, t := range texts {
 			if t.step {
-				valueSteps = uniq(valueSteps, t.text)
+				valueSteps = uniq(valueSteps, afterStep(t))
 			} else {
-				addPre("decision\x00"+ev.from+"."+ev.callee, t.text)
+				addPre("decision\x00"+ev.from+"."+ev.callee, afterStep(t))
 			}
 		}
 	}
@@ -1063,9 +1096,9 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	}
 	for _, t := range m.assumeCondTexts(&p, setupStates) {
 		if t.step {
-			valueSteps = uniq(valueSteps, t.text)
+			valueSteps = uniq(valueSteps, afterStep(t))
 		} else {
-			addPre(t.text, t.text)
+			addPre(t.text, afterStep(t))
 		}
 	}
 	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する。
@@ -1210,8 +1243,19 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			pre[i].row = len(actions) - 1
 		}
 	}
-	// 事前条件は、手順の順に並べる
+	// 事前条件は、手順の順に並べる。行が決まったあとで、同じ行の同じ文を1つにする
 	sort.SliceStable(pre, func(i, j int) bool { return pre[i].row < pre[j].row })
+	kept := pre[:0]
+	for _, c := range pre {
+		dup := false
+		for _, k := range kept {
+			dup = dup || k.row == c.row && k.text == c.text
+		}
+		if !dup {
+			kept = append(kept, c)
+		}
+	}
+	pre = kept
 	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}
 }
 

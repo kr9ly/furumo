@@ -164,3 +164,50 @@ func TestAssumeStatePrecondition(t *testing.T) {
 		t.Errorf("使っていない経路に、assume の条件が出た: %q", got["使っていなければ外せない"])
 	}
 }
+
+// ブロックの中に書いた assume は、そのブロックだけのもの。経路の条件には、経路が値を読むブロックのものだけを足す。
+func TestBlockAssumeScope(t *testing.T) {
+	m := buildModel(t, valuesShop, `item q: int 0..9 of サーバー.商品 { example 5 }
+values A {
+  データベース.確かめる is 変えられる when q >= 5
+  データベース.確かめる is 在庫が足りない when q < 5 and q > 0
+  データベース.確かめる is カートに無い when q is 0
+  assume q <= 7
+}
+values B {
+  assume q <= 3
+}
+`)
+	vl := m.vals
+	var a, b *vBlock
+	for _, x := range vl.blocks {
+		switch x.decl.Name {
+		case "A":
+			a = x
+		case "B":
+			b = x
+		}
+	}
+	if a == nil || b == nil || a.ownAsm == nil || b.ownAsm == nil {
+		t.Fatalf("ブロックの assume が無い: %v %v", a, b)
+	}
+	if len(vl.all.assumeF) != 0 {
+		t.Fatalf("ブロックの中の assume が、全部のブロックの assume に入った: %d", len(vl.all.assumeF))
+	}
+	pi := a.points[0]
+	k := &vChecker{vl: vl, b: vl.all}
+	conds := make([][]vDestCond, len(vl.points))
+	conds[pi] = k.conds(vl.points[pi])
+	f := k.pathFormula([]pathHit{{point: pi, dests: 1}}, conds)
+	has := func(x *fNode) bool {
+		for _, c := range f.kids {
+			if c == x {
+				return true
+			}
+		}
+		return false
+	}
+	if f == nil || f.op != fAnd || !has(a.ownAsm) || has(b.ownAsm) {
+		t.Fatalf("経路の条件に、A の assume だけが入っていない: %s", dumpNode(vl.all, f))
+	}
+}

@@ -22,6 +22,33 @@ import (
 type condText struct {
 	text string
 	step bool
+	// 式が読む項目（一覧の中の項目は、一覧の番号）。前の手順の after が書いた項目を読むかを調べるのに使う
+	reads []int32
+}
+
+func appendUnique(list []int32, v int32) []int32 {
+	if containsInt32(list, v) {
+		return list
+	}
+	return append(list, v)
+}
+
+func (t condText) same(o condText) bool { return t.text == o.text && t.step == o.step }
+
+// 式が読む項目。
+func (vl *valueLayer) readsOf(x *vExpr) []int32 {
+	var out []int32
+	walkOperands(vl, x, func(o vOperand) {
+		if o.item < 0 || int(o.item) >= len(vl.items) {
+			return
+		}
+		id := o.item
+		if p := vl.items[id].parent; p >= 0 {
+			id = p
+		}
+		out = appendUnique(out, id)
+	})
+	return out
 }
 
 // 呼び出し（範囲の外の system の operation か entry）が、結果 result を返す条件の文。置き換えないなら ok が偽。
@@ -52,10 +79,10 @@ func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok
 	w := &condWriter{vl: vl}
 	for _, c := range vl.withoutImplied(conjuncts(x)) {
 		step := w.hasBy(c)
-		t := condText{text: w.sentence(c, step), step: step}
+		t := condText{text: w.sentence(c, step), step: step, reads: vl.readsOf(c)}
 		dup := false
 		for _, o := range out {
-			dup = dup || o == t
+			dup = dup || o.same(t)
 		}
 		if !dup {
 			out = append(out, t)
