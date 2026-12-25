@@ -1,9 +1,732 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"fmt"
+	"sort"
+	"strings"
 
-// 値の層（values のブロック）。いまは読むだけで、検査しない。
-// 読めるが検査しないことを、ブロックごとに指摘で知らせる。黙って通すと、検査されたと読み違えるため。
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 値の層（values のブロック）。
+//
+// 名前の解決のときに、ブロックごとに、項目、rule、range、分岐点に番号（int32）を振り、
+// 条件の式を、番号で項目を指す木（vExpr）に直す。あとの検査は、名前ではなく番号で読む。
+// 名前から番号を引く map は、解決のあいだだけ使う。
+//
+// 解決は、並行でない処理（build）の中で、1回だけ行う。並行の処理は、解決した結果を読むだけにする。
+
+// 値の層の全体。Model が1つ持つ。
+type valueLayer struct {
+	blocks []*vBlock
+	points []*vPoint // 分岐点。全部のブロックを通した番号
+}
+
+// 項目の型の種類。
+type vKind uint8
+
+const (
+	vInt vKind = iota
+	vText
+	vMonth
+	vDate
+	vTime
+	vDatetime
+	vEnum
+	vMany
+)
+
+var vKindOf = map[string]vKind{"int": vInt, "text": vText, "month": vMonth, "date": vDate, "time": vTime, "datetime": vDatetime, "enum": vEnum, "many": vMany}
+
+// 出どころの種類。
+type vSrcKind uint8
+
+const (
+	srcEntity vSrcKind = iota // of system.entity, …
+	srcCall                   // of system.呼び出し
+	srcSystem                 // of system（bound の設定）
+	srcEnv                    // of environment
+	srcBy                     // by 入れる人
+	srcParent                 // many の中の項目。many の出どころを継ぐ
+)
+
+type vItem struct {
+	name    string
+	decl    *syntax.ValueItem
+	bound   bool
+	kind    vKind
+	unit    string
+	enum    []string
+	ordered bool
+	ranged  bool
+	low     *vOperand // 範囲の端。書いていなければnil
+	high    *vOperand
+	parent  int32 // many の中の項目なら、その many の番号。ほかは -1
+	src     vSrcKind
+	// srcEntity なら、組になる entity（system と entity の名前）。srcCall なら1つの呼び出し
+	srcRefs  [][2]string
+	srcBy    string
+	untested []*syntax.UntestedAspect
+}
+
+// 式の項。item が -1 なら定数。count は、一覧の件数。
+type vOperand struct {
+	item  int32
+	count bool
+	lit   string
+	str   *string
+	terms []syntax.Term
+}
+
+// 条件の式の木。
+type vExprKind uint8
+
+const (
+	exAnd vExprKind = iota
+	exOr
+	exImplies
+	exNot
+	exCompare // l op r。quant は any、all
+	exEnum    // 項目の値が、集合 set に入る
+	exMatches
+	exIn
+	exRule
+)
+
+type vExpr struct {
+	kind    vExprKind
+	a, b    *vExpr
+	op      string
+	quant   string
+	l, r    vOperand
+	set     uint64 // exEnum: 列挙の値の番号のビット
+	pattern string
+	rng     int32
+	not     bool // exIn の not in
+	rule    int32
+	args    []vOperand
+}
+
+type vRule struct {
+	decl   *syntax.Rule
+	params []vItem // 引数。番号は、ブロックの項目の番号のあとに続ける（ruleごとに別の範囲）
+	body   *vExpr
+	req    []*vExpr // requires
+}
+
+type vRange struct {
+	decl      *syntax.ValueRange
+	low, high vOperand
+}
+
+// 分岐点。entity の state か、呼び出しの結果。
+type vPoint struct {
+	block int32
+	at    syntax.Item // 最初に書いた条件の行
+	key   string      // 2つのブロックに同じ分岐点があるかを見るためのもの
+	label string      // 文に出す名前（書いたとおり）
+	state *syntax.State
+	call  [2]string
+	dests []string // 行き先。furumospecに書いた順
+	rows  []vRow
+	prio  []int32 // priority の行き先の番号の並び
+	prioX string  // priority … external の理由
+	prioD *syntax.Priority
+}
+
+type vRow struct {
+	dest     int32
+	expr     *vExpr // external の行は nil
+	external string
+	decl     *syntax.ValueRow
+}
+
+type vBlock struct {
+	decl    *syntax.Values
+	items   []vItem
+	rules   []*vRule
+	ranges  []*vRange
+	points  []int32
+	assumes []*vExpr
+}
+
+// 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
 func (m *Model) addValues(v *syntax.Values) {
-	m.notef(v, "values %q is read but not checked yet", v.Name)
+	if m.vals == nil {
+		m.vals = &valueLayer{}
+	}
+	for _, b := range m.vals.blocks {
+		if b.decl.Name == v.Name {
+			m.dup(v, "values", v.Name, b.decl)
+			return
+		}
+	}
+	m.vals.blocks = append(m.vals.blocks, &vBlock{decl: v})
+}
+
+// 名前の解決と番号づけ。
+func (m *Model) resolveValues() {
+	if m.vals == nil {
+		return
+	}
+	seen := map[string]int32{}
+	for bi, b := range m.vals.blocks {
+		r := &vResolver{m: m, b: b, bi: int32(bi), names: map[string]int32{}, rules: map[string]int32{}, ranges: map[string]int32{}, seen: seen}
+		r.resolve()
+	}
+	// まだ検査しないことを、ブロックごとに知らせる。黙って通すと、検査されたと読み違えるため。
+	for _, b := range m.vals.blocks {
+		m.notef(b.decl, "values %q is read but not checked yet", b.decl.Name)
+	}
+}
+
+type vResolver struct {
+	m      *Model
+	b      *vBlock
+	bi     int32
+	names  map[string]int32 // 項目と bound の名前から番号。many の中の項目は「一覧.項目」
+	rules  map[string]int32
+	ranges map[string]int32
+	seen   map[string]int32 // 分岐点の鍵から、分岐点の番号（全部のブロックを通して）
+	// rule の中身を読んでいるあいだの、引数の名前から番号
+	params map[string]int32
+}
+
+func (r *vResolver) errf(at syntax.Item, format string, args ...any) {
+	r.m.errf(at, format, args...)
+}
+
+func (r *vResolver) resolve() {
+	b := r.b
+	// 宣言を先に集める。条件の行は、あとに書いた項目も使える
+	var rows []*syntax.ValueRow
+	var prios []*syntax.Priority
+	for _, it := range b.decl.Items {
+		switch it := it.(type) {
+		case *syntax.ValueItem:
+			r.addItem(it, -1)
+		case *syntax.Rule:
+			if _, ok := r.rules[it.Name]; ok {
+				r.errf(it, "rule %q is declared twice in values %q", it.Name, b.decl.Name)
+				continue
+			}
+			r.rules[it.Name] = int32(len(b.rules))
+			b.rules = append(b.rules, &vRule{decl: it})
+		case *syntax.ValueRange:
+			if _, ok := r.ranges[it.Name]; ok {
+				r.errf(it, "range %q is declared twice in values %q", it.Name, b.decl.Name)
+				continue
+			}
+			r.ranges[it.Name] = int32(len(b.ranges))
+			b.ranges = append(b.ranges, &vRange{decl: it})
+		case *syntax.ValueRow:
+			rows = append(rows, it)
+		case *syntax.Priority:
+			prios = append(prios, it)
+		}
+	}
+	for i := range b.items {
+		r.resolveItem(i)
+	}
+	for _, rg := range b.ranges {
+		rg.low = r.operand(rg.decl, rg.decl.Low)
+		rg.high = r.operand(rg.decl, rg.decl.High)
+	}
+	for _, rl := range b.rules {
+		r.resolveRule(rl)
+	}
+	for _, row := range rows {
+		r.addRow(row)
+	}
+	for _, pr := range prios {
+		r.addPriority(pr)
+	}
+	for _, it := range b.decl.Items {
+		switch it := it.(type) {
+		case *syntax.ValueExample:
+			r.operand(it, it.Target)
+		case *syntax.Assume:
+			b.assumes = append(b.assumes, r.expr(it, it.Expr))
+		case *syntax.After:
+			r.resolveAfter(it)
+		case *syntax.Owner:
+			r.resolveOwner(it)
+		}
+	}
+}
+
+func (r *vResolver) addItem(it *syntax.ValueItem, parent int32) {
+	name := it.Name
+	if parent >= 0 {
+		name = r.b.items[parent].name + "." + it.Name
+	}
+	if _, ok := r.names[name]; ok {
+		r.errf(it, "item %q is declared twice in values %q", it.Name, r.b.decl.Name)
+		return
+	}
+	id := int32(len(r.b.items))
+	r.names[name] = id
+	r.b.items = append(r.b.items, vItem{name: name, decl: it, bound: it.Kind == "bound", parent: parent})
+	for _, in := range it.Items {
+		switch in := in.(type) {
+		case *syntax.ValueItem:
+			if r.b.items[id].decl.Type.Kind != "many" {
+				r.errf(in, "an item can be declared inside a many item only. %q is not a many", it.Name)
+				continue
+			}
+			if len(in.Of) > 0 || in.By != "" {
+				r.errf(in, "an item inside many %q takes its source from the many. remove the source", it.Name)
+			}
+			r.addItem(in, id)
+		case *syntax.UntestedAspect:
+			r.b.items[id].untested = append(r.b.items[id].untested, in)
+		}
+	}
+}
+
+// 型と範囲と出どころを読む。
+func (r *vResolver) resolveItem(i int) {
+	it := &r.b.items[i]
+	t := it.decl.Type
+	it.kind = vKindOf[t.Kind]
+	it.unit, it.ordered, it.ranged = t.Unit, t.Ordered, t.Ranged
+	for _, v := range t.Enum {
+		if contains(it.enum, v.Name) {
+			r.errf(it.decl, "value %q is written twice in the enumeration of %q", v.Name, it.decl.Name)
+		}
+		it.enum = append(it.enum, v.Name)
+	}
+	if len(it.enum) > 64 {
+		r.errf(it.decl, "the enumeration of %q has %d values. up to 64", it.decl.Name, len(it.enum))
+	}
+	if t.Low != nil {
+		o := r.operand(it.decl, t.Low)
+		it.low = &o
+	}
+	if t.High != nil {
+		o := r.operand(it.decl, t.High)
+		it.high = &o
+	}
+	if it.parent >= 0 {
+		it.src = srcParent
+		return
+	}
+	d := it.decl
+	switch {
+	case d.By != "":
+		it.src, it.srcBy = srcBy, d.By
+		if r.m.Actors[d.By] == nil && r.m.Systems[d.By] == nil {
+			r.errf(d, "%q after by is neither an actor nor a system%s", d.By, nearName(d.By, r.parties()))
+		}
+	case len(d.Of) == 1 && len(d.Of[0]) == 1 && d.Of[0][0] == "environment":
+		it.src = srcEnv
+	case len(d.Of) == 1 && len(d.Of[0]) == 1:
+		it.src = srcSystem
+		if r.m.Systems[d.Of[0][0]] == nil {
+			r.errf(d, "system %q is not declared%s", d.Of[0][0], nearName(d.Of[0][0], sortedKeys(r.m.Systems)))
+		}
+		if !it.bound {
+			r.errf(d, "an item takes its value from an entity, a call, or environment. \"of %s\" alone is written for a bound (a setting of the system)", d.Of[0][0])
+		}
+	default:
+		for _, ref := range d.Of {
+			if len(ref) != 2 {
+				r.errf(d, "write what holds the value as system.entity, system.call, system, or environment. found %q", strings.Join(ref, "."))
+				continue
+			}
+			sys := r.m.Systems[ref[0]]
+			if sys == nil {
+				r.errf(d, "system %q is not declared%s", ref[0], nearName(ref[0], sortedKeys(r.m.Systems)))
+				continue
+			}
+			switch {
+			case sys.Entities[ref[1]] != nil:
+				if it.src == srcCall && len(it.srcRefs) > 0 {
+					r.errf(d, "an item takes its value either from entities or from one call, not both")
+				}
+				it.src = srcEntity
+			case sys.Operations[ref[1]] != nil || sys.Entries[ref[1]] != nil:
+				if len(d.Of) > 1 {
+					r.errf(d, "an item takes its value either from entities or from one call, not both")
+				}
+				it.src = srcCall
+			default:
+				names := append(sortedKeys(sys.Entities), append(sortedKeys(sys.Operations), sortedKeys(sys.Entries)...)...)
+				r.errf(d, "%q is neither an entity nor a call of system %q%s", ref[1], ref[0], nearName(ref[1], names))
+				continue
+			}
+			it.srcRefs = append(it.srcRefs, [2]string{ref[0], ref[1]})
+		}
+	}
+}
+
+func (r *vResolver) parties() []string {
+	return append(sortedKeys(r.m.Actors), sortedKeys(r.m.Systems)...)
+}
+
+func (r *vResolver) resolveRule(rl *vRule) {
+	r.params = map[string]int32{}
+	for _, p := range rl.decl.Params {
+		if _, ok := r.params[p.Name]; ok {
+			r.errf(rl.decl, "parameter %q is written twice in rule %q", p.Name, rl.decl.Name)
+			continue
+		}
+		// 引数の番号は、ブロックの項目の番号と重ならないように、負の数で持つ（-2 から）
+		r.params[p.Name] = -2 - int32(len(rl.params))
+		rl.params = append(rl.params, vItem{name: p.Name, kind: vKindOf[p.Type.Kind], unit: p.Type.Unit, parent: -1})
+	}
+	for _, it := range rl.decl.Items {
+		switch it := it.(type) {
+		case *syntax.RuleBody:
+			if rl.body != nil {
+				r.errf(it, "rule %q has more than one expression. join them with and or or", rl.decl.Name)
+				continue
+			}
+			rl.body = r.expr(it, it.Expr)
+		case *syntax.Requires:
+			rl.req = append(rl.req, r.expr(it, it.Call))
+		case *syntax.ValueExample:
+			if len(it.Values) != len(rl.params) {
+				r.errf(it, "rule %q takes %d parameter(s), but the example has %d value(s)", rl.decl.Name, len(rl.params), len(it.Values))
+			}
+		}
+	}
+	r.params = nil
+}
+
+// 項を読む。名前を番号に直す。
+func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
+	out := vOperand{item: -1, count: o.Count, lit: o.Lit, str: o.Str, terms: o.Terms}
+	if len(o.Path) == 0 {
+		return out
+	}
+	name := strings.Join(o.Path, ".")
+	if r.params != nil && len(o.Path) == 1 {
+		if id, ok := r.params[name]; ok {
+			out.item = id
+			return out
+		}
+	}
+	id, ok := r.names[name]
+	if !ok {
+		r.errf(at, "item %q is not declared in values %q%s", name, r.b.decl.Name, nearName(name, sortedKeys(r.names)))
+		return out
+	}
+	if o.Count && r.b.items[id].decl.Type.Kind != "many" {
+		r.errf(at, "count is written before a many item. %q is not a many", name)
+	}
+	out.item = id
+	return out
+}
+
+// 条件の式を、番号で項目を指す木に直す。
+func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
+	switch e := e.(type) {
+	case *syntax.Binary:
+		k := map[string]vExprKind{"and": exAnd, "or": exOr, "implies": exImplies}[e.Kind]
+		return &vExpr{kind: k, a: r.expr(at, e.Left), b: r.expr(at, e.Right)}
+	case *syntax.NotExpr:
+		return &vExpr{kind: exNot, a: r.expr(at, e.X)}
+	case *syntax.Compare:
+		l := r.operand(at, e.Left)
+		if e.Values != nil {
+			return r.enumIs(at, l, e.Values, e.Op == "is not")
+		}
+		// 右辺が、左辺の列挙の値の名前なら、列挙の比較
+		if li := r.itemOf(l); li != nil && li.kind == vEnum && len(e.Right.Path) == 1 && !e.Right.Count {
+			if e.Op == "is" || e.Op == "is not" {
+				return r.enumIs(at, l, e.Right.Path, e.Op == "is not")
+			}
+			if !li.ordered {
+				r.errf(at, "%q is an enumeration without order. compare it with is or is not. to compare with < or >, join its values with <", li.name)
+				return &vExpr{kind: exCompare}
+			}
+			v := indexOf(li.enum, e.Right.Path[0])
+			if v < 0 {
+				r.errf(at, "%q is not a value of %q%s", e.Right.Path[0], li.name, nearName(e.Right.Path[0], li.enum))
+			}
+			return &vExpr{kind: exCompare, op: e.Op, quant: e.Quant, l: l, r: vOperand{item: -1, lit: fmt.Sprint(v)}}
+		}
+		return &vExpr{kind: exCompare, op: e.Op, quant: e.Quant, l: l, r: r.operand(at, e.Right)}
+	case *syntax.Matches:
+		return &vExpr{kind: exMatches, l: r.operand(at, e.Item), pattern: e.Pattern}
+	case *syntax.InRange:
+		id, ok := r.ranges[e.Range]
+		if !ok {
+			r.errf(at, "range %q is not declared in values %q%s", e.Range, r.b.decl.Name, nearName(e.Range, sortedKeys(r.ranges)))
+			id = -1
+		}
+		return &vExpr{kind: exIn, l: r.operand(at, e.Item), rng: id, not: e.Not}
+	case *syntax.RuleCall:
+		id, ok := r.rules[e.Name]
+		if !ok {
+			r.errf(at, "rule %q is not declared in values %q%s", e.Name, r.b.decl.Name, nearName(e.Name, sortedKeys(r.rules)))
+			id = -1
+		}
+		x := &vExpr{kind: exRule, rule: id}
+		for _, a := range e.Args {
+			x.args = append(x.args, r.operand(at, a))
+		}
+		if id >= 0 && len(r.b.rules[id].decl.Params) != len(x.args) {
+			r.errf(at, "rule %q takes %d parameter(s), but %d are passed", e.Name, len(r.b.rules[id].decl.Params), len(x.args))
+		}
+		return x
+	}
+	return &vExpr{kind: exAnd}
+}
+
+func (r *vResolver) itemOf(o vOperand) *vItem {
+	if o.item >= 0 && int(o.item) < len(r.b.items) {
+		return &r.b.items[o.item]
+	}
+	return nil
+}
+
+func (r *vResolver) enumIs(at syntax.Item, l vOperand, values []string, not bool) *vExpr {
+	li := r.itemOf(l)
+	if li == nil {
+		return &vExpr{kind: exEnum}
+	}
+	if li.kind != vEnum {
+		r.errf(at, "%q is not an enumeration, so its values cannot be joined by \"|\"", li.name)
+		return &vExpr{kind: exEnum}
+	}
+	var set uint64
+	for _, v := range values {
+		i := indexOf(li.enum, v)
+		if i < 0 {
+			r.errf(at, "%q is not a value of %q%s", v, li.name, nearName(v, li.enum))
+			continue
+		}
+		set |= 1 << uint(i)
+	}
+	x := &vExpr{kind: exEnum, l: l, set: set}
+	if not {
+		return &vExpr{kind: exNot, a: x}
+	}
+	return x
+}
+
+// 条件の行を、分岐点に足す。
+func (r *vResolver) addRow(row *syntax.ValueRow) {
+	pi := r.point(row, row.Branch)
+	if pi < 0 {
+		return
+	}
+	pt := r.m.vals.points[pi]
+	d := int32(indexOf(pt.dests, row.Dest))
+	if d < 0 {
+		r.errf(row, "%q is not a destination of %q%s", row.Dest, pt.label, nearName(row.Dest, pt.dests))
+		return
+	}
+	vr := vRow{dest: d, external: row.External, decl: row}
+	if row.Expr != nil {
+		vr.expr = r.expr(row, row.Expr)
+	}
+	pt.rows = append(pt.rows, vr)
+}
+
+func (r *vResolver) addPriority(pr *syntax.Priority) {
+	pi := r.point(pr, pr.Call)
+	if pi < 0 {
+		return
+	}
+	pt := r.m.vals.points[pi]
+	if pt.state != nil {
+		r.errf(pr, "priority is written for a call. %q is a state", pt.label)
+		return
+	}
+	if pt.prioD != nil {
+		r.errf(pr, "priority for %q is written twice", pt.label)
+		return
+	}
+	pt.prioD, pt.prioX = pr, pr.External
+	for _, d := range pr.Dests {
+		i := indexOf(pt.dests, d)
+		if i < 0 {
+			r.errf(pr, "%q is not a destination of %q%s", d, pt.label, nearName(d, pt.dests))
+			continue
+		}
+		pt.prio = append(pt.prio, int32(i))
+	}
+}
+
+// 分岐点を引く。無ければ作る。ほかのブロックにすでにあれば、エラー。
+func (r *vResolver) point(at syntax.Item, path []string) int32 {
+	label := strings.Join(path, ".")
+	pt, ok := r.lookupPoint(at, path)
+	if !ok {
+		return -1
+	}
+	if pi, ok := r.seen[pt.key]; ok {
+		have := r.m.vals.points[pi]
+		if have.block != r.bi {
+			r.errf(at, "%q is also written in values %q. a branch is written in one values block only", label, r.m.vals.blocks[have.block].decl.Name)
+			return -1
+		}
+		return pi
+	}
+	pt.block, pt.at, pt.label = r.bi, at, label
+	pi := int32(len(r.m.vals.points))
+	r.m.vals.points = append(r.m.vals.points, pt)
+	r.seen[pt.key] = pi
+	r.b.points = append(r.b.points, pi)
+	return pi
+}
+
+// 分岐の名前（entity.state、system.entity.state、system.呼び出し）を引く。
+func (r *vResolver) lookupPoint(at syntax.Item, path []string) (*vPoint, bool) {
+	label := strings.Join(path, ".")
+	if len(path) == 2 {
+		if sys := r.m.Systems[path[0]]; sys != nil {
+			if op := sys.Operations[path[1]]; op != nil {
+				pt := &vPoint{key: "call\x00" + label, call: [2]string{path[0], path[1]}}
+				for _, it := range op.Items {
+					if o, ok := it.(*syntax.Outcome); ok {
+						pt.dests = append(pt.dests, o.Name)
+					}
+				}
+				return pt, true
+			}
+			if e := sys.Entries[path[1]]; e != nil {
+				pt := &vPoint{key: "call\x00" + label, call: [2]string{path[0], path[1]}}
+				r.m.collectReturns(e.Body, scope{sys: sys}, func(ret *syntax.Return) {
+					if !contains(pt.dests, ret.Name) {
+						pt.dests = append(pt.dests, ret.Name)
+					}
+				})
+				return pt, true
+			}
+			names := append(sortedKeys(sys.Operations), sortedKeys(sys.Entries)...)
+			r.errf(at, "%q is not a call of system %q%s", path[1], path[0], nearName(path[1], names))
+			return nil, false
+		}
+	}
+	// entity.state か system.entity.state
+	var cands []*vPoint
+	var sysNames []string
+	if len(path) == 3 {
+		sysNames = []string{path[0]}
+		path = path[1:]
+	} else {
+		sysNames = sortedKeys(r.m.Systems)
+	}
+	if len(path) != 2 {
+		r.errf(at, "write the branch as entity.state, system.entity.state, or system.call. found %q", label)
+		return nil, false
+	}
+	var entNames []string
+	for _, sn := range sysNames {
+		sys := r.m.Systems[sn]
+		if sys == nil {
+			continue
+		}
+		for en := range sys.Entities {
+			entNames = append(entNames, en)
+		}
+		ent := sys.Entities[path[0]]
+		if ent == nil {
+			continue
+		}
+		st := findState(ent.Items, path[1])
+		if st == nil {
+			r.errf(at, "entity %q of system %q has no state %q", path[0], sn, path[1])
+			return nil, false
+		}
+		pt := &vPoint{key: fmt.Sprintf("state\x00%p", st), state: st}
+		for _, v := range st.Values {
+			pt.dests = append(pt.dests, v.Name)
+		}
+		cands = append(cands, pt)
+	}
+	switch len(cands) {
+	case 0:
+		sort.Strings(entNames)
+		r.errf(at, "%q is neither an entity.state nor a system.call%s", label, nearName(path[0], entNames))
+		return nil, false
+	case 1:
+		return cands[0], true
+	}
+	r.errf(at, "entity %q is in more than one system. write system.%s", path[0], label)
+	return nil, false
+}
+
+func (r *vResolver) resolveAfter(a *syntax.After) {
+	pt, ok := r.lookupPoint(a, a.Call)
+	if !ok {
+		return
+	}
+	if pt.state != nil {
+		r.errf(a, "after is written for a call. %q is a state", strings.Join(a.Call, "."))
+		return
+	}
+	if indexOf(pt.dests, a.Result) < 0 {
+		r.errf(a, "%q is not a result of %q%s", a.Result, strings.Join(a.Call, "."), nearName(a.Result, pt.dests))
+	}
+	for _, it := range a.Items {
+		switch it := it.(type) {
+		case *syntax.AfterTo:
+			r.operand(it, &syntax.Operand{Path: it.Item})
+			r.operand(it, it.Value)
+		case *syntax.AfterIs:
+			r.operand(it, &syntax.Operand{Path: it.Item})
+			r.expr(it, it.Expr)
+		}
+	}
+}
+
+func (r *vResolver) resolveOwner(o *syntax.Owner) {
+	if len(o.Entity) != 2 || r.m.Systems[o.Entity[0]] == nil || r.m.Systems[o.Entity[0]].Entities[o.Entity[1]] == nil {
+		r.errf(o, "%q is not an entity. write owner system.entity: call", strings.Join(o.Entity, "."))
+	}
+	if pt, ok := r.lookupPoint(o, o.Call); ok && pt.state != nil {
+		r.errf(o, "the owner is checked by a call. %q is a state", strings.Join(o.Call, "."))
+	}
+}
+
+func indexOf(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// 近い名前を添える。前の区切りを書き落とした名前か、編集距離が2以下の名前だけ。
+func nearName(name string, names []string) string {
+	best, bestD := "", 3
+	for _, n := range names {
+		if strings.HasSuffix(n, "."+name) {
+			return ". did you mean: " + n
+		}
+		if d := editDistance(name, n); d < bestD {
+			best, bestD = n, d
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return ". did you mean: " + best
+}
+
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			c := prev[j-1]
+			if ra[i-1] != rb[j-1] {
+				c++
+			}
+			cur[j] = min(c, prev[j]+1, cur[j-1]+1)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
 }

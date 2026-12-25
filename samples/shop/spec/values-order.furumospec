@@ -1,0 +1,42 @@
+// 注文を確定するときの値。
+// カートの明細と在庫、カードの有効期限と使える額で、確定の結果がどう分かれるかを書く。
+
+values 注文の確定 {
+  describe "注文を確定するときの、カートの中身とカードの値"
+
+  item 明細: many 0.. of サーバー.カート, サーバー.商品 {
+    describe "カートの明細"
+    item 数: int 1..99
+    item 在庫数: int 0..
+    untested max "カートに入れられる商品の種類の上限は、要件に無い"
+  }
+  item 合計金額: int 0.. of サーバー.カート {
+    describe "カートの商品の合計金額"
+  }
+  item 使える額: int 0.. of 決済.代金を押さえる {
+    describe "カードで使える額"
+  }
+  item 有効期限: month by 購入者 {
+    describe "カードの有効期限"
+  }
+  item 注文した月: month of environment {
+    describe "注文した月"
+  }
+  example count 明細 is 2
+  example 明細.数 is 3
+  example 明細.在庫数 is 10
+  example 合計金額 is 5000
+  example 使える額 is 100000
+  example 有効期限 is 2028-01
+  example 注文した月 is 2027-01
+
+  assume count 明細 is 0 implies 合計金額 is 0
+
+  データベース.在庫を押さえる is 押さえた       when all 明細.数 <= 明細.在庫数
+  データベース.在庫を押さえる is 在庫が足りない when any 明細.数 > 明細.在庫数
+  決済.代金を押さえる is 押さえた              when 有効期限 >= 注文した月 and 合計金額 <= 使える額
+  決済.代金を押さえる is カードが使えない      when 有効期限 < 注文した月
+  決済.代金を押さえる is カードが使えない      external "決済のサービスが、不正の疑いやカードの停止で断る"
+  決済.代金を押さえる is 限度額を超えている    when 合計金額 > 使える額
+  priority 決済.代金を押さえる: external "どちらを返すかは、決済のサービスが決める"
+}
