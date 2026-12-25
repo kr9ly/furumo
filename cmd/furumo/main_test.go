@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
@@ -11,5 +12,9 @@ import (
 func TestMain(m *testing.M) {
 	model.VerifyGraphMemo(true)
 	model.VerifyStepLog(true)
-	os.Exit(m.Run())
+	model.VerifyStepKey(true)
+	code := m.Run()
+	compared, skipped := model.StepKeyChecks()
+	fmt.Printf("step search key check: %d search(es) compared, %d skipped because a search stopped at its limit\n", compared, skipped)
+	os.Exit(code)
 }

@@ -151,7 +151,7 @@ func (s stepState) clone() stepState {
 }
 
 func (s stepState) key() string {
-	return s.keyWith(false)
+	return s.keyWith(false, nil)
 }
 
 // 行の並び。最後の行から、前の行を指す連結リストで持つ。nilは、行が無い並び。
@@ -192,14 +192,17 @@ func (p *lineList) slice() []stepLine {
 }
 
 // 状態を区別するキー。leftがtrueなら、画面を離れたときの値と、離れた操作も区別する。
-func (s stepState) keyWith(left bool) string {
+// ignoreにある画面のstate（valKey）は、区別しない（stepkey.go）。
+func (s stepState) keyWith(left bool, ignore map[string]bool) string {
 	var b strings.Builder
 	for _, f := range s.stack {
 		b.WriteString(f.scr)
 		b.WriteString("{")
 		names := make([]string, 0, len(f.vals))
 		for k := range f.vals {
-			names = append(names, k)
+			if !ignore[k] {
+				names = append(names, k)
+			}
 		}
 		sort.Strings(names)
 		for _, k := range names {
@@ -298,6 +301,16 @@ type stepper struct {
 	// トリガーの一覧（trigsAt）と、トリガーの本体を読むスコープ（fire）を、画面の組ごとに覚える。stepperごと
 	trigCache  map[string][]stepTrig
 	scopeCache map[fireKey]scope
+	// 状態のキーに、全部の画面のstateを入れる。確かめのモードで、外したキーの探索と比べるのに使う
+	fullKey bool
+}
+
+// 状態のキーに入れない画面のstate（stepkey.go）。手順をまとめて求める前に、systemごとに作ってある
+func (sp *stepper) ignored() map[string]bool {
+	if sp.fullKey {
+		return nil
+	}
+	return sp.m.stepIgnore[sp.sys]
 }
 
 // fireのスコープを覚えるキー。スコープは、画面と、読む本体で決まる（givenは、画面と本体から足す）
@@ -805,6 +818,9 @@ func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
 		if !ok && l.search.capped {
 			sp.capped = l.search.limit
 		}
+		if verifyStepKey {
+			sp.checkFullKey(sp.launches(stepState{}), goal, maxStepPopsLogged, st, ok, sp.capped != 0)
+		}
 		if verifyStepLog {
 			fresh := &stepper{m: sp.m, sys: sp.sys}
 			x := fresh.newSearch(fresh.launches(stepState{}))
@@ -918,6 +934,12 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 
 // startsから、goalに至る、いちばん短い手順を探す。
 func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (stepState, bool) {
+	var again []stepState // 確かめのモードで、同じところから探し直す
+	if verifyStepKey {
+		for _, s := range starts {
+			again = append(again, s.clone())
+		}
+	}
 	x := sp.newSearch(starts)
 	sp.capped = 0
 	for {
@@ -927,9 +949,11 @@ func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (st
 			if x.capped {
 				sp.capped = x.limit
 			}
+			sp.checkFullKey(again, goal, x.limit, stepState{}, false, x.capped)
 			return stepState{}, false
 		}
 		if goal(cur) {
+			sp.checkFullKey(again, goal, x.limit, cur, true, false)
 			return cur, true
 		}
 	}
@@ -961,6 +985,8 @@ type stepSearch struct {
 	capped  bool                 // 上限で打ち切った（取り出していない、違う状態が残っていた）
 	n       int                  // 取り出した、違う状態の数
 	pending *stepState           // 返したが、まだ広げていない状態
+	ignore  map[string]bool      // キーに入れない画面のstate
+	parent  *stepState           // 広げている状態。確かめのモードで、進んだ先の並びが小さくならないかを見る
 }
 
 // 入れたキー1つの印。taken は、そのキーの状態を、もう取り出した。
@@ -970,7 +996,7 @@ type stepMark struct {
 }
 
 func (sp *stepper) newSearch(starts []stepState) *stepSearch {
-	x := &stepSearch{sp: sp, queue: &stepQueue{}, keys: map[string]*stepMark{}, limit: maxStepPops}
+	x := &stepSearch{sp: sp, queue: &stepQueue{}, keys: map[string]*stepMark{}, limit: maxStepPops, ignore: sp.ignored()}
 	for _, s := range starts {
 		x.push(s)
 	}
@@ -978,7 +1004,10 @@ func (sp *stepper) newSearch(starts []stepState) *stepSearch {
 }
 
 func (x *stepSearch) push(s stepState) {
-	key := s.keyWith(x.sp.returning)
+	if p := x.parent; verifyStepKey && p != nil && (s.acts < p.acts || s.races < p.races || s.fails < p.fails) {
+		panic(fmt.Sprintf("a step search state has a smaller order than the state it came from (acts %d<-%d, races %d<-%d, fails %d<-%d). leaving states out of the key assumes it never does", s.acts, p.acts, s.races, p.races, s.fails, p.fails))
+	}
+	key := s.keyWith(x.sp.returning, x.ignore)
 	if m := x.keys[key]; m != nil {
 		if m.taken || !takenBefore(s, m) {
 			return
@@ -1006,7 +1035,9 @@ func (x *stepSearch) next() (stepState, bool) {
 	if x.pending != nil {
 		cur := *x.pending
 		x.pending = nil
+		x.parent = &cur
 		x.expand(cur)
+		x.parent = nil
 	}
 	for x.queue.Len() > 0 {
 		q := heap.Pop(x.queue).(queuedStep)
@@ -1412,6 +1443,15 @@ func (m *Model) checkSteps() {
 func (m *Model) deriveAllSteps() {
 	if m.steps == nil {
 		m.steps = map[*syntax.Scenario]stepResult{}
+	}
+	// 手順の探索のキーに入れない画面のstate。並行の処理が読むので、先に作る
+	if m.stepIgnore == nil {
+		m.stepIgnore = map[*System]map[string]bool{}
+		for _, name := range sortedKeys(m.Systems) {
+			if ig := m.stepIgnoredStates(m.Systems[name]); ig != nil {
+				m.stepIgnore[m.Systems[name]] = ig
+			}
+		}
 	}
 	var todo []sequence
 	seen := map[*syntax.Scenario]bool{}

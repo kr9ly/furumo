@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"testing"
 )
@@ -10,5 +11,10 @@ import (
 func TestMain(m *testing.M) {
 	VerifyGraphMemo(true)
 	VerifyStepLog(true)
-	os.Exit(m.Run())
+	VerifyStepKey(true)
+	code := m.Run()
+	// 手順の探索のキーから外すstateの確かめ（VerifyStepKey）で、比べた数と比べなかった数。比べていることは、TestStepKeyVerifyCompares が見る
+	compared, skipped := StepKeyChecks()
+	fmt.Printf("step search key check: %d search(es) compared, %d skipped because a search stopped at its limit\n", compared, skipped)
+	os.Exit(code)
 }

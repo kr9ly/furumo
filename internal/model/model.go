@@ -40,6 +40,7 @@ type Model struct {
 	files       []*syntax.File                  // 読み込んだファイル。アノテーションを集めるのに使う
 	seqs        []sequence                      // scenarioごとの経路。usecaseの検査が集める
 	steps       map[*syntax.Scenario]stepResult // scenarioごとの、起動からの手順。求めたものを持っておく
+	stepIgnore  map[*System]map[string]bool     // 手順の探索のキーに入れない画面のstate（stepkey.go）。手順を求める前に作る
 	scope       map[string]bool                 // シナリオテスト仕様書で、見ているsystem。nilなら、全部
 	cover       []Coverage                      // 起点ごとの、scenarioのカバレッジ。usecaseの検査が集める
 	entryTraces map[string][]traceEvent
