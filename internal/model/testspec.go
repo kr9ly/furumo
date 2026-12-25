@@ -540,6 +540,12 @@ func (m *Model) tailResults(trace []traceEvent) [][2]string {
 	return out
 }
 
+// decision（systemの中の判断）が結果resultになる、値の条件の文。置き換えないならokが偽。
+// 値の層が m.decisionCondTexts を用意したら、本体を「return m.decisionCondTexts(system, name, result)」に差し替える。
+func (m *Model) decisionTexts(system, name, result string) ([]condText, bool) {
+	return nil, false
+}
+
 // 呼び出しの結果の事前条件の文。「注文サーバーの「支払う」の呼び出しがエラー「通信できない」を返す」。
 // nthが1以上なら、1つの操作の中で同じ呼び出しを繰り返したときの、何回目か。
 // appliedは、呼び出し先が処理をしたあとで、maybe appliedのfailが返ること。
@@ -856,6 +862,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	// 見ている範囲の外の呼び出しが返した結果。経路の順。起点の操作の行の、事前条件になる。
 	type returned struct{ call, ret traceEvent }
 	var outs []returned
+	var decided []traceEvent // decisionの結果。経路の順。値の層の条件の文を、事前条件と手順の文の後ろに書く
 	moved := map[string]bool{}
 	last := map[string]int{} // stateごとに、最後の変更を書いた位置
 	// 結果を待っている呼び出し。外側から順。colは、呼び出しの表の列になる呼び出し。
@@ -872,6 +879,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			continue
 		}
 		switch ev.kind {
+		case "decision":
+			decided = append(decided, ev)
 		case "given":
 			// stateの全部の値を並べた条件（when 注文.出荷依頼 is まだ | 頼んだ）は、どの値でも成り立つ。事前条件ではない。
 			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、始める前の値に直せず、
@@ -1027,6 +1036,20 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 		// 呼び出し先は見ている範囲の外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
 		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
+	}
+	// decisionの結果は、手順にも矢印にも出さない。その結果になる値の条件を、呼び出しの結果と同じく書く。
+	for _, ev := range decided {
+		texts, ok := m.decisionTexts(ev.from, ev.callee, ev.label)
+		if !ok {
+			continue
+		}
+		for _, t := range texts {
+			if t.step {
+				valueSteps = uniq(valueSteps, t.text)
+			} else {
+				addPre("decision\x00"+ev.from+"."+ev.callee, t.text)
+			}
+		}
 	}
 	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する。
 	// 指したscenarioが作る値を事前条件から外すだけでは、指したscenarioが要る値が、どこにも書かれない。

@@ -259,17 +259,14 @@ system サーバー as 中 {
 }
 usecase U { from サーバー.確定する
   case 予約.状況 is 仮 {
-    case サーバー.空きを確かめる is 空いている { scenario 確定する }
+    case サーバー.空きを確かめる is 空いている { scenario 確定する { e2e } }
     case サーバー.空きを確かめる is 満室 { scenario 満室 }
   }
   case 予約.状況 is 確定 { scenario 確定済み } }
 `), 0o644)
-	for _, kind := range []string{"sequences", "scenario-tests"} {
+	for _, args := range [][]string{{"views", "sequences", dir}, {"views", "scenario-tests", "-system", "サーバー", dir}, {"views", "scenario-tests", dir}} {
+		kind := strings.Join(args[1:len(args)-1], " ")
 		var o, e bytes.Buffer
-		args := []string{"views", kind, dir}
-		if kind == "scenario-tests" {
-			args = []string{"views", kind, "-system", "サーバー", dir}
-		}
 		if code := run(args, &o, &e); code != 0 {
 			t.Fatalf("%s: 終了コード %d: %s", kind, code, e.String())
 		}
