@@ -200,19 +200,30 @@ func (m *Model) testsKind() (kind, intro string) {
 	for i, name := range outside {
 		outside[i] = m.partyText(name)
 	}
-	prepare := "。"
+	prepare := ""
 	if len(outside) > 0 {
-		prepare = "。" + strings.Join(outside, "、") + "が返す結果を、事前条件として用意する。"
+		prepare = strings.Join(outside, "、") + "が返す結果は、事前条件として用意する。"
 	}
 	if m.scope == nil {
-		return "E2E", strings.Join(inside, "、") + "を、つないで動かすテスト" + prepare
+		// E2Eテストであることは、題が言う。
+		return "E2E", targetText(inside) + prepare
 	}
 	names := sortedKeys(m.scope)
 	for i, name := range names {
 		names[i] = m.partyText(name)
 	}
-	kind = strings.Join(names, "、")
-	return kind, kind + "だけを動かすテスト" + prepare
+	return strings.Join(names, "、"), targetText(names) + prepare
+}
+
+// 冒頭の1文目。テスト対象（JSTQBのtest object）を並べる。2つなら「AとB」、3つ以上なら「A、B、C」。
+func targetText(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 2:
+		return "テスト対象は、" + names[0] + "と、" + names[1] + "。"
+	}
+	return "テスト対象は、" + strings.Join(names, "、") + "。"
 }
 
 // 印のあるシナリオが1つも無いときの、E2Eテストの仕様書の文。

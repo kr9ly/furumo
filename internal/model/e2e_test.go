@@ -102,7 +102,7 @@ func testsText(t *testing.T, m *Model) string {
 func TestE2ENoMark(t *testing.T) {
 	m := buildE2E(t, strings.Replace(e2eSrc, " MARK", "", 1))
 	doc := testsText(t, m)
-	if !strings.Contains(doc, "を、つないで動かすテスト。\n\n"+noE2EText+"\n") || strings.Contains(doc, "目次") || strings.Contains(doc, "| 番号 |") {
+	if !strings.Contains(doc, "。\n\n"+noE2EText+"\n") || strings.Contains(doc, "目次") || strings.Contains(doc, "| 番号 |") {
 		t.Errorf("印が無いときのE2Eテストの仕様書が違う:\n%s", doc)
 	}
 	if err := m.SetScope([]string{"アプリ"}); err != nil {

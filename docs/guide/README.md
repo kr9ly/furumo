@@ -38,7 +38,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 - `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`）、アプリを閉じたあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面をつなぐ
 - `usecase`: `usecase`、`from`、`case`、`scenario`、`untested`、`manual`、`group`。書いた画面と `entry` の操作を、起点に選ぶ。テスト仕様書の手順がおかしいときにも読む
 - `paths`: 離れて戻る経路と、`cancel` で止める経路のシナリオ、先に行う操作（`setup`、`meanwhile`）。`usecase` で書いたシナリオに足す
-- `e2e`: E2Eテスト（アプリとサーバーをつないで動かすテスト）で実行するシナリオの選び方、`setup` で先に行う操作、通す経路の条件。`usecase` で `scenario` を書いたあとに読む
+- `e2e`: E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオの選び方、`setup` で先に行う操作、通す経路の条件。`usecase` で `scenario` を書いたあとに読む
 - `values`: 値の層（`values`、`item`、値の条件、`priority`、`after`、`assume`）。振る舞いの層の分岐のうち、値で決まるものに条件を付ける。`state` と `call` の結果を使い、`usecase` のシナリオを書いたあとに読む
 - `value-types`: 値の層の項目の型（一覧、文字列と `rule`、月と日と時刻と `range`、`bound`、型ごとの観点）。`values` で書いた項目に、型を足す
 - `check`: `check` と `coverage` の出力の読み方、指摘を意図どおりとして残す方法。書き終えて、検査を流すときに読む
