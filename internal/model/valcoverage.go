@@ -1,0 +1,221 @@
+package model
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// テスト条件のカバレッジ。1つの system のテストの、ユースケースのトリガー1つ分。
+// カバレッジアイテムは、テスト設計仕様書の同値パーティション、境界値（2値境界値分析）、デシジョンテーブルのルール。
+// それぞれを、テストデータの行がカバーするかで数える。テストデータは、全部をカバーするように導くので、
+// カバーしないのは、テスト対象外（untested）のものだけ。上限で解けなかったテストケースは、行が欠けているかもしれないので、別に報告する。
+// E2Eテストのテストデータは数えない。境界値は、各 system のテストで確かめる。
+type ValueCoverage struct {
+	System  string
+	Usecase string
+	From    string // Coverage と同じ書き方
+	// カバレッジアイテムの数と、テストデータがカバーする数
+	Partitions, PartitionsCovered int
+	Boundaries, BoundariesCovered int
+	Rules, RulesCovered           int
+	Gaps                          []ValueGap
+}
+
+// カバーしていないカバレッジアイテム、または、カバーしたかを確かめられなかったもの。furumospecの箇所ごとに1つ。
+type ValueGap struct {
+	File string
+	Line int
+	Kind string // untested、infeasible、unsolved、no-exact
+	// untested の観点（under、over、max）。書いた行が untested でなければ空
+	Aspect string
+	// untested の理由、または、unsolved の scenario の名前
+	Reason string
+	// カバーしていないもの（同値パーティションの名前、境界値の文、組み合わせの文）
+	Partitions []string
+	Values     []string
+}
+
+// ValueCoverage は、テスト条件のある system ごとに、テスト条件のカバレッジを返す。見る範囲（SetScope）は、終わったら元に戻す。
+func (m *Model) ValueCoverage() []ValueCoverage {
+	if m.vals == nil || len(m.vals.blocks) == 0 {
+		return nil
+	}
+	saved := m.scope
+	defer func() { m.scope = saved }()
+	var out []ValueCoverage
+	for _, name := range sortedKeys(m.Systems) {
+		if !m.hasContent(m.Systems[name]) {
+			continue
+		}
+		m.scope = map[string]bool{name: true}
+		out = append(out, m.valueCoverageIn(name)...)
+	}
+	return out
+}
+
+func (m *Model) valueCoverageIn(system string) []ValueCoverage {
+	vl := m.vals
+	secs := m.valueRows(nil)
+	rw := newRowWriter(vl)
+	calls := m.outgoingCalls()
+	near := m.nearItems(calls)
+	var out []ValueCoverage
+	for _, s := range secs {
+		var sq *sequence
+		for i := range m.seqs {
+			if m.seqs[i].from == s.from {
+				sq = &m.seqs[i]
+				break
+			}
+		}
+		if sq == nil {
+			continue
+		}
+		// 上限で解けなかったテストケース。行が1つも導けなかった節でも、報告する（黙って節を落とさない）
+		var unsolved []int
+		for _, b := range s.blocks {
+			unsolved = append(unsolved, b.unsolved...)
+		}
+		sort.Ints(unsolved)
+		ids := map[[2]int]string{}
+		_, tbl := m.valueTable(s, rw, calls, near, ids)
+		rows := tbl != nil && len(tbl.Rows) > 0
+		if !rows && len(unsolved) == 0 {
+			continue
+		}
+		var parts []vPartition
+		var order []int32
+		if rows {
+			parts, order = m.equivPartitions(s, calls, near)
+		}
+		if len(parts) == 0 && len(unsolved) == 0 {
+			continue
+		}
+		c := ValueCoverage{System: system, Usecase: sq.usecase.Name, From: strings.Join(s.from.Path, ".")}
+		gaps := map[[2]string]*ValueGap{}
+		var keys [][2]string
+		gap := func(at syntax.Item, kind, reason string) *ValueGap {
+			file, line := "", 0
+			if at != nil {
+				file, line = at.Pos()
+			}
+			aspect := ""
+			if u, ok := at.(*syntax.UntestedAspect); ok {
+				aspect = u.Aspect
+			}
+			k := [2]string{file + ":" + strconv.Itoa(line) + ":" + kind + ":" + aspect, reason}
+			g := gaps[k]
+			if g == nil {
+				g = &ValueGap{File: file, Line: line, Kind: kind, Aspect: aspect, Reason: reason}
+				gaps[k] = g
+				keys = append(keys, k)
+			}
+			return g
+		}
+		// テスト対象外の、入れる値の範囲の外。under と over のどちらの行か
+		aspect := func(p *vPartition, over bool) syntax.Item {
+			if p.rng < 0 {
+				return nil
+			}
+			var first syntax.Item
+			for _, u := range vl.items[p.rng].untested {
+				if first == nil && (p.skip == nil || u.Reason == *p.skip) {
+					first = u
+				}
+				if (u.Aspect == "over") == over && (u.Aspect == "over" || u.Aspect == "under") {
+					return u
+				}
+			}
+			return first
+		}
+		byLabel := map[string]*vPartition{}
+		for i := range parts {
+			p := &parts[i]
+			byLabel[p.label()] = p
+			c.Partitions++
+			if p.skip == nil {
+				c.PartitionsCovered++
+				continue
+			}
+			g := gap(aspect(p, false), "untested", *p.skip)
+			g.Partitions = append(g.Partitions, p.label())
+		}
+		var bt [][]string
+		if len(parts) > 0 {
+			bt = m.boundaryTable(s, parts, rw, ids).Rows
+		}
+		for _, r := range bt {
+			if len(r) < 6 {
+				continue
+			}
+			side := strings.Split(r[5], "、")
+			for k, at := range [][2]int{{1, 2}, {3, 4}} {
+				c.Boundaries++
+				val, label := r[at[0]], r[at[1]]
+				if k < len(side) && side[k] != "-" {
+					c.BoundariesCovered++
+					if strings.Contains(val, "ちょうど同じになる組は無い") {
+						p := byLabel[label]
+						var where syntax.Item
+						if p != nil && p.point >= 0 {
+							where = vl.points[p.point].at
+						}
+						g := gap(where, "no-exact", "")
+						g.Values = append(g.Values, strings.TrimSuffix(val, "（ちょうど同じになる組は無い）"))
+					}
+					continue
+				}
+				p := byLabel[label]
+				if p == nil || p.skip == nil {
+					continue
+				}
+				g := gap(aspect(p, strings.HasSuffix(r[0], "の上限")), "untested", *p.skip)
+				g.Values = append(g.Values, val)
+			}
+		}
+		if dt, _ := m.decisionTable(s, parts, order); len(parts) > 0 && dt != nil && len(dt.Rows) > 0 {
+			last := dt.Rows[len(dt.Rows)-1]
+			for _, tc := range last[1:] {
+				c.Rules++
+				if tc != "" && tc != "-" {
+					c.RulesCovered++
+				}
+			}
+		}
+		for _, ic := range m.infeasibleCombos(s, parts) {
+			g := gap(ic.at, "infeasible", "")
+			g.Values = append(g.Values, ic.text)
+		}
+		for i, ci := range unsolved {
+			if i > 0 && unsolved[i-1] == ci {
+				continue
+			}
+			tc := s.cases[ci]
+			var at syntax.Item
+			if tc.scen != nil {
+				at = tc.scen
+			}
+			name := ""
+			if tc.scen != nil {
+				name = tc.scen.Name
+			}
+			g := gap(at, "unsolved", name)
+			g.Values = append(g.Values, tc.num)
+		}
+		for _, k := range keys {
+			c.Gaps = append(c.Gaps, *gaps[k])
+		}
+		// furumospecの箇所の順。同じ行は、見つけた順（under が over より先）
+		sort.SliceStable(c.Gaps, func(i, j int) bool {
+			if c.Gaps[i].File != c.Gaps[j].File {
+				return c.Gaps[i].File < c.Gaps[j].File
+			}
+			return c.Gaps[i].Line < c.Gaps[j].Line
+		})
+		out = append(out, c)
+	}
+	return out
+}

@@ -109,6 +109,19 @@ usecase 送る / from アプリ.送信.送る
 - `neither` があると、その分岐を書いた箇所（呼び出しの文か、先頭の `when`）と、`neither` の分岐先の名前が出る。エージェントが `case` と `scenario` を足す。テストしないかは人に決めてもらい、人が決めたら `untested "理由"` を書く
 - `scenario … N path(s) reach it` は、1つの `scenario` に複数の経路が入っていること。分けるかどうかを決める材料
 - `paths that no scenario covers` が出ると、`leave to` を書いた値のまま別の画面から戻る経路か、`cancel` の文で止められる経路に、`scenario` も `untested` も無い。メッセージに、書く `case` と、書く場所の `from` が出る（`furumo guide paths`）。テストしないかは、人に決めてもらう
+- `test conditions for the tests of "名前"` は、`values` のブロックのテスト条件から導いた、カバレッジアイテム（同値パーティション、境界値、デシジョンテーブルのルール）の数と、テストデータの行がカバーする数。`system` ごとのテスト（`views` の `-system`）で数え、E2Eテストのテストデータは数えない。カバーしないものは、furumospecの箇所ごとに1行出る
+
+```
+usecase カートを見て変える / from アプリ.カート.数を変える
+  8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 8 equivalence partition(s), 8 boundary value(s), 4 decision table rule(s). the test data covers 7, 6 and 4
+  spec/values-cart.furumospec:13: untested under "アプリの数を変える欄は、1から上限までしか入れられない". not covered: equivalence partition "無効: 新しい数（テスト対象外）", boundary value(s) "新しい数が0"
+  spec/values-cart.furumospec:14: untested over "アプリの数を変える欄は、1から上限までしか入れられない". not covered: boundary value(s) "新しい数が、カートの上限より1大きい"
+  spec/values-cart.furumospec:21: infeasible by assume, so no test data has it: "明細が0件で、変える商品がカートに有る"
+```
+
+- `untested` の行は、人が決めたテスト対象外。`infeasible by assume` の行は、`assume` が除いた組み合わせ。起きないことを、人に確認してもらう。`no integer values meet the boundary exactly` は、境界にちょうど当たる整数の組が無く、テストデータがいちばん近い値を使ったこと
+- `the search for values stopped at its limit` が出ると、終了コードが1になる。そのテストケースのテストデータの行が欠けている。1つの条件で比べる項目を減らすか、条件を分ける
 - `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作をユースケースのトリガーにした `usecase` を書く
 - 最後の節（「E2Eテストのカバレッジ」）は、E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオについての節。エラーではない
   - `e2e` の指定（`{ e2e }`）を付けたシナリオがカバーしない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それをユースケースのトリガーでカバーするシナリオが、3つまで添えられる

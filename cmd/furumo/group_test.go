@@ -289,3 +289,19 @@ func TestTestDesignNoDiff(t *testing.T) {
 		t.Errorf("終了コード %d: %s", code, e.String())
 	}
 }
+
+// coverage は、テスト条件のある操作に、system ごとのテストの、カバレッジアイテムの数を出す。
+func TestCoverageTestConditions(t *testing.T) {
+	var o, e bytes.Buffer
+	if code := run([]string{"coverage", "../../samples/coupon/spec"}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	for _, want := range []string{
+		`  test conditions for the tests of "サーバー": 6 equivalence partition(s), 6 boundary value(s), 4 decision table rule(s). the test data covers all of them`,
+		`values.furumospec:3: infeasible by assume, so no test data has it: "使える回数が0以下"`,
+	} {
+		if !strings.Contains(o.String(), want) {
+			t.Errorf("%q が出力に無い:\n%s", want, o.String())
+		}
+	}
+}

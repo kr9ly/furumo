@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
 )
 
@@ -864,6 +865,20 @@ func (m *Model) externalNotes(s vSectionRows, order []int32, parts []vPartition)
 
 // 実行不可能な組み合わせ。assume のうち、同値パーティションの項目を読むもの。assume の否定の文。
 func (m *Model) infeasible(s vSectionRows, parts []vPartition) []string {
+	var out []string
+	for _, c := range m.infeasibleCombos(s, parts) {
+		out = append(out, "実行不可能な組み合わせ: "+c.text)
+	}
+	return out
+}
+
+// 実行不可能な組み合わせ1つ。文と、もとの assume。
+type infeasibleCombo struct {
+	text string
+	at   syntax.Item
+}
+
+func (m *Model) infeasibleCombos(s vSectionRows, parts []vPartition) []infeasibleCombo {
 	vl := m.vals
 	w := &condWriter{vl: vl}
 	used := map[int32]bool{}
@@ -873,11 +888,14 @@ func (m *Model) infeasible(s vSectionRows, parts []vPartition) []string {
 		}
 	}
 	var all []*vExpr
-	all = append(all, vl.top.assumes...)
-	for _, b := range vl.blocks {
+	at := map[*vExpr]syntax.Item{}
+	for _, b := range append([]*vBlock{vl.top}, vl.blocks...) {
 		all = append(all, b.assumes...)
+		for _, a := range b.assumes {
+			at[a] = b.assumeAt[a]
+		}
 	}
-	var out []string
+	var out []infeasibleCombo
 	seen := map[string]bool{}
 	for _, a := range all {
 		// state でない項目が、全部、同値パーティションの項目であるもの
@@ -914,7 +932,7 @@ func (m *Model) infeasible(s vSectionRows, parts []vPartition) []string {
 			continue
 		}
 		seen[text] = true
-		out = append(out, "実行不可能な組み合わせ: "+text)
+		out = append(out, infeasibleCombo{text, at[a]})
 	}
 	return out
 }

@@ -37,7 +37,7 @@ check
   furumo check <root>
       load and check the furumospec. print errors and notes
   furumo coverage <root>
-      print the usecase branches that reach neither a scenario nor untested
+      print the usecase branches that reach neither a scenario nor untested, and the coverage of the test conditions
   furumo drift -code <directory> <root>
       match markers in the source code against the furumospec. print the code and tests whose items changed in the furumospec, and the items with no marker
 
@@ -362,6 +362,13 @@ func coverage(root string) int {
 		return code
 	}
 	m, _ := model.Build(files)
+	// テスト条件のカバレッジ。usecase とトリガーごとに、分岐のカバレッジの下に出す
+	vcov := map[string][]model.ValueCoverage{}
+	for _, v := range m.ValueCoverage() {
+		k := v.Usecase + "\x00" + v.From
+		vcov[k] = append(vcov[k], v)
+	}
+	code = 0
 	for _, c := range m.Coverage() {
 		covered, untested, missing := 0, 0, 0
 		for _, p := range c.Points {
@@ -387,6 +394,11 @@ func coverage(root string) int {
 				fmt.Fprintf(stdout, "    marked untested: %s\n", strings.Join(p.Untested, ", "))
 			}
 			fmt.Fprintf(stdout, "    neither: %s\n", strings.Join(p.Missing, ", "))
+		}
+		for _, v := range vcov[c.Usecase+"\x00"+c.From] {
+			if printValueCoverage(v) {
+				code = 1
+			}
 		}
 		// 経路が複数流れ込むscenario。分けるかどうかを判断する材料。
 		for _, sc := range c.Scenarios {
@@ -417,7 +429,56 @@ func coverage(root string) int {
 		}
 	}
 	printE2E(m.E2E())
-	return 0
+	return code
+}
+
+// テスト条件のカバレッジの行。カバレッジアイテムの数と、テストデータがカバーする数。カバーしていないものは、
+// furumospecの箇所ごとに1行。上限で解けなかったテストケースがあれば、真を返す（終了コードを1にする）。
+func printValueCoverage(v model.ValueCoverage) bool {
+	covers := "the test data covers all of them"
+	if v.PartitionsCovered < v.Partitions || v.BoundariesCovered < v.Boundaries || v.RulesCovered < v.Rules {
+		covers = fmt.Sprintf("the test data covers %d, %d and %d", v.PartitionsCovered, v.BoundariesCovered, v.RulesCovered)
+	}
+	if v.Partitions == 0 {
+		// テストデータの行を1つも導けなかった節。カバレッジアイテムを数えられない
+		fmt.Fprintf(stdout, "  test conditions for the tests of %q: no test data row could be derived, so the coverage items are not counted\n", v.System)
+	} else {
+		fmt.Fprintf(stdout, "  test conditions for the tests of %q: %d equivalence partition(s), %d boundary value(s), %d decision table rule(s). %s\n",
+			v.System, v.Partitions, v.Boundaries, v.Rules, covers)
+	}
+	quote := func(list []string) string {
+		var q []string
+		for _, s := range list {
+			q = append(q, fmt.Sprintf("%q", s))
+		}
+		return strings.Join(q, ", ")
+	}
+	failed := false
+	for _, g := range v.Gaps {
+		switch g.Kind {
+		case "untested":
+			var what []string
+			if len(g.Partitions) > 0 {
+				what = append(what, "equivalence partition "+quote(g.Partitions))
+			}
+			if len(g.Values) > 0 {
+				what = append(what, "boundary value(s) "+quote(g.Values))
+			}
+			kw := "untested"
+			if g.Aspect != "" {
+				kw += " " + g.Aspect
+			}
+			fmt.Fprintf(stdout, "  %s:%d: %s %q. not covered: %s\n", g.File, g.Line, kw, g.Reason, strings.Join(what, ", "))
+		case "infeasible":
+			fmt.Fprintf(stdout, "  %s:%d: infeasible by assume, so no test data has it: %s\n", g.File, g.Line, quote(g.Values))
+		case "no-exact":
+			fmt.Fprintf(stdout, "  %s:%d: no integer values meet the boundary exactly. the test data uses the nearest values: %s\n", g.File, g.Line, quote(g.Values))
+		case "unsolved":
+			failed = true
+			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: the search for values stopped at its limit. the test data may lack rows\n", g.File, g.Line, g.Reason, strings.Join(g.Values, ", "))
+		}
+	}
+	return failed
 }
 
 // E2Eテストで実行するシナリオについての節。エラーにはしない。e2eの指定を付けたシナリオが通らない呼び出しを知らせる。
