@@ -120,6 +120,8 @@ type vRowCase struct {
 	own pathHit
 	// テストケースが誤りで終わった分岐（全部のまとまりで、最後のもの）の行き先に、値の条件があるか
 	ownCond bool
+	// まとめた経路ごとの、読んだ state の値（assume に書いた state だけ。valstate.go）
+	pins [][]vPin
 }
 
 // 導いた結果。
@@ -306,6 +308,18 @@ func (d *rowDeriver) pathCond(hits []pathHit) (f *fNode, parts []*fNode, exts []
 	return fAndOf(parts...), parts, exts
 }
 
+// 経路の条件に、経路が読んだ state の値の葉を足す（assume に書いた state だけ）。条件が無ければ足さない
+// （state の値だけでは、値の行の元にならない）。
+func (d *rowDeriver) withPins(f *fNode, c vRowCase, pi int) *fNode {
+	if f == nil || pi >= len(c.pins) {
+		return f
+	}
+	if pn := d.k.pinNode(c.pins[pi]); pn != nil {
+		return fAndOf(f, pn)
+	}
+	return f
+}
+
 // 経路の条件に出る項目。assume で決まる項目は、行の値の組が決まってから足す（assumedReads）。
 func (d *rowDeriver) readsOf(f *fNode) []int32 {
 	if f == nil {
@@ -330,6 +344,7 @@ func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 			continue
 		}
 		f, _, exts := d.pathCond(hits)
+		f = d.withPins(f, c, pi)
 		if f == nil {
 			if len(exts) > 0 {
 				rows = append(rows, vValRow{tcase: ci, path: pi, at: pi, aim: aimExternal, model: &vModel{}, cites: []vCite{{kind: citeExt, point: exts[0].point, dest: firstBit(exts[0].dests)}}})
@@ -361,7 +376,7 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	var firstF *fNode
 	for pi, hits := range c.paths {
 		start := len(rows)
-		rows = d.pathRows(ci, c, hits, rows, &anySat, &anyCond, &firstF)
+		rows = d.pathRows(ci, c, pi, hits, rows, &anySat, &anyCond, &firstF)
 		for i := start; i < len(rows); i++ {
 			rows[i].at = pi
 		}
@@ -384,9 +399,10 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 }
 
 // 経路1本の行。
-func (d *rowDeriver) pathRows(ci int, c vRowCase, hits []pathHit, rows []vValRow, anySat, anyCond *bool, firstF **fNode) []vValRow {
+func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows []vValRow, anySat, anyCond *bool, firstF **fNode) []vValRow {
 	{
 		f, parts, exts := d.pathCond(hits)
+		f = d.withPins(f, c, pi)
 		if f == nil {
 			if len(exts) > 0 {
 				rows = d.extRows(ci, rows, exts, hits)

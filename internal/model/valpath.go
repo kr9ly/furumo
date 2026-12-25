@@ -31,6 +31,7 @@ type pathHit struct {
 // 値の層の経路1本。分岐は、全部のブロックのもの。
 type valuePath struct {
 	hits    []pathHit
+	pins    []vPin     // 経路が読んだ、assume に書いた state の値（valstate.go）
 	afters  []afterRef // 経路が着いた after
 	success bool
 	seq     int // m.seqs の番号
@@ -197,7 +198,7 @@ func (m *Model) valuePaths() []valuePath {
 			if sq.from != nil {
 				from = strings.Join(sq.from.Path, ".")
 			}
-			vp := valuePath{hits: hits, success: success, seq: si, from: from}
+			vp := valuePath{hits: hits, pins: m.statePins(&paths[pi]), success: success, seq: si, from: from}
 			for _, ar := range reached {
 				if !containsAfter(vp.afters, ar) {
 					vp.afters = append(vp.afters, ar)
@@ -401,13 +402,20 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 		for _, h := range hs {
 			key = append(key, uint64(h.point), h.dests)
 		}
+		for _, pn := range p.pins {
+			key = append(key, 1<<63|uint64(pn.item), pn.set)
+		}
 		if id, ok := tab.find(key); ok {
 			ps.pathRes[i] = id
 			continue
 		}
 		id := int32(len(ps.keyNode))
 		tab.insert(key, id)
-		ps.keyNode = append(ps.keyNode, k.pathFormula(p.hits, ps.conds))
+		f := k.pathFormula(p.hits, ps.conds)
+		if pn := k.pinNode(p.pins); pn != nil {
+			f = fAndOf(nonNil(f), pn)
+		}
+		ps.keyNode = append(ps.keyNode, f)
 		ps.pathRes[i] = id
 	}
 	ps.keyRes = make([]solveResult, len(ps.keyNode))

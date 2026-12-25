@@ -135,7 +135,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `rule` | トップレベル、`values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
 | `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
 | `example` | `item`、`bound`、`rule` | `example 値`、`example count 数`、`example not 値` | `item` では代表の値（`many` は `example count 数` で件数）。`bound` では境界の値の例。`rule` では満たす値と満たさない値 |
-| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は確かめない |
+| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は確かめない。`entity.state is 値` も書ける（経路が読んだ値のもとで効く） |
 | `priority` | `values` | `priority 呼び出し: 行き先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの行き先の条件が重なるときの順。`external` は、相手が順を決めること |
 | `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に着いた直後の値と、結果に付く値 |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |

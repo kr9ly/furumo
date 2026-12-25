@@ -54,6 +54,8 @@ type vShared struct {
 	// 文字列の項目のまとまり（buildTextGroups）。textOf は項目の番号ごとのまとまりの番号。無ければ -1
 	textOf  []int32
 	tgroups []*vTextGroup
+	// assume に書いた state ごとの、列挙の項目の番号（valstate.go）
+	stateOf map[*syntax.State]int32
 }
 
 // 項目の型の種類。
@@ -82,6 +84,7 @@ const (
 	srcEnv                    // of environment
 	srcBy                     // by 入れる人
 	srcParent                 // many の中の項目。many の出どころを継ぐ
+	srcState                  // assume に書いた state の値（valstate.go）。列にも文にも出さない
 )
 
 type vItem struct {
@@ -296,6 +299,8 @@ type vResolver struct {
 	seen   map[string]int32 // 分岐点の鍵から、分岐点の番号（全部のブロックを通して）
 	// rule の中身を読んでいるあいだの、引数の名前から番号
 	params map[string]int32
+	// assume を読んでいるあいだ。state の値を書ける
+	inAssume bool
 }
 
 func (r *vResolver) errf(at syntax.Item, format string, args ...any) {
@@ -405,7 +410,9 @@ func (r *vResolver) resolve() {
 	for _, it := range b.decl.Items {
 		switch it := it.(type) {
 		case *syntax.Assume:
+			r.inAssume = true
 			b.assumes = append(b.assumes, r.expr(it, it.Expr))
+			r.inAssume = false
 		case *syntax.After:
 			r.resolveAfter(it)
 		case *syntax.Owner:
@@ -574,6 +581,16 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 		}
 	}
 	id, ok := r.lookup(name, itemNames)
+	if !ok && !o.Count && len(o.Terms) == 0 {
+		if st, isState := r.findStateRef(at, o.Path); isState {
+			if !r.inAssume {
+				r.errf(at, "%q is a state. a state can be written only in assume. a values row decides a branch from values; branch on the state in the behavior layer", name)
+			}
+			// エラーのときも項目にする（比べる式の残りを、項目の比較として読み、続くエラーを出さない）
+			out.item = r.stateItem(st, name)
+			return out
+		}
+	}
 	if !ok {
 		r.errf(at, "item %q is not declared %s%s", name, r.whereLooked(), nearName(name, r.known(itemNames)))
 		return out
@@ -685,10 +702,19 @@ func (r *vResolver) enumIs(at syntax.Item, l vOperand, values []string, not bool
 	for _, v := range values {
 		i := indexOf(li.enum, v)
 		if i < 0 {
+			if li.src == srcState {
+				r.errf(at, "%s", stateValueErr(li, v))
+				continue
+			}
 			r.errf(at, "%q is not a value of %q%s", v, li.name, nearName(v, li.enum))
 			continue
 		}
 		set |= 1 << uint(i)
+	}
+	if li.src == srcState && not {
+		// state の is not は、ほかの state の値の集合にする（隠れた値を含めない。valstate.go）
+		all := uint64(1)<<uint(len(li.enum)-1) - 1
+		return &vExpr{kind: exEnum, l: l, set: all &^ set}
 	}
 	x := &vExpr{kind: exEnum, l: l, set: set}
 	if not {

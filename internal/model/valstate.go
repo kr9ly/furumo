@@ -1,0 +1,163 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// assume に書く state の値（「assume 注文.クーポン is 使っている implies 使った回数 >= 1」）。
+//
+// state ごとに、名前の無い列挙の項目を1つ持つ（値は state の値。出どころは srcState）。列にも、条件の文にも出さない。
+// 経路が state を読んでいれば（始める前の値）、その項目を、読んだ値に固める葉（ピン）を、経路の条件に足す。
+// 列挙の値には、state の値のあとに、隠れた値（stateHidden）を1つ足す。読んでいない経路では、項目は隠れた値も取れるので、
+// state の値の条件（「is 使っている」も「is not 使っていない」も）を満たさないとして読める。implies の左に書いた関係は、
+// 読んでいない経路では効かない。隠れた値が無いと、値が1つだけの state（貸し出し中）は、読んでいない経路でもその値に決まる。
+// 値のブロックに分岐の行の無い state も読む。分岐点（vl.points）とは別の表にする。分岐点にすると、行の無い分岐点として、
+// 漏れと重なりの検査に掛かる。
+// state は assume にだけ書ける。分岐の条件（when）と after に書いたら、エラーにする。
+
+// 経路が読んだ state の値。項目 item（srcState）が、集合 set のどれか。
+type vPin struct {
+	item int32
+	set  uint64
+}
+
+// 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
+// state でなければ ok が偽。entity が2つの system にあるなどで決まらなければ、エラーにして ok を偽にする。
+func (r *vResolver) findStateRef(at syntax.Item, path []string) (st *syntax.State, ok bool) {
+	var sysNames []string
+	p := path
+	switch len(path) {
+	case 3:
+		sysNames, p = []string{path[0]}, path[1:]
+	case 2:
+		sysNames = sortedKeys(r.m.Systems)
+	default:
+		return nil, false
+	}
+	var found []*syntax.State
+	for _, sn := range sysNames {
+		sys := r.m.Systems[sn]
+		if sys == nil {
+			continue
+		}
+		ent := sys.Entities[p[0]]
+		if ent == nil {
+			continue
+		}
+		if s := findState(ent.Items, p[1]); s != nil {
+			found = append(found, s)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, false
+	case 1:
+		return found[0], true
+	}
+	r.errf(at, "entity %q is in more than one system. write system.%s", p[0], strings.Join(p, "."))
+	return nil, false
+}
+
+// state の列挙の項目。初めて読む state なら作る。
+func (r *vResolver) stateItem(st *syntax.State, name string) int32 {
+	sh := r.b.vShared
+	if sh.stateOf == nil {
+		sh.stateOf = map[*syntax.State]int32{}
+	}
+	if id, ok := sh.stateOf[st]; ok {
+		return id
+	}
+	it := vItem{name: name, kind: vEnum, parent: -1, src: srcState}
+	decl := &syntax.ValueItem{Name: name, Type: &syntax.ValueType{Kind: "enum"}}
+	for _, v := range st.Values {
+		it.enum = append(it.enum, v.Name)
+		decl.Type.Enum = append(decl.Type.Enum, &syntax.EnumValue{Name: v.Name})
+	}
+	it.enum = append(it.enum, stateHidden)
+	it.decl = decl
+	id := int32(len(sh.items))
+	sh.items = append(sh.items, it)
+	sh.stateOf[st] = id
+	return id
+}
+
+// 経路が読んだ state の値のうち、assume に書いた state のもの。キーの順。
+// 同じ state を別の given（同じ entity の2件）で読んでいれば、どちらの値か決まらないので、固めない。
+func (m *Model) statePins(p *keptPath) []vPin {
+	vl := m.vals
+	if vl == nil || len(vl.stateOf) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(p.origin))
+	for k := range p.origin {
+		if fv := p.vars[k]; fv != nil {
+			if _, ok := vl.stateOf[fv.st]; ok {
+				keys = append(keys, k)
+			}
+		}
+	}
+	sort.Strings(keys)
+	var out []vPin
+	for _, k := range keys {
+		fv := p.vars[k]
+		shared := false
+		for _, k2 := range keys {
+			shared = shared || k2 != k && p.vars[k2].st == fv.st
+		}
+		if shared {
+			continue
+		}
+		var set uint64
+		for v := range p.origin[k] {
+			if v < 64 {
+				set |= 1 << uint(v)
+			}
+		}
+		out = append(out, vPin{item: vl.stateOf[fv.st], set: set})
+	}
+	return out
+}
+
+// ピンの葉。assume を読むブロックの assume に出る state だけ（ほかの state を固めても、答えは変わらない）。
+func (k *vChecker) pinNode(pins []vPin) *fNode {
+	if len(pins) == 0 {
+		return nil
+	}
+	ab := k.b
+	if k.asm != nil {
+		ab = k.asm
+	}
+	var parts []*fNode
+	for _, p := range pins {
+		used := false
+		for _, a := range ab.assumeF {
+			used = used || containsInt32(nodeItems(a, nil), p.item)
+		}
+		if used {
+			parts = append(parts, leaf(lit{kind: lEnum, x: vref{item: p.item}, set: p.set}))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fAndOf(parts...)
+}
+
+// 経路が読んでいない state の、隠れた値の名前。書く側の名前と重ならない。
+const stateHidden = "\x00"
+
+// state の値の名前が無いときの文。
+func stateValueErr(it *vItem, v string) string {
+	ent, st, _ := strings.Cut(it.name, ".")
+	if i := strings.LastIndex(it.name, "."); i >= 0 {
+		ent, st = it.name[:i], it.name[i+1:]
+		if j := strings.LastIndex(ent, "."); j >= 0 {
+			ent = ent[j+1:]
+		}
+	}
+	return fmt.Sprintf("entity %q has no value %q in state %q. it has: %s", ent, v, st, strings.Join(it.enum[:len(it.enum)-1], ", "))
+}

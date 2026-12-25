@@ -77,6 +77,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		type caseIn struct {
 			paths  []keptPath
 			hits   [][]pathHit
+			pins   [][]vPin
 			afters [][]afterRef
 			succ   bool
 			sq     *sequence
@@ -103,6 +104,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
 					ci.hits = append(ci.hits, hits)
+					ci.pins = append(ci.pins, m.statePins(&merged[k][pi]))
 					ci.afters = append(ci.afters, reached)
 					if pi == 0 {
 						ci.succ = succ
@@ -143,6 +145,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					rc.afters = append(rc.afters, ars)
 				}
 				rc.prio = prio
+				rc.pins = in.pins
 				perBlock[bi] = append(perBlock[bi], rc)
 			}
 		}

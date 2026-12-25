@@ -384,6 +384,10 @@ func (k *vChecker) modelText(m *vModel) string {
 	}
 	for _, a := range m.enums {
 		it := &k.b.items[a.ref.item]
+		if it.src == srcState && int(a.v) == len(it.enum)-1 {
+			// 経路が読んでいない state（valstate.go の隠れた値）。文に出さない
+			continue
+		}
 		if a.ref.copy > 0 {
 			parts = append(parts, fmt.Sprintf("%q of an element is %s", it.name, it.enum[a.v]))
 			continue
