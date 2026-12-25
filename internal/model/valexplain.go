@@ -172,11 +172,8 @@ func (rw *rowWriter) hitSentence(pi, d int32) string {
 		if row.dest != d || row.expr == nil {
 			continue
 		}
-		var ps []string
-		for _, c := range conjuncts(row.expr) {
-			ps = append(ps, rw.w.sentence(c, false))
-		}
-		alts = append(alts, strings.Join(ps, "で、"))
+		// and は sentence が「で、」でつなぐ（同じ主語の名前を付けた条件は、主語を1つにする）
+		alts = append(alts, rw.w.sentence(row.expr, false))
 	}
 	if len(alts) != 1 {
 		// 行き先に入る書き方が2つ以上あると、この行の値がどれを満たすかを、文だけで言えない

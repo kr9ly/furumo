@@ -475,8 +475,18 @@ func (w *condWriter) sentence(x *vExpr, step bool) string {
 	case exOr:
 		return w.orPart(x.a, step) + "。または、" + w.orPart(x.b, step)
 	case exAnd:
+		// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし、「…」を満たさない」）
+		if sa, pa, ok := w.ruleParts(x.a); ok {
+			if sb, pb, ok := w.ruleParts(x.b); ok && sa == sb {
+				return sa + renyou(pa) + "、" + pb
+			}
+		}
 		return w.sentence(x.a, step) + "で、" + w.sentence(x.b, step)
 	case exNot:
+		if x.a.kind == exRule {
+			s, p, _ := w.ruleParts(x)
+			return s + p
+		}
 		return w.sentence(x.a, step) + "、ではない"
 	case exCompare:
 		return w.compare(x, step)
@@ -650,10 +660,21 @@ func enumDescribe(it *vItem, i int) string {
 	return ""
 }
 
-// rule の呼び出し。describe の文の前に「引数:」を付ける。describe が無ければ、rule の名前。
+// rule の呼び出し。「ナンバーが「1桁から4桁の数字」を満たす」。describe が無ければ、rule の名前を鉤括弧で囲む。
 func (w *condWriter) rule(x *vExpr) string {
-	if x.rule < 0 || int(x.rule) >= len(w.vl.rules) {
-		return ""
+	s, p, _ := w.ruleParts(x)
+	return s + p
+}
+
+// 名前を付けた条件（rule）と、その否定の、主語（「ナンバーが」）と述語（「「…」を満たす」「「…」を満たさない」）。
+// describe の文を鉤括弧で囲む。引数が2つ以上なら「AとBが」。rule でもその否定でもなければ ok が偽。
+func (w *condWriter) ruleParts(x *vExpr) (subj, pred string, ok bool) {
+	neg := false
+	if x.kind == exNot && x.a.kind == exRule {
+		x, neg = x.a, true
+	}
+	if x.kind != exRule || x.rule < 0 || int(x.rule) >= len(w.vl.rules) {
+		return "", "", false
 	}
 	rl := w.vl.rules[x.rule]
 	text := rl.decl.Name
@@ -666,10 +687,22 @@ func (w *condWriter) rule(x *vExpr) string {
 	for _, a := range x.args {
 		args = append(args, w.operand(a, nil, false))
 	}
-	if len(args) == 0 {
-		return text
+	if len(args) > 0 {
+		subj = strings.Join(args, "と") + "が"
 	}
-	return strings.Join(args, "、") + ": " + text
+	pred = "「" + text + "」を満たす"
+	if neg {
+		pred = "「" + text + "」を満たさない"
+	}
+	return subj, pred, true
+}
+
+// 述語を、文をつなぐ形にする（「満たす」は「満たし」、「満たさない」は「満たさず」）。
+func renyou(pred string) string {
+	if strings.HasSuffix(pred, "満たさない") {
+		return strings.TrimSuffix(pred, "満たさない") + "満たさず"
+	}
+	return strings.TrimSuffix(pred, "満たす") + "満たし"
 }
 
 // 値から見て起きないテストケースに足す、事前条件の文。経路の値の条件が両立しなければ、両立しない分岐の組を文にする。
@@ -702,11 +735,7 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		if x == nil {
 			continue
 		}
-		var parts []string
-		for _, c := range conjuncts(x) {
-			parts = append(parts, w.sentence(c, false))
-		}
-		texts = append(texts, strings.Join(parts, "で、"))
+		texts = append(texts, w.sentence(x, false))
 	}
 	if len(texts) == 0 {
 		return "実行不可能"
@@ -728,6 +757,10 @@ func constPred(of *vItem, l, r vOperand, op string) (string, vOperand) {
 					op, v = ">=", v+1
 				}
 				r.lit = strconv.FormatInt(v, 10)
+				// 件数は負にならない。「0件以下」は「0件」
+				if l.count && op == "<=" && v == 0 {
+					op = "is"
+				}
 			}
 		}
 	}

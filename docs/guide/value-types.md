@@ -59,7 +59,7 @@ rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches
 
 ### 形の決まりには、`rule` で名前を付ける
 
-`rule 名前(引数: 型) { 式 }` は、名前を付けた条件。`describe` は、テスト仕様書の条件の文になる（「ナンバー: 1桁から4桁の数字」）。`describe` を書かないと、`rule` の名前がそのまま文に出る。正規表現をそのまま条件に書くと、文とテストデータに正規表現が出るので、人が読む条件は `rule` に包む。`example` は満たす値、`example not` は満たさない値で、`check` が、式と合うかを確かめる。
+`rule 名前(引数: 型) { 式 }` は、名前を付けた条件。`describe` は、テスト仕様書の条件の文になる（ナンバーが「1桁から4桁の数字」を満たす）。`describe` を書かないと、`rule` の名前がそのまま文に出る。正規表現をそのまま条件に書くと、文とテストデータに正規表現が出るので、人が読む条件は `rule` に包む。`example` は満たす値、`example not` は満たさない値で、`check` が、式と合うかを確かめる。
 
 ```
 parking.furumospec:98: example "12a" of rule "ナンバーの形" does not satisfy the rule

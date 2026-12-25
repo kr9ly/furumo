@@ -118,16 +118,18 @@ type vPartition struct {
 	// 条件の行の分岐点と分岐先、期待結果を取ったテストケース。範囲の組は point が -1
 	point, dest int32
 	tcase       int
+	// 同じ名前の同値パーティションを見分ける、期待結果の名前（「（車が見つからない）」）。重ならなければ空
+	suffix string
 }
 
 func (p *vPartition) label() string {
 	if p.valid {
-		return "有効: " + p.name
+		return "有効: " + p.name + p.suffix
 	}
 	if p.skip != nil {
 		return "無効: " + p.name + "（テスト対象外）"
 	}
-	return "無効: " + p.name
+	return "無効: " + p.name + p.suffix
 }
 
 // 節の同値パーティション。並びは、操作が確かめる順で、組（同じ名前）ごとに有効、無効。
@@ -283,7 +285,30 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			expect: "テスト対象外: " + reason, skip: &reason}
 		list = append(list, inv)
 	}
-	return groupPartitions(list), order
+	list = groupPartitions(list)
+	// 同じ名前の同値パーティションが2つ以上あれば、期待結果の名前を括弧で足す（境界値分析は、名前で指す）
+	count := map[string]int{}
+	for i := range list {
+		count[list[i].label()]++
+	}
+	for i := range list {
+		if count[list[i].label()] > 1 {
+			if r := resultName(list[i].expect); r != "" {
+				list[i].suffix = "（" + r + "）"
+			}
+		}
+	}
+	return list, order
+}
+
+// 期待結果の文の、結果の名前（「エラー「車が見つからない」を返す」の「車が見つからない」）。
+func resultName(expect string) string {
+	i := strings.Index(expect, "「")
+	j := strings.Index(expect, "」")
+	if i < 0 || j < i {
+		return ""
+	}
+	return expect[i+len("「") : j]
 }
 
 // 組（同じ鍵）ごとに、最初に出てきた順で並べ、組の中は有効を先にする。
@@ -937,6 +962,10 @@ func outsideWord(vl *valueLayer, it *vItem, end *vOperand, over bool) string {
 		if v, err := strconv.ParseInt(end.lit, 10, 64); err == nil {
 			if over {
 				return strconv.FormatInt(v+1, 10) + "以上"
+			}
+			// 文字数は負にならない。「0以下」は「0」
+			if it.kind == vText && v-1 == 0 {
+				return "0"
 			}
 			return strconv.FormatInt(v-1, 10) + "以下"
 		}
