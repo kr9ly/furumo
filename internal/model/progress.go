@@ -32,21 +32,27 @@ func SetProgress(w io.Writer) {
 }
 
 type progress struct {
-	m      *Model
-	sl     *slice
-	start  time.Time
-	next   time.Time // 次に出す時刻
-	shown  bool      // 1行でも出したか
-	ticks  int
-	active bool
+	running, finished string // 途中と、終わったときの文。主語（%q）、数（%d）、秒（%.1f）の順
+	subject           string
+	start             time.Time
+	next              time.Time // 次に出す時刻
+	shown             bool      // 1行でも出したか
+	ticks             int
+	active            bool
 }
 
 func newProgress(m *Model, sl *slice) *progress {
+	labels, _ := m.stateLabels()
+	return newProgressFor("building the state transition graph from %q: %d node(s) so far, %.1fs",
+		"built the state transition graph from %q: %d node(s), %.1fs", labels[sl.root])
+}
+
+func newProgressFor(running, finished, subject string) *progress {
 	progressOut.Lock()
 	active := progressOut.w != nil
 	progressOut.Unlock()
 	now := time.Now()
-	return &progress{m: m, sl: sl, start: now, next: now.Add(progressAfter), active: active}
+	return &progress{running: running, finished: finished, subject: subject, start: now, next: now.Add(progressAfter), active: active}
 }
 
 // ノードを1つ広げるたびに呼ぶ。時刻は、256回に1回だけ読む。
@@ -58,7 +64,7 @@ func (p *progress) tick(nodes int) {
 		return
 	}
 	if now := time.Now(); now.After(p.next) {
-		p.write("building the state transition graph from %q: %d node(s) so far, %.1fs", nodes, now)
+		p.write(p.running, nodes, now)
 		p.next = now.Add(progressEvery)
 	}
 }
@@ -66,13 +72,12 @@ func (p *progress) tick(nodes int) {
 // グラフを作り終えたときに呼ぶ。途中経過を出したスライスだけ、1行出す。
 func (p *progress) done(nodes int) {
 	if p.active && p.shown {
-		p.write("built the state transition graph from %q: %d node(s), %.1fs", nodes, time.Now())
+		p.write(p.finished, nodes, time.Now())
 	}
 }
 
 func (p *progress) write(format string, nodes int, now time.Time) {
-	labels, _ := p.m.stateLabels()
-	line := fmt.Sprintf(format, labels[p.sl.root], nodes, now.Sub(p.start).Seconds()) + "\n"
+	line := fmt.Sprintf(format, p.subject, nodes, now.Sub(p.start).Seconds()) + "\n"
 	progressOut.Lock()
 	if progressOut.w != nil {
 		io.WriteString(progressOut.w, line)

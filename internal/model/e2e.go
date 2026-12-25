@@ -343,6 +343,7 @@ func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 		m.e2eSteps = map[string]stepResult{}
 	}
 	m.e2eSteps[key] = got
+	m.noteCappedE2E(sq, got)
 	entryPathsMu.Unlock()
 	return got, got.ok
 }
@@ -472,6 +473,7 @@ func (m *Model) deriveE2ESteps(seqs []sequence) {
 	}
 	for j, jb := range jobs {
 		m.e2eSteps[jb.key] = results[j]
+		m.noteCappedE2E(jb.sq, results[j])
 	}
 }
 
@@ -987,4 +989,30 @@ func traceWrites(trace []traceEvent, vars map[string]*fvar) map[*syntax.State]in
 		}
 	}
 	return out
+}
+
+// 通しのテストケースの手順を、探索の上限で打ち切ったために導けなかったなら、覚えておく。
+// 打ち切ったものは、探し尽くして導けなかったもの（通して作れない）と同じに、通しの仕様書には載せない。
+// 導けないとは限らないので、checkが、シナリオごとに数を報告する（checkCappedE2E）。
+func (m *Model) noteCappedE2E(sq sequence, r stepResult) {
+	if r.ok || r.capped == 0 {
+		return
+	}
+	if m.e2eCapped == nil {
+		m.e2eCapped = map[*syntax.Scenario]int{}
+	}
+	m.e2eCapped[sq.scen]++
+	m.e2eCapLimit = r.capped
+}
+
+func (m *Model) checkCappedE2E() {
+	seen := map[*syntax.Scenario]bool{}
+	for _, sq := range m.seqs {
+		n := m.e2eCapped[sq.scen]
+		if n == 0 || seen[sq.scen] {
+			continue
+		}
+		seen[sq.scen] = true
+		m.notef(sq.scen, "%d e2e test case(s) of scenario %q are left out of the e2e test spec because the search for their steps stopped after %d states. they may still be possible to set up by running the systems together", n, sq.scen.Name, m.e2eCapLimit)
+	}
 }

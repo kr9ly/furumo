@@ -642,3 +642,72 @@ usecase 見る by 利用者 {
 		}
 	}
 }
+
+// 起動から探す手順の探索を、上限で打ち切ったときは、探し尽くして見つからなかったときと違う文で指摘する。
+// 上限を小さくして、打ち切らせる。上限を戻せば、同じ題材で手順を導ける。
+func TestCheckReportsCappedStepSearch(t *testing.T) {
+	src := `actor 利用者
+shape 端末の中 { }
+system A as 端末の中 { leave { untested "テストの題材" }
+  on 起動する by 利用者 { go replace S }
+  screen S {
+    state 段: 一 { show "一" } | 二 { show "二" } | 三 { show "三" } | 四 { show "四" } | 五 { show "五" }
+    on 進む by 利用者 {
+      when 段 is 一 { move 段: 一 to 二 }
+      when 段 is 二 { move 段: 二 to 三 }
+      when 段 is 三 { move 段: 三 to 四 }
+      when 段 is 四 { move 段: 四 to 五 }
+      when 段 is 五 { ignore }
+    }
+    on 確かめる by 利用者 {
+      when 段 is 一 | 二 | 三 | 四 { ignore }
+      when 段 is 五 { show "終わり" }
+    }
+  }
+}
+usecase U by 利用者 {
+  from A.S.確かめる
+  case 段 is 五 { scenario 終わりを確かめる }
+  case 段 is 一 | 二 | 三 | 四 { untested "何も起きない" }
+}`
+	build := func() []*syntax.Error {
+		f, errs := syntax.Parse("a.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		return diags
+	}
+	underived := func(diags []*syntax.Error) string {
+		for _, d := range diags {
+			if d.Note && strings.Contains(d.Msg, `scenario "終わりを確かめる" could not be derived`) {
+				return d.Msg
+			}
+		}
+		return ""
+	}
+	if msg := underived(build()); msg != "" {
+		t.Fatalf("上限が大きければ導けるはず: %s", msg)
+	}
+	saved := maxStepPopsLogged
+	maxStepPopsLogged = 3
+	defer func() { maxStepPopsLogged = saved }()
+	msg := underived(build())
+	if !strings.Contains(msg, "could not be derived within the search limit") || !strings.Contains(msg, "stopped after 3 states, so such steps may still exist") {
+		t.Errorf("打ち切ったことが分かる文でない: %q", msg)
+	}
+}
+
+// 通しのテストケースの手順の探索を、上限で打ち切ったときは、シナリオごとに、載せていないテストケースの数を指摘する。
+// ネットショップの見本では、7件を打ち切る（上限を外すと、探し尽くして、どれも見つからない）。
+func TestCheckReportsCappedE2ESearch(t *testing.T) {
+	_, diags := Build(loadSampleFiles(t, "shop/spec", nil))
+	want := `7 e2e test case(s) of scenario "返品を申し込んで注文の画面に戻ると集荷を待っていると出る" are left out of the e2e test spec because the search for their steps stopped after 5000 states`
+	found := false
+	for _, d := range diags {
+		found = found || d.Note && strings.Contains(d.Msg, want)
+	}
+	if !found {
+		t.Errorf("打ち切ったテストケースの指摘が無い")
+	}
+}

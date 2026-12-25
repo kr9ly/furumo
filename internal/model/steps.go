@@ -95,6 +95,9 @@ type stepState struct {
 	exited bool
 	// 通しで、手順の中で呼んだentryが書いた、サーバーの記録の値（e2e.goのat）。書き換えないで、写して足す
 	srv map[*syntax.State]int
+	// 探索が見つからずに終わった状態でだけ使う。上限で打ち切ったなら、その上限（探し尽くしていない）。0なら探し尽くした。
+	// computeStepsIn が stepResult に写す
+	capped int
 	// 画面を持つsystemのentityのstateの値。キーはentKey。初期値のものは持たない。
 	// 同じ種類のentityは、givenが違っても1件とみなす（アプリの中のデータは、端末に1つ）
 	ents map[string]string
@@ -290,6 +293,8 @@ type stepper struct {
 	logs *stepLogs
 	// 離れて戻る経路の、1つ目の段階を探している。記録を使わない
 	backFirst bool
+	// 最後の探索が、見つからずに、上限で打ち切って終わったなら、その上限。そうでなければ0
+	capped int
 	// トリガーの一覧（trigsAt）と、トリガーの本体を読むスコープ（fire）を、画面の組ごとに覚える。stepperごと
 	trigCache  map[string][]stepTrig
 	scopeCache map[fireKey]scope
@@ -794,10 +799,30 @@ func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
 	}
 	// 始まりは、systemの直下の、アクターの操作。アプリの起動にあたる。
 	if sp.logs != nil && sp.e2e == nil && !sp.returning && !sp.backFirst {
-		st, ok := sp.logs.of(sp.m, sp.sys).find(goal)
+		l := sp.logs.of(sp.m, sp.sys)
+		st, ok := l.find(goal)
+		sp.capped = 0
+		if !ok && l.search.capped {
+			sp.capped = l.search.limit
+		}
 		if verifyStepLog {
 			fresh := &stepper{m: sp.m, sys: sp.sys}
-			want, wok := fresh.searchFrom(fresh.launches(stepState{}), goal)
+			x := fresh.newSearch(fresh.launches(stepState{}))
+			x.limit = maxStepPopsLogged
+			want, wok := stepState{}, false
+			for {
+				cur, more := x.next()
+				if !more {
+					break
+				}
+				if goal(cur) {
+					want, wok = cur, true
+					break
+				}
+			}
+			if !ok && !wok && (sp.capped != 0) != x.capped {
+				sp.logs.noteFail(fmt.Sprintf("step log and a fresh search disagree on whether the search stopped at the limit in system %q", sp.sys.Name))
+			}
 			if a, b := stepStateText(st, ok), stepStateText(want, wok); a != b {
 				sp.logs.noteFail(fmt.Sprintf("step log differs from a fresh search in system %q:\n  log:   %s\n  fresh: %s", sp.sys.Name, a, b))
 			}
@@ -894,9 +919,14 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 // startsから、goalに至る、いちばん短い手順を探す。
 func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (stepState, bool) {
 	x := sp.newSearch(starts)
+	sp.capped = 0
 	for {
 		cur, ok := x.next()
 		if !ok {
+			sp.capped = 0
+			if x.capped {
+				sp.capped = x.limit
+			}
 			return stepState{}, false
 		}
 		if goal(cur) {
@@ -905,8 +935,15 @@ func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (st
 	}
 }
 
-// 探索の上限。取り出した状態の数（同じキーで捨てたものも数える）。
-const maxStepPops = 5000
+// 探索の上限。取り出した状態の数（同じキーで捨てたものも数える）。起動から探すふつうの探索は、記録を1つ作って
+// 使い回すので（steplog.go）、上限を大きくしても、どのシナリオも見つかるかぎり、時間は変わらない。
+// 記録を使わない探索（通しのテストケース、離れて戻る経路、setupの続き）は、テストケースやシナリオごとに探すので、
+// 上限を小さくしておく。通して作れない組み合わせは、探し尽くすまでに数十万の状態をたどることがある。
+// 変数なのは、テストが小さくして、打ち切ったときの報告を確かめるため。
+var (
+	maxStepPopsLogged = 500000
+	maxStepPops       = 5000
+)
 
 // 探索1つ。取り出す順は、アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないもの。
 // 並びが同じものは、足した順。next は、同じキーの状態を捨てて、次の状態を返す。返した状態を広げるのは、次に next を
@@ -915,12 +952,14 @@ type stepSearch struct {
 	sp      *stepper
 	queue   *stepQueue
 	seen    map[string]bool
+	limit   int        // 取り出す数の上限
+	capped  bool       // 上限で打ち切った（待ち行列に状態が残っていた）
 	n       int        // 取り出した数
 	pending *stepState // 返したが、まだ広げていない状態
 }
 
 func (sp *stepper) newSearch(starts []stepState) *stepSearch {
-	x := &stepSearch{sp: sp, queue: &stepQueue{}, seen: map[string]bool{}}
+	x := &stepSearch{sp: sp, queue: &stepQueue{}, seen: map[string]bool{}, limit: maxStepPops}
 	for _, s := range starts {
 		x.push(s)
 	}
@@ -938,7 +977,7 @@ func (x *stepSearch) next() (stepState, bool) {
 		x.pending = nil
 		x.expand(cur)
 	}
-	for x.queue.Len() > 0 && x.n < maxStepPops {
+	for x.queue.Len() > 0 && x.n < x.limit {
 		cur := heap.Pop(x.queue).(queuedStep).s
 		x.n++
 		key := cur.keyWith(x.sp.returning)
@@ -949,6 +988,7 @@ func (x *stepSearch) next() (stepState, bool) {
 		x.pending = &cur
 		return cur, true
 	}
+	x.capped = x.queue.Len() > 0
 	return stepState{}, false
 }
 
@@ -1169,7 +1209,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		}
 		st, ok := sp.searchBack(matches, ret, deep)
 		if !ok {
-			return nil, "", nil, nil, false, stepState{}
+			return nil, "", nil, nil, false, stepState{capped: sp.capped}
 		}
 		return st.lines.add(sp.act(t, st.wait != nil)).slice(), sp.backText(st.stack), st.passed, st.choices, true, st
 	case *syntax.Do:
@@ -1182,7 +1222,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 			return known && holds
 		}, ret, deep)
 		if !ok {
-			return nil, "", nil, nil, false, stepState{}
+			return nil, "", nil, nil, false, stepState{capped: sp.capped}
 		}
 		return st.lines.slice(), sp.backText(st.stack), st.passed, st.choices, true, st
 	}
@@ -1292,6 +1332,8 @@ type stepResult struct {
 	choices []stepChoice
 	// 起点の操作をする直前の状態。setupで指されたときに、そのシナリオが終わった状態を求めるのに使う（setupEnd）
 	end stepState
+	// 導けなかったのが、探索の上限で打ち切ったためなら、その上限（探し尽くしていない）。そうでなければ0
+	capped int
 }
 
 // 画面の操作から始まるscenarioのうち、アプリの起動からの手順を導けないものを、指摘する。
@@ -1309,10 +1351,15 @@ func (m *Model) checkSteps() {
 				continue
 			}
 		}
-		if _, ok := m.stepsOf(sq); ok {
+		r := m.stepResultOf(sq)
+		if r.ok {
 			continue
 		}
 		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. no sequence of actor operations was found that reaches the state in which %q starts. the scenario test spec shows only the starting operation", sq.scen.Name, strings.Join(sq.from.Path, "."))
+		if r.capped > 0 {
+			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない
+			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the starting operation", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
+		}
 		// 起動し直さないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
 		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) {
 			var texts []string
@@ -1414,12 +1461,16 @@ func (m *Model) computeStepsWith(sq sequence, e2e *e2eCtx) stepResult {
 // 手順を求める。logsがあれば、起動から探すふつうの探索に、その記録を使う。
 func (m *Model) computeStepsIn(sq sequence, e2e *e2eCtx, logs *stepLogs) stepResult {
 	lines, back, passed, choices, ok, end := m.deriveSteps(sq, e2e, logs)
+	capped := 0
+	if !ok {
+		capped = end.capped
+	}
 	// 持っておく状態は、表を共有する印を付けておく。あとで並列に写しても、写すときに印を書き換えない。
 	end = end.clone()
 	if !ok {
 		back = backUnknown
 	}
-	return stepResult{lines, back, ok, passed, choices, end}
+	return stepResult{lines: lines, back: back, ok: ok, passed: passed, choices: choices, end: end, capped: capped}
 }
 
 // 起点の操作の中のgo backの文を、戻る先の画面の名前で書き直す。経路の出来事を、順に1つずつ渡す。
@@ -1494,7 +1545,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return s.exited && s.wait == nil && entityNeedsMet(needs, s)
 		})
 		if !found {
-			return nil, "", nil, nil, false, stepState{}
+			return nil, "", nil, nil, false, stepState{capped: sp.capped}
 		}
 		return st.lines.add(sp.act(on, false)).slice(), backUnknown, st.passed, st.choices, true, st
 	}

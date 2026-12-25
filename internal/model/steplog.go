@@ -30,6 +30,7 @@ type stepLog struct {
 	search  *stepSearch
 	entries []stepState
 	done    bool
+	prog    *progress // 延ばすのに時間がかかったときの、途中経過
 	// 確かめのモードで、記録したときの状態の中身。あとで、記録した状態が書き換えられていないかを比べる
 	texts []string
 }
@@ -43,7 +44,11 @@ func (ls *stepLogs) of(m *Model, sys *System) *stepLog {
 		return l
 	}
 	sp := &stepper{m: m, sys: sys}
-	l := &stepLog{search: sp.newSearch(sp.launches(stepState{}))}
+	x := sp.newSearch(sp.launches(stepState{}))
+	x.limit = maxStepPopsLogged
+	l := &stepLog{search: x, prog: newProgressFor(
+		"searching the steps from launching the app in system %q: %d state(s) so far, %.1fs",
+		"searched the steps from launching the app in system %q: %d state(s), %.1fs", sys.Name)}
 	ls.logs[sys] = l
 	return l
 }
@@ -55,8 +60,10 @@ func (l *stepLog) at(i int) (stepState, bool) {
 	defer l.mu.Unlock()
 	for len(l.entries) <= i && !l.done {
 		st, ok := l.search.next()
+		l.prog.tick(l.search.n)
 		if !ok {
 			l.done = true
+			l.prog.done(l.search.n)
 			break
 		}
 		// 共有する状態の画面は、自分のものでない印にする。写すとき（clone）に、写す元へ書かない
