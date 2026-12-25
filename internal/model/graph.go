@@ -22,8 +22,8 @@ import (
 const (
 	maxNodes    = 20000
 	maxBindings = 4096
-	// 同時に進んでいる呼び出しの数の上限。待っている呼び出しと、呼び出し先があとで処理を実行するかもしれない
-	// 呼び出しを合わせて数える。2つあれば、割り込みと、同じトリガーが2本走る場合が出る。
+	// 同時に進んでいる呼び出しの数の上限。待っている呼び出しを数える（呼び出し先があとで処理を実行するかもしれない
+	// 呼び出しは、ノードに持たないので数えない）。2つあれば、割り込みと、同じトリガーが2本走る場合が出る。
 	// 上限を上げると、ノードの数が、呼び出しの場所の数のべき乗で増える。
 	maxInFlight = 2
 	goKey       = "@go" // goの文を通った組み合わせに付けるマーカー
@@ -33,7 +33,6 @@ type gnode struct {
 	active *Screen // アクティブなトップレベルのscreen。スライスのstateを持つscreenでなければnil
 	env    env
 	waits  []int32 // 待っている呼び出し。呼び出しの場所を表すキーの番号。並べ替えてある
-	pends  []int32 // 呼び出し先が、あとで処理を実行するかもしれない呼び出し
 }
 
 type gedge struct {
@@ -414,7 +413,7 @@ func (g *graph) expand(id int) {
 			if start == nil {
 				continue
 			}
-			g.cur, g.resumed, g.busy = u, false, len(n.waits)+len(n.pends)
+			g.cur, g.resumed, g.busy = u, false, len(n.waits)
 			// 呼び出し元がこのスライスの外にあるentryは、ほかのスライスで待ちながら読まれていれば、
 			// ここでは中の呼び出しを待たずに、1つのエッジで最後まで読む。
 			// 待ちながら読むと、その待ちと、このスライスの待ちの組み合わせが、掛け算で増える。
@@ -457,7 +456,7 @@ func (g *graph) expand(id int) {
 				if free {
 					r.env = g.inSlice(r.env)
 				}
-				g.arrive(id, u, lid, r, 0, 0)
+				g.arrive(id, u, lid, r, 0)
 			}
 		}
 	}
@@ -466,20 +465,11 @@ func (g *graph) expand(id int) {
 		if i > 0 && n.waits[i-1] == key {
 			continue
 		}
-		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)+len(n.pends)-1
+		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)-1
 		res := g.cached(fmt.Sprintf("w%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.conts) })
 		lid := g.id("結果を受け取る: " + g.names[key])
 		for _, r := range res {
-			g.arrive(id, g.cur, lid, r, key, 0)
-		}
-	}
-	// 呼び出し先が、あとで処理を実行するエッジ。
-	for _, key := range n.pends {
-		g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)+len(n.pends)-1
-		res := g.cached(fmt.Sprintf("l%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.lates) })
-		lid := g.id("呼び出し先が処理を実行する: " + g.names[key])
-		for _, r := range res {
-			g.arrive(id, g.cur, lid, r, 0, key)
+			g.arrive(id, g.cur, lid, r, key)
 		}
 	}
 	// 呼び出し先が、あとで処理を実行するエッジ。応答が届かなかった呼び出しの相手は、あとでいつ処理をしてもよいので、
@@ -496,14 +486,14 @@ func (g *graph) expand(id int) {
 // ノード1つから、呼び出し先があとで処理を実行するエッジを出す。
 func (g *graph) lateEdge(id int, key int32) {
 	n := g.nodes[id]
-	g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)+len(n.pends)
+	g.cur, g.resumed, g.busy = g.rootOf(key), true, len(n.waits)
 	saved := g.w.remote
 	g.w.remote = nil
 	res := g.cached(fmt.Sprintf("L%d|%v|", key, g.busy > 0)+n.env.encode(), func() { g.runKey(key, n.env, g.lates) })
 	g.w.remote = saved
 	lid := g.id("呼び出し先が処理を実行する: " + g.names[key])
 	for _, r := range res {
-		g.arrive(id, g.cur, lid, r, 0, 0)
+		g.arrive(id, g.cur, lid, r, 0)
 	}
 }
 
@@ -597,6 +587,9 @@ func (g *graph) cached(key string, run func()) []gresult {
 	if res, ok := g.runs[key]; ok {
 		return res
 	}
+	// 経路の数の上限（maxPaths）は、1回の実行ごとに数える。グラフ全体で数えると、実行の回数が増えるだけで
+	// 打ち切られ、ノードの上限より先に効いていた。覚え書きが当たる回数で、打ち切られるかどうかが変わらないようにする。
+	g.w.paths = 0
 	res := g.collect(run)
 	if g.runs == nil {
 		g.runs = map[string][]gresult{}
@@ -870,7 +863,7 @@ units:
 			return out
 		}
 		for _, n := range g.nodes {
-			if len(n.waits)+len(n.pends) > 0 {
+			if len(n.waits) > 0 {
 				continue
 			}
 			for bi, b := range binds {
@@ -1092,8 +1085,8 @@ func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 }
 
 // 経路の結果から、行き先のノードを作って、エッジを張る。
-// waitは、結果を受け取った呼び出し。pendは、処理を実行した呼び出し先。どちらも、行き先のノードからは外す。
-func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait, pend int32) {
+// waitは、結果を受け取った呼び出し。行き先のノードからは外す。
+func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 	n := g.nodes[from]
 	name := r.name
 	e := r.env
@@ -1103,9 +1096,8 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait, pend int
 		e.del(goKey)
 	}
 	waits := without(n.waits, wait)
-	pends := without(n.pends, pend)
 	for _, p := range r.pend {
-		pends = g.addPend(waits, pends, p)
+		g.addLate(p)
 	}
 	// cancelの文で、待っている呼び出しをキャンセルする。
 	var cancelled []int32
@@ -1146,21 +1138,21 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait, pend int
 		envs = next
 	}
 	for _, e := range envs {
-		g.arrived(from, n, u, label, name, e, code, waits, pends, cancelled, r.wait)
+		g.arrived(from, n, u, label, name, e, code, waits, cancelled, r.wait)
 	}
 }
 
 // arriveの続き。cancelの文のwhen cancelを読んだあとの組み合わせから、行き先のノードを作る。
-func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e env, code int, waits, pends, cancelled []int32, wait int32) {
+func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e env, code int, waits, cancelled []int32, wait int32) {
 	if wait != 0 {
-		if len(waits)+len(pends) >= maxInFlight {
+		if len(waits) >= maxInFlight {
 			g.bounded = true
 			return
 		}
 		waits = with(waits, wait)
 	}
 	if code == 0 {
-		g.settle(from, gnode{n.active, e, waits, pends}, n.active, cancelled, label, name)
+		g.settle(from, gnode{n.active, e, waits}, n.active, cancelled, label, name)
 		return
 	}
 	gs := g.f.gos[code-1]
@@ -1175,10 +1167,10 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 		}
 		if target == nil || !g.tops[top] {
 			// スライスの外の画面へ移る。いまの画面は表示されなくなるので、そのトリガーの待ちはキャンセルされる。
-			g.settle(from, gnode{nil, g.dropScreen(e), waits, pends}, nil, cancelled, label, name)
+			g.settle(from, gnode{nil, g.dropScreen(e), waits}, nil, cancelled, label, name)
 			return
 		}
-		g.settle(from, gnode{top, g.activate(n.active, e, sys, target), waits, pends}, g.left(n.active, sys, target), cancelled, label, name)
+		g.settle(from, gnode{top, g.activate(n.active, e, sys, target), waits}, g.left(n.active, sys, target), cancelled, label, name)
 	case "back":
 		e = g.dropScreen(e)
 		if gs.Screen != "" {
@@ -1187,24 +1179,24 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 			target := sys.Screens[gs.Screen]
 			top := sys.topOf(target)
 			if target == nil || !g.tops[top] {
-				g.settle(from, gnode{nil, e, waits, pends}, nil, cancelled, label, name)
+				g.settle(from, gnode{nil, e, waits}, nil, cancelled, label, name)
 				return
 			}
 			for _, back := range g.returned(top, e) {
 				if target != top {
 					back = g.activate(top, back, sys, target)
 				}
-				g.settle(from, gnode{top, back, waits, pends}, nil, cancelled, label, name)
+				g.settle(from, gnode{top, back, waits}, nil, cancelled, label, name)
 			}
 			return
 		}
 		// どのscreenに戻るかは追わない。スライスのscreenのどれかか、それ以外に戻る。
 		// 戻った先のstateは、離れたときの値。そのscreenをgoで離れるときに、なりうる値のどれか（フロー解析が記録する）。
-		g.settle(from, gnode{nil, e, waits, pends}, nil, cancelled, label, name)
+		g.settle(from, gnode{nil, e, waits}, nil, cancelled, label, name)
 		for _, t := range g.targets {
 			if top := t.sys.topOf(t.scr); top == t.scr && top != n.active {
 				for _, back := range g.returned(top, e) {
-					g.settle(from, gnode{top, back, waits, pends}, nil, cancelled, label, name)
+					g.settle(from, gnode{top, back, waits}, nil, cancelled, label, name)
 				}
 			}
 		}
@@ -1213,7 +1205,7 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 		if gs.To == "exit" {
 			e = g.dropReset(e, sys)
 		}
-		g.settle(from, gnode{nil, e, waits, pends}, nil, cancelled, label, name)
+		g.settle(from, gnode{nil, e, waits}, nil, cancelled, label, name)
 	}
 }
 
@@ -1314,7 +1306,7 @@ func (g *graph) left(active *Screen, sys *System, target *Screen) *Screen {
 
 // 行き先のノードを確定して、エッジを張る。stayは、遷移のあとも表示され続けるscreen。
 // 表示されなくなったscreenのトリガーが待っている呼び出しは、キャンセルされる。
-// キャンセルされた呼び出しの呼び出し先は、あとで処理を実行するかもしれない。両方のノードを作る。
+// キャンセルされた呼び出しの呼び出し先は、あとで処理を実行するかもしれない。それを覚える（addLate）。
 func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label int32, name string) {
 	var keep []int32
 	for _, key := range n.waits {
@@ -1327,25 +1319,19 @@ func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label
 	}
 	n.waits = keep
 	g.link(from, n, label, name)
-	if len(cancelled) == 0 {
-		return
-	}
-	late := n
 	for _, key := range cancelled {
 		if pkey := g.pendFor(key); pkey != 0 {
-			late.pends = g.addPend(late.waits, late.pends, pkey)
+			g.addLate(pkey)
 		}
 	}
-	g.link(from, late, label, name)
 }
 
-// 呼び出し先があとで処理を実行するかもしれない呼び出しを、覚える。ノードの印（pends）には足さない。
-func (g *graph) addPend(waits, pends []int32, pkey int32) []int32 {
-	// 印はノードに持たない。どのノードからも処理を実行するエッジを出す（expand、lateEdge）。
+// 呼び出し先があとで処理を実行するかもしれない呼び出しを、覚える。印はノードに持たない。
+// どのノードからも処理を実行するエッジを出す（expand、lateEdge）。
+func (g *graph) addLate(pkey int32) {
 	if _, ok := g.anyLate[pkey]; !ok {
 		g.anyLate[pkey] = g.expanding + 1
 	}
-	return pends
 }
 
 // トリガーのあるscreenが、その組み合わせで表示されているかどうかを返す。
@@ -1413,7 +1399,7 @@ func (g *graph) environment(id int) {
 	infos := g.m.stateInfos()
 	for _, t := range g.targets {
 		e := g.activate(n.active, n.env, t.sys, t.scr)
-		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits, n.pends}, g.left(n.active, t.sys, t.scr), nil, g.id("screenがアクティブになる: "+t.scr.Def.Name), "")
+		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits}, g.left(n.active, t.sys, t.scr), nil, g.id("screenがアクティブになる: "+t.scr.Def.Name), "")
 	}
 	// スライスの外のトリガーのgo backで、スライスのscreenに戻る。戻った先のstateは、離れたときの値。
 	for _, t := range g.targets {
@@ -1422,11 +1408,11 @@ func (g *graph) environment(id int) {
 			continue
 		}
 		for _, back := range g.returned(top, g.dropScreen(n.env)) {
-			g.settle(id, gnode{top, back, n.waits, n.pends}, nil, nil, g.id("screenに戻る: "+top.Def.Name), "")
+			g.settle(id, gnode{top, back, n.waits}, nil, nil, g.id("screenに戻る: "+top.Def.Name), "")
 		}
 	}
 	if n.active != nil {
-		g.settle(id, gnode{nil, g.dropScreen(n.env), n.waits, n.pends}, nil, nil, g.id("screenを離れる"), "")
+		g.settle(id, gnode{nil, g.dropScreen(n.env), n.waits}, nil, nil, g.id("screenを離れる"), "")
 	}
 	for _, st := range g.statesOf(n) {
 		info := infos[st]
@@ -1457,10 +1443,10 @@ func (g *graph) environment(id int) {
 				}
 				if info.many != "" {
 					if cur&(1<<i) == 0 {
-						g.link(id, gnode{n.active, e.with(key, cur|1<<i), n.waits, n.pends}, g.id("external: "+key+"が"+v.Name), "")
+						g.link(id, gnode{n.active, e.with(key, cur|1<<i), n.waits}, g.id("external: "+key+"が"+v.Name), "")
 					}
 				} else if cur != i {
-					g.link(id, gnode{n.active, g.set(e, key, i), n.waits, n.pends}, g.id("external: "+key+"が"+v.Name), "")
+					g.link(id, gnode{n.active, g.set(e, key, i), n.waits}, g.id("external: "+key+"が"+v.Name), "")
 				}
 			}
 		}
@@ -1537,9 +1523,6 @@ func (g *graph) nodeKey(n gnode) string {
 	for _, w := range n.waits {
 		buf = strconv.AppendInt(append(buf, 'w'), int64(w), 10)
 	}
-	for _, p := range n.pends {
-		buf = strconv.AppendInt(append(buf, 'p'), int64(p), 10)
-	}
 	return string(append(buf, '|')) + n.env.encode()
 }
 
@@ -1553,7 +1536,7 @@ func (g *graph) intern(n gnode) int {
 	// 入れ替えの全部を試して、キーが最も小さいものを代表にする。
 	best, bestKey := n, key
 	for _, p := range g.perms {
-		c := gnode{n.active, p.env(n.env), p.list(n.waits), p.list(n.pends)}
+		c := gnode{n.active, p.env(n.env), p.list(n.waits)}
 		if k := g.nodeKey(c); k < bestKey {
 			best, bestKey = c, k
 		}
