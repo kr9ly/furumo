@@ -105,6 +105,20 @@ func (m *Model) dosAfter(sys *System, t *trigInfo) []*trigInfo {
 			}
 		}
 	}
+	// go back で戻った画面では、初期値を条件にしたdoが、leave to で移った値から始まり直す。
+	// 戻る先は、go back 画面 ならその画面、go back なら go back で戻ってくることのあるトップレベルの画面のどれか。
+	for _, g := range t.backs {
+		for _, scr := range sys.Screens {
+			top := sys.topOf(scr)
+			if g.Screen != "" {
+				if to := sys.Screens[g.Screen]; to != nil && top == sys.topOf(to) {
+					screens[scr] = true
+				}
+			} else if top != t.top && m.returnable(sys, top) {
+				screens[scr] = true
+			}
+		}
+	}
 	var out []*trigInfo
 	for _, d := range m.triggerInfos(sys) {
 		if d.screen == nil || !screens[d.screen] {

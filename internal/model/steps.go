@@ -1148,6 +1148,14 @@ func (m *Model) UnusedOperations() []UnusedOperation {
 				}
 			}
 		}
+		// 起点の操作のあとに入れた、呼び出しを止める操作も、そのシナリオが行う。
+		for _, p := range sq.all {
+			for _, ev := range p.trace {
+				if ev.on != nil {
+					used[ev.on] = true
+				}
+			}
+		}
 		// 手順を導けなくても、起点の操作そのものは、テストケースに載る。
 		if sys := m.Systems[sq.from.Path[0]]; sys != nil {
 			triggers := sys.Triggers

@@ -133,3 +133,69 @@ func TestCancelCaseNotReached(t *testing.T) {
 		t.Errorf("エラーが無い: %v", diags)
 	}
 }
+
+// 止める操作は、起点の操作のあとの行に入るので、そのシナリオが行った操作として数える。
+func TestStopOperationCounted(t *testing.T) {
+	m, errs := doCancelModel(t, `    case サーバー.一覧を読む is cancel { scenario 読み込みを止める }`)
+	if len(errs) > 0 {
+		t.Fatalf("エラーがある: %v", errs)
+	}
+	for _, u := range m.UnusedOperations() {
+		if u.Path == "アプリ.一覧.止める" {
+			t.Errorf("止める操作を、どのシナリオも行わない操作として報告した")
+		}
+	}
+	m, _ = doCancelModel(t, "")
+	found := false
+	for _, u := range m.UnusedOperations() {
+		found = found || u.Path == "アプリ.一覧.止める"
+	}
+	if !found {
+		t.Errorf("止める経路を書いていないのに、止める操作を報告しない")
+	}
+}
+
+// 離れて戻った画面で始まり直すdoの呼び出しも、戻る操作をfromにして、止める経路を書ける。
+// 手順は、離れる操作、戻る操作、止める操作の順。
+func TestCancelCaseInDoAfterBack(t *testing.T) {
+	src := strings.Replace(doCancelSpec, "%USECASE", "", 1)
+	src = strings.Replace(src, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される" }`, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される"; leave to まだ }`, 1)
+	src = strings.Replace(src, `  screen 一覧 {`, `  screen 通知 {
+    show "通知が表示される"
+    on 戻る by 利用者 { go back }
+  }
+  screen 一覧 {
+    on 通知を開く by 利用者 { go push 通知 }`, 1)
+	src += `usecase 戻る by 利用者 {
+  from アプリ.通知.戻る {
+    case 一覧.表示 is 読み込み中 {
+      case サーバー.一覧を読む is cancel { scenario 戻って読み込み直すのを止める }
+    }
+  }
+}
+`
+	f, perr := syntax.Parse("a.furumospec", src)
+	if len(perr) > 0 {
+		t.Fatal(perr[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("エラーがある: %v", d)
+		}
+	}
+	doc := renderDoc(m, "scenario-tests")
+	at := strings.Index(doc, "| 戻って読み込み直すのを止める |")
+	if at < 0 {
+		t.Fatalf("テスト仕様書に、シナリオが無い:\n%s", doc)
+	}
+	rest := doc[at:]
+	last := -1
+	for _, want := range []string{"2. 応答が届く前に、通知を開く", "3. 戻る", "4. 応答が届く前に、止める", "読み込みを止めたと表示される"} {
+		i := strings.Index(rest, want)
+		if i <= last {
+			t.Fatalf("%q が、手順の順に無い:\n%s", want, rest)
+		}
+		last = i
+	}
+}

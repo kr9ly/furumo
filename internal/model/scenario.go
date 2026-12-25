@@ -452,6 +452,7 @@ type traceEvent struct {
 	steady   bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
 	inits    []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
 	always   bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
+	on       *syntax.On    // "op"で、起点の操作のあとに入れた、呼び出しを止める操作。どのシナリオも行わない操作を数えるのに使う
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう。
@@ -2217,7 +2218,7 @@ func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
 			continue
 		}
 		label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
-		s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op"})
+		s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
 		tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
 		if t.screen != nil {
 			tsc, _ = m.screenScopeQuiet(sys, t.screen)
