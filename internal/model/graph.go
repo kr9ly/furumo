@@ -41,6 +41,20 @@ type gedge struct {
 	name     string // 到達したresultかfailの名前
 }
 
+// ノードに初めて着いたエッジ。gotは、そのエッジで受け取った、呼び出し先が返した名前
+type inEdge struct {
+	gedge
+	got recv
+}
+
+// 出るノードの中で、エッジの重なりを決めるもの
+type outKey struct {
+	to, label, name int32
+}
+
+// テストだけが立てる。エッジの全部を g.edges に残す。
+var recordEdges bool
+
 // 呼び出し先が返したresultかfailの名前。名前が無ければ空。
 type recv struct {
 	name string
@@ -87,8 +101,20 @@ type graph struct {
 	byEntry   map[*syntax.Entry]*unit
 	nodes     []gnode
 	index     map[string]int
-	edges     []gedge
-	seen      map[gedge]bool
+	// エッジは、全部は持たない。持つのは、ノードごとの初めて着いたエッジ（in）、ほかのノードへ出るエッジがあるか（out）、
+	// 重ならないエッジの数（nedges）。重なりは、出るノードごとに調べる（outSeen）。エッジの全部を読む検査は無い
+	nedges  int
+	out     []bool
+	outSeen map[outKey]struct{}
+	// 重なりを調べるための、resultかfailの名前の番号。g.id とは別に振る（g.id の番号の順は、組み合わせに効く）
+	resNames map[string]int32
+	// あとで処理を実行するエッジを、見つけた時点より前のノードに足すとき、そのノードの展開ですでに足していれば、
+	// 作るエッジは全部重なる。lateSelfは、展開しているノードが、あとで処理を実行するエッジを出す前に見つけたキー
+	lateSelf  map[int32]bool
+	inExpand  bool
+	lateStart bool
+	dupOnly   bool
+	edges     []gedge // テストだけが使う（recordEdges）
 	// 待っている呼び出しのキーと、エッジのラベルは、長い文字列になる。番号を振って、番号で扱う。0は使わない。
 	ids     map[string]int32
 	names   []string
@@ -125,11 +151,10 @@ type graph struct {
 	bounded   bool       // 同時に進んでいる呼び出しの数の上限で、探索しなかったエッジがある
 	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
 	bads map[syntax.Item]map[string]string
-	// ノードごとの、初めて着いたエッジの番号。割り込みのエラーに、stateを変えたトリガーを添えるのに、遡る
-	inEdge map[int]int
-	// ノードごとの、初めて着いたエッジで受け取った、呼び出し先が返した名前。経路の文に使う。
-	// エッジの重なりの判定には入れないので、エッジには持たない。arrivingは、いま着こうとしている経路のもの
-	inGot    map[int]recv
+	// ノードごとの、初めて着いたエッジ。初期のノードと、まだ着いていないノードは from が -1。
+	// 割り込みのエラーに、stateを変えたトリガーを添えるのと、経路の文に、遡る
+	in []inEdge
+	// いま着こうとしている経路の、呼び出し先が返した名前
 	arriving recv
 	// 結果を受け取ったあとの続きを読んでいるあいだの、受け取った名前。遷移元の食い違いの経路の、最後の行に使う。
 	// 呼び出し先の中を読んでいるあいだ（まだ返していない）は空
@@ -253,7 +278,9 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		called:   map[*syntax.Entry]bool{},
 		byEntry:  map[*syntax.Entry]*unit{},
 		index:    map[string]int{},
-		seen:     map[gedge]bool{},
+		outSeen:  map[outKey]struct{}{},
+		resNames: map[string]int32{"": 0},
+		lateSelf: map[int32]bool{},
 		ids:      map[string]int32{},
 		names:    []string{""},
 		conts:    map[int32]func(env){},
@@ -396,7 +423,12 @@ func (m *Model) buildGraph(sl *slice) *graph {
 			backlog = true
 			g.anyLate[key] = 0
 			for n := 0; n < since && !g.partial; n++ {
+				// 見つけたノードが、自分の展開で、このキーのエッジをもう出していれば、作るエッジは全部重なる。
+				// 実行はして（報告の記録は同じにする）、エッジは足さない
+				clear(g.outSeen)
+				g.dupOnly = g.lateSelf[key] && n == since-1
 				g.lateEdge(n, key)
+				g.dupOnly = false
 				if g.f.aborted || g.w.aborted || len(g.nodes) > maxNodes {
 					g.partial = true
 				}
@@ -448,6 +480,8 @@ func (g *graph) bindings(givens map[string]*syntax.Entity) []map[string]string {
 // ノード1つから出るエッジを、全部作る。
 func (g *graph) expand(id int) {
 	g.expanding = id
+	clear(g.outSeen)
+	g.inExpand, g.lateStart = true, false
 	n := g.nodes[id]
 	// トリガーが起きるエッジ。待っているノードからも出る。
 	units := append(append([]*unit{}, g.always...), g.unitsAt[n.active]...)
@@ -532,10 +566,12 @@ func (g *graph) expand(id int) {
 	// アプリから見れば、同じ会員の別の端末がその処理を起こした場合と区別がつかない。相手の中の呼び出しは待たずに、
 	// 1つのエッジで読む（中の待ちは、その相手をふつうに呼び出す経路で調べている）。
 	// 印をノードに持つと、その印が、ほかのstate（届け先の選択の画面の値など）と掛け算になっていた。
+	g.lateStart = true
 	for _, key := range sortedLate(g.anyLate) {
 		g.lateEdge(id, key)
 	}
 	g.environment(id)
+	g.inExpand = false
 }
 
 // ノード1つから、呼び出し先があとで処理を実行するエッジを出す。
@@ -1476,6 +1512,7 @@ func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label
 func (g *graph) addLate(pkey int32) {
 	if _, ok := g.anyLate[pkey]; !ok {
 		g.anyLate[pkey] = g.expanding + 1
+		g.lateSelf[pkey] = g.inExpand && !g.lateStart
 	}
 }
 
@@ -1695,28 +1732,36 @@ func (g *graph) intern(n gnode) int {
 	g.index[key] = len(g.nodes)
 	g.nodes = append(g.nodes, best)
 	g.made = append(g.made, bestPerm)
+	g.in = append(g.in, inEdge{gedge: gedge{from: -1}})
+	g.out = append(g.out, false)
 	return len(g.nodes) - 1
 }
 
 func (g *graph) link(from int, n gnode, label int32, name string) {
 	e := gedge{from, g.intern(n), label, name}
-	if g.seen[e] {
+	if g.dupOnly {
 		return
 	}
-	g.seen[e] = true
-	if _, ok := g.inEdge[e.to]; !ok && e.to != from {
-		if g.inEdge == nil {
-			g.inEdge = map[int]int{}
-		}
-		g.inEdge[e.to] = len(g.edges)
-		if g.arriving != (recv{}) {
-			if g.inGot == nil {
-				g.inGot = map[int]recv{}
-			}
-			g.inGot[e.to] = g.arriving
+	nid, ok := g.resNames[name]
+	if !ok {
+		nid = int32(len(g.resNames))
+		g.resNames[name] = nid
+	}
+	k := outKey{int32(e.to), label, nid}
+	if _, ok := g.outSeen[k]; ok {
+		return
+	}
+	g.outSeen[k] = struct{}{}
+	g.nedges++
+	if e.to != from {
+		g.out[from] = true
+		if g.in[e.to].from < 0 {
+			g.in[e.to] = inEdge{e, g.arriving}
 		}
 	}
-	g.edges = append(g.edges, e)
+	if recordEdges {
+		g.edges = append(g.edges, e)
+	}
 }
 
 // 展開しているノードに着くまでの経路を、初めて着いたエッジで遡って、stateのキーの値を変えた、いちばん近いエッジの
@@ -1728,11 +1773,11 @@ func (g *graph) changer(key string) string {
 	node := g.expanding
 	var perms []*perm
 	for steps := 0; steps < len(g.nodes); steps++ {
-		at, ok := g.inEdge[node]
-		if !ok {
+		in := g.in[node]
+		if in.from < 0 {
 			return ""
 		}
-		e := g.edges[at]
+		e := in.gedge
 		after, _ := g.nodes[e.to].env.get(key)
 		p := g.made[e.to]
 		if p != nil {
@@ -1741,7 +1786,7 @@ func (g *graph) changer(key string) string {
 		}
 		before, _ := g.nodes[e.from].env.get(key)
 		if before != after {
-			text := g.changerText(g.names[e.label], g.inGot[e.to])
+			text := g.changerText(g.names[e.label], in.got)
 			for i := len(perms) - 1; i >= 0; i-- {
 				text = perms[i].rep.Replace(text)
 			}
@@ -1780,7 +1825,7 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 	infos := m.stateInfos()
 	{
 		g := m.graphOf(sl)
-		s := GraphSummary{Nodes: len(g.nodes), Edges: len(g.edges), Partial: g.partial}
+		s := GraphSummary{Nodes: len(g.nodes), Edges: g.nedges, Partial: g.partial}
 		for _, n := range g.nodes {
 			if len(n.waits) > 0 {
 				s.Waiting++
@@ -1827,13 +1872,7 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 				}
 			}
 		}
-		leaves := make([]bool, len(g.nodes))
-		for _, e := range g.edges {
-			if e.from != e.to {
-				leaves[e.from] = true
-			}
-		}
-		for id, ok := range leaves {
+		for id, ok := range g.out {
 			if !ok {
 				s.Terminal++
 				if len(s.TerminalAt) == 0 {

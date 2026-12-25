@@ -560,6 +560,8 @@ system アプリ as 中 { leave { untested "テストの題材" }
 	if len(errs) > 0 {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
+	recordEdges = true
+	defer func() { recordEdges = false }()
 	m, _ := Build([]*syntax.File{f})
 	m.buildGraphs()
 	backs := 0
@@ -1026,7 +1028,7 @@ system A as 中 {
 				if !strings.Contains(trail, `"`+text+`"`) {
 					t.Errorf("ノード %d、%s: 添える出来事 %q が、経路に無い:\n%s", id, k, text, trail)
 				}
-				for node := id; node != 0; node = g.edges[g.inEdge[node]].from {
+				for node := id; node != 0; node = g.in[node].from {
 					if g.made[node] != nil {
 						crossed++
 						break

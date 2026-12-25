@@ -32,15 +32,14 @@ const (
 
 // 初期のノードから、ノードnodeまでの経路を、1行ずつの文にする。
 func (g *graph) trailTo(node int) []string {
-	var edges []gedge
+	var edges []inEdge
 	for steps := 0; node != 0 && steps < len(g.nodes); steps++ {
-		at, ok := g.inEdge[node]
-		if !ok {
+		in := g.in[node]
+		if in.from < 0 {
 			break
 		}
-		e := g.edges[at]
-		edges = append(edges, e)
-		node = e.from
+		edges = append(edges, in)
+		node = in.from
 	}
 	// エッジの文は、出るノードの件の名前で書いてある。行き先のノードは、入れ替えて代表にしたことがある。
 	// 最後のノードの件の名前に揃える。後ろから、行き先のノードの入れ替えを重ねていく。
@@ -50,7 +49,7 @@ func (g *graph) trailTo(node int) []string {
 		if p := g.made[e.to]; p != nil {
 			perms = append(perms, p)
 		}
-		text := g.stepText(g.names[e.label], e.name, g.inGot[e.to], g.waitsBefore(e), g.nodes[e.to].waits)
+		text := g.stepText(g.names[e.label], e.name, e.got, g.waitsBefore(e.gedge), g.nodes[e.to].waits)
 		for j := len(perms) - 1; j >= 0; j-- {
 			text = perms[j].rep.Replace(text)
 		}
