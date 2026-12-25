@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -521,6 +522,19 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	}
 	inList := x.quant != ""
 	of := w.item(l)
+	// 整数と定数の「より小さい」「より大きい」は、定数をそのまま言う（「1より小さい」は「0以下」、「0より大きい」は「1以上」）
+	if op == "<" || op == ">" {
+		if of != nil && (of.kind == vInt || l.count) && len(l.terms) == 0 && l.arith == nil && r.item < 0 && r.arith == nil && len(r.terms) == 0 && r.str == nil {
+			if v, err := strconv.ParseInt(r.lit, 10, 64); err == nil {
+				if op == "<" {
+					op, v = "<=", v-1
+				} else {
+					op, v = ">=", v+1
+				}
+				r.lit = strconv.FormatInt(v, 10)
+			}
+		}
+	}
 	// 件数の比べ方は「明細が0件」「明細が1件以上」
 	if l.count && r.item < 0 && len(l.terms) == 0 {
 		subj := w.vl.items[l.item].name

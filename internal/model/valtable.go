@@ -23,6 +23,7 @@ type vTestCase struct {
 	succ   bool
 	hits   []pathHit
 	expect string
+	conds  []preCond
 }
 
 // 節1つの値の行。
@@ -103,7 +104,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				if len(rows) > 1 {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
-				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: firstExpect(rows[k].cells)})
+				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: firstExpect(rows[k].cells), conds: rows[k].conds})
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])

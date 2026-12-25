@@ -84,7 +84,7 @@ func TestDecisionValues(t *testing.T) {
 	for _, c := range texts {
 		got = append(got, c.text)
 	}
-	if !ok || strings.Join(got, "\n") != "買い物の金額が2000以上\n買い物の金額が100000より小さい" {
+	if !ok || strings.Join(got, "\n") != "買い物の金額が2000以上\n買い物の金額が99999以下" {
 		t.Errorf("条件の文が違う: %v %q", ok, got)
 	}
 }
@@ -140,7 +140,7 @@ func TestDecisionTestSpec(t *testing.T) {
 		}
 		pres = append(pres, r.scen+": "+strings.Join(ps, "、"))
 	}
-	want := "割引して精算する: 買い物の金額が2000以上、買い物の金額が100000より小さい"
+	want := "割引して精算する: 買い物の金額が2000以上、買い物の金額が99999以下"
 	if !strings.Contains(strings.Join(pres, "\n"), want) {
 		t.Errorf("%q が無い:\n%s", want, strings.Join(pres, "\n"))
 	}

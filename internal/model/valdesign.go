@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -19,7 +20,7 @@ import (
 //
 // -system を付けたときだけ出す（同値分割は、操作を受ける system の側で決まる）。
 
-const designIntro = "操作ごとに、値のテスト条件を、同値分割と境界値分析で示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータID」の列は、境界値を持つテストデータの行（テストデータのID）"
+const designIntro = "操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータID」の列は、境界値を持つテストデータのID"
 
 func (m *Model) testDesignDoc() view.Doc {
 	d, _ := m.testDesignDocOf(nil)
@@ -61,14 +62,27 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		if _, tbl := m.valueTable(s, rw, calls, near, ids); tbl == nil || len(tbl.Rows) == 0 {
 			continue
 		}
-		parts := m.equivPartitions(s, calls, near)
+		parts, order := m.equivPartitions(s, calls, near)
 		if len(parts) == 0 {
 			continue
 		}
 		total += len(parts)
-		blocks := []view.Block{{Title: "同値分割", Table: partitionTable(parts)}}
+		var blocks []view.Block
+		if pre := m.designPreconds(s, parts); len(pre) > 0 {
+			blocks = append(blocks, view.Block{Text: []string{"事前条件: " + strings.Join(pre, "。")}})
+		}
+		blocks = append(blocks, view.Block{Title: "同値分割", Table: partitionTable(parts)})
+		if ext := m.externalNotes(s, order, parts); len(ext) > 0 {
+			blocks = append(blocks, view.Block{Text: ext})
+		}
 		if bt := m.boundaryTable(s, parts, rw, ids); len(bt.Rows) > 0 {
 			blocks = append(blocks, view.Block{Title: "境界値分析", Table: bt})
+		}
+		if dt, notes := m.decisionTable(s, parts, order); dt != nil {
+			blocks = append(blocks, view.Block{Title: "デシジョンテーブル", Table: dt})
+			if len(notes) > 0 {
+				blocks = append(blocks, view.Block{Text: notes})
+			}
 		}
 		u := sq.usecase
 		i, ok := group[u.Name]
@@ -96,6 +110,9 @@ type vPartition struct {
 	expect string  // 期待結果
 	rng    int32   // 範囲の組なら、その項目。ほかは -1
 	skip   *string // テストしない理由（範囲の外）
+	// 条件の行の分岐点と分岐先、期待結果を取ったテストケース。範囲の組は point が -1
+	point, dest int32
+	tcase       int
 }
 
 func (p *vPartition) label() string {
@@ -103,13 +120,13 @@ func (p *vPartition) label() string {
 		return "有効: " + p.name
 	}
 	if p.skip != nil {
-		return "無効: " + p.name + "（テストしない）"
+		return "無効: " + p.name + "（テスト対象外）"
 	}
 	return "無効: " + p.name
 }
 
 // 節の同値パーティション。並びは、操作が確かめる順で、組（同じ名前）ごとに有効、無効。
-func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near map[int32]bool) []vPartition {
+func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near map[int32]bool) ([]vPartition, []int32) {
 	vl := m.vals
 	w := &condWriter{vl: vl}
 	var order []int32
@@ -193,11 +210,13 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 				for _, x := range conjuncts(r.expr) {
 					p := m.partitionOf(w, x)
 					p.valid, p.expect = true, s.cases[succ].expect
+					p.point, p.dest, p.tcase = pi, r.dest, succ
 					add(p)
 				}
 			case fail >= 0:
 				p := m.partitionOf(w, r.expr)
 				p.expect = s.cases[fail].expect
+				p.point, p.dest, p.tcase = pi, r.dest, fail
 				add(p)
 			}
 		}
@@ -227,7 +246,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		}
 		name := it.name
 		key := refKey([]vref{{item: i}})
-		valid := vPartition{valid: true, key: key + "\x00範囲", name: name, items: []vref{{item: i}}, rng: i,
+		valid := vPartition{valid: true, key: key + "\x00範囲", name: name, items: []vref{{item: i}}, rng: i, point: -1,
 			text: name + "が" + endWord(vl, it.low) + "から" + endWord(vl, it.high) + "まで", expect: succExpect}
 		list = append(list, valid)
 		var outs []string
@@ -248,11 +267,11 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		if len(outs) == 0 {
 			continue
 		}
-		inv := vPartition{key: valid.key, name: name, items: valid.items, rng: i, text: strings.Join(outs, "か、"),
-			expect: "テストしない: " + reason, skip: &reason}
+		inv := vPartition{key: valid.key, name: name, items: valid.items, rng: i, point: -1, text: strings.Join(outs, "か、"),
+			expect: "テスト対象外: " + reason, skip: &reason}
 		list = append(list, inv)
 	}
-	return groupPartitions(list)
+	return groupPartitions(list), order
 }
 
 // 組（同じ鍵）ごとに、最初に出てきた順で並べ、組の中は有効を先にする。
@@ -526,4 +545,311 @@ func firstExpect(cells []string) string {
 		e = e[i+2:]
 	}
 	return e
+}
+
+// デシジョンテーブル。条件は、無効同値パーティション（テスト対象外を除く）を、操作が確かめる順に並べたもの。
+// 同じ分岐点の中は、priority の順。ルールは、成功の1列と、条件ごとに1列（前の条件はN、その条件はY、後ろの条件は -）。
+// priority … external の分岐点の条件どうしは、どちらが先かを決めていないので、互いに -。
+// 表の下に、priority … external の注と、実行不可能な組み合わせを書く。
+func (m *Model) decisionTable(s vSectionRows, parts []vPartition, order []int32) (*view.Table, []string) {
+	vl := m.vals
+	rank := map[int32]int{}
+	for i, p := range order {
+		rank[p] = i
+	}
+	prioAt := func(p *vPartition) int {
+		pt := vl.points[p.point]
+		for i, d := range pt.prio {
+			if d == p.dest {
+				return i
+			}
+		}
+		return len(pt.prio) + int(p.dest)
+	}
+	var conds []*vPartition
+	for i := range parts {
+		p := &parts[i]
+		if !p.valid && p.skip == nil && p.point >= 0 {
+			conds = append(conds, p)
+		}
+	}
+	if len(conds) == 0 {
+		return nil, nil
+	}
+	sort.SliceStable(conds, func(a, b int) bool {
+		if ra, rb := rank[conds[a].point], rank[conds[b].point]; ra != rb {
+			return ra < rb
+		}
+		return prioAt(conds[a]) < prioAt(conds[b])
+	})
+	succ := -1
+	for ci, c := range s.cases {
+		if c.succ {
+			succ = ci
+			break
+		}
+	}
+	t := &view.Table{Columns: []string{""}}
+	rows := make([][]string, len(conds))
+	for i, c := range conds {
+		rows[i] = []string{"条件: " + c.text}
+	}
+	action := []string{"アクション"}
+	cases := []string{"テストケース"}
+	rule := 0
+	addRule := func(cells []string, act, tc string) {
+		rule++
+		t.Columns = append(t.Columns, fmt.Sprintf("ルール%d", rule))
+		for i := range rows {
+			rows[i] = append(rows[i], cells[i])
+		}
+		action = append(action, act)
+		cases = append(cases, tc)
+	}
+	if succ >= 0 {
+		cells := make([]string, len(conds))
+		for i := range cells {
+			cells[i] = "N"
+		}
+		addRule(cells, s.cases[succ].expect, s.cases[succ].num)
+	}
+	var notes []string
+	for k, c := range conds {
+		cells := make([]string, len(conds))
+		for j, o := range conds {
+			switch {
+			case j == k:
+				cells[j] = "Y"
+			case o.point == c.point && vl.points[c.point].prioX != "":
+				cells[j] = "-"
+			case j < k:
+				cells[j] = "N"
+			default:
+				cells[j] = "-"
+			}
+		}
+		addRule(cells, c.expect, s.cases[c.tcase].num)
+	}
+	t.Rows = append(rows, action, cases)
+	// priority … external: 同じ分岐点の条件のルールの組
+	done := map[int32]bool{}
+	for _, c := range conds {
+		pt := vl.points[c.point]
+		if pt.prioX == "" || done[c.point] {
+			continue
+		}
+		done[c.point] = true
+		var names []string
+		for k, o := range conds {
+			if o.point == c.point {
+				names = append(names, fmt.Sprintf("ルール%d", k+1+boolInt(succ >= 0)))
+			}
+		}
+		if len(names) > 1 {
+			notes = append(notes, strings.Join(names, "と")+"の条件に両方当てはまるとき: "+pt.prioX)
+		}
+	}
+	notes = append(notes, m.infeasible(s, parts)...)
+	return t, notes
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// 分岐点の呼び出しの名前（「決済のサービスの「カードの代金を押さえる」」）。
+func (m *Model) callName(pt *vPoint) string {
+	if pt.state != nil {
+		return pt.label
+	}
+	label := pt.call[1]
+	if sys := m.Systems[pt.call[0]]; sys != nil {
+		if op := sys.Operations[pt.call[1]]; op != nil {
+			if d := describeIn(op.Items); d != "" {
+				label = d
+			}
+		}
+	}
+	return m.partyText(pt.call[0]) + "の「" + label + "」"
+}
+
+// 値によらない結果（external の行）の注。節の経路が通る分岐点のもの。
+func (m *Model) externalNotes(s vSectionRows, order []int32, parts []vPartition) []string {
+	vl := m.vals
+	var out []string
+	for _, pi := range order {
+		pt := vl.points[pi]
+		for _, r := range pt.rows {
+			if r.external == "" {
+				continue
+			}
+			// 分岐先を通るテストケースの期待結果
+			exp := ""
+			for _, c := range s.cases {
+				for _, h := range c.hits {
+					if h.point == pi && h.dests&(1<<uint(r.dest)) != 0 && exp == "" {
+						exp = c.expect
+					}
+				}
+			}
+			text := "値によらない結果: " + m.callName(pt) + "は、値によらず「" + pt.dests[r.dest] + "」を返すことがある（" + r.external + "）"
+			if exp != "" {
+				text += "。期待結果は、" + exp
+			}
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// 実行不可能な組み合わせ。assume のうち、同値パーティションの項目を読むもの。assume の否定の文。
+func (m *Model) infeasible(s vSectionRows, parts []vPartition) []string {
+	vl := m.vals
+	w := &condWriter{vl: vl}
+	used := map[int32]bool{}
+	for _, p := range parts {
+		for _, r := range p.items {
+			used[r.item] = true
+		}
+	}
+	var all []*vExpr
+	all = append(all, vl.top.assumes...)
+	for _, b := range vl.blocks {
+		all = append(all, b.assumes...)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, a := range all {
+		// state でない項目が、全部、同値パーティションの項目であるもの
+		hit, all := false, true
+		walkOperands(vl, a, func(o vOperand) {
+			if o.item < 0 || vl.items[o.item].src == srcState {
+				return
+			}
+			if used[o.item] {
+				hit = true
+			} else {
+				all = false
+			}
+		})
+		if !hit || !all {
+			continue
+		}
+		var text string
+		if a.kind == exImplies {
+			left, ok := m.stateText(a.a)
+			if ok && !m.sectionHasPrecond(s, left) {
+				// state の値のもとでだけ効く関係。この操作の事前条件の state の値と違えば、効かない
+				continue
+			}
+			if ok {
+				text = left + "、かつ、" + w.sentence(vl.negExpr(a.b), false)
+			} else {
+				text = w.sentence(&vExpr{kind: exAnd, a: a.a, b: vl.negExpr(a.b)}, false)
+			}
+		} else {
+			text = w.sentence(vl.negExpr(a), false)
+		}
+		if text == "" || seen[text] {
+			continue
+		}
+		seen[text] = true
+		out = append(out, "実行不可能な組み合わせ: "+text)
+	}
+	return out
+}
+
+// 事前条件の1文。成功で終わるテストケースの事前条件のうち、値で決まらないもの（同値パーティションの条件、
+// 値で決まる分岐の state の値、assume から来る条件、decision の結果を除く）。
+func (m *Model) designPreconds(s vSectionRows, parts []vPartition) []string {
+	vl := m.vals
+	var c *vTestCase
+	for i := range s.cases {
+		if s.cases[i].succ {
+			c = &s.cases[i]
+			break
+		}
+	}
+	if c == nil {
+		return nil
+	}
+	skip := map[string]bool{}
+	for _, p := range parts {
+		skip[p.text] = true
+	}
+	// 値で決まる分岐の state の値の説明
+	var stateTexts []string
+	for _, pt := range vl.points {
+		if pt.state == nil {
+			continue
+		}
+		for _, v := range pt.state.Values {
+			if d := describeOf(v); d != "" {
+				stateTexts = append(stateTexts, d)
+			}
+		}
+	}
+	var out []string
+	for _, pc := range c.conds {
+		t := pc.text
+		// 手順1の事前条件だけ（2行目からの手順の事前条件は、その操作のテスト条件ではない）
+		if pc.row > 0 || skip[t] || pc.about == t || strings.HasPrefix(pc.about, "decision\x00") || strings.HasPrefix(pc.about, "値の条件") {
+			continue
+		}
+		valued := false
+		for _, st := range stateTexts {
+			valued = valued || strings.HasSuffix(t, st)
+		}
+		if valued || contains(out, t) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// state の値の条件の文（値の describe）。state の値の条件でなければ ok が偽。
+func (m *Model) stateText(x *vExpr) (string, bool) {
+	vl := m.vals
+	if x.kind != exEnum || x.l.item < 0 || vl.items[x.l.item].src != srcState {
+		return "", false
+	}
+	for st, id := range vl.stateOf {
+		if id != x.l.item {
+			continue
+		}
+		var ds []string
+		for i, v := range st.Values {
+			if x.set&(1<<uint(i)) != 0 {
+				d := describeOf(v)
+				if d == "" {
+					d = v.Name
+				}
+				ds = append(ds, d)
+			}
+		}
+		if len(ds) == 0 {
+			return "", false
+		}
+		return strings.Join(ds, "か、"), true
+	}
+	return "", false
+}
+
+// 節の成功で終わるテストケースの事前条件に、その文があるか。
+func (m *Model) sectionHasPrecond(s vSectionRows, text string) bool {
+	for _, c := range s.cases {
+		if !c.succ {
+			continue
+		}
+		for _, pc := range c.conds {
+			if strings.HasSuffix(pc.text, text) {
+				return true
+			}
+		}
+	}
+	return false
 }
