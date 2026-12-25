@@ -5,6 +5,12 @@ system データベース as サーバーの中 {
     fail 在庫が足りない
   }
 
+  operation カートの上限を確かめる query {
+    describe "カートに入れている、その商品の数が、上限に達していないかを確かめる"
+    result まだ入る
+    fail 上限に達している
+  }
+
   operation カートの商品を確かめる query {
     describe "カートの商品が、どれも在庫があって、販売中かを確かめる"
     result 全部買える
@@ -74,6 +80,10 @@ system サーバー as ネットワーク越し {
     when 商品.販売 is 販売中 {
       when 商品.在庫 is 無い { fail 在庫が足りない }
       when 商品.在庫 is 有る {
+        call データベース.カートの上限を確かめる() {
+          when result まだ入る { }
+          when fail 上限に達している { fail 上限に達している }
+        }
         call データベース.在庫と数を比べる() {
           when result 足りる { }
           when fail 在庫が足りない { fail 在庫が足りない }
