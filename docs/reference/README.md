@@ -20,6 +20,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | 値 | `state` の値の `{ }` |
 | `screen` | `screen` の `{ }` の直下 |
 | `operation` | `operation` の `{ }` |
+| `decision` | `decision` の `{ }` |
 | 結果 | `operation` の中の `result` と `fail` の `{ }` |
 | `policy` | `policy` の定義の `{ }` |
 | 本体 | `entry`、`on`、`do`、`process` の `{ }` と、その中の `when`、`call`、`tx` の `{ }` |
@@ -42,7 +43,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
-| `describe` | `system`、`screen`、`operation`、値、本体、`group`、`values`、`item`、`rule`、`bound`、`range`、列挙の値 | `describe "…"` | 仕様書を読む人に向けた説明。無ければ名前が仕様書に出る。本体では、`entry`、`on`、`do`、`process` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中には書けない |
+| `describe` | `system`、`screen`、`operation`、`decision`、値、本体、`group`、`values`、`item`、`rule`、`bound`、`range`、列挙の値 | `describe "…"` | 仕様書を読む人に向けた説明。無ければ名前が仕様書に出る。本体では、`entry`、`on`、`do`、`process` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中には書けない |
 
 ### `system`
 
@@ -56,7 +57,8 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `never` | `system`の`fail` | `never "理由"` | 上の `fail` が起きない理由 |
 | `entry` | `system` | `entry 名前 query by 発生元 { … }`、`entry 名前 command(引数: entity) by 発生元 idempotent { … }` | 外から呼び出される、自分たちの処理。本体まで書く。名前のすぐあとに `command`（データを変える。`state` として書いていないデータでもよい）か `query`（読むだけ）を必ず書く。`query` には `move`、`command` の呼び出し、`idempotent` を書けない。全部の経路を `result` か `fail` で終える。`by` は `actor` か `system`。引数は呼び出す側が渡す1件で、`given` は呼び出す側が渡さない（`given` の行）。`idempotent` は「2回受けても、1回受けたときに到達できる状態のどれかになる」という主張で、furumoが確かめる |
 | `operation` | `system` | `operation 名前 command { result … }`、`operation 名前 query(引数: entity) { … }` | 本体を書かない呼び出し先。返しうる `result` と `fail` だけを並べる。名前のすぐあとに `command`（呼び出すと相手の中の何かが変わる）か `query`（読むだけ）を必ず書く。`command` の呼び出しは、テスト仕様書の事後条件に「…の『…』を呼び出してある」と載る。`query` の `result` に `move` は書けない。引数が無ければ `( )` を書かない |
-| `result`、`fail` | `operation` | `result 名前`、`result 名前 { move … }`、`fail 名前` | `operation` が返すもの。`{ }` には、その結果のときに呼び出し先で起きる変化を書く。変化が無ければ `{ }` を書かない |
+| `result`、`fail` | `operation`、`decision` | `result 名前`、`result 名前 { move … }`、`fail 名前` | `operation` が返すもの。`{ }` には、その結果のときに呼び出し先で起きる変化を書く。変化が無ければ `{ }` を書かない。`decision` の中では、選ぶ結果の名前だけを書き、`{ }` は書かない |
+| `decision` | `system` | `decision 名前() { describe "…" result … fail … }` | 自分の `system` の中の判断。中に手順を書かず、選ぶ結果の `result` と `fail` だけを並べる（2つ以上）。どの結果になるかは、値の層（`values`）の条件が決める。`( )` は必ず書き、引数は書けない。同じ `system` の `entry`、`process`、画面の `on` と `do` から `call 名前() { when result … }` で呼び、全部の結果を受ける。待つ呼び出しではないので、`when cancel` と `policy` は書けない。手順を書くなら `process` |
 
 ### `state`
 
@@ -153,7 +155,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - 名前を一意にする範囲は、次のとおり。ファイルをまたいでも同じ。ほかの範囲では、同じ名前を使ってよい（画面ごとに「表示」という `state` を付けてよい）
   - トップレベル: `actor`、`shape`。`system` と `group` は、同じ名前のブロックが1つにまとまる。`group` の名前は、`group` どうしでだけ区別する（`usecase` や `system` と同じ名前でよい）。`README` は使えない（全体の目次のファイルと重なる）
   - `usecase` の中: `scenario`（`from` と `case` のブロックの中も含む）。2つの場合を1つのテストにするなら、`case` の値を `|` で並べる
-  - `system` の中: `entity`、`entry` と `operation`（名前を共有する）、`process`、`policy`、`fail`、直下の `on` と `do`、`screen`（値の中の `screen` も含む）。`screen` は、直下の `on`、`do`、`process` と同じ名前にできない
+  - `system` の中: `entity`、`entry` と `operation`（名前を共有する）、`process` と `decision`（名前を共有する）、`policy`、`fail`、直下の `on` と `do`、`screen`（値の中の `screen` も含む）。`screen` は、直下の `on`、`do`、`process` と同じ名前にできない
   - `screen` の中: `on` と `do`、`process`、`policy`、`state`（値の中の `state` と、入れ子の画面の `state` も含む。親の画面の `state` と同じ名前にできない）
   - `entity` の中: `state`（値の中の `state` も含む。`many` の中は、`many` ごとに別の範囲）。`state` の中: 値
 - 画面の `state` は、名前だけで参照する。入れ子の画面からは、親の `state` と `given` を名前だけで使える。親から子の `state` は使えない
@@ -163,7 +165,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - `from` の起点は、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
 - 引数は、`given` か引数の名前を `,` で区切って渡す
 - `actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
-- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
 - キーワードと同じ名前は、バッククォートで囲めば使える（`` `item` ``）。囲みは名前に含まれない。仕様書とエラーの文には、名前だけが出る。マーカーは、囲んでも囲まなくても合う
 - `values` のブロックの中と、トップレベルの `item`、`bound`、`range`、`rule`、`assume` の中でだけ、次の語も名前に使えない（ほかの場所では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 

@@ -83,7 +83,7 @@ var valueKeywords = map[string]bool{}
 func init() {
 	for _, k := range strings.Fields(`
 		actor shape system usecase group
-		entity entry operation screen process policy
+		entity entry operation screen process decision policy
 		state many given invariant idempotent
 		on do when never external
 		move call send cancel result fail tx

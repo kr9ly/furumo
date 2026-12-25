@@ -72,6 +72,7 @@ const (
 	ctxValue
 	ctxScreen
 	ctxOperation
+	ctxDecision
 	ctxOutcome
 	ctxPolicy
 	ctxBody
@@ -89,7 +90,7 @@ const (
 
 var ctxName = map[ctx]string{
 	ctxTop: "the top level", ctxShape: "shape", ctxSystem: "system", ctxSystemFail: "fail directly under system",
-	ctxEntity: "entity", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation",
+	ctxEntity: "entity", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation", ctxDecision: "decision",
 	ctxOutcome: "operation result", ctxPolicy: "policy", ctxBody: "body", ctxUsecase: "usecase", ctxScenario: "scenario",
 	ctxGroup: "group", ctxE2E: "e2e",
 	ctxValues: "values", ctxItem: "item", ctxRule: "rule", ctxBoundBlock: "bound", ctxRange: "range", ctxEnumValue: "enumeration value",
@@ -99,12 +100,13 @@ var ctxName = map[ctx]string{
 var allowed = map[ctx]map[string]bool{
 	ctxTop:        set("actor", "shape", "system", "usecase", "group", "values", "item", "bound", "range", "rule", "assume"),
 	ctxShape:      set("fail"),
-	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "policy", "on", "do", "describe", "leave"),
+	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "decision", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
 	ctxEntity:     set("state", "many"),
 	ctxValue:      set("state", "screen", "show", "external", "describe", "leave"),
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show"),
 	ctxOperation:  set("result", "fail", "describe"),
+	ctxDecision:   set("result", "fail", "describe"),
 	ctxOutcome:    set("move"),
 	ctxPolicy:     set("when"),
 	ctxBody: set("given", "invariant", "when", "move", "call", "send", "cancel", "policy",
@@ -321,6 +323,8 @@ func (p *parser) item(c ctx) (Item, error) {
 		return nil, err
 	case p.atValuesRow(c):
 		it, err = p.valuesRow(c)
+	case isKeyword(t) && c == ctxDecision:
+		return nil, p.errAt(t, "%s cannot be written inside decision. a decision lists only describe, result and fail. to write steps, use process", t.Text)
 	case isKeyword(t):
 		return nil, p.errAt(t, "%s cannot be written inside %s", t.Text, ctxName[c])
 	default:
@@ -462,6 +466,21 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		}
 		body, err := p.block(ctxBody)
 		return &Process{n, name, params, body}, err
+	case "decision":
+		name, err := p.name("the decision's name")
+		if err != nil {
+			return nil, err
+		}
+		if !p.at(TokPunct, "(") {
+			return nil, p.errAt(p.peek(), "write \"( )\" after the decision's name")
+		}
+		p.pos++
+		if !p.at(TokPunct, ")") {
+			return nil, p.errAt(p.peek(), "a decision takes no parameters. write the values it decides from as items in values")
+		}
+		p.pos++
+		items, err := p.block(ctxDecision)
+		return &Decision{n, name, items}, err
 	case "policy":
 		name, err := p.name("the policy's name")
 		if err != nil {
@@ -1035,6 +1054,11 @@ func (p *parser) resultOrFail(c ctx, n Node, fail bool) (Item, error) {
 			sf.Items, err = p.block(ctxSystemFail)
 		}
 		return sf, err
+	case ctxDecision:
+		if p.hasBlock() {
+			return nil, p.errAt(p.peek(), "a result or fail of a decision has no block. the caller writes what happens in \"when %s %s { }\"", n.Kind, name)
+		}
+		return &Outcome{Node: n, Fail: fail, Name: name}, nil
 	case ctxOperation:
 		o := &Outcome{Node: n, Fail: fail, Name: name}
 		if p.hasBlock() {

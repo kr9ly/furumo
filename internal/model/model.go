@@ -103,6 +103,7 @@ type System struct {
 	Entries    map[string]*syntax.Entry
 	Operations map[string]*syntax.Operation
 	Processes  map[string]*syntax.Process
+	Decisions  map[string]*syntax.Decision // 自分のsystemの中の判断。結果は、値の層が決める
 	Policies   map[string]*syntax.PolicyDef
 	Screens    map[string]*Screen
 	Triggers   map[string]syntax.Item // systemの直下のonとdo
@@ -294,6 +295,7 @@ func (m *Model) addSystem(decl *syntax.System) []screenRef {
 			Entries:    map[string]*syntax.Entry{},
 			Operations: map[string]*syntax.Operation{},
 			Processes:  map[string]*syntax.Process{},
+			Decisions:  map[string]*syntax.Decision{},
 			Policies:   map[string]*syntax.PolicyDef{},
 			Screens:    map[string]*Screen{},
 			Triggers:   map[string]syntax.Item{},
@@ -347,8 +349,19 @@ func (m *Model) addSystem(decl *syntax.System) []screenRef {
 		case *syntax.Process:
 			if sys.Processes[it.Name] != nil {
 				m.dup(it, "process", it.Name, sys.Processes[it.Name])
+			} else if d := sys.Decisions[it.Name]; d != nil {
+				m.dup(it, "process or decision", it.Name, d)
 			} else {
 				sys.Processes[it.Name] = it
+			}
+		case *syntax.Decision:
+			if first := sys.Decisions[it.Name]; first != nil {
+				m.dup(it, "decision", it.Name, first)
+			} else if p := sys.Processes[it.Name]; p != nil {
+				m.dup(it, "process or decision", it.Name, p)
+			} else {
+				sys.Decisions[it.Name] = it
+				m.checkDecision(it)
 			}
 		case *syntax.PolicyDef:
 			if sys.Policies[it.Name] != nil {
@@ -381,6 +394,41 @@ func (m *Model) shapeHas(shape, fail string) bool {
 }
 
 // その名前のentryかoperationを返す。2つは、呼び出し元から同じ構文で呼び出すので、名前空間を共有する。
+// decisionの中身を確かめる。結果が1つも無ければ、分岐にならない。同じ名前の結果を2つ書かない。
+func (m *Model) checkDecision(d *syntax.Decision) {
+	seen := map[string]bool{}
+	results := 0
+	for _, it := range d.Items {
+		o, ok := it.(*syntax.Outcome)
+		if !ok {
+			continue
+		}
+		if seen[o.Name] {
+			m.errf(o, "decision %q lists %q twice", d.Name, o.Name)
+		}
+		seen[o.Name] = true
+		if !o.Fail {
+			results++
+		}
+	}
+	if len(seen) < 2 {
+		m.errf(d, "decision %q lists %d outcome(s). a decision lists two or more results and fails that it chooses between", d.Name, len(seen))
+	}
+}
+
+// 名前1つのcallが指すdecision。同じ名前のprocess（画面の中を含む）があれば、processを指すので、nil。
+func (s *System) decisionFor(name string, scr *Screen) *syntax.Decision {
+	if s.Processes[name] != nil {
+		return nil
+	}
+	for _, c := range s.chain(scr) {
+		if c.Processes[name] != nil {
+			return nil
+		}
+	}
+	return s.Decisions[name]
+}
+
 func (s *System) callable(name string) syntax.Item {
 	if e := s.Entries[name]; e != nil {
 		return e

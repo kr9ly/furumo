@@ -377,6 +377,20 @@ func (m *Model) resolveCall(c *syntax.Call, sc scope) {
 				p = chain[i].Processes[name]
 			}
 		}
+		if d := sc.sys.decisionFor(name, sc.screen); d != nil {
+			m.checkArgs(c, "decision", name, c.Args, 0, sc)
+			for _, it := range c.Body {
+				switch it := it.(type) {
+				case *syntax.When:
+					if it.Outcome == "cancel" {
+						m.errf(it, "a call of decision %q cannot be cancelled. it decides inside this system without waiting", name)
+					}
+				case *syntax.PolicyUse:
+					m.errf(it, "a call of decision %q cannot use a policy. a policy handles the results of a call to another system", name)
+				}
+			}
+			return
+		}
 		if p == nil {
 			m.errf(c, "process \"%s\" has no definition. for an inline process, write \"call %s { }\" without \"( )\"", name, name)
 			return

@@ -153,6 +153,13 @@ type Outcome struct {
 	Body []Item `json:"body,omitempty"`
 }
 
+// 自分のsystemの中の判断。どの結果になるかは、値の層が決める。中には、describeと、resultとfail（Outcome）だけを並べる。
+type Decision struct {
+	Node
+	Name  string `json:"name"`
+	Items []Item `json:"items"`
+}
+
 type Process struct {
 	Node
 	Name   string  `json:"name"`

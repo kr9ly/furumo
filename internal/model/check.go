@@ -200,6 +200,14 @@ func (m *Model) expected(c *syntax.Call, sc scope) map[string]outcome {
 				p, psc.screen = q, chain[i]
 			}
 		}
+		if d := sc.sys.decisionFor(c.Target[0], sc.screen); d != nil {
+			for _, it := range d.Items {
+				if o, ok := it.(*syntax.Outcome); ok {
+					out[o.Name] = outcome{returnKind(o.Fail), ""}
+				}
+			}
+			return out
+		}
 		if p == nil {
 			return nil
 		}

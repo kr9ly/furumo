@@ -88,6 +88,11 @@ func TestParseErrors(t *testing.T) {
 		{"policyの入れ子のstateの条件", `system A as S { policy P { when a is p { } } }`, "only a \"when fail\" block"},
 		{"括弧の無いprocess", `system A as S { process f { } }`, "write \"( )\""},
 		{"ブロックの無いインラインのcall", `system A as S { on x by u { call f } }`, "is inline"},
+		{"括弧の無いdecision", "system A as S { decision 決める { result はい } }", "write \"( )\" after the decision"},
+		{"引数のあるdecision", "system A as S { decision 決める(x) { result はい } }", "a decision takes no parameters. write the values it decides from as items in values"},
+		{"decisionの中の手順", "system A as S { decision 決める() {\n result はい\n when a is p { }\n} }", "when cannot be written inside decision. a decision lists only describe, result and fail. to write steps, use process"},
+		{"decisionの結果のブロック", "system A as S { decision 決める() { result はい { move a: p to q } } }", "a result or fail of a decision has no block"},
+		{"画面の中のdecision", "system A as S { screen 画面 { decision 決める() { result はい } } }", "decision cannot be written inside screen"},
 	}
 	for _, c := range cases {
 		_, errs := Parse(c.name, c.src)
