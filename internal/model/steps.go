@@ -1416,7 +1416,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx) ([]stepLine, string, []str
 		}
 		need[state] = values
 	}
-	return m.stepsTo(path, need, entityNeeds(sq, sys), returnNeedOf(items, sq.scen), e2e)
+	return m.stepsTo(path, need, entityNeeds(sq, sys), returnNeedOf(sys, items, sq.scen), e2e)
 }
 
 // 離れて戻る経路のcase（case 画面.state is 値）が求める、1つ下の画面の、離れたときの値。
@@ -1427,7 +1427,10 @@ type returnNeed struct {
 }
 
 // scenarioに至るまでのcaseのうち、離れて戻る経路のものを返す。無ければnil。
-func returnNeedOf(items []syntax.Item, scen *syntax.Scenario) *returnNeed {
+// 離れて戻る経路のcaseは「画面.state」。「system.呼び出し」のcaseも2つの部分から成るので、画面の名前で見分ける。
+// 見分けないと、離れて戻るcaseの中に書いた呼び出しの結果のcaseを、離れたときの値の条件と取り違え、
+// 離れたときの値を問わない手順（読み込みを終えてから離れる）を導いていた。
+func returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scenario) *returnNeed {
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.Scenario:
@@ -1435,11 +1438,11 @@ func returnNeedOf(items []syntax.Item, scen *syntax.Scenario) *returnNeed {
 				return &returnNeed{}
 			}
 		case *syntax.Case:
-			r := returnNeedOf(it.Items, scen)
+			r := returnNeedOf(sys, it.Items, scen)
 			if r == nil {
 				continue
 			}
-			if a := it.Cond; r.screen == "" && a != nil && len(a.Path) == 2 && !it.Cancel {
+			if a := it.Cond; r.screen == "" && a != nil && len(a.Path) == 2 && !it.Cancel && sys.Screens[a.Path[0]] != nil {
 				r.screen, r.state, r.values = a.Path[0], a.Path[1], a.Values
 				if len(it.By) > 0 {
 					r.by = it.By[len(it.By)-1]

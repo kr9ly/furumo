@@ -199,3 +199,48 @@ func TestCancelCaseInDoAfterBack(t *testing.T) {
 		last = i
 	}
 }
+
+// 離れて戻るcaseの中に書いた呼び出しの結果のcaseは、戻ったあとの呼び出しだけを指す。
+// 起点の前の手順は、離れたときの値（読み込み中）になるように、応答が届く前に離れる。
+func TestReturnCaseWithCallResult(t *testing.T) {
+	src := strings.Replace(doCancelSpec, "%USECASE", "", 1)
+	src = strings.Replace(src, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される" }`, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される"; leave to まだ }`, 1)
+	src = strings.Replace(src, `  screen 一覧 {`, `  screen 通知 {
+    show "通知が表示される"
+    on 戻る by 利用者 { go back }
+  }
+  screen 一覧 {
+    on 通知を開く by 利用者 { go push 通知 }`, 1)
+	src += `usecase 戻る by 利用者 {
+  from アプリ.通知.戻る {
+    case 一覧.表示 is 読み込み中 {
+      case サーバー.一覧を読む is 読めた { scenario 戻って読み込み直す }
+      case サーバー.一覧を読む is 届かない { scenario 戻って読み込み直せない }
+    }
+  }
+}
+`
+	f, perr := syntax.Parse("a.furumospec", src)
+	if len(perr) > 0 {
+		t.Fatal(perr[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("エラーがある: %v", d)
+		}
+	}
+	for _, sq := range m.seqs {
+		if sq.scen.Name != "戻って読み込み直す" && sq.scen.Name != "戻って読み込み直せない" {
+			continue
+		}
+		lines, ok := m.stepsOf(sq)
+		if !ok || len(lines) < 2 || lines[1].Text != "応答が届く前に、利用者が通知を開く" {
+			var texts []string
+			for _, l := range lines {
+				texts = append(texts, l.Text)
+			}
+			t.Errorf("%s: 応答が届く前に離れる手順にならない: %q", sq.scen.Name, texts)
+		}
+	}
+}
