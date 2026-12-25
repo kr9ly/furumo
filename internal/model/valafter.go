@@ -50,14 +50,22 @@ func (c *compiler) compileAfters() {
 	}
 }
 
-// 範囲の端の1つ外を、文に出す形にする。端が bound なら「"名前" + 1」。
+// 範囲の端の1つ外を、文に出す形にする。端が項目なら「"名前" + 1」。端の足し引きも含める（端が「名前 - 1」なら「"名前"」）。
 func endPlus(b *vBlock, it *vItem, o vOperand, d int64) string {
 	if o.item >= 0 {
-		sign := "+"
-		if d < 0 {
-			sign = "-"
+		n := d
+		for _, t := range o.terms {
+			v, _ := termValue(t, it.kind, it.unit)
+			n += v
 		}
-		return fmt.Sprintf("%q %s 1", b.items[o.item].name, sign)
+		unit := map[vKind]string{vMonth: " month", vDate: " day", vTime: " " + it.unit, vDatetime: " " + it.unit}[it.kind]
+		switch {
+		case n > 0:
+			return fmt.Sprintf("%q + %d%s", b.items[o.item].name, n, unit)
+		case n < 0:
+			return fmt.Sprintf("%q - %d%s", b.items[o.item].name, -n, unit)
+		}
+		return fmt.Sprintf("%q", b.items[o.item].name)
 	}
 	v, msg := parseConst(o.lit, it.kind, it.unit)
 	if msg != "" {
@@ -87,9 +95,9 @@ func (k *vChecker) afterOut(a *vAfter, cond *fNode) {
 			if res.status != solveSat {
 				res = k.solve(k.withAssumes(fAndOf(nonNil(cond), side.gt)))
 				if side.gt == t.hiGt {
-					what = "more than " + strings.TrimSuffix(strings.TrimSuffix(side.text, " + 1"), "")
+					what = "more than " + endPlus(b, it, *it.high, 0)
 				} else {
-					what = "less than " + side.text
+					what = "less than " + endPlus(b, it, *it.low, 0)
 				}
 			}
 			switch res.status {

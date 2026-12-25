@@ -132,6 +132,13 @@ func (b *vBlock) prepareSolve() []vDiag {
 		case vMany:
 			self.count = true
 			p.ranges[i] = append(p.ranges[i], lit{kind: lDiff, x: zeroRef, y: vref{item: int32(i), count: true}, c: 0})
+		case vTime:
+			// 時刻は、0時から、その日の最後の分（秒の項目は秒）まで。日をまたがない
+			last := int64(24*60 - 1)
+			if it.unit == "second" {
+				last = 24*60*60 - 1
+			}
+			p.ranges[i] = append(p.ranges[i], lit{kind: lDiff, x: zeroRef, y: vref{item: int32(i)}, c: 0}, lit{kind: lDiff, x: vref{item: int32(i)}, y: zeroRef, c: last})
 		}
 		// 一覧の中の項目の範囲は、写しの無い形で作り、写しを作るときに置き換える
 		quant := ""

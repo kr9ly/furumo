@@ -1,0 +1,276 @@
+# value-types: 一覧、文字列、日付と時刻、境界
+
+このページは、値の層の項目の型ごとの書き方の規則を、1つずつ並べる。値のブロック、項目と出どころ、分岐の条件、`check` の読み方は `furumo guide values` にある。題材は、駐車場の精算のサーバー。例の全体は、ページの最後にある。
+
+## 一覧
+
+### 子を複数持つ値は、`many` に中の項目を書く
+
+`item 名前: many 下..上 { item … }` と書く。中の項目は、出どころを書かない（一覧の出どころが、中の項目の出どころ）。値の一覧では、一覧の列に、要素ごとの中の項目の値が「(60) (60)」の形で並ぶ。
+
+```furumospec excerpt
+item 割引券: many 0..5 by 利用者 {
+  describe "出された割引券"
+  item 割引の分: int 30..180 { example 60 }
+```
+
+### 一覧の中の項目は、`any`、`all`、`count` で比べる
+
+`any 一覧.項目` はどれかの要素で、`all 一覧.項目` は全部の要素で成り立つ条件。`all` は、0件でも成り立つ。件数は `count 一覧` で比べる。
+
+```furumospec excerpt
+記録.割引券を確かめる is 使える when count 割引券 <= 3 and all 割引券.割引の分 <= 割引の上限
+記録.割引券を確かめる is 使えない when count 割引券 > 3 or any 割引券.割引の分 > 割引の上限
+```
+
+### 一覧には、件数の例を `example count` で書く
+
+`example count 数` は、値の一覧で使う、ふつうの件数。上限の無い一覧（`many 0..`）は、件数の例と、上の端の観点を外す `untested max` が要る。書かないと、`check` がエラーにする。
+
+```furumospec excerpt
+example count 1
+```
+
+```
+parking.furumospec:89: many "割引券" has no upper bound, so it needs an example of its count. write example count <number> in its { }
+```
+
+## 文字列と、名前を付けた条件
+
+### 文字列は、`text` に文字の数の範囲を書く
+
+`text 下..上` の範囲は、文字の数。例は `example "1234"` のように `"` で囲む。値の一覧には、文字の数の下の端と上の端の文字列と、入れる値なら、当てはまらない文字列（1文字足りない、1文字多い、種類の外の文字）が出る。
+
+```furumospec excerpt
+item ナンバー: text 1..4 by 利用者 {
+```
+
+### 形の決まりは、正規表現を `matches` で書く
+
+`項目 matches "正規表現"` は、文字列の全体が正規表現に当てはまる条件。furumoは、正規表現どうしの重なりと漏れも調べ、値の一覧の文字列は、正規表現に当てはまるかを確かめながら、例の文字列から作る。
+
+```furumospec excerpt
+rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches "[0-9]{1,4}"; example "12"; example not "12a" }
+```
+
+### 形の決まりには、`rule` で名前を付ける
+
+`rule 名前(引数: 型) { 式 }` は、名前を付けた条件。`describe` は、テスト仕様書の条件の文になる（「ナンバー: 1桁から4桁の数字」）。`describe` を書かないと、`rule` の名前がそのまま文に出る。正規表現をそのまま条件に書くと、文と値の一覧に正規表現が出るので、人が読む条件は `rule` に包む。`example` は満たす値、`example not` は満たさない値で、`check` が、式と合うかを確かめる。
+
+```
+parking.furumospec:98: example "12a" of rule "ナンバーの形" does not satisfy the rule
+```
+
+### 中身を書けない条件は、式の無い `rule` にし、`requires` で前提を書く
+
+登録した一覧にあるか、のように、furumospecに中身を書けない条件は、式を書かずに `describe` だけの `rule` にする。その条件を満たす値が、ほかの条件も満たすなら、`requires` に書く。書かないと、`check` が、2つの関係を指摘する。
+
+```furumospec excerpt
+rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v) }
+```
+
+```
+parking.furumospec:99: note: rule "入庫した車にある" says nothing about "ナンバーの形", so a value can satisfy "入庫した車にある" without matching "[0-9]{1,4}". if one implies the other, write requires
+```
+
+## 日付と時刻
+
+### 月、日、時刻、日時は、型に単位を書く
+
+型は `month`、`date`、`time minute`、`time second`、`datetime minute`、`datetime second`。定数は `2027-01`、`2027-01-15`、`10:00`、`2027-01-15T10:00` と書く。時刻は0時からその日の最後までで、日をまたがない。
+
+```furumospec excerpt
+item 入庫した時刻: datetime minute of 駐車場.駐車 { describe "車が入庫した時刻"; example 2027-01-15T10:00 }
+```
+
+### 日付と時刻の足し引きは、単位を付けて書く
+
+足し引きの単位は `second`、`minute`、`hour`、`day`、`month`。テスト仕様書と値の一覧の文は、「入庫した時刻の30分後」の形になる。
+
+```furumospec excerpt
+記録.料金を確かめる is 無料 when 精算した時刻 <= 入庫した時刻 + 30 minute
+```
+
+### 時間帯は `range` に名前を付け、`in` で比べる
+
+`range 名前: 下 .. 上` は両端を含み、`..<` は上の端を含まない。時刻の範囲は日をまたげないので、夜の10時から朝の6時までは、`or` でつないだ2つの比較か、日時で書く。
+
+```furumospec excerpt
+range 夜間: 00:00 ..< 06:00
+出口.ゲート is 閉じている when 通る時刻 in 夜間
+```
+
+```
+parking.furumospec:114: range "夜間" has its lower end 22:00 after its upper end 06:00. a range of time does not cross midnight. write it as two comparisons joined by or, or with datetime
+```
+
+### 足し引きして比べる日付と時刻には、切り替わりをまたぐ行が出る
+
+足し引きをした比較の境界の点に、月末、うるう年の2月29日、年、0時をまたぐ値の行を、値の一覧が足す。日付の計算の誤りを見つけるための行で、足し引きの無い比較には出ない。
+
+```
+| 4 | 4-c | 精算した時刻が、入庫した時刻の30分後。入庫した時刻と精算した時刻の日付が違う | 2027-01-16T00:29 |  | 2027-01-15T23:59 | "1234" | 0件 |
+```
+
+## 値の分からない境界
+
+### テストする環境で決まる値は、`bound` に書く
+
+`bound 名前: 型 of 持つもの` は、テストの中で変えない値。`of system` はその `system` の設定、`of system.entity` はその `entity` が持つ値（会員ごとの上限など）。`example` があれば、値の一覧は、その値に固めてほかの項目の値を決める。
+
+```furumospec excerpt
+bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引ける時間の上限（分）" }
+```
+
+### 例の無い境界は、値の一覧で、境界の列を空にする
+
+例が無ければ、境界の値は書けない。値の一覧は、境界との差が決まる項目を「割引の上限 + 1」の形で書き、行が成り立つ境界の値を、値の条件に足す（「割引の上限が59」）。
+
+```
+| 3 | 3-b | 割引の分が割引の上限より1大きい割引券がある。割引の上限が59 | - |  | - | "1234" | (60) (60) (60) (60) |
+```
+
+## 型ごとの観点
+
+### 型ごとに、値の一覧に出す観点が決まっている。テストしないものは `untested` に書く
+
+`untested 観点 "理由"` を項目の `{ }` に書くと、その観点の行を出さず、入れる値の範囲の外を受ける分岐が無いことを `check` が言わない。
+
+| 型 | 観点 |
+|---|---|
+| `int` | `min`、`max`、`under`、`over`（`under` と `over` は入れる値だけ） |
+| `text` | `under`、`over`（文字の数）、`empty`（空の文字列）。どれも入れる値だけ |
+| `many` | `none`（0件）、`max` |
+| `month` | `newyear` |
+| `date` | `monthend`、`leapday`、`newyear` |
+| `time` | `midnight` |
+| `datetime` | `monthend`、`leapday`、`newyear`、`midnight` |
+
+```furumospec excerpt
+untested under "精算機は、空のままでは精算させない"
+```
+
+## 例の全体
+
+駐車場のサーバーの例。furumoは、「精算」と「ゲート」から出る遷移が無いという指摘と、「閉じている」に入る遷移が無いという指摘を報告する。値の層は、エラーも指摘も報告しない。
+
+```furumospec
+actor 利用者
+
+shape 駐車場の中 { }
+
+system 記録 as 駐車場の中 {
+  operation 車を探す query {
+    describe "入れたナンバーの車が、入庫した車の中にあるかを探す"
+    result 見つかった
+    fail 見つからない
+    fail 形が違う
+  }
+  operation 割引券を確かめる query {
+    describe "出された割引券が、使えるかを確かめる"
+    result 使える
+    fail 使えない
+  }
+  operation 料金を確かめる query {
+    describe "入庫してからの時間で、料金がかかるかを確かめる"
+    result 無料
+    result 有料
+  }
+}
+
+system 駐車場 as 駐車場の中 {
+  entity 駐車 {
+    state 精算: まだ { describe "精算していない" }
+  }
+  entity 出口 {
+    state ゲート: 開く { describe "出口のゲートが開く" }
+                | 閉じている { describe "夜間で、出口のゲートが閉じている" }
+  }
+
+  entry 精算する query by 利用者 {
+    describe "ナンバーと割引券で、料金を精算する"
+    given 駐車: 駐車 "精算する車"
+    call 記録.車を探す() {
+      when result 見つかった { }
+      when fail 見つからない { fail 車が見つからない }
+      when fail 形が違う { fail ナンバーの形が違う }
+    }
+    call 記録.割引券を確かめる() {
+      when result 使える { }
+      when fail 使えない { fail 割引券が使えない }
+    }
+    call 記録.料金を確かめる() {
+      when result 無料 { result 無料で出られる }
+      when result 有料 { result 料金を払う }
+    }
+  }
+
+  entry 出る query by 利用者 {
+    describe "出口のゲートを通る"
+    given 出口: 出口 "通る出口"
+    when 出口.ゲート is 開く { result 出られる }
+    when 出口.ゲート is 閉じている { fail 夜間は出られない }
+  }
+}
+
+usecase 精算する {
+  from 駐車場.精算する {
+    case 記録.車を探す is 見つからない { scenario 車が見つからない }
+    case 記録.車を探す is 形が違う { scenario ナンバーの形が違う }
+    case 記録.車を探す is 見つかった {
+      case 記録.割引券を確かめる is 使えない { scenario 割引券が使えない }
+      case 記録.割引券を確かめる is 使える {
+        case 記録.料金を確かめる is 無料 { scenario 無料で出る }
+        case 記録.料金を確かめる is 有料 { scenario 料金を払う }
+      }
+    }
+  }
+}
+
+usecase 出口を通る {
+  from 駐車場.出る {
+    case 出口.ゲート is 開く { scenario 出口を通る }
+    case 出口.ゲート is 閉じている { scenario 夜間は出られない }
+  }
+}
+
+values 精算 {
+  describe "精算するときの、ナンバー、割引券、時刻"
+
+  item ナンバー: text 1..4 by 利用者 {
+    describe "精算機に入れたナンバー"
+    untested under "精算機は、空のままでは精算させない"
+    untested over "精算機は、4文字までしか入れられない"
+    example "1234"
+  }
+  item 割引券: many 0..5 by 利用者 {
+    describe "出された割引券"
+    item 割引の分: int 30..180 { example 60 }
+    example count 1
+  }
+  item 入庫した時刻: datetime minute of 駐車場.駐車 { describe "車が入庫した時刻"; example 2027-01-15T10:00 }
+  item 精算した時刻: datetime minute of environment { describe "精算機で精算した時刻"; example 2027-01-15T12:00 }
+  bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引ける時間の上限（分）" }
+
+  rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches "[0-9]{1,4}"; example "12"; example not "12a" }
+  rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v) }
+
+  記録.車を探す is 見つかった when 入庫した車にある(ナンバー)
+  記録.車を探す is 見つからない when ナンバーの形(ナンバー) and not 入庫した車にある(ナンバー)
+  記録.車を探す is 形が違う when not ナンバーの形(ナンバー)
+  記録.割引券を確かめる is 使える when count 割引券 <= 3 and all 割引券.割引の分 <= 割引の上限
+  記録.割引券を確かめる is 使えない when count 割引券 > 3 or any 割引券.割引の分 > 割引の上限
+  記録.料金を確かめる is 無料 when 精算した時刻 <= 入庫した時刻 + 30 minute
+  記録.料金を確かめる is 有料 when 精算した時刻 > 入庫した時刻 + 30 minute
+}
+
+values 出口 {
+  describe "出口のゲートが開く時間帯"
+
+  item 通る時刻: time minute of environment { describe "出口を通る時刻"; example 10:00 }
+  range 夜間: 00:00 ..< 06:00
+
+  出口.ゲート is 閉じている when 通る時刻 in 夜間
+  出口.ゲート is 開く when 通る時刻 not in 夜間
+}
+```

@@ -17,6 +17,9 @@ func TestCondSentences(t *testing.T) {
 		{`カートの数 <= 上限`, `カートの数が、上限以下`},
 		{`在庫数 > 1`, `在庫数が1より大きい`},
 		{`在庫数 >= 1`, `在庫数が1以上`},
+		// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く
+		{`在庫数 < 1`, `在庫数が0`},
+		{`カートの数 > 98`, `カートの数が99`},
 		{`カートの数 + 1 <= 在庫数`, `カートの数に1を足した数が、在庫数以下`},
 		{`有効期限 < 注文した月`, `有効期限が、注文した月より前`},
 		{`有効期限 >= 注文した月`, `有効期限が、注文した月と同じか後`},
@@ -141,12 +144,48 @@ func TestUnreachableCase(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"在庫数が0以下",
-		"値の条件からは起きない（在庫数が1以上と、在庫数が0以下は、両立しない）",
+		"在庫数が0",
+		"値の条件からは起きない（在庫数が1以上と、在庫数が0は、両立しない）",
 		"在庫数が1以上",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
 		}
 	}
+}
+
+// 行き先の条件のうち、ほかの条件から導けるもの（priority で前にある行き先の否定から出る、同じ意味の条件）は、文にしない。
+func TestCondDropsImplied(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item 在庫数: int 0.. of サーバー.商品 { example 0 }
+  データベース.確かめる is 変えられる when 在庫数 is 0
+  データベース.確かめる is 在庫が足りない when 在庫数 >= 1
+  データベース.確かめる is カートに無い external "ほかの端末で外された"
+  priority データベース.確かめる: 在庫が足りない, 変えられる
+}`)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := m.callCondTexts("データベース", "確かめる", "変えられる")
+	if !ok || len(got) != 1 || got[0].text != "在庫数が0" {
+		t.Fatalf("got %+v (%v), want 在庫数が0 だけ", got, ok)
+	}
+}
+
+// after の範囲の検査の文は、範囲の端の足し引きを含める。
+func TestAfterOutsideTextWithTerms(t *testing.T) {
+	got := pathDiags(t, `values V {
+  bound 上限: int of サーバー { example 99 }
+  item カートの数: int 0..上限 - 1 of サーバー.カート { example 1 }
+  データベース.在庫と数を比べる is 足りる when カートの数 >= 0
+  データベース.在庫と数を比べる is 在庫が足りない when カートの数 < 0
+  after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }
+}`)
+	want := `"カートの数" can become "上限", outside 0..上限 - 1`
+	for _, d := range got {
+		if strings.Contains(d, want) {
+			return
+		}
+	}
+	t.Fatalf("%q を含む文が無い: %q", want, got)
 }

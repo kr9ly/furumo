@@ -636,7 +636,8 @@ func (d *rowDeriver) ends(items []int32) []vCite {
 	var out []vCite
 	for _, it := range items {
 		item := &b.items[it]
-		if item.bound || item.kind == vEnum || item.kind == vText {
+		// 時刻の型の範囲（0時からその日の最後まで）は、端の観点を持たない
+		if item.bound || item.kind == vEnum || item.kind == vText || item.kind == vTime {
 			continue
 		}
 		quant := int32(-1)

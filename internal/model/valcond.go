@@ -50,7 +50,7 @@ func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok
 		return nil, false
 	}
 	w := &condWriter{vl: vl}
-	for _, c := range conjuncts(x) {
+	for _, c := range vl.withoutImplied(conjuncts(x)) {
 		step := w.hasBy(c)
 		t := condText{text: w.sentence(c, step), step: step}
 		dup := false
@@ -62,6 +62,63 @@ func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok
 		}
 	}
 	return out, true
+}
+
+// 条件の並びから、ほかの条件から導けるものを省く（「延滞している冊数が0」があれば「延滞している冊数が1より小さい」は省く）。
+// 導けるかは、A かつ B でない、が成り立たないかを解いて決める。同じ意味の2つは、後ろを省く（前が書いた行き先の条件、
+// 後ろが priority の否定）。調べるのは、比べる式と列挙の条件だけ。解けなかったものは、省かない。
+func (vl *valueLayer) withoutImplied(cs []*vExpr) []*vExpr {
+	if len(cs) < 2 {
+		return cs
+	}
+	k := &vChecker{vl: vl, b: vl.all}
+	fs := make([]*fNode, len(cs))
+	for i, c := range cs {
+		if plainCond(c) {
+			comp := &compiler{b: vl.all}
+			if f := comp.node(c); len(comp.errs) == 0 {
+				fs[i] = f
+			}
+		}
+	}
+	drop := make([]bool, len(cs))
+	for j := len(cs) - 1; j >= 0; j-- {
+		if fs[j] == nil {
+			continue
+		}
+		for i := range cs {
+			if i == j || drop[i] || fs[i] == nil {
+				continue
+			}
+			if k.solve(fAndOf(fs[i], negNode(fs[j], vl.all))).status == solveUnsat {
+				drop[j] = true
+				break
+			}
+		}
+	}
+	var out []*vExpr
+	for i, c := range cs {
+		if !drop[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// 比べる式と列挙だけでできた条件か（文字列の定数、正規表現、rule を含まない）。
+func plainCond(x *vExpr) bool {
+	if x == nil {
+		return true
+	}
+	switch x.kind {
+	case exAnd, exOr, exNot:
+		return plainCond(x.a) && plainCond(x.b)
+	case exCompare:
+		return x.l.str == nil && x.r.str == nil
+	case exEnum:
+		return true
+	}
+	return false
 }
 
 // 行き先 d に入る条件の式。行の式の「または」に、priority で前にある行き先の条件の否定を「かつ」で足す。
@@ -382,12 +439,42 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 		return join(subj, pred, step && w.isBy(l), false)
 	}
 	subj := w.operand(l, of, inList)
+	// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く（範囲が0以上の項目の「1より小さい」は「0」）
+	if v, ok := w.pinned(l, r, op); ok && !inList {
+		return join(subj, v, step && w.isBy(l), false)
+	}
 	rhs := w.operand(r, of, inList)
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
 	isItem := r.item >= 0
 	// 一覧の中の比べ方は、あとに「明細がある」が続くので、読点を打たない
-	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && w.isBy(l), !inList && (isItem || len(l.terms) > 0))
+	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && !inList && w.isBy(l), !inList && (isItem || len(l.terms) > 0))
 	return w.quantify(x, s)
+}
+
+// 整数の項目と定数の比べ方が、項目の範囲の端と合わせて1つの値に決まるなら、その値。
+func (w *condWriter) pinned(l, r vOperand, op string) (string, bool) {
+	it := w.item(l)
+	if it == nil || it.kind != vInt || l.count || len(l.terms) > 0 || r.item >= 0 || r.str != nil || len(r.terms) > 0 {
+		return "", false
+	}
+	c, msg := parseConst(r.lit, vInt, "")
+	if msg != "" {
+		return "", false
+	}
+	end := func(o *vOperand) (int64, bool) {
+		if o == nil || o.item >= 0 || len(o.terms) > 0 {
+			return 0, false
+		}
+		v, msg := parseConst(o.lit, vInt, "")
+		return v, msg == ""
+	}
+	if lo, ok := end(it.low); ok && (op == "<" && c-1 == lo || op == "<=" && c == lo) {
+		return fmt.Sprint(lo), true
+	}
+	if hi, ok := end(it.high); ok && (op == ">" && c+1 == hi || op == ">=" && c == hi) {
+		return fmt.Sprint(hi), true
+	}
+	return "", false
 }
 
 // any と all の文。「数が在庫数より大きい明細がある」「全部の明細で、数が在庫数以下」。
@@ -421,7 +508,7 @@ func (w *condWriter) enum(x *vExpr, step bool) string {
 		return w.quantify(x, descs[0])
 	}
 	subj := w.name(x.l, x.quant != "")
-	return w.quantify(x, join(subj, strings.Join(vals, "か"), step && w.isBy(x.l), false))
+	return w.quantify(x, join(subj, strings.Join(vals, "か"), step && x.quant == "" && w.isBy(x.l), false))
 }
 
 // 列挙の値 i の describe。無ければ ""。

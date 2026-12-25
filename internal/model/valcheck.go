@@ -645,11 +645,11 @@ func (k *vChecker) outsideOf(its []int32) {
 			}
 			got, unknown := k.receives(int32(i), ref, c, side.delta)
 			if unknown != whyNone {
-				k.notef(it.decl, "could not decide whether a branch receives %q at %s, outside %s: %s", it.name, k.endText(side.end, side.delta), k.rangeText(it), k.whyText(unknown))
+				k.notef(it.decl, "could not decide whether a branch receives %q at %s, outside %s: %s", it.name, endPlus(k.b, it, *side.end, side.delta), k.rangeText(it), k.whyText(unknown))
 				continue
 			}
 			if !got {
-				bad = append(bad, k.endText(side.end, side.delta))
+				bad = append(bad, endPlus(k.b, it, *side.end, side.delta))
 			}
 		}
 		if len(bad) > 0 {
@@ -678,27 +678,27 @@ func (k *vChecker) endRef(it *vItem, o *vOperand) (vref, int64, bool) {
 	return zeroRef, v + add, true
 }
 
-func (k *vChecker) endText(o *vOperand, delta int64) string {
-	if o.item < 0 {
-		v, _ := parseConst(o.lit, vInt, "")
-		return fmt.Sprint(v + delta)
-	}
-	name := k.b.items[o.item].name
-	if delta < 0 {
-		return fmt.Sprintf("%q - 1", name)
-	}
-	return fmt.Sprintf("%q + 1", name)
-}
-
 func (k *vChecker) rangeText(it *vItem) string {
 	s := func(o *vOperand) string {
 		if o == nil {
 			return ""
 		}
+		t := o.lit
 		if o.item >= 0 {
-			return k.b.items[o.item].name
+			t = k.b.items[o.item].name
 		}
-		return o.lit
+		// 端の足し引きは、書いたとおりに付ける（0..貸し出しの上限 - 1）
+		for _, tm := range o.terms {
+			sign := "+"
+			if tm.Sign < 0 {
+				sign = "-"
+			}
+			t += fmt.Sprintf(" %s %d", sign, tm.N)
+			if tm.Unit != "" {
+				t += " " + tm.Unit
+			}
+		}
+		return t
 	}
 	return s(it.low) + ".." + s(it.high)
 }

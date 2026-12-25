@@ -107,7 +107,22 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 			add(rw.textSentence(r, c))
 		}
 	}
-	for _, p := range r.premises {
+	for i, p := range r.premises {
+		// 下の端と上の端が同じ値なら、1つの文にする（「割引の上限が59」）
+		if i+1 < len(r.premises) {
+			q := r.premises[i+1]
+			if p.y.item >= 0 && p.x.item < 0 && q.x.item == p.y.item && q.y.item < 0 && q.c == -p.c {
+				it := &rw.vl.items[q.x.item]
+				add(it.name + "が" + formatValue(it, q.c))
+				continue
+			}
+		}
+		if i > 0 {
+			o := r.premises[i-1]
+			if o.y.item >= 0 && o.x.item < 0 && p.x.item == o.y.item && p.y.item < 0 && p.c == -o.c {
+				continue
+			}
+		}
 		add(rw.premiseSentence(p))
 	}
 	return strings.Join(parts, "。")
@@ -193,10 +208,19 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 		break
 	}
 	of := rw.w.item(l)
+	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
+	if timeKind {
+		// 月、日、時刻は、足し引きをまとめて、2つの項目の差で書く（「入庫した時刻の31分後」）
+		if l.item == x.item {
+			delta = c
+		} else {
+			delta = -c
+		}
+		l.terms, r.terms = nil, nil
+	}
 	ls := rw.w.operand(l, of, inList)
 	rs := rw.w.operand(r, of, inList)
 	var pred string
-	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
 	mag := func(n int64) string {
 		if of == nil {
 			return fmt.Sprint(n)
@@ -269,6 +293,10 @@ func (rw *rowWriter) aspectSentence(c vCite) string {
 		return ""
 	}
 	e := vl.items[c.item].name
+	// 2つの項目は、宣言の順に並べる
+	if y.item < x.item {
+		x, y = y, x
+	}
 	switch c.end {
 	case "newyear":
 		return vl.items[x.item].name + "と" + vl.items[y.item].name + "の年が違う"

@@ -107,7 +107,7 @@ func containsLines(whole, part string) bool {
 func TestIndexListsTopics(t *testing.T) {
 	index, _ := Page("")
 	listed := map[string]bool{}
-	for _, m := range regexp.MustCompile("(?m)^- `([a-z0-9]+)`: ").FindAllStringSubmatch(index, -1) {
+	for _, m := range regexp.MustCompile("(?m)^- `([a-z0-9-]+)`: ").FindAllStringSubmatch(index, -1) {
 		listed[m[1]] = true
 	}
 	for _, name := range Topics() {

@@ -340,7 +340,7 @@ func commonPrefix(a, b []traceEvent) int {
 // 項目ごとの、値を決める順位と、まとまり（vl.groups）が手がかりの行だけになるか。
 // 順位: 実施する環境、例のある境界、範囲の中の entity の値、範囲の外の値（呼び出しの結果を含む）、操作で入れる値、例の無い境界。
 // 動かしにくい値から決めるので、境界の点で動くのは、操作で入れる値になる。
-// 手がかりの行だけになるのは、範囲の中の entity の値も、範囲の外から入れる値も無いブロック。
+// 手がかりの行だけになるのは、範囲の中の entity の値も、範囲の外から入れる値も、実施する環境の値も無いブロック。
 // 順位は項目だけで決まるので、値の層の全体で1つの表にし、どのブロックも同じ表を使う。
 func (m *Model) valueRanks() ([][]int32, []bool) {
 	vl := m.vals
@@ -363,6 +363,7 @@ func (m *Model) valueRanks() ([][]int32, []bool) {
 				r[i] = 5
 			case root.src == srcEnv:
 				r[i] = 0
+				inside = true
 			case root.src == srcEntity && len(root.srcRefs) > 0 && m.inScope(root.srcRefs[0][0]):
 				r[i] = 2
 				inside = true

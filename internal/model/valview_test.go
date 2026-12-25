@@ -149,3 +149,41 @@ values 冊数 {
 		t.Errorf("通しに、冊数と残りの列が無い:\n%s", all)
 	}
 }
+
+// 実施する環境の値だけのブロックも、境界の行を出す。時刻は0時からその日の最後までで、0時より前の値を作らない。
+func TestValueTestsDocTimeOfDay(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item 時刻: time minute of environment { example 10:00 }
+  range 夜間: 00:00 ..< 06:00
+  商品.在庫 is 無い when 時刻 in 夜間
+  商品.在庫 is 有る when 時刻 not in 夜間
+}
+usecase 入れる {
+  from サーバー.入れる {
+    case 商品.販売 is 終了 { scenario 販売を終えた }
+    case 商品.販売 is 販売中 {
+      case 商品.在庫 is 無い { scenario 夜間 }
+      case 商品.在庫 is 有る {
+        case データベース.在庫と数を比べる is 足りる { scenario 入れる }
+        case データベース.在庫と数を比べる is 在庫が足りない { scenario 足りない }
+      }
+    }
+  }
+}`)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	for _, want := range []string{"| 時刻が00:00 | 00:00 |", "| 時刻が05:59 | 05:59 |", "| 時刻が06:00 | 06:00 |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, ":-") {
+		t.Errorf("0時より前の時刻がある:\n%s", doc)
+	}
+}
