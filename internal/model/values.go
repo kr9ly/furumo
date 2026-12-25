@@ -639,6 +639,11 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 		}
 	}
 	if !ok {
+		if strings.ContainsAny(name, "+-*/%") {
+			// 記号の前後に空白が無いと、式の全体が1つの名前になる
+			r.errf(at, "item %q is not declared %s. a calculation needs spaces around + - * / %%%s", name, r.whereLooked(), nearName(name, r.known(itemNames)))
+			return out
+		}
 		r.errf(at, "item %q is not declared %s%s", name, r.whereLooked(), nearName(name, r.known(itemNames)))
 		return out
 	}

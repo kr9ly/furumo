@@ -187,10 +187,12 @@ values a {
 func TestValuesTopLevelNames(t *testing.T) {
 	cases := map[string]string{
 		"item 在庫数: int 0.. of サーバー.商品 { example 10 }\nvalues a {\n  item 在庫数: int 0.. of サーバー.商品\n  商品.在庫 is 無い when 在庫数 is 0\n}": `item "在庫数" is declared at the top level. a name at the top level cannot be declared again in values "a"`,
-		"range r: 1 .. 2\nvalues a {\n  range r: 1 .. 3\n}":          `range "r" is declared at the top level. a name at the top level cannot be declared again in values "a"`,
-		"values a {\n  商品.在庫 is 無い when 在庫 is 0\n}":                  `item "在庫" is not declared in values "a" or at the top level`,
-		"item 在庫数: int 0.. of サーバー.商品\nitem 在庫数: int 0.. of サーバー.商品": `item "在庫数" is declared twice at the top level`,
-		"item 上: int 0..カートの数 of サーバー.商品":                            `item "カートの数" is not declared at the top level`,
+		"range r: 1 .. 2\nvalues a {\n  range r: 1 .. 3\n}": `range "r" is declared at the top level. a name at the top level cannot be declared again in values "a"`,
+		"values a {\n  商品.在庫 is 無い when 在庫 is 0\n}":         `item "在庫" is not declared in values "a" or at the top level`,
+		// 記号の前後に空白が無いと、式の全体が1つの名前になる
+		"item 在庫数: int 0.. of サーバー.商品 { example 10 }\nvalues a {\n  商品.在庫 is 無い when 在庫数-1 < 0\n}": `item "在庫数-1" is not declared in values "a" or at the top level. a calculation needs spaces around + - * / %`,
+		"item 在庫数: int 0.. of サーバー.商品\nitem 在庫数: int 0.. of サーバー.商品":                               `item "在庫数" is declared twice at the top level`,
+		"item 上: int 0..カートの数 of サーバー.商品":                                                          `item "カートの数" is not declared at the top level`,
 	}
 	for src, want := range cases {
 		got := valuesDiags(t, src)
