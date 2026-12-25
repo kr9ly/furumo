@@ -1065,6 +1065,12 @@ func explain(key string, it model.DriftItem, before, items map[string]model.Drif
 		return
 	}
 	added, removed := model.DiffLines(old.Lines, it.Lines)
+	// テストデータの行は、行ごとに、変わったテスト条件と、値の「前 → 後」を書く
+	isData := func(l string) bool { return strings.HasPrefix(l, "test data ") }
+	data := model.DiffDataLines(old.Lines, it.Lines)
+	if len(data) > 0 || anyOf(added, isData) || anyOf(removed, isData) {
+		added, removed = dropIf(added, isData), dropIf(removed, isData)
+	}
 	var inner []string
 	for other := range marked {
 		if !strings.HasPrefix(other, key+">") {
@@ -1101,7 +1107,29 @@ func explain(key string, it model.DriftItem, before, items map[string]model.Drif
 	for _, l := range added {
 		fmt.Fprintf(stdout, "  added: %s\n", l)
 	}
-	if len(inner)+len(added)+len(removed) == 0 {
+	for _, l := range data {
+		fmt.Fprintf(stdout, "  %s\n", l)
+	}
+	if len(inner)+len(added)+len(removed)+len(data) == 0 {
 		fmt.Fprintln(stdout, "  only the order of statements changed")
 	}
+}
+
+func anyOf(lines []string, f func(string) bool) bool {
+	for _, l := range lines {
+		if f(l) {
+			return true
+		}
+	}
+	return false
+}
+
+func dropIf(lines []string, f func(string) bool) []string {
+	out := lines[:0:0]
+	for _, l := range lines {
+		if !f(l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }

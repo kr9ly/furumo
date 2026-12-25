@@ -89,7 +89,8 @@ type valueTestSection struct {
 	hasBlock    bool
 	items, data *view.Table
 	scens       []*syntax.Scenario
-	unsolved    []string // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
+	unsolved    []string    // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
+	cases       []vTestCase // 節のテストケース。表の番号の列は、cases の num
 }
 
 // group の usecase だけの、テストデータの節。g が nil なら、全部の usecase。行の無い節は入れない。
@@ -125,6 +126,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 		for _, c := range s.cases {
 			sec.scens = append(sec.scens, c.scen)
 		}
+		sec.cases = s.cases
 		out = append(out, sec)
 	}
 	return out

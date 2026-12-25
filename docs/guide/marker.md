@@ -47,6 +47,8 @@ func (s *Server) Pay(o *Order) Result {
 | `コード:行: not in furumospec: 名前` | furumospecに無い名前。書き間違いなら、`did you mean:` の名前に直す。項目を消したなら、コードを消す |
 
 - `-since <Gitのリビジョン>` か `-before <ディレクトリ>` を付けると、変わった項目に、足された文（`added:`）と消えた文（`removed:`）が付く。消えた項目は `removed from furumospec` になる
+- `values` のブロックを変えても、報告される。テスト条件（`when`、`external`、`priority`）を変えると、その `decision` か、その呼び出しの項目（呼び出しのマーカーが無ければ、呼び出しを含む `entry`）。`after` を変えると、その結果。テストデータが変わると、そのテストデータを使う `scenario`。例の値を変えただけでも、テストデータの値が変われば、`scenario` が報告される。テストに値を写したなら、写し直す
+- `-before` の説明で、テストデータは `test data for "system" ID:` の行になる。変わったテスト条件と、値の「列: 前 → 後」が並ぶ。テストケースの番号がずれたときは、前のIDが `(was 3-a)` と付く
 - `scenario` の項目には、ユースケースのトリガーより前の手順も入る。起動のあとに見えるものを変えると、furumoは多くの `scenario` を報告する
 - 1つの `return` に複数の値のマーカーが並ぶと、furumoは、どれか1つの値を変えただけで報告する。直すところが無ければ、ハッシュを消して `-fill` する
 - アプリだけのリポジトリでは `-system アプリ` で、照合する `system` を絞る。サーバーの項目が `no marker` にならない

@@ -82,6 +82,7 @@ func (m *Model) DriftItems() []DriftItem {
 			d.system(sys)
 		}
 	}
+	d.data = m.scenarioTestData()
 	for _, sq := range m.seqs {
 		if d.touches(sq) {
 			d.scenario(sq)
@@ -99,6 +100,8 @@ func (m *Model) DriftItems() []DriftItem {
 type drifter struct {
 	m     *Model
 	items map[string]*DriftItem
+	// scenario ごとのテストデータ（usecase.scenario の名前で引く）
+	data map[string]*scenarioData
 }
 
 // 項目を足す。同じ名前の項目がすでにあれば、内容をつなぐ。1つのentryの中で、同じ呼び出し先を2回呼び出す場合にあたる。
@@ -133,7 +136,9 @@ func (d *drifter) system(sys *System) {
 		d.m.collectReturns(e.Body, base, func(r *syntax.Return) {
 			if !seen[r.Name] {
 				seen[r.Name] = true
-				d.add(full+"."+r.Name, r, true, returnKind(r.Fail)+" "+r.Name, nil)
+				// 結果の after（事後条件の値）は、その結果を返すコードが実装する
+				after := d.m.afterValueLines([2]string{sys.Name, name}, r.Name)
+				d.add(full+"."+r.Name, r, true, strings.Join(append([]string{returnKind(r.Fail) + " " + r.Name}, after...), "\n"), after)
 			}
 		})
 		d.calls(full, e.Body, base)
@@ -151,6 +156,8 @@ func (d *drifter) system(sys *System) {
 				lines = append(lines, returnKind(o.Fail)+" "+o.Name)
 			}
 		}
+		// 結果ごとのテスト条件。境界の比べ方を変えると、判断の関数を見直す
+		lines = append(lines, d.m.callValueLines([2]string{sys.Name, name}, true)...)
 		d.add(sys.Name+"."+name, sys.Decisions[name], true, strings.Join(lines, "\n"), lines)
 	}
 	for _, name := range sortedKeys(sys.Triggers) {
@@ -206,6 +213,20 @@ func (d *drifter) calls(entry string, items []syntax.Item, sc scope, remote ...b
 		case *syntax.Call:
 			if !it.Self && !it.Inline && (!only || len(it.Target) == 2) {
 				d.unit(entry+" > "+strings.Join(it.Target, "."), it, false, it, sc)
+				// 呼び出しの結果に付けたテスト条件。呼び出しのマーカーと、呼び出しを含む項目の両方に入れる。
+				// 行は「call 呼び出し先(引数) > 」で始める。呼び出しにマーカーがあれば、-before の説明は、そちらに出る
+				if len(it.Target) == 2 {
+					if vls := d.m.callValueLines([2]string{it.Target[0], it.Target[1]}, false); len(vls) > 0 {
+						head := "call " + strings.Join(it.Target, ".") + "(" + strings.Join(it.Args, ", ") + ") > "
+						var lines []string
+						for _, l := range vls {
+							lines = append(lines, head+l)
+						}
+						text := strings.Join(lines, "\n")
+						d.add(entry+" > "+strings.Join(it.Target, "."), it, false, text, lines)
+						d.add(entry, it, true, text, lines)
+					}
+				}
 			}
 			d.calls(entry, it.Body, sc, only)
 		case *syntax.When:
@@ -269,7 +290,13 @@ func (d *drifter) scenario(sq sequence) {
 		// 手順は、並びに意味がある。行の順のまま、内容に入れる。
 		content = strings.Join(steps, "\n") + "\n==\n" + content
 	}
-	d.add(sq.usecase.Name+"."+sq.scen.Name, sq.scen, !sq.scen.Manual, content, append(steps, traceLines(sq.all)...))
+	lines := append(steps, traceLines(sq.all)...)
+	// テストデータの行。テストを書く人が値を写す元なので、値が変われば、テストのマーカーを報告する
+	if data := d.data[sq.usecase.Name+"."+sq.scen.Name]; data != nil {
+		content += "\n==\n" + strings.Join(data.content, "\n")
+		lines = append(lines, data.lines...)
+	}
+	d.add(sq.usecase.Name+"."+sq.scen.Name, sq.scen, !sq.scen.Manual, content, lines)
 }
 
 // scenarioの手順のうち、ユースケースのトリガーより前の行を、1つを1行にして返す。
