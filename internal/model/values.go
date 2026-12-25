@@ -148,6 +148,9 @@ type vBlock struct {
 	ranges  []*vRange
 	points  []int32
 	assumes []*vExpr
+	// 正規表現と文字列の定数に振った番号（intern）。中身の分からない条件の鍵に使う
+	strs []string
+	prep *vPrep // 解くための覚え書き（prepareSolve）
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
@@ -430,12 +433,12 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 	case *syntax.Compare:
 		l := r.operand(at, e.Left)
 		if e.Values != nil {
-			return r.enumIs(at, l, e.Values, e.Op == "is not")
+			return r.quantEnum(r.enumIs(at, l, e.Values, e.Op == "is not"), e.Quant)
 		}
 		// 右辺が、左辺の列挙の値の名前なら、列挙の比較
 		if li := r.itemOf(l); li != nil && li.kind == vEnum && len(e.Right.Path) == 1 && !e.Right.Count {
 			if e.Op == "is" || e.Op == "is not" {
-				return r.enumIs(at, l, e.Right.Path, e.Op == "is not")
+				return r.quantEnum(r.enumIs(at, l, e.Right.Path, e.Op == "is not"), e.Quant)
 			}
 			if !li.ordered {
 				r.errf(at, "%q is an enumeration without order. compare it with is or is not. to compare with < or >, join its values with <", li.name)
@@ -480,6 +483,22 @@ func (r *vResolver) itemOf(o vOperand) *vItem {
 		return &r.b.items[o.item]
 	}
 	return nil
+}
+
+// any と all を前に付けた列挙の比較。is not は補集合にして、1つの exEnum にする。
+func (r *vResolver) quantEnum(x *vExpr, quant string) *vExpr {
+	if quant == "" {
+		return x
+	}
+	if x.kind == exNot {
+		y := *x.a
+		if li := r.itemOf(y.l); li != nil {
+			y.set = (uint64(1)<<uint(len(li.enum)) - 1) &^ y.set
+		}
+		x = &y
+	}
+	x.quant = quant
+	return x
 }
 
 func (r *vResolver) enumIs(at syntax.Item, l vOperand, values []string, not bool) *vExpr {
