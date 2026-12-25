@@ -522,19 +522,7 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	}
 	inList := x.quant != ""
 	of := w.item(l)
-	// 整数と定数の「より小さい」「より大きい」は、定数をそのまま言う（「1より小さい」は「0以下」、「0より大きい」は「1以上」）
-	if op == "<" || op == ">" {
-		if of != nil && (of.kind == vInt || l.count) && len(l.terms) == 0 && l.arith == nil && r.item < 0 && r.arith == nil && len(r.terms) == 0 && r.str == nil {
-			if v, err := strconv.ParseInt(r.lit, 10, 64); err == nil {
-				if op == "<" {
-					op, v = "<=", v-1
-				} else {
-					op, v = ">=", v+1
-				}
-				r.lit = strconv.FormatInt(v, 10)
-			}
-		}
-	}
+	op, r = constPred(of, l, r, op)
 	// 件数の比べ方は「明細が0件」「明細が1件以上」
 	if l.count && r.item < 0 && len(l.terms) == 0 {
 		subj := w.vl.items[l.item].name
@@ -546,6 +534,7 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	if op == "is not" && !inList {
 		op = w.notAtEnd(l, r)
 	}
+	op, r = constPred(of, l, r, op)
 	subj := w.operand(l, of, inList)
 	// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く（範囲が0以上の項目の「1より小さい」は「0」）
 	if v, ok := w.pinned(l, r, op); ok && !inList {
@@ -726,4 +715,21 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		return "実行不可能（" + texts[0] + "は、成り立たない）"
 	}
 	return "実行不可能（" + strings.Join(texts, "と、") + "は、両立しない）"
+}
+
+// 整数と定数の「より小さい」「より大きい」は、定数をそのまま言う（「1より小さい」は「0以下」、「0より大きい」は「1以上」）。
+func constPred(of *vItem, l, r vOperand, op string) (string, vOperand) {
+	if op == "<" || op == ">" {
+		if of != nil && (of.kind == vInt || l.count) && len(l.terms) == 0 && l.arith == nil && r.item < 0 && r.arith == nil && len(r.terms) == 0 && r.str == nil {
+			if v, err := strconv.ParseInt(r.lit, 10, 64); err == nil {
+				if op == "<" {
+					op, v = "<=", v-1
+				} else {
+					op, v = ">=", v+1
+				}
+				r.lit = strconv.FormatInt(v, 10)
+			}
+		}
+	}
+	return op, r
 }

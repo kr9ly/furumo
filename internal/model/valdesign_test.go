@@ -1,9 +1,11 @@
 package model
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
 )
 
@@ -28,7 +30,7 @@ func TestTestDesignDoc(t *testing.T) {
 		"| 無効: カートの数とカートの上限 | カートの数が、カートの上限と同じ | エラー「上限に達している」を返す |",
 		"| カートの数とカートの上限 | カートの数が、カートの上限より1小さい | 有効: カートの数とカートの上限 | カートの数が、カートの上限と同じ | 無効: カートの数とカートの上限 |",
 		// 入れる値の範囲の外は、テストしないと書いたので、行は出して理由を書く
-		"| 無効: 新しい数（テスト対象外） | 新しい数が1より小さいか、99より大きい | テスト対象外: 欄 |",
+		"| 無効: 新しい数（テスト対象外） | 新しい数が0以下か、100以上 | テスト対象外: 欄 |",
 		"| 新しい数の下限 | 新しい数が1 | 有効: 新しい数 | 新しい数が0 | 無効: 新しい数（テスト対象外） |",
 		// デシジョンテーブル: 確かめる順と priority の順。前の条件はN、後ろは -
 		"| 条件: 変える商品がカートに無い | N | - | Y | N |",
@@ -46,5 +48,65 @@ func TestTestDesignDoc(t *testing.T) {
 	// -system を付けないときは出さない
 	if d := renderTestDesign(t, loadRowsShop(t, nil), nil); strings.Contains(d, "| 同値パーティション") {
 		t.Errorf("-system を付けないのに出た:\n%s", d)
+	}
+}
+
+// 計算を含む式: 割り算の端数の切り替わりは、同値パーティションの中で確かめる値。積でちょうどの組が無ければ、そう書く。
+func TestTestDesignArith(t *testing.T) {
+	build := func(expr string) string {
+		t.Helper()
+		src := strings.ReplaceAll(splitSpec, "式", expr)
+		f, perrs := syntax.Parse("a.furumospec", src)
+		if len(perrs) > 0 {
+			t.Fatalf("構文のエラー: %v", perrs[0])
+		}
+		m, _ := Build([]*syntax.File{f})
+		return renderTestDesign(t, m, []string{"サーバー"})
+	}
+	doc := build("ceil(合計金額 / 人数)")
+	for _, want := range []string{
+		"同値パーティションの中で確かめる値: 合計金額が人数で割り切れる（テストデータID 1-a）",
+		"同値パーティションの中で確かめる値: 合計金額から1を引いた数が人数で割り切れる（テストデータID 1-b）",
+		"| 無効: 人数（テスト対象外） | 人数が0以下か、11以上 | テスト対象外: 画面 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+	doc = build("単価 * 数 + 993")
+	if !strings.Contains(doc, "（ちょうど同じになる組は無い）") {
+		t.Errorf("ちょうどの組が無いことが書かれていない:\n%s", doc)
+	}
+}
+
+// 文字列: 形の決まりは同値パーティション、文字数は範囲。誤りの条件の or は、1つずつ無効同値パーティション。
+func TestTestDesignText(t *testing.T) {
+	data, err := os.ReadFile("../../docs/guide/value-types.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	src = src[strings.Index(src, "## 例の全体"):]
+	src = src[strings.Index(src, "```furumospec")+len("```furumospec"):]
+	src = src[strings.Index(src, "\n")+1:]
+	src = src[:strings.Index(src, "```")]
+	f, perrs := syntax.Parse("parking.furumospec", src)
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDesign(t, m, []string{"駐車場"})
+	for _, want := range []string{
+		"| 無効: 割引券の件数 | 割引券が4件以上 | エラー「割引券が使えない」を返す |",
+		"| 無効: 割引券の割引の分と割引の上限 | 割引の分が割引の上限より大きい割引券がある |",
+		"| ナンバーの文字数の下限 | ナンバーの文字数が1 | 有効: ナンバーの文字数 | ナンバーの文字数が0 |",
+		"| 通る時刻 | 通る時刻が06:00 | 有効: 通る時刻 | 通る時刻が05:59 | 無効: 通る時刻 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "[0-9]") {
+		t.Errorf("正規表現が出力にある:\n%s", doc)
 	}
 }

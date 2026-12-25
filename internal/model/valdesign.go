@@ -3,7 +3,9 @@ package model
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kr9ly/furumo/internal/view"
 )
@@ -77,6 +79,9 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		}
 		if bt := m.boundaryTable(s, parts, rw, ids); len(bt.Rows) > 0 {
 			blocks = append(blocks, view.Block{Title: "境界値分析", Table: bt})
+			if in := insideValues(s, ids); len(in) > 0 {
+				blocks = append(blocks, view.Block{Text: in})
+			}
 		}
 		if dt, notes := m.decisionTable(s, parts, order); dt != nil {
 			blocks = append(blocks, view.Block{Title: "デシジョンテーブル", Table: dt})
@@ -214,10 +219,13 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 					add(p)
 				}
 			case fail >= 0:
-				p := m.partitionOf(w, r.expr)
-				p.expect = s.cases[fail].expect
-				p.point, p.dest, p.tcase = pi, r.dest, fail
-				add(p)
+				// or の1つずつが、それだけでその誤りになる。1つずつ無効同値パーティションにする
+				for _, x := range disjuncts(r.expr) {
+					p := m.partitionOf(w, x)
+					p.expect = s.cases[fail].expect
+					p.point, p.dest, p.tcase = pi, r.dest, fail
+					add(p)
+				}
 			}
 		}
 	}
@@ -244,25 +252,29 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		if under == nil && over == nil || it.low == nil && it.high == nil {
 			continue
 		}
-		name := it.name
+		// 文字列の範囲は、文字数
+		name, subj, unit := it.name, it.name+"が", ""
+		if it.kind == vText {
+			name, subj, unit = it.name+"の文字数", it.name+"の文字数が", ""
+		}
 		key := refKey([]vref{{item: i}})
 		valid := vPartition{valid: true, key: key + "\x00範囲", name: name, items: []vref{{item: i}}, rng: i, point: -1,
-			text: name + "が" + endWord(vl, it.low) + "から" + endWord(vl, it.high) + "まで", expect: succExpect}
+			text: subj + endWord(vl, it.low) + unit + "から" + endWord(vl, it.high) + unit + "まで", expect: succExpect}
 		list = append(list, valid)
 		var outs []string
 		reason := ""
 		if under != nil && it.low != nil {
-			outs = append(outs, endWord(vl, it.low)+"より小さい")
+			outs = append(outs, outsideWord(vl, it, it.low, false))
 			reason = *under
 		}
 		if over != nil && it.high != nil {
-			outs = append(outs, endWord(vl, it.high)+"より大きい")
+			outs = append(outs, outsideWord(vl, it, it.high, true))
 			if reason == "" {
 				reason = *over
 			}
 		}
 		if len(outs) > 0 {
-			outs[0] = name + "が" + outs[0]
+			outs[0] = subj + outs[0]
 		}
 		if len(outs) == 0 {
 			continue
@@ -378,6 +390,7 @@ func partitionTable(parts []vPartition) *view.Table {
 type vBoundVal struct {
 	text string
 	id   string
+	key  vAtomKey // 比べる式の点（隣り合う点を組にする）
 }
 
 // 境界値分析の表。組ごとに1行（範囲の組は、下の端と上の端で2行）。
@@ -400,24 +413,34 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		return x.sub < y.sub
 	})
 	// 比べる式の点の境界値。鍵が同じで、有効の側（成功で終わるテストケース）か無効の側か
-	atomVal := func(p *vPartition) (vBoundVal, bool) {
-		key := p.key
+	// 同値パーティションの側の、比べる式の点の境界値の並び（点ごとに1つ）
+	atomVals := func(p *vPartition) []vBoundVal {
+		var out []vBoundVal
+		seen := map[vAtomKey]bool{}
 		for _, rf := range refs {
 			r := &s.blocks[rf.g].rows[rf.i]
 			if r.aim != aimBound || r.model == nil || s.cases[r.tcase].succ != p.valid || s.cases[r.tcase].expect != p.expect {
 				continue
 			}
 			for _, c := range r.cites {
-				if c.kind != citeAtom || c.atom.text != "" {
+				if c.kind != citeAtom || c.atom.text != "" || m.litKey(c.atom.l) != p.key {
 					continue
 				}
-				if m.litKey(c.atom.l) != key {
+				a := c.atom
+				a.l.c -= c.shift
+				k := atomKey(a, false)
+				if seen[k] {
 					continue
 				}
-				return vBoundVal{text: rw.atomSentence(c.atom, c.atom.l.c-c.shift), id: ids[[2]int{rf.g, rf.i}]}, true
+				seen[k] = true
+				text := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
+				if c.shift != 0 {
+					text += "（ちょうど同じになる組は無い）"
+				}
+				out = append(out, vBoundVal{text: text, id: ids[[2]int{rf.g, rf.i}], key: k})
 			}
 		}
-		return vBoundVal{}, false
+		return out
 	}
 	// 範囲の端の境界値
 	endVal := func(item int32, end string) (vBoundVal, bool) {
@@ -427,6 +450,17 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				continue
 			}
 			for _, c := range r.cites {
+				if c.kind == citeText && c.item == item && strings.HasPrefix(c.end, textEnds[end]) {
+					n := -1
+					for _, ta := range r.model.texts {
+						if ta.item == item {
+							n = utf8.RuneCountInString(ta.s)
+						}
+					}
+					if n >= 0 {
+						return vBoundVal{text: fmt.Sprintf("%sの文字数が%d", vl.items[item].name, n), id: ids[[2]int{rf.g, rf.i}]}, true
+					}
+				}
 				if c.kind == citeEnd && c.item == item && c.end == end {
 					text := rw.atomSentence(c.atom, c.atom.l.c)
 					if end == "under" || end == "over" {
@@ -471,12 +505,36 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			}
 			continue
 		}
-		v, ok := atomVal(p)
-		o, ook := atomVal(inv)
-		if !ok && !ook {
+		// 2つの側の点のうち、隣り合う（差が1の）組を、1つずつ境界にする（範囲の条件は、下の端と上の端の2つ）
+		vs, os := atomVals(p), atomVals(inv)
+		if len(vs) == 0 && len(os) == 0 {
 			continue
 		}
-		t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "、" + idOf(o, ook)})
+		var pairs [][2]int
+		usedO := map[int]bool{}
+		for a, v := range vs {
+			for b, o := range os {
+				if !usedO[b] && v.key.x == o.key.x && v.key.y == o.key.y && v.key.quant == o.key.quant && absI(v.key.c-o.key.c) == 1 {
+					pairs = append(pairs, [2]int{a, b})
+					usedO[b] = true
+					break
+				}
+			}
+		}
+		if len(pairs) == 0 {
+			pairs = [][2]int{{0, 0}}
+		}
+		for _, pr := range pairs {
+			v, ok := vBoundVal{}, pr[0] < len(vs)
+			if ok {
+				v = vs[pr[0]]
+			}
+			o, ook := vBoundVal{}, pr[1] < len(os)
+			if ook {
+				o = os[pr[1]]
+			}
+			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "、" + idOf(o, ook)})
+		}
 	}
 	return t
 }
@@ -524,6 +582,17 @@ func outsideText(vl *valueLayer, it *vItem, out string) string {
 			return it.name + "が、" + vl.items[end.item].name + "より1大きい"
 		}
 		return it.name + "が、" + vl.items[end.item].name + "より1小さい"
+	}
+	if it.kind == vText {
+		if v, err := strconv.ParseInt(end.lit, 10, 64); err == nil {
+			if out == "over" {
+				v++
+			} else {
+				v--
+			}
+			return fmt.Sprintf("%sの文字数が%d", it.name, v)
+		}
+		return "-"
 	}
 	if v, msg := parseConst(end.lit, it.kind, it.unit); msg == "" {
 		if out == "over" {
@@ -852,4 +921,49 @@ func (m *Model) sectionHasPrecond(s vSectionRows, text string) bool {
 		}
 	}
 	return false
+}
+
+// いちばん上の or を分けた並び。
+func disjuncts(x *vExpr) []*vExpr {
+	if x.kind == exOr {
+		return append(disjuncts(x.a), disjuncts(x.b)...)
+	}
+	return []*vExpr{x}
+}
+
+// 範囲の外の述語。定数の端は、1つ外の値を言う（「0以下」「5以上」）。項目の端は「…より小さい」「…より大きい」。
+func outsideWord(vl *valueLayer, it *vItem, end *vOperand, over bool) string {
+	if end.item < 0 && len(end.terms) == 0 && (it.kind == vInt || it.kind == vText) {
+		if v, err := strconv.ParseInt(end.lit, 10, 64); err == nil {
+			if over {
+				return strconv.FormatInt(v+1, 10) + "以上"
+			}
+			return strconv.FormatInt(v-1, 10) + "以下"
+		}
+	}
+	if over {
+		return endWord(vl, end) + "より大きい"
+	}
+	return endWord(vl, end) + "より小さい"
+}
+
+// 文字列の項目の行の作り方（テストデータの行の元）の、範囲の端と外に当たるもの。
+var textEnds = map[string]string{"min": "len min", "max": "len max", "under": "one less", "over": "one more"}
+
+// 同値パーティションの中で確かめる値（割り算の端数の切り替わり）。テストデータの行の、文が決まっている点。
+func insideValues(s vSectionRows, ids map[[2]int]string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for gi, bo := range s.blocks {
+		for i := range bo.rows {
+			for _, c := range bo.rows[i].cites {
+				if c.kind != citeAtom || c.atom.text == "" || seen[c.atom.text] {
+					continue
+				}
+				seen[c.atom.text] = true
+				out = append(out, "同値パーティションの中で確かめる値: "+c.atom.text+"（テストデータID "+ids[[2]int{gi, i}]+"）")
+			}
+		}
+	}
+	return out
 }
