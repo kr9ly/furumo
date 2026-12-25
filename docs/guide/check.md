@@ -49,10 +49,10 @@ furumoは、`state` の組み合わせをたどって見つけた報告（`invar
     1. screen "S" becomes active
     2. "A.S.進む" runs, then waits for "記録.残す"
     3. while waiting for "記録.残す", "A.S.戻す" runs
-    4. the result of "記録.残す" arrives at "A.S.進む"
+    4. "記録.残す" returns result "残した" to "A.S.進む"
 ```
 
-経路は、そこへ着く経路の1つ。最後の行で、報告したことが起きる。`while waiting for …, … runs` は、呼び出しを待っているあいだに、別のトリガーが起きたこと。`the result of … arrives at …` は、待っていた呼び出しの結果が届いて、続きを読んだこと。エージェントは、この並びをfurumospecと突き合わせて、起きてはいけない並びなら、途中のトリガーの `when` か `move` を直す。
+経路は、そこへ着く経路の1つ。最後の行で、報告したことが起きる。`while waiting for …, … runs` は、呼び出しを待っているあいだに、別のトリガーが起きたこと。`… returns result … to …` と `… returns fail … to …` は、待っていた呼び出しが、その名前の `result` か `fail` を返して、呼び出したトリガーが続きを読んだこと。エージェントは、この並びをfurumospecと突き合わせて、起きてはいけない並びなら、途中のトリガーの `when` か `move` を直す。
 
 ## 指摘を意図どおりとして残す
 
