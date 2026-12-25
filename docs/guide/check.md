@@ -40,6 +40,20 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（通し、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
 | `there are too many …, so … was skipped` | 組み合わせが多く、検査を省いた。`state` の分け方を見直す |
 
+### 文の下に、経路が付く報告
+
+furumoは、`state` の組み合わせをたどって見つけた報告（`invariant` が成り立たない、`never` に入る、`idempotent` が成り立たない、待っているあいだに遷移元が合わなくなる、出るエッジの無いノード）の下に、最初の状態からそこへ着く経路を、番号を付けて書く。
+
+```
+  one path from the initial state (other paths may lead there too):
+    1. screen "S" becomes active
+    2. "A.S.進む" runs, then waits for "記録.残す"
+    3. while waiting for "記録.残す", "A.S.戻す" runs
+    4. the result of "記録.残す" arrives at "A.S.進む"
+```
+
+経路は、そこへ着く経路の1つ。最後の行で、報告したことが起きる。`while waiting for …, … runs` は、呼び出しを待っているあいだに、別のトリガーが起きたこと。`the result of … arrives at …` は、待っていた呼び出しの結果が届いて、続きを読んだこと。エージェントは、この並びをfurumospecと突き合わせて、起きてはいけない並びなら、途中のトリガーの `when` か `move` を直す。
+
 ## 指摘を意図どおりとして残す
 
 指摘をそのままにするかは、人が決める。人がそのままにすると決めたら、エージェントが、指摘が指しているもの（`state` の値、`on`、`entry`、`screen`、`usecase` など）の `{ }` の中に、アノテーションで理由を書く。`furumo check` は、指摘を消さずに、そのアノテーションを指摘の行の下に添えて報告する。
