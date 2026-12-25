@@ -201,6 +201,9 @@ type compiler struct {
 	depth int
 	// any と all の中を読んでいるとき 1
 	inQuant int
+	// いま読んでいる行と、展開している rule。正規表現を最初に書いた位置を覚えるため
+	at   syntax.Item
+	rule *vRule
 }
 
 // 順序のある列挙の値の集合を、値の番号の区間の or に直す。順序のある列挙は、整数として解くため。
@@ -394,9 +397,9 @@ func (c *compiler) textCompare(op string, l, r vOperand) *fNode {
 		}
 		key = opaqueKey{kind: 2, a: a, b: b}
 	case l.item >= 0 && r.str != nil:
-		key = opaqueKey{kind: 3, a: l.item, b: c.b.intern(*r.str)}
+		key = opaqueKey{kind: 3, a: l.item, b: c.b.internConst(*r.str)}
 	case r.item >= 0 && l.str != nil:
-		key = opaqueKey{kind: 3, a: r.item, b: c.b.intern(*l.str)}
+		key = opaqueKey{kind: 3, a: r.item, b: c.b.internConst(*l.str)}
 	default:
 		c.errf("a text item is compared with a text item or a string")
 		return nTrue
@@ -475,7 +478,9 @@ func (c *compiler) node(e *vExpr) *fNode {
 			c.errf("matches is written after a text item")
 			return nTrue
 		}
-		return leaf(lit{kind: lOpaque, key: opaqueKey{kind: 1, a: l.item, b: c.b.intern(e.pattern)}, pos: true})
+		id := c.b.intern(e.pattern)
+		c.b.markPattern(id, c.at, c.rule)
+		return leaf(lit{kind: lOpaque, key: opaqueKey{kind: 1, a: l.item, b: id}, pos: true})
 	case exIn:
 		if e.rng < 0 {
 			return nTrue
@@ -505,10 +510,10 @@ func (c *compiler) node(e *vExpr) *fNode {
 				c.errf("rule %q calls itself", rl.decl.Name)
 				return nTrue
 			}
-			saved := c.args
-			c.args, c.depth = args, c.depth+1
+			saved, savedRule := c.args, c.rule
+			c.args, c.depth, c.rule = args, c.depth+1, rl
 			n := c.node(rl.body)
-			c.args, c.depth = saved, c.depth-1
+			c.args, c.depth, c.rule = saved, c.depth-1, savedRule
 			return n
 		}
 		key := opaqueKey{kind: 0, a: e.rule, b: -1, c: -1, d: -1}

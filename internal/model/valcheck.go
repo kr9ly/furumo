@@ -46,6 +46,7 @@ func (m *Model) compileValues() {
 			for i := range pt.rows {
 				r := &pt.rows[i]
 				if r.expr != nil {
+					c.at = r.decl
 					r.f = c.node(r.expr)
 					b.rowF = append(b.rowF, r.f)
 					flush(r.decl)
@@ -53,10 +54,18 @@ func (m *Model) compileValues() {
 			}
 		}
 		b.assumeF = nil
+		c.at = b.decl
 		for _, a := range b.assumes {
 			b.assumeF = append(b.assumeF, c.node(a))
 		}
 		flush(b.decl)
+		for _, d := range b.buildRegexes() {
+			if d.note {
+				m.notef(d.at, "%s", d.msg)
+			} else {
+				m.errf(d.at, "%s", d.msg)
+			}
+		}
 	}
 }
 

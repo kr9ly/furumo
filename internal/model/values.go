@@ -154,6 +154,12 @@ type vBlock struct {
 	prep    *vPrep   // 解くための覚え書き（prepareSolve）
 	assumeF []*fNode // assume を葉の木に直したもの
 	rowF    []*fNode // 条件の行を葉の木に直したもの（全部の分岐点）
+	// 文字列の番号ごとの、種類（正規表現か定数か）と、正規表現を最初に書いた位置と rule
+	strKind []uint8
+	strAt   []syntax.Item
+	strRule []*vRule
+	rx      []*vRegex // 文字列の番号ごとの正規表現。作れなかったものと、正規表現でないものは nil
+	alpha   *vAlpha
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。

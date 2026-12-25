@@ -169,3 +169,27 @@ func TestValuesOutsideTooManyBranches(t *testing.T) {
 		t.Fatalf("diags = %q", got)
 	}
 }
+
+// 読めない正規表現はエラー、上限に当たった正規表現は指摘。どちらも rule の行に出す。
+func TestValuesRegexReports(t *testing.T) {
+	got := valuesDiags(t, `values V {
+  item 名前: text 0..20 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
+  rule 先頭(v: text) { v matches "^[a-z]+" }
+  rule 長い(v: text) { v matches "[ab]*a[ab]{12}" }
+  商品.在庫 is 無い when 先頭(名前) and 長い(名前)
+  商品.在庫 is 有る when not (先頭(名前) and 長い(名前))
+}`)
+	want := []string{
+		`the regular expression "^[a-z]+" has an anchor (^, $, \A, \z). it is matched against the whole text, so write it without anchors`,
+		`could not use the regular expression "[ab]*a[ab]{12}" of rule "長い": it needs more than 1024 states`,
+	}
+	var hits []string
+	for _, d := range got {
+		if !strings.Contains(d, "read but not checked yet") {
+			hits = append(hits, d)
+		}
+	}
+	if len(hits) != len(want) || hits[0] != want[0] || hits[1] != want[1] {
+		t.Fatalf("diags = %q", hits)
+	}
+}
