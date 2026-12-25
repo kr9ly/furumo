@@ -26,6 +26,18 @@ furumoは、その値のときに `go push` で離れる操作を、起点の操
 case 一覧.表示 is 読み込み中 by アプリ.一覧.通知を開く { scenario 読み込み中に通知を開いて戻ると読み込み直す }
 ```
 
+`by` には、トリガーを `system.画面.トリガー` の形で書く（`system` の直下のトリガーは `system.トリガー`）。候補は、その値のまま、戻る先の画面を `from` の画面へ離れる操作。隣のタブのトリガーは、候補に入らない。
+
+### どの画面から来ても同じ受け方なら、代表を書いて、残りを `case leave rest` にまとめる
+
+ログインし直す画面のように、どの画面からでも `go push` で来て `go back` で戻る画面では、戻る経路が、戻る先の画面と値の数だけある。`policy` の中の `go push` も、離れる操作に数える。エージェントは、代表の1件を `case` に書いてシナリオにし、残りを `case leave rest { untested "…" }` で受ける。`case leave rest` は、同じ位置の離れて戻る経路の `case` が取らない、`leave to` のある値で戻る経路を全部取る。中には `untested` だけを書く。テストしたい経路は、`case` に出す。`leave to` の無い値で戻る経路は、離れて戻る経路の `case` に入らず、あとの文へ進む。`furumo coverage` が、`case leave rest` の取った画面と値を並べる。
+
+```furumospec excerpt
+case 一覧.表示 is 読み込み中 { scenario ログインし直すと一覧を読み込み直す }
+case leave rest { untested "どの画面から来ても同じ受け方。一覧で確かめる" }
+scenario ログインし直して前の画面へ戻る
+```
+
 ## `cancel` の文で止める経路
 
 ### `cancel` の文で止められた経路を `case` で書く
@@ -214,6 +226,80 @@ usecase 一覧を見る by 利用者 {
     case サーバー.一覧を読む is 読めた { scenario 起動して一覧を見る }
     case サーバー.一覧を読む is 届かない { scenario 起動して読み込めない }
     case サーバー.一覧を読む is cancel { scenario 読み込みを止める }
+  }
+}
+```
+
+どの画面から来ても同じ受け方の例。一覧の画面と履歴の画面は、読み込みでログインが切れると、`policy` の `go push` でログインし直す画面へ行く。ログインし直すと戻って、読み込み直す。代表は一覧の画面で、履歴の画面から戻る経路は `case leave rest` にまとめる。
+
+```furumospec
+actor 利用者
+
+shape ネットワーク越し { fail 届かない; fail 切れた }
+shape 端末の中 { }
+
+system サーバー as ネットワーク越し {
+  operation 一覧を読む query { result 読めた }
+  operation 履歴を読む query { result 読めた }
+}
+
+system アプリ as 端末の中 {
+  policy ログインし直す {
+    when fail 切れた { go push ログインし直す }
+  }
+
+  on 起動する by 利用者 { go replace 一覧 }
+
+  screen 一覧 {
+    state 表示: まだ { describe "読み込む前"; show "読み込み中と表示される" }
+              | 読み込み中 { describe "読み込んでいる"; show "読み込み中と表示される"; leave to まだ }
+              | 済み { describe "読み込んだ"; show "一覧が表示される" }
+              | 読めない { describe "読み込めなかった"; show "読み込めなかったと表示される" }
+
+    do 読み込む while 表示 is まだ {
+      move 表示: まだ to 読み込み中
+      call サーバー.一覧を読む() {
+        policy ログインし直す
+        when result 読めた { move 表示: 読み込み中 to 済み }
+        when fail 届かない { move 表示: 読み込み中 to 読めない }
+      }
+    }
+
+    on 履歴へ進む by 利用者 {
+      when 表示 is 済み { go push 履歴 }
+      when 表示 is まだ | 読み込み中 | 読めない { ignore }
+    }
+  }
+
+  screen 履歴 {
+    state 表示: まだ { describe "読み込む前"; show "読み込み中と表示される" }
+              | 読み込み中 { describe "読み込んでいる"; show "読み込み中と表示される"; leave to まだ }
+              | 済み { describe "読み込んだ"; show "履歴が表示される" }
+              | 読めない { describe "読み込めなかった"; show "読み込めなかったと表示される" }
+
+    do 読み込む while 表示 is まだ {
+      move 表示: まだ to 読み込み中
+      call サーバー.履歴を読む() {
+        policy ログインし直す
+        when result 読めた { move 表示: 読み込み中 to 済み }
+        when fail 届かない { move 表示: 読み込み中 to 読めない }
+      }
+    }
+
+    on 戻る by 利用者 { go back }
+  }
+
+  screen ログインし直す {
+    show "ログインが切れたと表示される"
+    on ログインし直す by 利用者 { go back }
+  }
+}
+
+usecase ログインし直す by 利用者 {
+  from アプリ.ログインし直す.ログインし直す {
+    case 一覧.表示 is 読み込み中 { scenario ログインし直すと一覧を読み込み直す }
+    case leave rest { untested "どの画面から来ても同じ受け方。一覧で確かめる" }
+    scenario ログインし直して前の画面へ戻る
   }
 }
 ```

@@ -146,6 +146,9 @@ func (m *Model) placeOf(it syntax.Item) (string, []syntax.Item) {
 	case *syntax.From:
 		return "", it.Items
 	case *syntax.Case:
+		if it.LeaveRest {
+			return "離れて戻るほかの経路の場合", it.Items
+		}
 		return placeCond(it.Cond) + "の場合", it.Items
 	}
 	return "", nil

@@ -417,7 +417,7 @@ func leaveRestModel(t *testing.T, rest string) (*Model, string) {
 }
 
 func TestLeaveRest(t *testing.T) {
-	m, msgs := leaveRestModel(t, `case leave rest { untested "どれも同じ受け方" }`)
+	m, msgs := leaveRestModel(t, `case leave rest { untested "どれも同じ受け方"; @todo "確かめる" }`)
 	for _, l := range strings.Split(msgs, "\n") {
 		if l != "" && !strings.Contains(l, "note:") && strings.HasPrefix(l, "a.furumospec") {
 			t.Fatalf("エラー: %s", msgs)
@@ -434,6 +434,13 @@ func TestLeaveRest(t *testing.T) {
 	}
 	if rs := m.Reminders(); len(rs) != 0 {
 		t.Errorf("取った経路を、まだ催促する: %v", rs)
+	}
+	// 文書の全種類を出せる（case leave rest には条件が無い。未決事項の一覧が、場所を言うときに条件を読んでいた）
+	for _, d := range m.Views() {
+		renderDoc(m, d.ID)
+	}
+	if doc := renderDoc(m, "open-issues"); !strings.Contains(doc, "離れて戻るほかの経路の場合") {
+		t.Errorf("未決事項の一覧に、case leave rest の場所が無い:\n%s", doc)
 	}
 	// 書かなければ、更新中の経路を催促する
 	m, _ = leaveRestModel(t, "")
