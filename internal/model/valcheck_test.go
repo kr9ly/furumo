@@ -359,3 +359,91 @@ func TestValuesExamples(t *testing.T) {
 		t.Errorf("diags = %q", got)
 	}
 }
+
+const valuesUsecase = `usecase 入れる {
+  from サーバー.入れる
+  case 商品.販売 is 終了 { scenario 販売を終えた }
+  case 商品.販売 is 販売中 {
+    case 商品.在庫 is 無い { scenario 在庫が無い }
+    case 商品.在庫 is 有る {
+      case データベース.在庫と数を比べる is 足りる { scenario 入れる }
+      case データベース.在庫と数を比べる is 在庫が足りない { scenario 足りない }
+    }
+  }
+}
+`
+
+func pathDiags(t *testing.T, values string) []string {
+	t.Helper()
+	var out []string
+	for _, d := range build(t, valuesShop+valuesUsecase, values) {
+		if !strings.Contains(d.Msg, "read but not checked yet") && (strings.HasPrefix(d.Path, "b.") || strings.Contains(d.Msg, "values")) {
+			out = append(out, d.Msg)
+		}
+	}
+	return out
+}
+
+// 経路の条件が成り立たないシナリオはエラー。例の値が、どの成功の経路にも入らなければエラー。
+func TestValuesPaths(t *testing.T) {
+	const items = `  item 在庫数: int 0.. of サーバー.商品
+  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+`
+	cases := []struct {
+		name, rows string
+		want       []string
+	}{
+		{"通れる", `  example 在庫数 is 10
+  example カートの数 is 1
+  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数`, nil},
+		{"通れない", `  example 在庫数 is 10
+  example カートの数 is 1
+  データベース.在庫と数を比べる is 足りる when 在庫数 <= 0
+  データベース.在庫と数を比べる is 在庫が足りない when 在庫数 >= 1`,
+			[]string{`scenario "入れる" has no values that reach it: "商品.在庫" is 有る and "データベース.在庫と数を比べる" returns 足りる cannot happen together under values "V"`}},
+		{"例の値", `  example 在庫数 is 0
+  example カートの数 is 1
+  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数`,
+			[]string{`the examples of values "V" do not reach a result on any path. on the path from "サーバー.入れる", with the examples, "商品.在庫" is 有る cannot happen. change an example`}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := pathDiags(t, "values V {\n"+items+c.rows+"\n}")
+			if len(got) != len(c.want) {
+				t.Fatalf("diags = %q", got)
+			}
+			for i := range c.want {
+				if got[i] != c.want[i] {
+					t.Fatalf("diag = %q\nwant   %q", got[i], c.want[i])
+				}
+			}
+		})
+	}
+}
+
+// 同じ entity の given が2つある経路で、その entity の項目を使う呼び出しの結果の条件は、エラー。
+func TestValuesTwoGivens(t *testing.T) {
+	spec := strings.Replace(valuesShop, `    given 商品: 商品 "入れる商品"`, `    given 商品: 商品 "入れる商品"
+    given 前の商品: 商品 "前に入れた商品"`, 1)
+	var got []string
+	for _, d := range build(t, spec+valuesUsecase, `values V {
+  item 在庫数: int 0.. of サーバー.商品
+  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+  example 在庫数 is 10
+  example カートの数 is 1
+  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
+}`) {
+		if strings.HasPrefix(d.Path, "b.") {
+			got = append(got, d.Msg)
+		}
+	}
+	want := `"データベース.在庫と数を比べる" is called on a path with two givens of "商品" ("商品", "前の商品"), so the values cannot tell which one its items belong to. write the condition with a state branch instead`
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("diags = %q", got)
+	}
+}

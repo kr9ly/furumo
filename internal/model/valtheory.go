@@ -89,6 +89,7 @@ type vPrep struct {
 	thiHas   []bool
 	tex      []string // text の項目の例
 	texHas   []bool
+	texID    []int32 // text の項目の例の、文字列の定数の番号。無ければ -1
 	rangeErr []string
 }
 
@@ -97,7 +98,10 @@ type vPrep struct {
 func (b *vBlock) prepareSolve() []vDiag {
 	n := len(b.items)
 	p := &vPrep{ranges: make([][]lit, n), links: make([][]int32, n), exHas: make([]bool, n), ex: make([]int64, n), cntHas: make([]bool, n), cnt: make([]int64, n),
-		tlo: make([]int64, n), thi: make([]int64, n), thiHas: make([]bool, n), tex: make([]string, n), texHas: make([]bool, n)}
+		tlo: make([]int64, n), thi: make([]int64, n), thiHas: make([]bool, n), tex: make([]string, n), texHas: make([]bool, n), texID: make([]int32, n)}
+	for i := range p.texID {
+		p.texID[i] = -1
+	}
 	b.prep = p
 	var diags []vDiag
 	c := &compiler{b: b}
@@ -216,6 +220,7 @@ func (b *vBlock) setExample(id int32, count bool, v *syntax.Operand) string {
 	case vText:
 		if v.Str != nil {
 			p.tex[id], p.texHas[id] = *v.Str, true
+			p.texID[id] = b.internConst(*v.Str)
 		}
 		return ""
 	case vMany:
