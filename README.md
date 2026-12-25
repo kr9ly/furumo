@@ -200,17 +200,17 @@ go install github.com/kr9ly/furumo/cmd/furumo@latest
 
 ## 速さ
 
-AIは、furumospecを直すたびに `furumo check` を実行する。ネットショップの見本で、その実行にかかる時間は、1秒である。
+AIは、furumospecを直すたびに `furumo check` を実行する。ネットショップの見本で、その実行にかかる時間は、0.5秒である。
 
 | コマンド | 時間 | メモリ |
 |---|---|---|
-| `furumo check` | 0.9秒 | 59MB |
-| `furumo coverage` | 1.4秒 | 65MB |
-| `furumo views scenario-tests -system サーバー` | 0.8秒 | 59MB |
-| `furumo views test-data -system サーバー` | 0.7秒 | 63MB |
-| `furumo views test-design -system サーバー` | 0.7秒 | 61MB |
+| `furumo check` | 0.5秒 | 60MB |
+| `furumo coverage` | 0.7秒 | 69MB |
+| `furumo views scenario-tests -system サーバー` | 0.6秒 | 59MB |
+| `furumo views test-data -system サーバー` | 0.5秒 | 59MB |
+| `furumo views test-design -system サーバー` | 0.4秒 | 62MB |
 
-ネットショップの見本は、furumospecが26ファイルで3549行あり、画面が18ある。テストケースは、アプリのテストが351件、サーバーのテストが323件である。時間は、24スレッドのCPU（AMD Ryzen AI Max PRO 390）の機械で、ほかの処理が動いている状態で3回測った、中央値である。
+ネットショップの見本は、furumospecが26ファイルで3549行あり、画面が18ある。テストケースは、アプリのテストが351件、サーバーのテストが323件である。時間は、24スレッドのCPU（AMD Ryzen AI Max PRO 390）の機械で5回測った、中央値である。
 
 ## 詳しい説明
 
