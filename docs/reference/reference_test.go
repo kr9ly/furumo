@@ -207,6 +207,28 @@ func TestKeywords(t *testing.T) {
 	}
 }
 
+// 値のブロックの中でだけ名前に使えない語の一覧が、パーサーと一致すること。
+func TestValueKeywords(t *testing.T) {
+	var line string
+	for _, l := range strings.Split(Page(), "\n") {
+		if strings.Contains(l, "次の語も名前に使えない") {
+			line = l
+		}
+	}
+	if line == "" {
+		t.Fatal("値のブロックの中でだけ名前に使えない語の一覧が無い")
+	}
+	_, list, _ := strings.Cut(line, "）: ")
+	var got []string
+	for _, m := range code.FindAllStringSubmatch(list, -1) {
+		got = append(got, m[1])
+	}
+	sort.Strings(got)
+	if a, b := strings.Join(got, " "), strings.Join(syntax.ValueKeywords(), " "); a != b {
+		t.Errorf("リファレンス: %s\nパーサー:     %s", a, b)
+	}
+}
+
 // 構文の節は、ガイドの話題のページと同じ名前で分ける。go と paths の節と、値の層（values の節と値の条件）を足したので、190行ほどになった。
 func TestPageSize(t *testing.T) {
 	if n := strings.Count(Page(), "\n"); n > 195 {

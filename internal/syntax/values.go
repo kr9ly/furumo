@@ -231,12 +231,12 @@ func (p *parser) atValuesRow(c ctx) bool {
 	t := p.peek()
 	switch c {
 	case ctxValues:
-		return t.Kind == TokIdent && !keywords[t.Text]
+		return t.Kind == TokIdent && !isKeyword(t)
 	case ctxRule:
 		if t.Kind == TokPunct && t.Text == "(" {
 			return true
 		}
-		return t.Kind == TokIdent && (!keywords[t.Text] || t.Text == "not" || t.Text == "any" || t.Text == "all" || t.Text == "count")
+		return t.Kind == TokIdent && (!isKeyword(t) || t.Text == "not" || t.Text == "any" || t.Text == "all")
 	}
 	return false
 }
@@ -448,13 +448,13 @@ func (p *parser) valueItem(c ctx, n Node, bound bool) (Item, error) {
 // 列挙は「値 | 値」、順序のある列挙は「値 < 値」。値のあとに { describe "…" } を書ける。
 func (p *parser) valueType() (*ValueType, error) {
 	t := p.peek()
-	if t.Kind == TokIdent && valueTypes[t.Text] {
+	if t.Kind == TokIdent && !t.Quoted && valueTypes[t.Text] {
 		p.pos++
 		vt := &ValueType{Kind: t.Text}
 		switch t.Text {
 		case "time", "datetime":
 			u := p.peek()
-			if u.Kind != TokIdent || !timeUnits[u.Text] {
+			if u.Kind != TokIdent || u.Quoted || !timeUnits[u.Text] {
 				return nil, p.errAt(u, "write the unit after %s: \"%s minute\" or \"%s second\"", t.Text, t.Text, t.Text)
 			}
 			p.pos++
@@ -755,7 +755,7 @@ func (p *parser) vPrimary() (Expr, error) {
 		p.pos++
 	}
 	// rule の呼び出し: 名前のすぐあとに「(」
-	if quant == "" && p.peek().Kind == TokIdent && !keywords[p.peek().Text] && p.toks[p.pos+1].Kind == TokPunct && p.toks[p.pos+1].Text == "(" {
+	if quant == "" && p.peek().Kind == TokIdent && !isKeyword(p.peek()) && p.toks[p.pos+1].Kind == TokPunct && p.toks[p.pos+1].Text == "(" {
 		return p.ruleCall()
 	}
 	left, err := p.operand()
@@ -835,7 +835,7 @@ func (p *parser) operand() (*Operand, error) {
 			return nil, err
 		}
 		op.Count, op.Path = true, []string{n}
-	case t.Kind == TokIdent && isLiteral(t.Text):
+	case t.Kind == TokIdent && !t.Quoted && isLiteral(t.Text):
 		p.pos++
 		lit := t.Text
 		// 「:」と数字が空白をはさまずに続けば、時刻の続き
@@ -872,7 +872,7 @@ func (p *parser) operand() (*Operand, error) {
 		}
 		p.pos++
 		term := Term{Sign: sign, N: n}
-		if u := p.peek(); u.Kind == TokIdent && termUnits[u.Text] && !u.NL {
+		if u := p.peek(); u.Kind == TokIdent && !u.Quoted && termUnits[u.Text] && !u.NL {
 			term.Unit = u.Text
 			p.pos++
 		}

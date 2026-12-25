@@ -147,3 +147,43 @@ func TestValuesErrors(t *testing.T) {
 		}
 	}
 }
+
+// キーワードを、バッククォートで囲めば、名前として読める。構文木の名前には、囲みが付かない。
+func TestQuotedKeywordNames(t *testing.T) {
+	src := "actor `K`\nshape `K` { }\nsystem `K` as `K` {\n" +
+		"  entity `K` { state `K`: `K` | 二 }\n" +
+		"  entry `K` query by `K` {\n" +
+		"    given `K`: `K` \"説明\"\n" +
+		"    when `K`.`K` is `K` { result `K` }\n" +
+		"    when `K`.`K` is 二 { result 二 }\n" +
+		"  }\n}\n" +
+		"usecase `K` {\n  from `K`.`K`\n  case `K`.`K` is `K` { scenario `K` }\n}\n" +
+		"values `K` {\n  item `K`: int 0.. of `K`.`K`\n  item 列挙: `K` | 二 by `K`\n" +
+		"  rule `K`(`K`: int) { `K` > 0 }\n  `K`.`K` is `K` when `K`(`K`) and 列挙 is `K`\n}\n"
+	for _, k := range append(Keywords(), ValueKeywords()...) {
+		f, errs := Parse("k.furumospec", strings.ReplaceAll(src, "K", k))
+		if len(errs) > 0 {
+			t.Errorf("%s: %v", k, errs[0])
+			continue
+		}
+		if b, _ := json.Marshal(f); strings.Contains(string(b), "`") {
+			t.Errorf("%s: 構文木に、バッククォートが残る", k)
+		}
+	}
+}
+
+// キーワードを、名前の位置に囲まずに書くと、囲めばよいことを伝える。
+func TestKeywordNameError(t *testing.T) {
+	cases := map[string]string{
+		`system A as S { entity state { } }`:                 "\"state\" is a keyword. to use it as a name, write it in backticks: `state`",
+		`system A as S { entity E { state 状態: 無い | when } }`: "\"when\" is a keyword. to use it as a name, write it in backticks: `when`",
+		"values v {\n  item in: int 0.. by 人\n}":             "\"in\" is a keyword inside values. to use it as a name there, write it in backticks: `in`",
+		"system A as S { entity `E { }":                      "a name in backticks is written as `name`",
+	}
+	for src, want := range cases {
+		_, errs := Parse("e.furumospec", src)
+		if len(errs) == 0 || !strings.Contains(errs[0].Msg, want) {
+			t.Errorf("%s\n got  %v\n want %s", src, errs, want)
+		}
+	}
+}

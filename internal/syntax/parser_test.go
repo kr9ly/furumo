@@ -78,7 +78,7 @@ func TestParseErrors(t *testing.T) {
 		{"ブロックの無いwhen", `system A as S { on x by u { when a is p ignore } }`, "when needs a block"},
 		{"resultかfailの文のブロック", `system A as S { entry e query by u { fail 届かない { fail 別の失敗 } } }`, "a block cannot be written on a result or fail statement"},
 		{"場所の違う文", `system A as S { move a: p to q }`, "cannot be written inside system"},
-		{"キーワードの名前", `system A as S { screen state { } }`, "is a keyword and cannot be a name"},
+		{"キーワードの名前", `system A as S { screen state { } }`, "is a keyword. to use it as a name, write it in backticks: `state`"},
 		{"区切りの無い文", `system A as S { on x by u { ignore ignore } }`, "separated by a newline"},
 		{"systemの直下の名前だけのscreen", `system A as S { screen 子 }`, "only inside a state value"},
 		{"条件どうしの縦棒", `system A as S { on x by u { when a is p | b is q { } } }`, "when needs a block"},

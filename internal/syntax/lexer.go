@@ -26,6 +26,8 @@ type Token struct {
 	Col  int
 	// この字句の前に改行があったかどうか。文の区切りの判定に使う。
 	NL bool
+	// バッククォートで囲んだ名前（`item`）。キーワードと同じ綴りでも、名前として読む。Textは囲みを除いた名前
+	Quoted bool
 }
 
 // 読み込みで見つかったエラー。
@@ -72,6 +74,12 @@ const punct = "{}():;|.,="
 // 字句だけで判定できるように、全部を予約する。
 var keywords = map[string]bool{}
 
+// 値の層（values のブロック）の中でだけ、キーワードとして読む語。ブロックの外では、名前に使える。
+// 値の層は、公開したあとに足したので、いまあるfurumospecの名前（state の値の item や in など）を読めなくしない。
+const valueKeywordList = "values item bound range rule example assume priority after owner requires matches count in"
+
+var valueKeywords = map[string]bool{}
+
 func init() {
 	for _, k := range strings.Fields(`
 		actor shape system usecase group
@@ -84,11 +92,13 @@ func init() {
 		by as while is to and or implies
 		none any all self back exit
 not maybe applied
-describe
-		values item bound range rule example assume priority after owner requires matches count in`) {
+describe`) {
 		keywords[k] = true
 	}
 	keywords[OpCommand], keywords[OpQuery] = true, true
+	for _, k := range strings.Fields(valueKeywordList) {
+		valueKeywords[k] = true
+	}
 	keywords[ExitKeep], keywords[ExitReset] = true, true
 }
 
@@ -133,7 +143,7 @@ func (lx *lexer) advance() rune {
 }
 
 func isIdentRune(r rune) bool {
-	return !unicode.IsSpace(r) && !strings.ContainsRune(punct, r) && r != '"' && r != '@'
+	return !unicode.IsSpace(r) && !strings.ContainsRune(punct, r) && r != '"' && r != '@' && r != '`'
 }
 
 func (lx *lexer) next() (Token, error) {
@@ -169,6 +179,14 @@ func (lx *lexer) next() (Token, error) {
 			return t, err
 		}
 		t.Kind, t.Text = TokString, s
+	case r == '`':
+		lx.advance()
+		name := lx.ident()
+		if name == "" || lx.pos >= len(lx.src) || lx.src[lx.pos] != '`' {
+			return t, lx.errf(t.Line, t.Col, "a name in backticks is written as `name`, with no space or symbol inside")
+		}
+		lx.advance()
+		t.Kind, t.Text, t.Quoted = TokIdent, name, true
 	case r == '@':
 		lx.advance()
 		t.Kind, t.Text = TokAnnot, lx.ident()

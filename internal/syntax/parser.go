@@ -3,6 +3,7 @@ package syntax
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // furumospecのファイルを1つ読み込む。エラーのある文はスキップして、続きを読む。
@@ -52,7 +53,7 @@ func (p *parser) recover(err error) {
 		p.pos++
 		next := p.peek()
 		// 値の層のブロックの中では、行がキーワードで始まらない（条件の行）。行の先頭の識別子でも止まる。
-		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && (keywords[next.Text] || p.rows > 0))) {
+		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && (isKeyword(next) || p.rows > 0))) {
 			return
 		}
 	}
@@ -135,6 +136,13 @@ func Places() map[string][]string {
 	return out
 }
 
+// ValueKeywords は、値の層のブロックの中でだけキーワードになる語を、名前の順で返す。
+func ValueKeywords() []string {
+	out := strings.Fields(valueKeywordList)
+	sort.Strings(out)
+	return out
+}
+
 // Keywords は、キーワードの全部を、名前の順で返す。キーワードは、名前にできない。
 func Keywords() []string {
 	var out []string
@@ -165,8 +173,12 @@ func (p *parser) peek() Token { return p.toks[p.pos] }
 
 func (p *parser) at(kind TokKind, text string) bool {
 	t := p.peek()
-	return t.Kind == kind && (text == "" || t.Text == text)
+	// バッククォートで囲んだ名前は、キーワードとして読まない
+	return t.Kind == kind && (text == "" || t.Text == text && !t.Quoted)
 }
+
+// キーワードか。バッククォートで囲んだ名前は、キーワードではない。
+func isKeyword(t Token) bool { return t.Kind == TokIdent && !t.Quoted && keywords[t.Text] }
 
 func (p *parser) atKw(kw string) bool { return p.at(TokIdent, kw) }
 
@@ -208,8 +220,11 @@ func (p *parser) name(what string) (string, error) {
 	if t.Kind != TokIdent {
 		return "", p.errAt(t, "expected %s, found %s", what, p.describe(t))
 	}
-	if keywords[t.Text] {
-		return "", p.errAt(t, "expected %s. \"%s\" is a keyword and cannot be a name", what, t.Text)
+	if isKeyword(t) {
+		return "", p.errAt(t, "expected %s. \"%s\" is a keyword. to use it as a name, write it in backticks: `%s`", what, t.Text, t.Text)
+	}
+	if p.rows > 0 && !t.Quoted && valueKeywords[t.Text] {
+		return "", p.errAt(t, "expected %s. \"%s\" is a keyword inside values. to use it as a name there, write it in backticks: `%s`", what, t.Text, t.Text)
 	}
 	p.pos++
 	return t.Text, nil
@@ -292,12 +307,12 @@ func (p *parser) item(c ctx) (Item, error) {
 	switch {
 	case t.Kind == TokAnnot:
 		it, err = p.annotation()
-	case t.Kind == TokIdent && allowed[c][t.Text]:
+	case t.Kind == TokIdent && !t.Quoted && allowed[c][t.Text]:
 		p.pos++
 		it, err = p.keyword(c, t)
 	case p.atValuesRow(c):
 		it, err = p.valuesRow(c)
-	case t.Kind == TokIdent && keywords[t.Text]:
+	case isKeyword(t):
 		return nil, p.errAt(t, "%s cannot be written inside %s", t.Text, ctxName[c])
 	default:
 		return nil, p.errAt(t, "a statement starts with a keyword. found %s", p.describe(t))
@@ -1013,7 +1028,7 @@ func (p *parser) goStmt(n Node) (Item, error) {
 		g.To = p.peek().Text
 		p.pos++
 		// 「go back 画面」は、下にあるその画面まで戻る。同じ行に名前が続くときだけ、行き先として読む。
-		if g.To == "back" && p.at(TokIdent, "") && !p.peek().NL && !keywords[p.peek().Text] {
+		if g.To == "back" && p.at(TokIdent, "") && !p.peek().NL && !isKeyword(p.peek()) {
 			var err error
 			if g.Screen, err = p.name("the screen to go back to"); err != nil {
 				return nil, err

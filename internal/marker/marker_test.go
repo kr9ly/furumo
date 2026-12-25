@@ -80,3 +80,10 @@ func TestScanAndWrite(t *testing.T) {
 		t.Errorf("書き込んだあと=\n%s\nwant\n%s", data, after)
 	}
 }
+
+// バッククォートで囲んだ名前（キーワードと同じ名前）は、囲みを除いて比べる。
+func TestNormalizeBackticks(t *testing.T) {
+	if a, b := Normalize("サーバー.`item`"), Normalize("サーバー.item"); a != b {
+		t.Errorf("%q != %q", a, b)
+	}
+}

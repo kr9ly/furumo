@@ -33,10 +33,11 @@ var hashForm = regexp.MustCompile(`^[0-9a-f]{6}$`)
 // コメントを閉じる記号。マーカーのあとに続いていれば、名前に含めない。
 var closers = []string{"*/", "-->"}
 
-// 名前から、空白を取り除く。マーカーの名前と、furumospecの項目の名前を比べるときに、両方に使う。
+// 名前から、空白とバッククォートを取り除く。マーカーの名前と、furumospecの項目の名前を比べるときに、両方に使う。
+// furumospecでキーワードと同じ名前をバッククォートで囲んでも（`item`）、マーカーは囲んでも囲まなくても合う。
 func Normalize(name string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
+		if unicode.IsSpace(r) || r == '`' {
 			return -1
 		}
 		return r
