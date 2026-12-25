@@ -125,6 +125,10 @@ var allowedEnvAccess = map[string]string{
 		"読んだか書いたキーでしか違わないので、重なりと並びは読んだ値で決まる。memoRunは、差分を当てたあとで同じ順に並べ直す（applyLeaf）",
 	// 経路を読む前に使うもの
 	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
+	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）
+	"graph.intern envData.v":        "ノードの表を、組み合わせの値の並びで引く",
+	"graph.normalizeVals envData.v": "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
+	"graph.initialIdx envData.v":    "入っていないstateの値を、親の値から決める（initialと同じ）",
 	// 覚え書きそのもの
 	"rawAt envData.v":            "記録したキーの値を、木の枝と差分に、そのまま使う",
 	"memoNode.value vartab.ids":  "木の枝の、番号の無い名前の値を引く",

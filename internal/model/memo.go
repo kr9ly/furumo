@@ -199,6 +199,8 @@ func buildChain(e env, keys []memoKey, leaf *memoLeaf) *memoNode {
 type varParent struct {
 	parent int // 親のstateの番号。無ければ-1
 	pidx   int // 親が、どの値のときに存在するか
+	// 親のstateがあるのに、表を作った時点で、まだ番号が無かった。名前で引く（initial）
+	unresolved bool
 }
 
 func (g *graph) parents() []varParent {
@@ -208,6 +210,8 @@ func (g *graph) parents() []varParent {
 		if v := g.f.vars[tab.names[i]]; v != nil && v.parent != "" {
 			if p, ok := tab.ids[v.parent]; ok {
 				vp.parent, vp.pidx = p, v.parentIdx
+			} else {
+				vp.unresolved = true
 			}
 		}
 		g.vparents = append(g.vparents, vp)

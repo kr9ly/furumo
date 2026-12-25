@@ -100,7 +100,10 @@ type graph struct {
 	called    map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry。自分からは起きない
 	byEntry   map[*syntax.Entry]*unit
 	nodes     []gnode
-	index     map[string]int
+	nodes2    nodeIndex
+	screenIDs map[*Screen]int32
+	kbuf      []int32
+	vbuf      []int16
 	// エッジは、全部は持たない。持つのは、ノードごとの初めて着いたエッジ（in）、ほかのノードへ出るエッジがあるか（out）、
 	// 重ならないエッジの数（nedges）。重なりは、出るノードごとに調べる（outSeen）。エッジの全部を読む検査は無い
 	nedges  int
@@ -273,36 +276,36 @@ func (m *Model) buildGraph(sl *slice) *graph {
 	labels, _ := m.stateLabels()
 	g := &graph{
 		m: m, sl: sl,
-		count:    map[*syntax.Entity]int{},
-		tops:     map[*Screen]bool{},
-		called:   map[*syntax.Entry]bool{},
-		byEntry:  map[*syntax.Entry]*unit{},
-		index:    map[string]int{},
-		outSeen:  map[outKey]struct{}{},
-		resNames: map[string]int32{"": 0},
-		lateSelf: map[int32]bool{},
-		ids:      map[string]int32{},
-		names:    []string{""},
-		conts:    map[int32]func(env){},
-		lates:    map[int32]func(env){},
-		aborts:   map[int32]func(env){},
-		callOf:   map[int32]*syntax.Call{},
-		stopped:  map[*syntax.Call]map[string]bool{},
-		leftVals: map[*syntax.Value]bool{},
-		missing:  map[*syntax.Value]*syntax.Go{},
-		pendOf:   map[int32]int32{},
-		anyLate:  map[int32]int{},
-		roots:    map[int32]*unit{},
-		bads:     map[syntax.Item]map[string]string{},
-		startBad: map[syntax.Item]map[string]string{},
-		broken:   map[*syntax.Invariant]map[string]string{},
-		brokenAt: map[*syntax.Invariant]map[string]trailAt{},
-		neverAt:  map[*syntax.When]map[string]trailAt{},
-		idemAt:   map[*syntax.Entry]trailAt{},
-		badAt:    map[syntax.Item]map[string]trailAt{},
-		nevers:   map[*syntax.When]map[string]string{},
-		idem:     map[*syntax.Entry]string{},
-		invs:     map[*unit][]unitInv{},
+		count:     map[*syntax.Entity]int{},
+		tops:      map[*Screen]bool{},
+		called:    map[*syntax.Entry]bool{},
+		byEntry:   map[*syntax.Entry]*unit{},
+		screenIDs: map[*Screen]int32{},
+		outSeen:   map[outKey]struct{}{},
+		resNames:  map[string]int32{"": 0},
+		lateSelf:  map[int32]bool{},
+		ids:       map[string]int32{},
+		names:     []string{""},
+		conts:     map[int32]func(env){},
+		lates:     map[int32]func(env){},
+		aborts:    map[int32]func(env){},
+		callOf:    map[int32]*syntax.Call{},
+		stopped:   map[*syntax.Call]map[string]bool{},
+		leftVals:  map[*syntax.Value]bool{},
+		missing:   map[*syntax.Value]*syntax.Go{},
+		pendOf:    map[int32]int32{},
+		anyLate:   map[int32]int{},
+		roots:     map[int32]*unit{},
+		bads:      map[syntax.Item]map[string]string{},
+		startBad:  map[syntax.Item]map[string]string{},
+		broken:    map[*syntax.Invariant]map[string]string{},
+		brokenAt:  map[*syntax.Invariant]map[string]trailAt{},
+		neverAt:   map[*syntax.When]map[string]trailAt{},
+		idemAt:    map[*syntax.Entry]trailAt{},
+		badAt:     map[syntax.Item]map[string]trailAt{},
+		nevers:    map[*syntax.When]map[string]string{},
+		idem:      map[*syntax.Entry]string{},
+		invs:      map[*unit][]unitInv{},
 	}
 	facts := newFlowFacts()
 	g.f = &flow{m: m, vars: map[string]*fvar{}, quiet: 1, initial: true, qualify: labels, graph: g, facts: &facts}
@@ -1710,12 +1713,22 @@ func (g *graph) nodeKey(n gnode) string {
 
 // ノードを登録して、番号を返す。同じentityの件を入れ替えただけのノードは、同じノードにする。
 func (g *graph) intern(n gnode) int {
-	n.env = g.normalize(n.env)
-	key := g.nodeKey(n)
-	if id, ok := g.index[key]; ok {
+	if n.env.tab.trace != nil {
+		panic("graph: intern while a trigger is being read")
+	}
+	v := g.normalizeVals(n.env)
+	g.kbuf = g.nodeVec(g.kbuf, n.active, n.waits, v)
+	if id, ok := g.nodes2.find(g.kbuf); ok {
 		return id
 	}
+	n.env = &envData{tab: n.env.tab, v: append([]int16(nil), v...)}
+	own := append([]int32(nil), g.kbuf...)
+	if len(g.perms) == 0 {
+		g.nodes2.add(own, len(g.nodes))
+		return g.addNode(n, nil)
+	}
 	// 入れ替えの全部を試して、キーが最も小さいものを代表にする。
+	key := g.nodeKey(n)
 	best, bestKey := n, key
 	var bestPerm *perm
 	for _, p := range g.perms {
@@ -1724,12 +1737,66 @@ func (g *graph) intern(n gnode) int {
 			best, bestKey, bestPerm = c, k, p
 		}
 	}
-	if id, ok := g.index[bestKey]; ok {
-		g.index[key] = id
+	if bestPerm == nil {
+		g.nodes2.add(own, len(g.nodes))
+		return g.addNode(n, nil)
+	}
+	bv := g.nodeVec(nil, best.active, best.waits, best.env.v)
+	if id, ok := g.nodes2.find(bv); ok {
+		g.nodes2.add(own, id)
 		return id
 	}
-	g.index[bestKey] = len(g.nodes)
-	g.index[key] = len(g.nodes)
+	g.nodes2.add(bv, len(g.nodes))
+	g.nodes2.add(own, len(g.nodes))
+	return g.addNode(best, bestPerm)
+}
+
+// 初期値と同じstateを除いた、組み合わせの値の並び（normalizeと同じ）。g.vbufに作って返す。
+// ノードを登録するときに使う。経路を読み終えたあとなので、読んだキーを記録しなくてよい。
+func (g *graph) normalizeVals(e env) []int16 {
+	ps := g.parents()
+	out := g.vbuf[:0]
+	last := 0
+	for i, val := range e.v {
+		if val == unset {
+			out = append(out, unset)
+			continue
+		}
+		if int(val) == g.initialIdx(e, ps, i) {
+			out = append(out, unset)
+			continue
+		}
+		out = append(out, val)
+		last = len(out)
+	}
+	g.vbuf = out
+	return out[:last]
+}
+
+// 組み合わせに入っていないときのstateの値（initialと同じ）。親を番号で引く。
+func (g *graph) initialIdx(e env, ps []varParent, i int) int {
+	if i >= len(ps) || ps[i].unresolved {
+		return g.initial(e, e.tab.names[i])
+	}
+	p := ps[i].parent
+	if p < 0 {
+		return 0
+	}
+	pv := int(unset)
+	if p < len(e.v) {
+		pv = int(e.v[p])
+	}
+	if pv == unset {
+		pv = g.initialIdx(e, ps, p)
+	}
+	if pv != ps[i].pidx {
+		return absent
+	}
+	return 0
+}
+
+// ノードを足す。
+func (g *graph) addNode(best gnode, bestPerm *perm) int {
 	g.nodes = append(g.nodes, best)
 	g.made = append(g.made, bestPerm)
 	g.in = append(g.in, inEdge{gedge: gedge{from: -1}})
