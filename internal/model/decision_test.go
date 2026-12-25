@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // decisionの宣言と、呼び出しの名前の解決、受けていない結果の検査。
@@ -199,5 +201,64 @@ usecase U { from アプリ.入力.送る
 	}
 	if all := strings.Join(msgs, "\n"); all != "" {
 		t.Errorf("報告がある:\n%s", all)
+	}
+}
+
+// decisionは、マーカーを置く単位になる。内容は、選ぶ結果の一覧。describeを書き換えても、ハッシュは変わらない。
+// 結果を足すと、decisionと、それを呼ぶentryのハッシュが変わる（呼び出し先が返すものの一覧が変わる）。
+func TestDecisionDrift(t *testing.T) {
+	src := `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 予約 { state 状況: 仮 | 確定 }
+  decision 空きを確かめる() {
+    describe "部屋数と予約数から、空きがあるかを確かめる"
+    result 空いている
+    fail 満室
+  }
+  entry 確定する command by 呼ぶ側 {
+    given 予約: 予約 "確定する予約"
+    when 予約.状況 is 確定 { fail 確定済み }
+    when 予約.状況 is 仮 {
+      call 空きを確かめる() {
+        when result 空いている { move 予約.状況: 仮 to 確定; result 確定した }
+        when fail 満室 { fail 満室 }
+CANCEL
+      }
+    }
+  }
+}
+`
+	hashes := func(edit func(string) string) map[string]string {
+		s := strings.Replace(src, "CANCEL\n", "", 1)
+		if edit != nil {
+			s = edit(s)
+		}
+		f, errs := syntax.Parse("a.furumospec", s)
+		if len(errs) > 0 {
+			t.Fatal(errs[0])
+		}
+		out := map[string]string{}
+		for _, it := range BuildForDrift([]*syntax.File{f}).DriftItems() {
+			out[it.Name] = it.Hash
+		}
+		return out
+	}
+	base := hashes(nil)
+	if len(base["サーバー.空きを確かめる"]) != 6 {
+		t.Fatalf("decisionが項目にならない: %v", base)
+	}
+	desc := hashes(func(s string) string { return strings.Replace(s, "部屋数と予約数から", "予約数から", 1) })
+	if desc["サーバー.空きを確かめる"] != base["サーバー.空きを確かめる"] {
+		t.Errorf("describeを書き換えたら、decisionのハッシュが変わった")
+	}
+	added := hashes(func(s string) string {
+		s = strings.Replace(s, "    fail 満室\n  }", "    fail 満室\n    fail 休館日\n  }", 1)
+		return strings.Replace(s, "        when fail 満室 { fail 満室 }\n", "        when fail 満室 { fail 満室 }\n        when fail 休館日 { fail 休館日 }\n", 1)
+	})
+	for _, name := range []string{"サーバー.空きを確かめる", "サーバー.確定する"} {
+		if added[name] == base[name] {
+			t.Errorf("結果を足しても、%s のハッシュが変わらない", name)
+		}
 	}
 }

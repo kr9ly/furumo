@@ -142,6 +142,17 @@ func (d *drifter) system(sys *System) {
 		d.unit(sys.Name+"."+name, sys.Processes[name], true, sys.Processes[name], base)
 		d.calls(sys.Name+"."+name, sys.Processes[name].Body, base, true)
 	}
+	// decisionは、コードでは判断の関数1つになる。中に手順は無いので、内容は、選ぶ結果の一覧だけ。
+	// describeを書き換えても、コードは変わらないので、内容に含めない。
+	for _, name := range sortedKeys(sys.Decisions) {
+		var lines []string
+		for _, it := range sys.Decisions[name].Items {
+			if o, ok := it.(*syntax.Outcome); ok {
+				lines = append(lines, returnKind(o.Fail)+" "+o.Name)
+			}
+		}
+		d.add(sys.Name+"."+name, sys.Decisions[name], true, strings.Join(lines, "\n"), lines)
+	}
 	for _, name := range sortedKeys(sys.Triggers) {
 		d.unit(sys.Name+"."+name, sys.Triggers[name], true, sys.Triggers[name], base)
 		d.calls(sys.Name+"."+name, triggerBody(sys.Triggers[name]), base, true)
