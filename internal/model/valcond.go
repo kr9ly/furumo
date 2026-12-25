@@ -1,0 +1,505 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// テスト仕様書に添える、値の条件の文。
+//
+// 見ている範囲の外の呼び出しが返す結果の事前条件（「…の呼び出しがエラー…を返す」）を、その結果に入る値の条件の文で置き換える。
+// 置き換えた呼び出しは、成功の結果の条件も事前条件に出す。値の条件は、用意するデータそのものなので、成功の側にも用意が要る。
+// 行き先の条件のいちばん上の and を分けて、1つずつ事前条件にする。操作で入れる値（by）を含む文は、事前条件ではなく、
+// 手順の文の後ろに足す（入れる値は、手順の中で決める）。
+//
+// 置き換えないもの: external の行を持つ行き先、範囲の外の system が返す値と environment の値を含む行き先、
+// 範囲の外の system の entity の値を含む行き先。いままでの「呼び出しが…を返す」のまま。
+// 項目は名前で書く（値の表の列の見出しと同じ語）。rule は describe で書く。
+
+// 値の条件の文。step が真なら、手順の文の後ろに足す文。
+type condText struct {
+	text string
+	step bool
+}
+
+// 呼び出し（範囲の外の system の operation か entry）が、結果 result を返す条件の文。置き換えないなら ok が偽。
+func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok bool) {
+	vl := m.vals
+	if vl == nil || vl.all == nil {
+		return nil, false
+	}
+	pi := int32(-1)
+	for i, pt := range vl.points {
+		if pt.state == nil && pt.call[0] == system && pt.call[1] == callee {
+			pi = int32(i)
+			break
+		}
+	}
+	if pi < 0 {
+		return nil, false
+	}
+	pt := vl.points[pi]
+	d := int32(indexOf(pt.dests, result))
+	if d < 0 {
+		return nil, false
+	}
+	x := m.destExpr(pt, d)
+	if x == nil || !m.condInScope(x) {
+		return nil, false
+	}
+	w := &condWriter{vl: vl}
+	for _, c := range conjuncts(x) {
+		step := w.hasBy(c)
+		t := condText{text: w.sentence(c, step), step: step}
+		dup := false
+		for _, o := range out {
+			dup = dup || o == t
+		}
+		if !dup {
+			out = append(out, t)
+		}
+	}
+	return out, true
+}
+
+// 行き先 d に入る条件の式。行の式の「または」に、priority で前にある行き先の条件の否定を「かつ」で足す。
+// external の行があるか、行が無ければ nil。
+func (m *Model) destExpr(pt *vPoint, d int32) *vExpr {
+	exprOf := func(d int32) (*vExpr, bool) {
+		var x *vExpr
+		has := false
+		for _, r := range pt.rows {
+			if r.dest != d {
+				continue
+			}
+			has = true
+			if r.expr == nil {
+				return nil, false
+			}
+			if x == nil {
+				x = r.expr
+			} else {
+				x = &vExpr{kind: exOr, a: x, b: r.expr}
+			}
+		}
+		return x, has
+	}
+	x, has := exprOf(d)
+	if !has || x == nil {
+		return nil
+	}
+	if pt.prioX == "" {
+		for _, p := range pt.prio {
+			if p == d {
+				break
+			}
+			if y, ok := exprOf(p); ok && y != nil {
+				x = &vExpr{kind: exAnd, a: x, b: m.vals.negExpr(y)}
+			}
+		}
+	}
+	return x
+}
+
+// 式の否定。列挙は残りの値、比較は逆の比較、any と all は入れ替える。and と or は、ド・モルガンの法則で中に入れる。
+func (vl *valueLayer) negExpr(x *vExpr) *vExpr {
+	switch x.kind {
+	case exAnd:
+		return &vExpr{kind: exOr, a: vl.negExpr(x.a), b: vl.negExpr(x.b)}
+	case exOr:
+		return &vExpr{kind: exAnd, a: vl.negExpr(x.a), b: vl.negExpr(x.b)}
+	case exNot:
+		return x.a
+	case exEnum:
+		if x.l.item >= 0 {
+			y := *x
+			y.set = (uint64(1)<<uint(len(vl.items[x.l.item].enum)) - 1) &^ x.set
+			y.quant = flipQuant(x.quant)
+			return &y
+		}
+	case exCompare:
+		if op, ok := map[string]string{"<": ">=", "<=": ">", ">": "<=", ">=": "<", "is": "is not", "is not": "is"}[x.op]; ok {
+			y := *x
+			y.op, y.quant = op, flipQuant(x.quant)
+			return &y
+		}
+	case exIn:
+		y := *x
+		y.not = !x.not
+		return &y
+	}
+	return &vExpr{kind: exNot, a: x}
+}
+
+func flipQuant(q string) string {
+	switch q {
+	case "any":
+		return "all"
+	case "all":
+		return "any"
+	}
+	return q
+}
+
+// いちばん上の and を分けた並び。
+func conjuncts(x *vExpr) []*vExpr {
+	if x.kind == exAnd {
+		return append(conjuncts(x.a), conjuncts(x.b)...)
+	}
+	return []*vExpr{x}
+}
+
+// 式の項目が、全部、見ている範囲で用意できる値か。範囲の外の system が返す値、environment、範囲の外の entity の値を含めば偽。
+func (m *Model) condInScope(x *vExpr) bool {
+	vl := m.vals
+	ok := true
+	item := func(o vOperand) {
+		if o.item < 0 || int(o.item) >= len(vl.items) {
+			return
+		}
+		it := &vl.items[o.item]
+		if it.parent >= 0 {
+			it = &vl.items[it.parent]
+		}
+		switch it.src {
+		case srcEnv, srcCall:
+			ok = false
+		case srcEntity:
+			for _, r := range it.srcRefs {
+				if !m.inScope(r[0]) {
+					ok = false
+				}
+			}
+		case srcSystem:
+			if len(it.decl.Of) == 1 && !m.inScope(it.decl.Of[0][0]) {
+				ok = false
+			}
+		}
+	}
+	walkOperands(vl, x, item)
+	return ok
+}
+
+// 式の項を、式の種類ごとに使う欄だけ読む。rule は、引数と、中身の式（引数でない項目）。
+func walkOperands(vl *valueLayer, x *vExpr, f func(vOperand)) {
+	if x == nil {
+		return
+	}
+	walkOperands(vl, x.a, f)
+	walkOperands(vl, x.b, f)
+	switch x.kind {
+	case exCompare:
+		f(x.l)
+		f(x.r)
+	case exEnum, exMatches, exIn:
+		f(x.l)
+	case exRule:
+		for _, a := range x.args {
+			f(a)
+		}
+	}
+}
+
+// 文を作る。
+type condWriter struct {
+	vl *valueLayer
+}
+
+// 式が、操作で入れる値（by）の項目を含むか。
+func (w *condWriter) hasBy(x *vExpr) bool {
+	found := false
+	walkOperands(w.vl, x, func(o vOperand) {
+		if it := w.item(o); it != nil && it.src == srcBy {
+			found = true
+		}
+	})
+	return found
+}
+
+func (w *condWriter) item(o vOperand) *vItem {
+	if o.item < 0 || int(o.item) >= len(w.vl.items) {
+		return nil
+	}
+	it := &w.vl.items[o.item]
+	if it.parent >= 0 {
+		return &w.vl.items[it.parent]
+	}
+	return it
+}
+
+// 項目の名前。一覧の中の項目は、inList が真なら、一覧の名前を付けない（「全部の明細で、数が在庫数以下」）。
+func (w *condWriter) name(o vOperand, inList bool) string {
+	it := &w.vl.items[o.item]
+	if it.parent >= 0 && inList {
+		return strings.TrimPrefix(it.name, w.vl.items[it.parent].name+".")
+	}
+	return it.name
+}
+
+// 項の文。足し引きは「xに1を足した数」、日時は「yの30日後」。
+func (w *condWriter) operand(o vOperand, of *vItem, inList bool) string {
+	var s string
+	switch {
+	case o.str != nil:
+		s = "「" + *o.str + "」"
+	case o.item >= 0:
+		s = w.name(o, inList)
+	case of != nil && of.kind == vEnum && of.ordered:
+		var n int
+		if _, err := fmt.Sscan(o.lit, &n); err == nil && n >= 0 && n < len(of.enum) {
+			s = of.enum[n]
+		}
+	default:
+		s = o.lit
+	}
+	for _, t := range o.terms {
+		if t.Unit != "" {
+			unit := map[string]string{"second": "秒", "minute": "分", "hour": "時間", "day": "日", "month": "か月"}[t.Unit]
+			dir := "後"
+			if t.Sign < 0 {
+				dir = "前"
+			}
+			s = fmt.Sprintf("%sの%d%s%s", s, t.N, unit, dir)
+			continue
+		}
+		if t.Sign < 0 {
+			s = fmt.Sprintf("%sから%dを引いた数", s, t.N)
+		} else {
+			s = fmt.Sprintf("%sに%dを足した数", s, t.N)
+		}
+	}
+	return s
+}
+
+// 主語と述語をつなぐ。step なら「主語は、」、右辺が項目なら「主語が、」、ほかは「主語が」。
+func join(subj, pred string, step, comma bool) string {
+	switch {
+	case step:
+		return subj + "は、" + pred
+	case comma:
+		return subj + "が、" + pred
+	}
+	return subj + "が" + pred
+}
+
+// 比べる述語。時の型は、前と後で書く。
+func comparePred(op, rhs string, timeKind bool, item bool) string {
+	if timeKind {
+		switch op {
+		case "<":
+			return rhs + "より前"
+		case "<=":
+			return rhs + "と同じか前"
+		case ">":
+			return rhs + "より後"
+		case ">=":
+			return rhs + "と同じか後"
+		}
+	}
+	switch op {
+	case "<":
+		return rhs + "より小さい"
+	case "<=":
+		return rhs + "以下"
+	case ">":
+		return rhs + "より大きい"
+	case ">=":
+		return rhs + "以上"
+	case "is not":
+		if item {
+			return rhs + "と同じではない"
+		}
+		return rhs + "ではない"
+	}
+	if item {
+		return rhs + "と同じ"
+	}
+	return rhs
+}
+
+var flipOp = map[string]string{"<": ">", "<=": ">=", ">": "<", ">=": "<=", "is": "is", "is not": "is not"}
+
+// 式1つの文。step なら、入れる値の項目を主語にした、手順の文の後ろに足す形。
+func (w *condWriter) sentence(x *vExpr, step bool) string {
+	switch x.kind {
+	case exOr:
+		return w.orPart(x.a, step) + "。または、" + w.orPart(x.b, step)
+	case exAnd:
+		return w.sentence(x.a, step) + "で、" + w.sentence(x.b, step)
+	case exNot:
+		return w.sentence(x.a, step) + "、ではない"
+	case exCompare:
+		return w.compare(x, step)
+	case exEnum:
+		return w.enum(x, step)
+	case exIn:
+		subj := w.operand(x.l, nil, x.quant != "")
+		name := ""
+		if x.rng >= 0 && int(x.rng) < len(w.vl.ranges) {
+			name = w.vl.ranges[x.rng].decl.Name
+		}
+		pred := name + "に入る"
+		if x.not {
+			pred = name + "に入らない"
+		}
+		return join(subj, pred, step && w.isBy(x.l), false)
+	case exMatches:
+		return join(w.operand(x.l, nil, false), "正規表現 `"+x.pattern+"` に当てはまる", step && w.isBy(x.l), false)
+	case exRule:
+		return w.rule(x)
+	}
+	return ""
+}
+
+// or の子。中の and は「で、」でつなぐ。
+func (w *condWriter) orPart(x *vExpr, step bool) string {
+	if x.kind == exOr {
+		return w.sentence(x, step)
+	}
+	return w.sentence(x, step)
+}
+
+func (w *condWriter) isBy(o vOperand) bool {
+	it := w.item(o)
+	return it != nil && it.src == srcBy
+}
+
+func (w *condWriter) compare(x *vExpr, step bool) string {
+	l, r, op := x.l, x.r, x.op
+	// 入れる値の項目を主語にする
+	if step && !w.isBy(l) && w.isBy(r) {
+		l, r, op = r, l, flipOp[op]
+	}
+	inList := x.quant != ""
+	of := w.item(l)
+	// 件数の比べ方は「明細が0件」「明細が1件以上」
+	if l.count && r.item < 0 && len(l.terms) == 0 {
+		subj := w.vl.items[l.item].name
+		n := r.lit
+		pred := map[string]string{"is": n + "件", "is not": n + "件ではない", "<": n + "件より少ない", "<=": n + "件以下", ">": n + "件より多い", ">=": n + "件以上"}[op]
+		return join(subj, pred, step && w.isBy(l), false)
+	}
+	subj := w.operand(l, of, inList)
+	rhs := w.operand(r, of, inList)
+	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
+	isItem := r.item >= 0
+	// 一覧の中の比べ方は、あとに「明細がある」が続くので、読点を打たない
+	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && w.isBy(l), !inList && (isItem || len(l.terms) > 0))
+	return w.quantify(x, s)
+}
+
+// any と all の文。「数が在庫数より大きい明細がある」「全部の明細で、数が在庫数以下」。
+func (w *condWriter) quantify(x *vExpr, s string) string {
+	if x.quant == "" || x.l.item < 0 {
+		return s
+	}
+	it := &w.vl.items[x.l.item]
+	if it.parent < 0 {
+		return s
+	}
+	list := w.vl.items[it.parent].name
+	if x.quant == "any" {
+		return s + list + "がある"
+	}
+	return "全部の" + list + "で、" + s
+}
+
+func (w *condWriter) enum(x *vExpr, step bool) string {
+	it := &w.vl.items[x.l.item]
+	var vals []string
+	var descs []string
+	for i, v := range it.enum {
+		if x.set&(1<<uint(i)) != 0 {
+			vals = append(vals, v)
+			descs = append(descs, enumDescribe(it, i))
+		}
+	}
+	// 値の describe があれば、それで書く
+	if len(vals) == 1 && descs[0] != "" {
+		return w.quantify(x, descs[0])
+	}
+	subj := w.name(x.l, x.quant != "")
+	return w.quantify(x, join(subj, strings.Join(vals, "か"), step && w.isBy(x.l), false))
+}
+
+// 列挙の値 i の describe。無ければ ""。
+func enumDescribe(it *vItem, i int) string {
+	if it.decl == nil || it.decl.Type == nil || i >= len(it.decl.Type.Enum) {
+		return ""
+	}
+	for _, d := range it.decl.Type.Enum[i].Items {
+		if ds, ok := d.(*syntax.Describe); ok {
+			return ds.Text
+		}
+	}
+	return ""
+}
+
+// rule の呼び出し。describe の文の前に「引数:」を付ける。describe が無ければ、rule の名前。
+func (w *condWriter) rule(x *vExpr) string {
+	if x.rule < 0 || int(x.rule) >= len(w.vl.rules) {
+		return ""
+	}
+	rl := w.vl.rules[x.rule]
+	text := rl.decl.Name
+	for _, d := range rl.decl.Items {
+		if ds, ok := d.(*syntax.Describe); ok {
+			text = ds.Text
+		}
+	}
+	var args []string
+	for _, a := range x.args {
+		args = append(args, w.operand(a, nil, false))
+	}
+	if len(args) == 0 {
+		return text
+	}
+	return strings.Join(args, "、") + ": " + text
+}
+
+// 値から見て起きないテストケースに足す、事前条件の文。経路の値の条件が両立しなければ、両立しない分岐の組を文にする。
+// 両立すれば ""。テストケースは消さない（番号が値の層の前と後で変わらず、起きないことをレビューする人が読める）。
+func (m *Model) unreachableText(sq sequence, p keptPath) string {
+	vl := m.vals
+	if vl == nil || vl.all == nil {
+		return ""
+	}
+	hits, _, _ := m.pathHitsOf(m.newPathMaps(), &sq, &p)
+	if len(hits) == 0 {
+		return ""
+	}
+	k := &vChecker{vl: vl, b: vl.all}
+	conds := make([][]vDestCond, len(vl.points))
+	for _, h := range hits {
+		if conds[h.point] == nil {
+			conds[h.point] = k.conds(vl.points[h.point])
+		}
+	}
+	f := k.pathFormula(hits, conds)
+	if f == nil || k.solve(k.withAssumes(f)).status != solveUnsat {
+		return ""
+	}
+	w := &condWriter{vl: vl}
+	var texts []string
+	for _, h := range k.conflictHits(hits, conds) {
+		pt := vl.points[h.point]
+		x := m.destExpr(pt, firstBit(h.dests))
+		if x == nil {
+			continue
+		}
+		var parts []string
+		for _, c := range conjuncts(x) {
+			parts = append(parts, w.sentence(c, false))
+		}
+		texts = append(texts, strings.Join(parts, "で、"))
+	}
+	if len(texts) == 0 {
+		return "値の条件からは起きない"
+	}
+	if len(texts) == 1 {
+		return "値の条件からは起きない（" + texts[0] + "は、成り立たない）"
+	}
+	return "値の条件からは起きない（" + strings.Join(texts, "と、") + "は、両立しない）"
+}

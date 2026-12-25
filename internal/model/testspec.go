@@ -989,9 +989,21 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		total[callAbout(m.partyText(o.call.to), o.call.label)]++
 	}
 	nth := map[string]int{}
+	var valueSteps []string // 値の条件のうち、入れる値を含む文。起点の操作の文の後ろに足す
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
+		// 値の層に条件があれば、結果の代わりに、その結果に入る値の条件を書く（成功の結果も）
+		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
+			for _, t := range texts {
+				if t.step {
+					valueSteps = uniq(valueSteps, t.text)
+				} else {
+					addPre(about, t.text)
+				}
+			}
+			continue
+		}
 		if !o.ret.fail && o.call.results < 2 {
 			continue
 		}
@@ -1119,12 +1131,18 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		actions, expects = append(actions, underivedText), append(expects, "")
 	}
 	perform("meanwhile")
+	if len(valueSteps) > 0 {
+		final += "。" + strings.Join(valueSteps, "。")
+	}
 	actions, expects = append(actions, final), append(expects, numbered(expect))
 	for j := 0; j+1 < len(ops); j++ {
 		actions, expects = append(actions, ops[j].action), append(expects, numbered(ops[j+1].before))
 	}
 	for i := range actions {
 		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
+	}
+	if t := m.unreachableText(sq, p); t != "" {
+		pre = append(pre, preCond{"値の条件", t, len(actions) - 1})
 	}
 	for i := range pre {
 		if pre[i].row < 0 {
