@@ -215,7 +215,7 @@ type Operand struct {
 }
 
 // 項どうしの計算。Opは "+"、"-"、"*"、"/"、"%"。端数の扱いを書いた割り算は "floor"、"ceil"、"round" で、
-// L に割り算（Op が "/"）を持ち、R は nil。
+// L に割り算（Op が "/"）を持ち、R は nil。一覧の合計は "sum" で、L に要素ごとの式を持ち、R は nil。
 type Arith struct {
 	Op string   `json:"op"`
 	L  *Operand `json:"l"`
@@ -680,6 +680,8 @@ func operandText(o *Operand) string {
 		return strconv.Quote(*o.Str)
 	case len(o.Path) > 0:
 		return strings.Join(o.Path, ".")
+	case o.Arith != nil && o.Arith.Op == "sum":
+		return "sum " + operandText(o.Arith.L)
 	case o.Arith != nil && o.Arith.R == nil:
 		return o.Arith.Op + "(" + operandText(o.Arith.L) + ")"
 	case o.Arith != nil:
@@ -958,6 +960,14 @@ func (p *parser) factor() (*Operand, error) {
 	op := &Operand{}
 	t := p.peek()
 	switch {
+	case t.Kind == TokIdent && !t.Quoted && t.Text == "sum":
+		// 一覧の合計。「sum 明細.金額」「sum 明細.単価 * 明細.数」。積までを読む（「sum 明細.金額 + 送料」は、合計に送料を足す）
+		p.pos++
+		in, err := p.product()
+		if err != nil {
+			return nil, err
+		}
+		return &Operand{Arith: &Arith{Op: "sum", L: in}}, nil
 	case p.atRoundFn():
 		fn := t.Text
 		p.pos += 2

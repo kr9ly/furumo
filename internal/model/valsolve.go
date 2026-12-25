@@ -204,6 +204,8 @@ type compiler struct {
 	inQuant int
 	// 項目で割る割り算の、割る項（valarith.go の divForm が足す）。行ごとに、0になりうるかを調べる
 	divisors []vOperand
+	// 一覧の合計の補助の項目を作っているあいだの、一覧の番号（auxOf が読む）。ほかは -1
+	sumMany int32
 	// いま読んでいる行と、展開している rule。正規表現を最初に書いた位置を覚えるため
 	at   syntax.Item
 	rule *vRule

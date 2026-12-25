@@ -34,6 +34,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `an assume with state … must be written at the top level, not inside values …` | `state` を書いた `assume` を、`values` の外（ファイルの直下）に移す。どのブロックの経路でも、その `state` を読めば効く |
 | `write how to round the result of the division: floor(…), ceil(…), or round(…)` | 割り算を `floor(x / y)`、`ceil(…)`、`round(…)` のどれかで書く（`furumo guide value-types`） |
 | `… can be 0 here, and the condition divides by it`、`… can have 0 elements here, …` | 割る項目が0の場合を、`and` の左の条件（`人数 >= 1 and …`）か、別の行き先で書く |
+| `the condition sums many …, and only counts up to 8 were looked at` | `sum` を含む条件を、9件から先の件数で調べていない。一覧の範囲の上の端を8以下にする（`furumo guide value-types`） |
 | `… has no upper end, and the condition calculates with it` | 和や積を含む条件を、上の端の無い項目のせいで決めきれなかった。名前の出た項目の範囲に、上の端を書く |
 | `the conditions of … and … of … overlap, for example when …` | 値の条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
 | `item … is entered by … and can be …, outside …, but no branch receives it` | 入れる値の範囲の外を受ける分岐を足す。入れる画面が範囲の外を入れさせないなら、`untested under` / `over` に理由を書く |

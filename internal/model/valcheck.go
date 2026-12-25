@@ -35,6 +35,7 @@ func (m *Model) compileValues() {
 	}
 	m.vals.top.assumeF = nil
 	var divRows []divRow
+	assumeSeen := map[*vExpr]bool{}
 	for _, b := range m.vals.blocks {
 		c := &compiler{b: b}
 		flush := func(at syntax.Item) {
@@ -73,6 +74,9 @@ func (m *Model) compileValues() {
 		}
 		flush(b.decl)
 		for _, d := range m.vals.checkDivisors(b, divRows) {
+			m.errf(d.at, "%s", d.msg)
+		}
+		for _, d := range m.vals.checkAssumeDivisors(b, assumeSeen) {
 			m.errf(d.at, "%s", d.msg)
 		}
 		divRows = nil
@@ -371,6 +375,8 @@ func (k *vChecker) whyText(w unknownWhy) string {
 		return fmt.Sprintf("a condition has more than %d branches joined by or, so not every branch was looked at", maxBranches)
 	case whyUnbounded:
 		return "the calculation multiplies or adds items without an upper end. give them an upper end in their range"
+	case whySum:
+		return fmt.Sprintf("a sum over a many was looked at only up to %d elements", maxCopies)
 	case whyLarge:
 		return fmt.Sprintf("a calculation reaches a value larger than %d", dMax)
 	}
@@ -379,6 +385,10 @@ func (k *vChecker) whyText(w unknownWhy) string {
 
 // 解けなかった理由の文。上の端の無い項目の計算は、端を書くべき項目を添える。
 func (k *vChecker) whyOf(res solveResult) string {
+	if res.why == whySum && len(res.unb) == 1 {
+		name := k.b.items[res.unb[0]].name
+		return fmt.Sprintf("the condition sums many %q, and only counts up to %d were looked at. give %q an upper end of %d or less in its range", name, maxCopies, name, maxCopies)
+	}
 	if res.why != whyUnbounded || len(res.unb) == 0 {
 		return k.whyText(res.why)
 	}
@@ -1056,40 +1066,105 @@ func (vl *valueLayer) checkDivisors(b *vBlock, rows []divRow) []vDiag {
 	var out []vDiag
 	k := &vChecker{vl: vl, b: b}
 	for _, r := range rows {
-		var others []*fNode
-		for _, x := range conjuncts(r.expr) {
-			c := &compiler{b: b}
-			f := c.node(x)
-			if len(c.divisors) == 0 && len(c.errs) == 0 {
-				others = append(others, f)
-			}
-		}
+		others := divFreeParts(b, r.expr)
 		for _, d := range r.divisors {
-			c := &compiler{b: b}
-			inMany := false
-			walkArith(d, func(o vOperand) {
-				if it := c.itemOf(o); it != nil && it.parent >= 0 && !o.count {
-					inMany = true
-				}
-			})
-			if inMany {
-				// 一覧の要素で割る式は、any と all の中で、要素ごとに調べることになる。いまは調べない
-				continue
+			if msg, ok := divZeroMsg(b, d, func(zero *fNode) solveResult {
+				return k.solve(k.withAssumes(fAndOf(append(append([]*fNode(nil), others...), zero)...)))
+			}); ok {
+				out = append(out, vDiag{at: r.at, msg: msg})
 			}
-			zero := c.compare("is", d, vOperand{item: -1, lit: "0"}, "")
-			if len(c.errs) > 0 {
-				continue
-			}
-			res := k.solve(k.withAssumes(fAndOf(append(append([]*fNode(nil), others...), zero)...)))
-			if res.status != solveSat {
-				continue
-			}
-			if d.count && d.arith == nil && len(d.terms) == 0 {
-				out = append(out, vDiag{at: r.at, msg: fmt.Sprintf("%q can have 0 elements here, and the condition divides by its count. write the case of 0 elements as a condition joined by and, or as another branch", c.b.items[d.item].name)})
-				continue
-			}
-			out = append(out, vDiag{at: r.at, msg: fmt.Sprintf("%q can be 0 here, and the condition divides by it. write the case of 0 as a condition joined by and, or as another branch", c.name(d))})
 		}
 	}
 	return out
+}
+
+// assume の中の割り算。assume の式を and で分けたうちの割り算を含まない部分と、ほかの assume のもとで、割る項が0になりうれば、エラー。
+// 解く部分は、割る項が0の値の組を「成り立たない」とするので、黙って値の組が検査から外れる（漏れを見逃す向き）。
+func (vl *valueLayer) checkAssumeDivisors(b *vBlock, seen map[*vExpr]bool) []vDiag {
+	var out []vDiag
+	k := &vChecker{vl: vl, b: b}
+	for i, a := range b.assumes {
+		if a == nil || seen[a] {
+			continue
+		}
+		c := &compiler{b: b}
+		c.node(a)
+		if len(c.divisors) == 0 {
+			continue
+		}
+		seen[a] = true
+		base := divFreeParts(b, a)
+		for j, f := range b.assumeF {
+			if j != i && j < len(b.assumes) && !divides(b, b.assumes[j]) {
+				base = append(base, f)
+			}
+		}
+		at := vl.assumeAt[a]
+		if at == nil {
+			at = b.decl
+		}
+		for _, d := range c.divisors {
+			if msg, ok := divZeroMsg(b, d, func(zero *fNode) solveResult {
+				return k.solve(fAndOf(append(append([]*fNode(nil), base...), zero)...))
+			}); ok {
+				out = append(out, vDiag{at: at, msg: msg})
+			}
+		}
+	}
+	return out
+}
+
+// 式が、項目で割る割り算を含むか。
+func divides(b *vBlock, x *vExpr) bool {
+	c := &compiler{b: b}
+	c.node(x)
+	return len(c.divisors) > 0
+}
+
+// 式を and で分けたうち、項目で割る割り算を含まない部分を、葉の木に直したもの。
+func divFreeParts(b *vBlock, x *vExpr) []*fNode {
+	var out []*fNode
+	for _, p := range conjuncts(x) {
+		c := &compiler{b: b}
+		f := c.node(p)
+		if len(c.divisors) == 0 && len(c.errs) == 0 {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// 割る項 d が0になる式を作り、solve で解いて、0になりうれば文を返す。一覧の要素で割るなら、0の要素がある（any）。
+func divZeroMsg(b *vBlock, d vOperand, solve func(*fNode) solveResult) (string, bool) {
+	zero, many, ok := divZero(b, d)
+	if !ok || solve(zero).status != solveSat {
+		return "", false
+	}
+	c := &compiler{b: b}
+	switch {
+	case d.count && d.arith == nil && len(d.terms) == 0:
+		return fmt.Sprintf("%q can have 0 elements here, and the condition divides by its count. write the case of 0 elements as a condition joined by and, or as another branch", b.items[d.item].name), true
+	case many >= 0:
+		return fmt.Sprintf("%q can be 0 in an element of %q, and the condition divides by it. write the case of 0 as a condition (for example all %s >= 1), or as another branch", c.name(d), b.items[many].name, c.name(d)), true
+	}
+	return fmt.Sprintf("%q can be 0 here, and the condition divides by it. write the case of 0 as a condition joined by and, or as another branch", c.name(d)), true
+}
+
+// 割る項 d が0になる式。一覧の中の項目を含めば、any の葉にする。
+func divZero(b *vBlock, d vOperand) (*fNode, int32, bool) {
+	c := &compiler{b: b}
+	many := int32(-1)
+	walkArith(d, func(o vOperand) {
+		if it := c.itemOf(o); it != nil && it.parent >= 0 && !o.count {
+			many = it.parent
+		}
+	})
+	if many < 0 {
+		f := c.compare("is", d, vOperand{item: -1, lit: "0"}, "")
+		return f, -1, len(c.errs) == 0
+	}
+	c.inQuant++
+	q := c.compare("is", d, vOperand{item: -1, lit: "0"}, "any")
+	c.inQuant--
+	return leaf(lit{kind: lQuant, all: false, q: q, many: many}), many, len(c.errs) == 0
 }

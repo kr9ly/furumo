@@ -134,6 +134,9 @@ func operandValue(o vOperand, args []exValue) (exValue, bool) {
 			}
 			return n, true
 		}
+		if o.arith.op == 's' {
+			return exValue{}, false
+		}
 		if o.arith.rounds() {
 			in := o.arith.l
 			if in.arith == nil || in.arith.op != '/' {

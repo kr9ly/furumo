@@ -60,6 +60,8 @@ type vShared struct {
 	// 足し終えたあと（並行の処理）は、同じつながりを引くだけで、足さない
 	links     []vLink
 	auxFrozen bool
+	// assume の式を書いた位置（検査の文に使う）
+	assumeAt map[*vExpr]syntax.Item
 }
 
 // 項目の型の種類。
@@ -241,6 +243,9 @@ type vAfterTo struct {
 	hiText, loText string
 	// 式が、項目の範囲の端と同じになる（結果のあとの値が端に着く）。値の一覧の、値の分岐の無い経路の行に使う
 	atHi, atLo *fNode
+	// 項目で割る割り算の、割る項が0になる式と、その割る項
+	divZero []*fNode
+	divs    []vOperand
 }
 
 // 「項目 is 定数 when 条件」。
@@ -435,7 +440,12 @@ func (r *vResolver) resolve() {
 		switch it := it.(type) {
 		case *syntax.Assume:
 			r.inAssume = true
-			b.assumes = append(b.assumes, r.expr(it, it.Expr))
+			x := r.expr(it, it.Expr)
+			b.assumes = append(b.assumes, x)
+			if r.b.assumeAt == nil {
+				r.b.assumeAt = map[*vExpr]syntax.Item{}
+			}
+			r.b.assumeAt[x] = it
 			r.inAssume = false
 		case *syntax.After:
 			r.resolveAfter(it)

@@ -100,6 +100,9 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	val = func(it *vItem, o vOperand) (int64, bool) {
 		var v int64
 		switch {
+		case o.arith != nil && o.arith.op == 's':
+			// 一覧の合計の結果のあとの値は、要素の値の組から計算しない
+			return 0, false
 		case o.arith != nil && o.arith.rounds():
 			in := o.arith.l
 			if in.arith == nil || in.arith.op != '/' {

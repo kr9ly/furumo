@@ -19,14 +19,15 @@ import (
 // 補助の項目は、並行でない準備（compileValues）で全部作る。そのあと（auxFrozen）は、同じつながりを引くだけで、足さない。
 
 const (
-	linkSum   uint8 = iota // res = Σ k·ref + c
-	linkMul                // res = ts[0].ref × ts[1].ref
-	linkFloor              // res = floor(x / y)。x は ts[0].ref。y は ts[1].ref か、定数 c（ts が1つのとき）
-	linkCeil               // res = ceil(x / y)
-	linkRound              // res = round(x / y)。0.5 は大きいほうへ
+	linkSum     uint8 = iota // res = Σ k·ref + c
+	linkMul                  // res = ts[0].ref × ts[1].ref
+	linkFloor                // res = floor(x / y)。x は ts[0].ref。y は ts[1].ref か、定数 c（ts が1つのとき）
+	linkCeil                 // res = ceil(x / y)
+	linkRound                // res = round(x / y)。0.5 は大きいほうへ
+	linkListSum              // res = 一覧 many の要素ごとの Σ k·ref + c の合計。件数が決まった枝で、写しの和（動的なつながり）にする
 )
 
-func isDivLink(kind uint8) bool { return kind >= linkFloor }
+func isDivLink(kind uint8) bool { return kind >= linkFloor && kind <= linkRound }
 
 // 端数の扱いを書いた割り算の値。y が0なら ok が偽（値が無い）。
 func divValue(kind uint8, x, y int64) (int64, bool) {
@@ -56,6 +57,8 @@ type vLink struct {
 	c    int64
 	// つながりからたどれる、補助でない項目の番号
 	ops []int32
+	// linkListSum の一覧の番号。ほかは使わない
+	many int32
 }
 
 // 1次の形。Σ k·ref + c。ref は、項目か補助の項目。
@@ -125,7 +128,7 @@ func (o vOperand) hasArith() bool { return o.arith != nil }
 func walkArith(o vOperand, f func(vOperand)) {
 	if o.arith != nil {
 		walkArith(o.arith.l, f)
-		if !o.arith.rounds() {
+		if !o.arith.unary() {
 			walkArith(o.arith.r, f)
 		}
 		return
@@ -136,11 +139,29 @@ func walkArith(o vOperand, f func(vOperand)) {
 // 端数の扱いを書いた割り算（floor、ceil、round）か。r を使わない。
 func (a *vArith) rounds() bool { return a.op == 'f' || a.op == 'c' || a.op == 'r' }
 
+// 項を1つだけ持つ計算（端数の扱いを書いた割り算と、一覧の合計）か。
+func (a *vArith) unary() bool { return a.rounds() || a.op == 's' }
+
+// 計算の項の葉を渡す。一覧の合計の中には入らない（合計の中は、合計の式が調べる）。
+func walkArithOuter(o vOperand, f func(vOperand)) {
+	if o.arith != nil {
+		if o.arith.op == 's' {
+			return
+		}
+		walkArithOuter(o.arith.l, f)
+		if !o.arith.unary() {
+			walkArithOuter(o.arith.r, f)
+		}
+		return
+	}
+	f(o)
+}
+
 // 計算を含む比べる式を、葉に直す。l op r。quant は any か all（一覧の要素の比較）。
 func (c *compiler) arithCompare(op string, l, r vOperand, quant string) *fNode {
 	bad := false
-	walkArith(l, func(o vOperand) { bad = bad || !c.arithLeaf(o, quant) })
-	walkArith(r, func(o vOperand) { bad = bad || !c.arithLeaf(o, quant) })
+	walkArithOuter(l, func(o vOperand) { bad = bad || !c.arithLeaf(o, quant) })
+	walkArithOuter(r, func(o vOperand) { bad = bad || !c.arithLeaf(o, quant) })
 	if bad {
 		return nTrue
 	}
@@ -209,6 +230,11 @@ func (c *compiler) arithLeaf(o vOperand, quant string) bool {
 func (c *compiler) lin(o vOperand) (linForm, bool) {
 	var f linForm
 	switch {
+	case o.arith != nil && o.arith.op == 's':
+		var ok bool
+		if f, ok = c.sumForm(o.arith.l); !ok {
+			return f, false
+		}
 	case o.arith != nil && o.arith.rounds():
 		in := o.arith.l
 		if in.arith == nil || in.arith.op != '/' || len(in.terms) > 0 {
@@ -309,6 +335,63 @@ func (c *compiler) lin(o vOperand) (linForm, bool) {
 	}
 	f.c += t
 	return f, true
+}
+
+// 一覧の合計 sum 式。式の項目は、1つの一覧の中の項目と、一覧の外の項目と、数。
+func (c *compiler) sumForm(in vOperand) (linForm, bool) {
+	if c.inQuant > 0 {
+		c.errf("sum is written outside any and all")
+		return linForm{}, false
+	}
+	many := int32(-1)
+	bad := false
+	walkArith(in, func(o vOperand) {
+		if bad {
+			return
+		}
+		it := c.itemOf(o)
+		switch {
+		case it == nil:
+			if o.str != nil {
+				c.errf("%q is a string. a calculation takes int items, counts, and numbers", *o.str)
+				bad = true
+			}
+			return
+		case o.count:
+			return
+		case it.kind != vInt:
+			c.errf("%q is %s. a calculation takes int items, counts, and numbers", it.name, kindName(it.kind, it.unit))
+			bad = true
+			return
+		case it.parent < 0:
+			return
+		}
+		if many >= 0 && many != it.parent {
+			c.errf("sum takes items of one many. %q and %q are in different many items", c.b.items[many].name, c.b.items[it.parent].name)
+			bad = true
+		}
+		many = it.parent
+	})
+	if bad {
+		return linForm{}, false
+	}
+	if many < 0 {
+		c.errf("sum takes an item of a many (for example sum 明細.金額)")
+		return linForm{}, false
+	}
+	c.inQuant++
+	f, ok := c.lin(in)
+	c.inQuant--
+	if !ok {
+		return linForm{}, false
+	}
+	c.sumMany = many
+	sref, ok := c.auxOf(linkListSum, f.ts, f.c)
+	c.sumMany = -1
+	if !ok {
+		return linForm{}, false
+	}
+	return linForm{ts: []linTerm{{ref: sref, k: 1}}}, true
 }
 
 func roundName(op byte) string {
@@ -454,7 +537,7 @@ func (c *compiler) auxOf(kind uint8, ts []linTerm, k int64) (vref, bool) {
 	b := c.b
 	for i := range b.links {
 		ln := &b.links[i]
-		if ln.kind == kind && ln.c == k && sameTerms(ln.ts, ts) {
+		if ln.kind == kind && ln.c == k && sameTerms(ln.ts, ts) && (kind != linkListSum || ln.many == c.sumMany) {
 			return vref{item: ln.res}, true
 		}
 	}
@@ -492,8 +575,17 @@ func (c *compiler) auxOf(kind uint8, ts []linTerm, k int64) (vref, bool) {
 		}
 	}
 	id := int32(len(b.items))
-	b.links = append(b.links, vLink{kind: kind, res: id, ts: append([]linTerm(nil), ts...), c: k, ops: ops})
-	b.items = append(b.items, vItem{name: b.auxName(kind, ts, k), kind: vInt, parent: parent, src: srcAux, aux: int32(len(b.links))})
+	ln := vLink{kind: kind, res: id, ts: append([]linTerm(nil), ts...), c: k, ops: ops, many: -1}
+	name := b.auxName(kind, ts, k)
+	if kind == linkListSum {
+		// 合計は一覧の外の値。要素ごとの式の項目は、一覧の中の項目
+		parent = -1
+		ln.many = c.sumMany
+		ln.ops = appendUnique(ln.ops, c.sumMany)
+		name = b.sumName(c.sumMany, ts, k)
+	}
+	b.links = append(b.links, ln)
+	b.items = append(b.items, vItem{name: name, kind: vInt, parent: parent, src: srcAux, aux: int32(len(b.links))})
 	if p := b.prep; p != nil {
 		p.ranges = append(p.ranges, nil)
 		p.links = append(p.links, nil)
@@ -521,6 +613,19 @@ func sameTerms(a, b []linTerm) bool {
 		}
 	}
 	return true
+}
+
+// 一覧の合計の名前。「明細の金額の合計」「明細ごとの、単価に数を掛けた数の合計」。
+func (s *vShared) sumName(many int32, ts []linTerm, k int64) string {
+	m := s.items[many].name
+	if len(ts) == 1 && ts[0].k == 1 && k == 0 && s.items[ts[0].ref.item].aux == 0 && !ts[0].ref.count {
+		return m + "の" + strings.TrimPrefix(s.items[ts[0].ref.item].name, m+".") + "の合計"
+	}
+	inner := strings.ReplaceAll(s.auxName(linkSum, ts, k), m+".", "")
+	if len(ts) == 1 && ts[0].k == 1 && k == 0 {
+		inner = strings.ReplaceAll(s.items[ts[0].ref.item].name, m+".", "")
+	}
+	return m + "ごとの、" + inner + "の合計"
 }
 
 // 補助の項目の名前。式の文にする（「xにyを足した数」）。値の一覧の境界の文が、そのまま使う。
@@ -585,9 +690,18 @@ func (s *vShared) auxName(kind uint8, ts []linTerm, k int64) string {
 const iInf = dInf
 
 // いま有効なつながり。copy は、一覧の写しの番号。
+// dyn は、一覧の合計を件数が決まった枝で展開した、写しの和のつながり（項は写しの番号まで決めてある）。
 type actLink struct {
 	link int32
 	copy int16
+	dyn  *vLink
+}
+
+func (s *tsolver) linkOf(al actLink) *vLink {
+	if al.dyn != nil {
+		return al.dyn
+	}
+	return &s.b.links[al.link]
 }
 
 // つながりの項を、写しの番号に置き換える。
@@ -609,6 +723,11 @@ func (s *tsolver) addLink(st *tstate, r vref) bool {
 	}
 	st.links = append(st.links, al)
 	ln := &s.b.links[al.link]
+	if ln.kind == linkListSum {
+		// 要素の項目は、件数が決まって写しを作るときに足す（sumExpand）。ここでは件数の変数だけ
+		_, ok := s.varIdx(st, vref{item: ln.many, count: true})
+		return ok
+	}
 	for _, t := range ln.ts {
 		if _, ok := s.varIdx(st, s.linkRef(t.ref, r.copy, it.parent)); !ok {
 			return false
@@ -786,7 +905,10 @@ func (s *tsolver) propagate(st *tstate) bool {
 }
 
 func (s *tsolver) propLink(st *tstate, al actLink, changed *bool) bool {
-	ln := &s.b.links[al.link]
+	ln := s.linkOf(al)
+	if ln.kind == linkListSum {
+		return true
+	}
 	parent := s.b.items[ln.res].parent
 	res := vref{item: ln.res, copy: al.copy}
 	if parent < 0 {
@@ -960,7 +1082,10 @@ func (s *tsolver) solveLinks(st *tstate) bool {
 	// 分割する変数: つながりに出る、補助でない項目のうち、区間のいちばん狭いもの
 	best, bestW := -1, int64(0)
 	for _, al := range st.links {
-		ln := &s.b.links[al.link]
+		ln := s.linkOf(al)
+		if ln.kind == linkListSum {
+			continue
+		}
 		parent := s.b.items[ln.res].parent
 		for _, t := range ln.ts {
 			r := s.linkRef(t.ref, al.copy, parent)
@@ -1058,10 +1183,20 @@ func (s *tsolver) checkLinks(st *tstate) bool {
 		return lo, lo == hi
 	}
 	// 補助の項目は、元の項目より後に作るので、番号の順に計算すれば、元の値が先に決まる
+	// 展開した合計（dyn）は、要素の補助の項目のあと
 	order := append([]actLink(nil), st.links...)
-	sort.Slice(order, func(i, j int) bool { return order[i].link < order[j].link })
+	key := func(a actLink) int64 {
+		if a.dyn != nil {
+			return int64(len(s.b.links)) + int64(a.dyn.res)
+		}
+		return int64(a.link)
+	}
+	sort.Slice(order, func(i, j int) bool { return key(order[i]) < key(order[j]) })
 	for _, al := range order {
-		ln := &s.b.links[al.link]
+		ln := s.linkOf(al)
+		if ln.kind == linkListSum {
+			continue
+		}
 		parent := s.b.items[ln.res].parent
 		res := vref{item: ln.res, copy: al.copy}
 		if parent < 0 {
@@ -1166,4 +1301,120 @@ func divBack(kind uint8, qlo, qhi, ylo, yhi int64) (int64, int64, bool) {
 		lo, hi = min(lo, a), max(hi, b)
 	}
 	return lo, hi, true
+}
+
+// 一覧 many の合計のつながりがある枝で、件数を下の端から写しの上限まで1件ずつ分け、件数ぶんの写しを作る。
+// 写しには、all の条件をかけ、any は写しへの割り当て方を順に試す（eachPartition）。合計は、写しの項目の和のつながりにする。
+// 件数の上の端が写しの上限を超えるなら、超える件数の枝は調べず、成り立つ値が見つからなければ、解けなかったとする。
+func (s *tsolver) sumExpand(st *tstate, many int32) bool {
+	st.expanded = append(st.expanded, many)
+	var alls, anys []*fNode
+	for _, q := range st.quants {
+		if q.many != many {
+			continue
+		}
+		if q.all {
+			alls = append(alls, q.q)
+		} else {
+			anys = append(anys, q.q)
+		}
+	}
+	var sums []*vLink
+	for _, al := range st.links {
+		if ln := s.linkOf(al); al.dyn == nil && ln.kind == linkListSum && ln.many == many {
+			sums = append(sums, ln)
+		}
+	}
+	cnt := vref{item: many, count: true}
+	ci, ok := s.varIdx(st, cnt)
+	if !ok {
+		return false
+	}
+	lo, hi := st.bounds(ci)
+	lo = max(lo, 0)
+	top := min(hi, int64(maxCopies))
+	k := len(anys)
+	inst := func(r vref, cp int16) vref {
+		if r.item >= 0 && !r.count && s.b.items[r.item].parent == many {
+			r.copy = cp
+		}
+		return r
+	}
+	try := func(n int64, blocks [][]int) bool {
+		if !s.step() {
+			return false
+		}
+		next := st.clone()
+		ag := []*fNode{leaf(lit{kind: lDiff, x: cnt, y: zeroRef, c: n}), leaf(lit{kind: lDiff, x: zeroRef, y: cnt, c: -n})}
+		copies := make([]int16, n)
+		for j := range copies {
+			next.copies++
+			copies[j] = next.copies
+			for _, a := range alls {
+				ag = append(ag, instNode(a, many, copies[j], s.b))
+			}
+		}
+		for bi, blk := range blocks {
+			for _, i := range blk {
+				ag = append(ag, instNode(anys[i], many, copies[bi], s.b))
+			}
+		}
+		for _, ln := range sums {
+			dyn := &vLink{kind: linkSum, res: ln.res, c: ln.c * n, many: -1}
+			for _, cp := range copies {
+				for _, t := range ln.ts {
+					dyn.ts = append(dyn.ts, linTerm{ref: inst(t.ref, cp), k: t.k})
+				}
+			}
+			next.links = append(next.links, actLink{dyn: dyn})
+			for _, t := range dyn.ts {
+				if _, ok := s.varIdx(next, t.ref); !ok {
+					return false
+				}
+			}
+		}
+		return s.run(next, ag, nil)
+	}
+	// 件数は、例の件数（無ければ下の端）から試し、そのあと下の端から順に
+	var counts []int64
+	if want := min(max(s.wantOf(cnt), lo), top); want >= lo {
+		counts = append(counts, want)
+	}
+	for n := lo; n <= top; n++ {
+		if len(counts) == 0 || n != counts[0] {
+			counts = append(counts, n)
+		}
+	}
+	for _, n := range counts {
+		if int64(k) > n {
+			continue
+		}
+		if k == 0 {
+			if try(n, nil) {
+				return true
+			}
+		} else {
+			found := false
+			for nb := 1; nb <= k && int64(nb) <= n && !found; nb++ {
+				eachPartition(k, nb, func(blocks [][]int) bool {
+					if try(n, blocks) {
+						found = true
+						return false
+					}
+					return s.why == whyNone
+				})
+			}
+			if found {
+				return true
+			}
+		}
+		if s.why != whyNone {
+			return false
+		}
+	}
+	if hi > int64(maxCopies) {
+		s.why = whySum
+		s.unb = []int32{many}
+	}
+	return false
 }

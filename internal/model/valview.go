@@ -279,7 +279,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	})
 	kids := map[int32][]int32{}
 	for i := range vl.items {
-		if p := vl.items[i].parent; p >= 0 && used[p] {
+		// 補助の項目（要素ごとの計算）は、列にしない
+		if p := vl.items[i].parent; p >= 0 && used[p] && vl.items[i].aux == 0 {
 			kids[p] = append(kids[p], int32(i))
 		}
 	}

@@ -334,6 +334,16 @@ func (s *enumAsg) val(r vref, elem int64) int64 {
 	}
 	if it := &s.blk.items[r.item]; it.aux > 0 {
 		ln := &s.blk.links[it.aux-1]
+		if ln.kind == linkListSum {
+			var v int64
+			for _, x := range s.l {
+				v += ln.c
+				for _, t := range ln.ts {
+					v += t.k * s.val(t.ref, x)
+				}
+			}
+			return v
+		}
 		if isDivLink(ln.kind) {
 			y := ln.c
 			if len(ln.ts) > 1 {

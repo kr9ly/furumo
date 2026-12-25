@@ -86,14 +86,35 @@ func TestSolveArithAgainstEnumeration(t *testing.T) {
 		}
 		return leaf(lit{kind: lQuant, all: q == "all", q: f, many: eL})
 	}
+	// 一覧の合計（sum L.x、sum L.x * a、sum L.x + 1）
+	sumLeaf := func() *fNode {
+		in := item(eX)
+		switch rng.Intn(3) {
+		case 1:
+			in = ar('*', item(eX), item(eA))
+		case 2:
+			in = ar('+', item(eX), num(1))
+		}
+		l := vOperand{item: -1, arith: &vArith{op: 's', l: in, r: vOperand{item: -1}}}
+		if rng.Intn(2) == 0 {
+			l = ar('+', l, side(1))
+		}
+		f := c.compare(ops[rng.Intn(len(ops))], l, num(rng.Intn(8)), "")
+		if len(c.errs) > 0 {
+			t.Fatalf("式のエラー: %v", c.errs)
+		}
+		return f
+	}
 	var node func(depth int) *fNode
 	node = func(depth int) *fNode {
 		if depth == 0 || rng.Intn(3) == 0 {
-			switch rng.Intn(5) {
+			switch rng.Intn(6) {
 			case 0, 1:
 				return arithLeaf()
 			case 2:
 				return quantLeaf()
+			case 3:
+				return sumLeaf()
 			}
 			return g.leaf()
 		}
@@ -193,6 +214,15 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 		{"項目で割る", "assume floor(a / b) is 5\nassume b >= 2", solveSat, "a=10 b=2"},
 		{"項目で割るの範囲の外", "assume floor(a / b) is 6\nassume b >= 2", solveUnsat, ""},
 		{"和を割る", "assume floor((a + b) / 2) is 10", solveSat, "a=10 b=10"},
+		{"合計", "assume sum 明細.数 > 20", solveSat, "count 明細=3"},
+		{"合計の範囲の外", "assume sum 明細.数 > 27", solveUnsat, ""},
+		{"0件の合計", "assume sum 明細.数 is 0", solveSat, "count 明細=0"},
+		{"件数と合計", "assume count 明細 is 2\nassume sum 明細.数 is 1", solveUnsat, ""},
+		{"積の合計", "assume sum 明細.単価 * 明細.数 > 2600\nassume all 明細.単価 <= 100", solveSat, ""},
+		{"積の合計の範囲の外", "assume sum 明細.単価 * 明細.数 > 2700\nassume all 明細.単価 <= 100", solveUnsat, ""},
+		{"any と合計", "assume any 明細.数 is 9\nassume sum 明細.数 <= 9", solveSat, "count 明細=1"},
+		{"any と合計の矛盾", "assume any 明細.数 is 9\nassume sum 明細.数 <= 8", solveUnsat, ""},
+		{"合計と外の項目", "assume sum 明細.数 + a is 30", solveSat, "a=3"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -210,6 +240,17 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 			}
 		})
 	}
+	// 件数の上の端が写しの上限を超える一覧の合計は、上限を超える件数を調べず、解けなかったと返す
+	t.Run("写しの上限を超える合計", func(t *testing.T) {
+		res, b := solveAssumes(t, items+"item 行: many 0.. of サーバー.カート { item 数: int 1..9 { example 1 } }\nassume sum 行.数 > 100")
+		if res.status != solveUnknown || res.why != whySum {
+			t.Fatalf("res = %+v", res)
+		}
+		k := &vChecker{b: b}
+		if got := k.whyOf(res); !strings.Contains(got, `the condition sums many "行", and only counts up to 8 were looked at`) {
+			t.Fatalf("why = %q", got)
+		}
+	})
 	// 上の端の無い項目で「無い」を言い切れないときは、解けなかったと、端を書くべき項目を返す
 	t.Run("端の無い項目で解けない", func(t *testing.T) {
 		res, b := solveAssumes(t, items+"assume u >= 1\nassume u * u is 2 * (v * v)")
@@ -261,7 +302,7 @@ system 検査 as 中 {
 values V {
   item a: int 0..9 by 購入者 { example 1; untested under "欄"; untested over "欄" }
   item b: int 0..9 by 購入者 { example 1; untested under "欄"; untested over "欄" }
-  item 明細: many 0..3 of 検査 { example count 1; item 金額: int 0..9 }
+  item 明細: many 0..3 of 検査 { example count 1; item 金額: int 0..9; item 数: int 0..9 }
 `
 	for _, c := range []struct{ rows, want string }{
 		{"  検査.確かめる is 通る when a / 2 > 1\n  検査.確かめる is 通らない when a <= 3\n", "write how to round the result of the division: floor(…), ceil(…), or round(…)"},
@@ -270,6 +311,8 @@ values V {
 		{"  検査.確かめる is 通る when floor(a / b) > 1\n  検査.確かめる is 通らない when floor(a / b) <= 1\n", `"b" can be 0 here, and the condition divides by it`},
 		{"  検査.確かめる is 通る when a % b is 0\n  検査.確かめる is 通らない when a % b > 0\n", `"b" can be 0 here, and the condition divides by it`},
 		{"  検査.確かめる is 通る when floor(a / count 明細) > 1\n  検査.確かめる is 通らない when floor(a / count 明細) <= 1\n", `"明細" can have 0 elements here, and the condition divides by its count`},
+		{"  検査.確かめる is 通る when any floor(明細.金額 / 明細.数) > 1\n  検査.確かめる is 通らない when all floor(明細.金額 / 明細.数) <= 1\n", `"明細.数" can be 0 in an element of "明細", and the condition divides by it`},
+		{"  assume floor(a / b) <= 5\n  検査.確かめる is 通る when a > 1\n  検査.確かめる is 通らない when a <= 1\n", `"b" can be 0 here, and the condition divides by it`},
 	} {
 		f, perrs := syntax.Parse("a.furumospec", head+c.rows+"}\n")
 		if len(perrs) > 0 {
@@ -300,5 +343,54 @@ values V {
 	}
 	if n != 1 {
 		t.Errorf("0になりうる指摘は、or で書いた行の1つだけのはず: %d %v", n, diags)
+	}
+}
+
+// 0を除く条件を書けば、assume と一覧の要素の割り算も、エラーにならない。after の to の割り算は、着く経路の条件のもとで調べる。
+func TestDivisionGuarded(t *testing.T) {
+	head := `actor 購入者
+shape 中 { }
+system 検査 as 中 {
+  operation 確かめる query { result 通る; fail 通らない }
+}
+values V {
+  item a: int 0..9 by 購入者 { example 1; untested under "欄"; untested over "欄" }
+  item b: int 0..9 by 購入者 { example 1; untested under "欄"; untested over "欄" }
+  item 明細: many 0..3 of 検査 { example count 1; item 金額: int 0..9; item 数: int 0..9 }
+`
+	for _, rows := range []string{
+		"  assume b >= 1 and floor(a / b) <= 5\n  検査.確かめる is 通る when a > 1\n  検査.確かめる is 通らない when a <= 1\n",
+		"  assume b >= 1\n  assume floor(a / b) <= 5\n  検査.確かめる is 通る when a > 1\n  検査.確かめる is 通らない when a <= 1\n",
+		"  検査.確かめる is 通る when all 明細.数 >= 1 and any floor(明細.金額 / 明細.数) > 1\n  検査.確かめる is 通らない when any 明細.数 is 0 or all floor(明細.金額 / 明細.数) <= 1\n",
+	} {
+		f, perrs := syntax.Parse("a.furumospec", head+rows+"}\n")
+		if len(perrs) > 0 {
+			t.Fatalf("構文のエラー: %v", perrs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		for _, d := range diags {
+			if !d.Note && strings.Contains(d.Msg, "can be 0") && !strings.Contains(rows, "or all floor") {
+				t.Errorf("%s: %s", rows, d.Msg)
+			}
+		}
+	}
+	// after の to: 人数が0の経路があればエラー、assume で除けば通る
+	spec := strings.Replace(stateAssumeSpec, "after サーバー.外す is 外した { 使った回数 to 使った回数 - 1 }",
+		"item 人数: int 0..3 by 利用者 { example 1; untested under \"画面\"; untested over \"画面\" }\n  after サーバー.外す is 外した { 使った回数 to floor(使った回数 / 人数) }", 1)
+	f, _ := syntax.Parse("a.furumospec", spec)
+	_, diags := Build([]*syntax.File{f})
+	found := false
+	for _, d := range diags {
+		found = found || !d.Note && strings.Contains(d.Msg, `"人数" can be 0, and the expression of "使った回数" divides by it`)
+	}
+	if !found {
+		t.Errorf("after の割り算の指摘が無い: %v", diags)
+	}
+	f, _ = syntax.Parse("a.furumospec", strings.Replace(spec, "  after サーバー.外す", "  assume 人数 >= 1\n  after サーバー.外す", 1))
+	_, diags = Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note && strings.Contains(d.Msg, "can be 0") {
+			t.Errorf("除いたのに指摘が出た: %s", d.Msg)
+		}
 	}
 }

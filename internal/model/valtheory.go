@@ -46,6 +46,7 @@ const (
 	whyText                 // 文字列の積の自動機械が上限を超えた
 	whyUnbounded            // 上の端の無い項目の計算で、分割が終わらない（tsolver.unb の項目）
 	whyLarge                // 計算の値が、扱える大きさを超えた
+	whySum                  // 一覧の合計で、件数が写しの上限を超える枝を調べていない（tsolver.unb の一覧）
 )
 
 type vAssign struct {
@@ -349,6 +350,9 @@ func solveFormulaOpts(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, 
 	if unknown {
 		if s.why == whySteps && len(s.unb) > 0 {
 			return solveResult{status: solveUnknown, why: whyUnbounded, unb: s.unb}
+		}
+		if s.why == whySum {
+			return solveResult{status: solveUnknown, why: whySum, unb: s.unb}
 		}
 		return solveResult{status: solveUnknown, why: s.why}
 	}
@@ -845,6 +849,14 @@ func (s *tsolver) atLeaf(st *tstate) bool {
 		if !containsInt32(st.expanded, q.many) {
 			many = q.many
 			break
+		}
+	}
+	// 一覧の合計のある一覧は、件数を分けて、全部の要素の写しを作る
+	for _, al := range st.links {
+		if al.dyn == nil {
+			if ln := &s.b.links[al.link]; ln.kind == linkListSum && !containsInt32(st.expanded, ln.many) {
+				return s.sumExpand(st, ln.many)
+			}
 		}
 	}
 	if many < 0 {

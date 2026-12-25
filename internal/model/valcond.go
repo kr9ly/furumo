@@ -386,6 +386,19 @@ func (w *condWriter) arith(o vOperand, inList bool) string {
 		return sub(a.l) + "に" + sub(a.r) + "を足した数"
 	case '-':
 		return sub(a.l) + "から" + sub(a.r) + "を引いた数"
+	case 's':
+		// 一覧の合計。「明細の金額の合計」「明細ごとの、単価に数を掛けた数の合計」
+		many := ""
+		walkArith(a.l, func(x vOperand) {
+			if it := w.item(x); it != nil && x.item >= 0 && w.vl.items[x.item].parent >= 0 && !x.count {
+				many = it.name
+			}
+		})
+		inner := w.operand(a.l, nil, true)
+		if a.l.arith == nil && len(a.l.terms) == 0 {
+			return many + "の" + inner + "の合計"
+		}
+		return many + "ごとの、" + inner + "の合計"
 	case '%':
 		return sub(a.l) + "を" + sub(a.r) + "で割った余り"
 	case '/':

@@ -33,6 +33,7 @@ func (c *compiler) compileAfters() {
 				o.terms = append(append([]syntax.Term(nil), o.terms...), syntax.Term{Sign: sign, N: 1, Unit: unit})
 				return o
 			}
+			c.divisors = nil
 			if it.high != nil {
 				t.atHi = c.compare("is", t.val, *it.high, "")
 				t.hiEq = c.compare("is", t.val, step(*it.high, 1), "")
@@ -45,6 +46,18 @@ func (c *compiler) compileAfters() {
 				t.loLt = c.compare("<", t.val, *it.low, "")
 				t.loText = endPlus(b, it, *it.low, -1)
 			}
+			if it.high == nil && it.low == nil && t.val.arith != nil && it.kind == vInt {
+				// 範囲の端が無ければ、比べる式を作らないので、割る項を集めるために式だけ読む
+				c.lin(t.val)
+			}
+			// 項目で割る割り算の、割る項が0になる式（経路から見た検査で、着く経路の条件のもとで解く）
+			for _, d := range c.divisors {
+				if z, _, ok := divZero(b, d); ok {
+					t.divZero = append(t.divZero, z)
+					t.divs = append(t.divs, d)
+				}
+			}
+			c.divisors = nil
 		}
 		for i := range a.iss {
 			a.iss[i].f = c.node(a.iss[i].expr)
@@ -85,6 +98,19 @@ func (k *vChecker) afterOut(a *vAfter, cond *fNode) {
 	b := k.b
 	for _, t := range a.tos {
 		it := &b.items[t.item]
+		divOK := true
+		for i, z := range t.divZero {
+			res := k.solve(k.withAssumes(fAndOf(nonNil(cond), z)))
+			if res.status == solveSat {
+				c := &compiler{b: b}
+				k.errf(t.decl, "after %q is %q, %q can be 0, and the expression of %q divides by it, when %s. narrow the condition that leads to %q, or write the case of 0 as another result", strings.Join(a.decl.Call, "."), a.result, c.name(t.divs[i]), it.name, k.modelText(res.model), a.result)
+				divOK = false
+				break
+			}
+		}
+		if !divOK {
+			continue
+		}
 		for _, side := range []struct {
 			eq, gt *fNode
 			text   string
