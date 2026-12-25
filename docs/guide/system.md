@@ -1,13 +1,179 @@
 # system: システムと、そのあいだのやりとり
 
+このページは、`actor`、`shape`、`system`、`entry`、`operation` の規則を、1つずつ並べる。ほかの全部の話題は、この骨組みの中に書く。
+
 ## 宣言の骨組み
 
-トップレベルに書くのは、`actor`、`shape`、`system`、`usecase` の4つ。
+### `on`、`do`、`entry` を、まとめてトリガーと呼ぶ
 
-- `actor 名前`: furumospecの外にいて、操作を起こす人。人でないもの（決済、データベース、端末、外のスケジューラ）は `system` として書く
-- `shape 名前 { fail 名前 … }`: `system` を呼び出すときに起きうる `fail` を並べたもの
-- `system 名前 as shape { … }`: 1つのシステム。`shape` は必ず書く。中に `entity`、`entry`、`operation`、`screen`、`process`、`policy`、`on`、`do` を並べる
-- `actor` と `system` に、同じ名前は付けられない
+エージェントが、利用者の操作（`on`）、画面が自分で始める処理（`do`）、外から呼び出される処理（`entry`）を指すとき、まとめてトリガーと呼ぶ。
+
+### トップレベルに書ける5つ
+
+トップレベルに書くのは、`actor`、`shape`、`system`、`usecase`、`group` の5つ。
+
+### 人は `actor`、それ以外は `system`
+
+`actor 名前` は、furumospecの外にいて、操作を起こす人。人でないもの（決済、データベース、端末、外のスケジューラ）は、`system` として書く。
+
+```furumospec excerpt
+actor 利用者
+```
+
+### `shape` に、起きうる `fail` を並べる
+
+`shape 名前 { fail 名前 … }` で、`system` を呼び出すときに起きうる `fail` を並べる。中身は空でもよい。
+
+```furumospec excerpt
+shape 端末の中 { }
+```
+
+### `system` に `shape` を添える
+
+`system 名前 as shape名 { … }` で、1つのシステムを書く。`as` は必ず書く。中に `entity`、`entry`、`operation`、`screen`、`process`、`policy`、`on`、`do` を並べる。
+
+```furumospec excerpt
+system 決済 as ネットワーク越し {
+```
+
+### `actor` と `system` の名前は重ねない
+
+`actor` と `system` に、同じ名前は付けられない。furumoがエラーにする。
+
+## `entry` と `operation`
+
+### `entry` は、外から呼ばれる処理を本体まで書く
+
+`entry 名前 command by 発生元 { … }` か `entry 名前 query by 発生元 { … }` で、自分たちのシステムの、外から呼び出される処理を書く。本体まで書き、全部の経路を `result 名前` か `fail 名前` で終える。成功にも名前を付ける。
+
+```furumospec excerpt
+entry 延滞金を払う command by 利用者 {
+```
+
+### `command` か `query` を必ず書く
+
+`entry` にも `operation` にも、名前のすぐあとに `command` か `query` を必ず書く。書いていなければ、furumoがエラーにする。
+
+```furumospec excerpt
+operation 請求する command {
+```
+
+```furumospec excerpt
+operation 蔵書を調べる query { result 見つかった }
+```
+
+### `state` に書いていないデータを変えても `command`
+
+データを変える処理は、そのデータを `state` として書いていなくても `command` にする（数を変える、連絡先を直す）。読むだけの処理は `query`。
+
+```furumospec excerpt
+entry 連絡先を直す command by 利用者 {
+```
+
+### `query` の `entry` に書けないもの
+
+`query` の `entry` には、`move` も、`command` の呼び出しも、`idempotent` も書けない。`query` の `operation` の `result` には、`move` を書けない。
+
+### `command` の呼び出しだけが、事後条件に残る
+
+furumoは、`command` と書いた呼び出しを、生成するテスト仕様書の事後条件に「決済の『請求する』を呼び出してある」の形で載せる。テストは、頼んだことを確かめる。`query` の呼び出しは、返す結果を事前条件に用意するだけで、事後条件には載らない。
+
+### `by` に、呼び出す側を書く
+
+`by` には、呼び出す `actor` か `system` を書く。サーバーだけを書くときは、呼び出すアプリを、中身の無い `system` として書いて、`by` に書く。
+
+```furumospec excerpt
+system アプリ as 端末の中 { }
+```
+
+### `operation` は、本体を書かない呼び出し先
+
+`operation 名前 command { result … fail … }` か `operation 名前 query { … }` は、本体を書かない呼び出し先（他社のサービス、データベース、端末）。返しうる `result` と `fail` だけを並べる。
+
+```furumospec excerpt
+operation 請求する command {
+  describe "延滞金をカードに請求する"
+  result 請求できた
+  fail カードが使えない
+}
+```
+
+### `result` の `{ }` に、起きる変化を書く
+
+`result 名前 { move … }` と書くと、その結果のときに、呼び出し先で起きる変化になる。変化が無ければ `{ }` を書かない。`command` の `operation` は、`move` が無くてもよい（相手の中身を書かなくてよい）。1つの `entry` や `operation` の中で、`result` と `fail` に同じ名前を使わない。
+
+```furumospec excerpt
+result 確定した { move 貸出.状況: 請求中 to 延滞 }
+```
+
+### 対象の `entity` は、引数で受け取る
+
+`operation 延滞を確定する command(貸出: 貸出)` のように、対象の `entity` を引数で受け取る。呼び出し元は `given` の名前を渡す。引数が無ければ `( )` は書かない。
+
+```furumospec excerpt
+operation 延滞を確定する command(貸出: 貸出) {
+```
+
+## `shape` と `fail`
+
+### `shape` の `fail` は、全部の `entry` と `operation` で起きうる
+
+`shape` に並べた `fail` は、その `shape` の `system` の、全部の `entry` と `operation` で起きうる `fail` になる。呼び出し元は全部を受け取る（`furumo guide call`）。
+
+```furumospec excerpt
+shape ネットワーク越し {
+  fail 通信できない not applied
+  fail 成否が分からない maybe applied
+}
+```
+
+### `not applied` と `maybe applied` の意味
+
+`not applied` は「呼び出し先は処理を実行していない」。`maybe applied` は「呼び出し先は、いつか1回処理を実行するかもしれない」。書くのは、その `shape` の `system` のどれかに、`state` を変える `entry` か `operation`（`move` を持つものと、`command` と書いた `operation`）があるときだけ。そのときは、全部の `fail` に書く。書くべきときに書かなくても、書かないときに書いても、furumoがエラーにする。
+
+```furumospec excerpt
+fail 成否が分からない maybe applied
+```
+
+### 待っている間に、同じ `entry` がもう1度呼ばれる
+
+呼び出しを待つ間に、同じ `entry` がもう1度呼ばれることがある。呼び出す前に「請求中」のような値へ `move` し、その値の `when` で受ける。書かないと、遷移元の不整合のエラーになる。
+
+```furumospec excerpt
+move 貸出.状況: 延滞 to 請求中
+```
+
+### サーバーだけを書くときは、`operation` だけにする
+
+画面だけを書くときは、サーバーを `operation` だけで書く。中の処理も `entity` も書かない。`query` の `operation` だけなら、`shape` の `fail` に `applied` を書かない。`command` の `operation` があれば書く。
+
+```furumospec excerpt
+operation 蔵書を調べる query { result 見つかった }
+```
+
+### その `system` では起きない `fail` は、`never` で書く
+
+その `system` では起きない `fail` は、`system` の直下に `fail 名前 { never "理由" }` と書く。黙って省けない。
+
+```furumospec excerpt
+fail 成否が分からない { never "決済は必ず応答を返す。契約で確かめた" }
+```
+
+## ほかの `system` の `entity`
+
+### `entity` は、持ち主の `system` でしか変えない
+
+`entity` は、それを置く `system` のブロックに書く。`state` を変えられるのは、その `system` の中の宣言だけ。ほかの `system` の `entity` を変えたいときは、その `system` の `entry` か `operation` を呼び出す。
+
+### ほかの `system` の `entity` は、`system` 名を付けて参照する
+
+ほかの `system` の `entity` を参照するときは、`given 名前: system名.entity名 "説明"` と、`system` の名前を付ける。
+
+```furumospec excerpt
+given 貸出: 図書館サーバー.貸出 "確認する貸出"
+```
+
+## 例の全体
 
 ```furumospec
 actor 利用者
@@ -20,109 +186,78 @@ shape ネットワーク越し {
 shape 端末の中 { }
 
 system 決済 as ネットワーク越し {
-  describe "決済のサービス"
+  describe "延滞金の決済サービス"
   fail 成否が分からない { never "決済は必ず応答を返す。契約で確かめた" }
 
   operation 請求する command {
-    describe "カードに代金を請求する"
+    describe "延滞金をカードに請求する"
     result 請求できた
     fail カードが使えない
   }
 }
 
-system 注文サーバー as ネットワーク越し {
-  describe "注文のサーバー"
+system アプリ as 端末の中 { }
 
-  entity 注文 {
-    state 状況: 受付済み | 請求中 | 支払い済み
+system 図書館サーバー as ネットワーク越し {
+  describe "図書館のサーバー"
+
+  entity 貸出 {
+    state 状況: 延滞 | 請求中 | 精算済み
   }
 
-  entry 支払う command by 利用者 {
-    describe "注文の代金を支払う"
-    given 注文: 注文 "支払う注文"
+  operation 延滞を確定する command(貸出: 貸出) {
+    result 確定した { move 貸出.状況: 請求中 to 延滞 }
+  }
 
-    when 注文.状況 is 支払い済み { result 支払い済みだった }
-    when 注文.状況 is 請求中 { fail 支払いの途中 }
-    when 注文.状況 is 受付済み {
-      move 注文.状況: 受付済み to 請求中
+  entry 延滞金を払う command by 利用者 {
+    describe "延滞した本の延滞金を払う"
+    given 貸出: 貸出 "払う対象の貸出"
+
+    when 貸出.状況 is 精算済み { result 精算済みだった }
+    when 貸出.状況 is 請求中 { fail 支払いの途中 }
+    when 貸出.状況 is 延滞 {
+      move 貸出.状況: 延滞 to 請求中
       call 決済.請求する() {
         when result 請求できた { }
         when fail カードが使えない {
-          move 注文.状況: 請求中 to 受付済み
+          move 貸出.状況: 請求中 to 延滞
           fail カードが使えない
         }
         when fail 通信できない {
-          move 注文.状況: 請求中 to 受付済み
+          move 貸出.状況: 請求中 to 延滞
           fail 一時的に利用できない
         }
       }
-      move 注文.状況: 請求中 to 支払い済み
-      result 支払えた
+      move 貸出.状況: 請求中 to 精算済み
+      result 精算できた
     }
+  }
+
+  entry 連絡先を直す command by 利用者 {
+    describe "利用者の連絡先を直す"
+    result 直した
+  }
+}
+
+system 会員証 as 端末の中 {
+  entry 有効かを確かめる query by 利用者 {
+    describe "会員証が有効か確かめる"
+    given 貸出: 図書館サーバー.貸出 "確認する貸出"
+
+    when 貸出.状況 is 精算済み { result 有効 }
+    when 貸出.状況 is 延滞 | 請求中 { result 無効 }
   }
 }
 ```
 
-この例では、`furumo check` が、「支払い済み」から出る遷移が無いという指摘を2つ報告する。取り消しを書いていないため。そのままにするかは人に確かめ、人がそのままにすると決めたら、値のブロックにアノテーションで理由を書く（`furumo guide check`）。
+この例では、furumoが、「精算済み」から出る遷移が無いという指摘を報告する。取り消しを書いていないため。そのままにするかは人に確かめ、人がそのままにすると決めたら、値のブロックにアノテーションで理由を書く（`furumo guide check`）。
 
-## `entry` と `operation`
-
-- `entry 名前 command by 発生元 { … }` か `entry 名前 query by 発生元 { … }`: 自分たちのシステムの、外から呼び出される処理。本体まで書く。全部の経路を `result 名前` か `fail 名前` で終える。成功にも名前を付ける
-- `entry` にも、名前のすぐあとに `command` か `query` を必ず書く。意味は `operation` と同じ。データを変えるなら、そのデータを `state` として書いていなくても `command`（数を変える、住所を直す）。`query` の `entry` には、`move` も、`command` の呼び出しも、`idempotent` も書けない
-- `by` には、呼び出す `actor` か `system` を書く。サーバーだけを書くときも、呼び出すアプリを、中身の無い `system アプリ as 端末の中 { }` として書いて `by アプリ` にしてよい
-- `operation 名前 command { result … fail … }` か `operation 名前 query { … }`: 本体を書かない呼び出し先（他社のサービス、データベース、端末）。返しうる `result` と `fail` だけを並べる
-- 名前のすぐあとに、`command` か `query` を必ず書く。`command` は、呼び出すと相手の中の何かが変わるもの（請求する、返金する、出荷を頼む、記録を書く、知らせる）。`query` は、読むだけのもの（探す、調べる、確かめる）。書いていなければ、furumoがエラーにする
-- エージェントが `command` と書いた呼び出しは、furumoが、テスト仕様書の事後条件に「決済のサービスの『払われた代金を返金する』を呼び出してある」の形で載せる。テストは、頼んだことを確かめる。`query` の呼び出しは、返す結果を事前条件として用意するだけで、事後条件には載らない
-- `query` の `operation` の `result` に、`move` は書けない。`command` の `operation` には、`move` が無くてよい（相手の中身を書かなくてよい）
-- `result 名前 { move … }` と書くと、その結果のときに呼び出し先で起きる変化になる。変化が無ければ `{ }` を書かない
-- 1つの `entry` の中で、`result` と `fail` に同じ名前を使わない
-- 引数で対象の `entity` を受け取るときは、`operation 鍵を消す command(鍵: 端末の鍵)`。呼び出し元は `given` の名前を渡す。引数が無ければ `( )` は書かない
-
-## `shape` と、`system` の直下の `fail`
-
-- `shape` に並べた `fail` は、その `shape` の `system` の、全部の `entry` と `operation` で起きうる `fail` になる。呼び出し元は全部を受け取る（`furumo guide call`）
-- `not applied` は「呼び出し先は処理を実行していない」、`maybe applied` は「呼び出し先は、いつか1回処理を実行するかもしれない」
-- `not applied` / `maybe applied` を書くのは、その `shape` の `system` のどれかに、`state` を変える `entry` か `operation`（`move` を持つものと、`command` と書いた `operation`）があるとき。そのときは、全部の `fail` に書く。1つも無ければ、書かない。書くべきときに書かなくても、書かないときに書いても、furumoがエラーにする
-- 呼び出しを待つ間に、同じ `entry` がもう1度呼ばれることがある。呼び出す前に「請求中」のような値へ `move` し、その値の `when` で受ける。書かないと、遷移元の不整合のエラーになる
-- 上の例は、注文サーバーが `move` を持つので、`ネットワーク越し` の `fail` に書いている
-- 画面だけを書くときは、サーバーを `operation` だけで書く。中の処理も `entity` も書かない。下の例のように、`query` の `operation` だけなら、`shape` の `fail` に `applied` を書かない。`command` の `operation`（支払う、など）があれば書く
+サーバーだけを書くときの、小さい例。
 
 ```furumospec
-actor 利用者
+shape ネットワーク越し { }
 
-shape ネットワーク越し { fail 通信できない }
-shape 端末の中 { }
-
-system 注文サーバー as ネットワーク越し {
-  operation 注文を読む query { result 読めた }
-}
-
-system アプリ as 端末の中 {
-  on 起動する by 利用者 { go replace 注文 }
-
-  screen 注文 {
-    state 読み込み: まだ { show "読み込み中と表示される" }
-                  | 読み込み中 { show "読み込み中と表示される" }
-                  | 済み { show "注文が表示される" }
-                  | 失敗 { show "読み込めなかったと表示される" }
-
-    do 読み込む while 読み込み is まだ {
-      move 読み込み: まだ to 読み込み中
-      call 注文サーバー.注文を読む() {
-        when result 読めた { move 読み込み: 読み込み中 to 済み }
-        when fail 通信できない { move 読み込み: 読み込み中 to 失敗 }
-      }
-    }
-
-    on 閉じる by 利用者 { go exit }
-  }
+system 蔵書サーバー as ネットワーク越し {
+  operation 蔵書を調べる query { result 見つかった }
 }
 ```
-
-この例では、furumoが、「済み」と「失敗」から出る遷移が無いという指摘を報告する。表示されたときに読み込む形は、初期値の「まだ」から、最初の文で「読み込み中」へ移す（`furumo guide screen`）。
-- その `system` では起きない `fail` は、`system` の直下に `fail 名前 { never "理由" }` と書く。黙って省けない
-
-## ほかのシステムの `entity`
-
-- `entity` は、それが置かれている `system` のブロックに書く。`state` を変えられるのは、その `system` の中の宣言だけ。ほかの `system` の `entity` を変えたいときは、その `system` の `entry` か `operation` を呼び出す
-- ほかの `system` の `entity` を参照するときは、`given 注文: データベース.注文 "…"` と、`system` の名前を付ける

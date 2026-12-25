@@ -19,6 +19,13 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `this when matches the same combination as the when at line …` | `when` が重なっている。どちらかの条件を狭める |
 | `no when matches this combination: …` | `when` の並びが、全部の組み合わせを受けるようにする。起きないなら `never` と理由 |
 | `no path matches this case`、`no path reaches scenario …` | `case` の値が、その経路では起きない。`case` の並びを見直す（`furumo guide usecase`） |
+| `… needs command or query after its name` | `entry` と `operation` の名前のあとに、`command`（変える）か `query`（読むだけ）を書く（`furumo guide system`） |
+| `go to screen … must say push, replace, or reset` | 離れる画面を残すなら `go push`、無くすなら `go replace` と書く（`furumo guide go`） |
+| `entity … needs exit keep or exit reset after its name` | アプリを閉じたあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |
+| `… may be … when go push at … leaves the screen, while a call is waiting` | 待っている値のまま離れたあとの値を、その値に `leave to` で書く。書かないと人が決めたら `leave { untested "理由" }`（`furumo guide go`） |
+| `call …() does not handle cancel` | ほかのトリガーの `cancel` で止められうる呼び出しに、`when cancel { … }` を書く（`furumo guide call`） |
+| `usecase … is not in any group` | `group` を1つでも書いたら、全部の `usecase` をどれかの `group` に入れる（`furumo guide usecase`） |
+| `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、通しのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
 
 よく出る指摘。
 
@@ -61,7 +68,7 @@ usecase 送る / from アプリ.送信.送る
 
 - `neither` があると、その分岐を書いた箇所（呼び出しの文か、先頭の `when`）と、`neither` の分岐先の名前が出る。エージェントが `case` と `scenario` を足す。テストしないかは人に決めてもらい、人が決めたら `untested "理由"` を書く
 - `scenario … N path(s) reach it` は、1つの `scenario` に複数の経路が入っていること。分けるかどうかを決める材料
-- `paths that no scenario covers` が出ると、`leave to` を書いた値のまま離れて戻る経路か、`cancel` の文で止められる経路に、`scenario` も `untested` も無い。メッセージに、書く `case` と、書く場所の `from` が出る（`furumo guide usecase`）。テストしないかは、人に決めてもらう
+- `paths that no scenario covers` が出ると、`leave to` を書いた値のまま離れて戻る経路か、`cancel` の文で止められる経路に、`scenario` も `untested` も無い。メッセージに、書く `case` と、書く場所の `from` が出る（`furumo guide paths`）。テストしないかは、人に決めてもらう
 - `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作を起点にした `usecase` を書く
 - 最後の節（`e2e: …`）は、通しのテスト（アプリとサーバーを通して動かすテスト）で通すシナリオについての催促。エラーではない
   - 印（`{ e2e }`）を付けたシナリオが通らない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それを起点の操作で通すシナリオが、3つまで添えられる

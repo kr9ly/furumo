@@ -201,8 +201,9 @@ func TestKeywords(t *testing.T) {
 	}
 }
 
+// 構文の節は、ガイドの話題のページと同じ名前で分ける。go と paths の節を足したので、160行ほどになった。
 func TestPageSize(t *testing.T) {
-	if n := strings.Count(Page(), "\n"); n > 150 {
-		t.Errorf("リファレンスが %d 行ある。150行まで", n)
+	if n := strings.Count(Page(), "\n"); n > 165 {
+		t.Errorf("リファレンスが %d 行ある。165行まで", n)
 	}
 }

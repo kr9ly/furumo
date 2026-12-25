@@ -124,11 +124,12 @@ func TestIndexListsTopics(t *testing.T) {
 	}
 }
 
-// ページの大きさ。最初のページは40行ほど、話題のページは100行ほどまで。
+// ページの大きさ。最初のページは40行ほど、話題のページは350行まで。
+// 話題のページは、規則ごとに見出しと例を付けるので長くなる。読む側は、見出しで要る規則を探す。
 func TestPageSize(t *testing.T) {
 	for _, name := range append([]string{Index}, Topics()...) {
 		page, _ := Page(name)
-		limit := 130
+		limit := 350
 		if name == Index {
 			limit = 45
 		}
