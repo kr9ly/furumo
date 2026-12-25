@@ -80,3 +80,28 @@ func TestDiffTestDataShift(t *testing.T) {
 		t.Errorf("同じfurumospecどうしで、変更点の文書が%d個ある", len(docs))
 	}
 }
+
+// scenario を足して、テストケースの番号がずれたとき。シナリオテストの差分と同じ組でテストケースを突き合わせ、
+// 前の行のIDを後の番号に読み替える。ずれた行は、IDの変更と、変わった列だけになる。
+func TestDiffTestDataRenumber(t *testing.T) {
+	got := couponDataDiff(t, strings.NewReplacer(
+		"    result 使える\n    fail 期限が切れている\n", "    result 使える\n    fail 止められている\n    fail 期限が切れている\n",
+		"          when fail 期限が切れている { fail 期限が切れている }\n", "          when fail 止められている { fail 止められている }\n          when fail 期限が切れている { fail 期限が切れている }\n",
+		"        case サーバー.使えるかを確かめる is 期限が切れている {", "        case サーバー.使えるかを確かめる is 止められている { scenario 止められたクーポンは使えない }\n        case サーバー.使えるかを確かめる is 期限が切れている {",
+		"  item 有効期限: date", "  item 止めた: 止めている | 止めていない of サーバー.クーポン\n  item 有効期限: date",
+		"is 使える when 今日 <= 有効期限 and", "is 使える when 止めた is 止めていない and 今日 <= 有効期限 and",
+		"  サーバー.使えるかを確かめる is 期限が切れている when", "  サーバー.使えるかを確かめる is 止められている when 止めた is 止めている\n  サーバー.使えるかを確かめる is 期限が切れている when",
+		"priority サーバー.使えるかを確かめる: 期限が切れている,", "priority サーバー.使えるかを確かめる: 止められている, 期限が切れている,").Replace)
+	for _, want := range []string{
+		"| 3-a | 追加 | テスト条件: 止めたが止めている。今日が、有効期限より後 |",
+		"| 4-a | 変更 | ID: 3-a → 4-a<br>止めた: - → 止めていない |",
+		"| 7-g | 変更 | ID: 6-g → 7-g<br>止めた: - → 止めていない |",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q が出力に無い。出力:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "| 削除 |") {
+		t.Errorf("番号がずれただけの行が、削除になっている:\n%s", got)
+	}
+}

@@ -10,6 +10,8 @@ import (
 //
 // テストコードは、テストデータの行をIDで書くので、IDで突き合わせる。同じIDの行のテスト条件が変わったら、それも書く。
 // ただし、同じテストケースに、テスト条件の文が同じ行が前にあれば、先にそれと組にして、IDの変わったことを書く。
+// テストケースは、シナリオテストの差分と同じ組（pairTestRows）で突き合わせる。scenario を足してテストケースの番号がずれても、
+// 前の行のIDを後の番号に読み替えてから、上のとおりに突き合わせる。
 // 値の列は、変わった列だけを「前 → 後」で書く。テスト条件の文が変わらない値の変更（例の値を変えたとき）も、ここに出る。
 func diffValueTests(before, after *Model, block func(string) *view.Block) {
 	oldSecs := before.valueTestSections(nil)
@@ -17,6 +19,22 @@ func diffValueTests(before, after *Model, block func(string) *view.Block) {
 	oldBy := map[string]valueTestSection{}
 	for _, s := range oldSecs {
 		oldBy[s.key] = s
+	}
+	_, oldG := before.testSeqGroups()
+	_, newG := after.testSeqGroups()
+	// 節の、前のテストケースの番号 → 後のテストケースの番号。組にならなかった前のテストケースは入らない
+	renum := func(key string) map[string]string {
+		o, n := oldG[key], newG[key]
+		if len(o) == 0 || len(n) == 0 {
+			return map[string]string{}
+		}
+		or, nr := before.testRows(o), after.testRows(n)
+		pair, _ := pairTestRows(or, nr)
+		out := map[string]string{}
+		for i, j := range pair {
+			out[or[j].num] = nr[i].num
+		}
+		return out
 	}
 	seen := map[string]bool{}
 	emit := func(sec valueTestSection, tbl *view.Table) {
@@ -33,13 +51,13 @@ func diffValueTests(before, after *Model, block func(string) *view.Block) {
 		if o, ok := oldBy[s.key]; ok {
 			old = o.data
 		}
-		if tbl := diffValueRows(old, s.data); tbl != nil {
+		if tbl := diffValueRows(old, s.data, renum(s.key)); tbl != nil {
 			emit(s, tbl)
 		}
 	}
 	for _, s := range oldSecs {
 		if !seen[s.key] {
-			if tbl := diffValueRows(s.data, nil); tbl != nil {
+			if tbl := diffValueRows(s.data, nil, nil); tbl != nil {
 				emit(s, tbl)
 			}
 		}
@@ -47,13 +65,15 @@ func diffValueTests(before, after *Model, block func(string) *view.Block) {
 }
 
 // テストデータの表の、前と後の差分の表。変わった行が無ければ nil。
-func diffValueRows(before, after *view.Table) *view.Table {
+// renum は、前のテストケースの番号 → 後のテストケースの番号。nil なら読み替えない。
+func diffValueRows(before, after *view.Table, renum map[string]string) *view.Table {
 	type row struct {
-		num   string // テストケースの番号
+		num   string // テストケースの番号（前の行は、後の番号に読み替えたもの）
+		orig  string // 表に書いてあるID
 		cells map[string]string
 		cols  []string
 	}
-	index := func(t *view.Table) (ids []string, by map[string]row) {
+	index := func(t *view.Table, renum map[string]string) (ids []string, by map[string]row) {
 		by = map[string]row{}
 		if t == nil {
 			return nil, by
@@ -69,8 +89,17 @@ func diffValueRows(before, after *view.Table) *view.Table {
 				cols = append(cols, t.Columns[i])
 			}
 			cells["テスト条件"] = r[2]
-			ids = append(ids, r[1])
-			by[r[1]] = row{r[0], cells, cols}
+			num, id := r[0], r[1]
+			if renum != nil {
+				// 組にならなかったテストケースの行は、後のどのIDとも組にしない
+				if nn, ok := renum[num]; ok && strings.HasPrefix(id, num+"-") {
+					num, id = nn, nn+strings.TrimPrefix(id, num)
+				} else {
+					num, id = "\x00"+num, "\x00"+id
+				}
+			}
+			ids = append(ids, id)
+			by[id] = row{num, r[1], cells, cols}
 		}
 		return ids, by
 	}
@@ -83,8 +112,8 @@ func diffValueRows(before, after *view.Table) *view.Table {
 		}
 		return out
 	}
-	oldIDs, oldBy := index(before)
-	newIDs, newBy := index(after)
+	oldIDs, oldBy := index(before, renum)
+	newIDs, newBy := index(after, nil)
 	// 組にする順: 同じIDで同じテスト条件、同じテストケースのほかのIDで同じテスト条件（行が増えてIDがずれた）、同じID。
 	// 同じテストケースの中でテスト条件の文が同じ行は、同じ境界値か組み合わせを確かめる行なので、IDがずれても同じ行として突き合わせる。
 	// テストケースをまたいでは組にしない。期待結果が違う。
@@ -124,8 +153,8 @@ func diffValueRows(before, after *view.Table) *view.Table {
 		}
 		o := oldBy[oid]
 		var diff []string
-		if oid != id {
-			diff = append(diff, "ID: "+oid+" → "+id)
+		if o.orig != id {
+			diff = append(diff, "ID: "+o.orig+" → "+id)
 		}
 		oc, nc := conds(o.cells["テスト条件"]), conds(n.cells["テスト条件"])
 		for _, c := range nc {
@@ -164,7 +193,7 @@ func diffValueRows(before, after *view.Table) *view.Table {
 	}
 	for _, id := range oldIDs {
 		if !used[id] {
-			out.Rows = append(out.Rows, []string{id, "削除", "テスト条件: " + struck(oldBy[id].cells["テスト条件"])})
+			out.Rows = append(out.Rows, []string{oldBy[id].orig, "削除", "テスト条件: " + struck(oldBy[id].cells["テスト条件"])})
 		}
 	}
 	if len(out.Rows) == 0 {

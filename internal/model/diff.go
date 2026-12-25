@@ -190,24 +190,26 @@ func mergeSteps(before, after *view.Sequence) (*view.Sequence, bool) {
 //
 // 比べるのは、テストケースの中身。番号と、前提の記号は、比べない。scenarioを1つ足すと、どちらもずれる。
 // 同じscenarioのテストケースどうしを、中身の近いものから組にする。組にならなかったものが、追加と削除。
-func diffTests(before, after *Model, block, changeBlock func(string) *view.Block) {
-	group := func(m *Model) (keys []string, by map[string][]sequence) {
-		by = map[string][]sequence{}
-		for _, sq := range m.seqs {
-			// 載せるシナリオは、シナリオテスト仕様書と同じ。E2Eテストでは、e2eの指定のあるもので、中身のあるsystemから呼ばれるentryのトリガーを除く。
-			if m.calledInside(sq.from) || !m.listed(sq.scen) {
-				continue
-			}
-			key := sq.usecase.Name + "\x00" + strings.Join(sq.from.Path, ".")
-			if by[key] == nil {
-				keys = append(keys, key)
-			}
-			by[key] = append(by[key], sq)
+// シナリオテスト仕様書に載せるシナリオを、usecase とトリガーごとにまとめる。鍵は、usecase の名前とトリガー。
+func (m *Model) testSeqGroups() (keys []string, by map[string][]sequence) {
+	by = map[string][]sequence{}
+	for _, sq := range m.seqs {
+		// 載せるシナリオは、シナリオテスト仕様書と同じ。E2Eテストでは、e2eの指定のあるもので、中身のあるsystemから呼ばれるentryのトリガーを除く。
+		if m.calledInside(sq.from) || !m.listed(sq.scen) {
+			continue
 		}
-		return keys, by
+		key := sq.usecase.Name + "\x00" + strings.Join(sq.from.Path, ".")
+		if by[key] == nil {
+			keys = append(keys, key)
+		}
+		by[key] = append(by[key], sq)
 	}
-	oldKeys, oldBy := group(before)
-	newKeys, newBy := group(after)
+	return keys, by
+}
+
+func diffTests(before, after *Model, block, changeBlock func(string) *view.Block) {
+	oldKeys, oldBy := before.testSeqGroups()
+	newKeys, newBy := after.testSeqGroups()
 	keys := newKeys
 	for _, k := range oldKeys {
 		if newBy[k] == nil {
@@ -252,50 +254,8 @@ func diffTests(before, after *Model, block, changeBlock func(string) *view.Block
 // シナリオテスト仕様書と同じ形。変わったテストケースが無ければ、nilを返す。
 // 1つ目の戻り値は、テストケースの差分の表。2つ目は、実施するテストの表。
 func diffTestRows(oldRows, newRows []testRow) (*view.Table, []view.Block) {
-	// 同じscenarioのテストケースどうしを、中身の近いものから組にする。
-	texts := func(r testRow) []string {
-		var out []string
-		for _, c := range r.pre {
-			out = append(out, c.text)
-		}
-		return out
-	}
-	near := func(a, b testRow) int {
-		n := 0
-		for _, t := range texts(a) {
-			if contains(texts(b), t) {
-				n += 2
-			}
-		}
-		for _, eq := range []bool{a.action == b.action, a.expect == b.expect, a.expect == b.expect, a.state == b.state} {
-			if eq {
-				n++
-			}
-		}
-		return n
-	}
-	pair := map[int]int{} // 後のテストケース → 前のテストケース
-	used := map[int]bool{}
-	for {
-		best, bi, bj := -1, -1, -1
-		for i, a := range newRows {
-			if _, ok := pair[i]; ok {
-				continue
-			}
-			for j, b := range oldRows {
-				if used[j] || a.scen != b.scen {
-					continue
-				}
-				if n := near(a, b); n > best {
-					best, bi, bj = n, i, j
-				}
-			}
-		}
-		if bi < 0 {
-			break
-		}
-		pair[bi], used[bj] = bj, true
-	}
+	texts := testRowTexts
+	pair, used := pairTestRows(oldRows, newRows)
 	// 載せるのは、追加したテストケースと、変更したテストケース。変更の後の中身を、そのまま書く。
 	// 削除したテストケースは、載せない。テストするものではない。
 	// 追加か変更かは、書かない。どちらでも、テストする人がすることは、そのテストをすること。
@@ -626,4 +586,55 @@ func mergeTrees(before, after []view.Branch) ([]view.Branch, bool) {
 		}
 	}
 	return out, changed
+}
+
+// テストケースの事前条件の文。
+func testRowTexts(r testRow) []string {
+	var out []string
+	for _, c := range r.pre {
+		out = append(out, c.text)
+	}
+	return out
+}
+
+// 同じscenarioのテストケースどうしを、中身の近いものから組にする。後のテストケースの位置 → 前のテストケースの位置と、組になった前のテストケースの位置。
+func pairTestRows(oldRows, newRows []testRow) (map[int]int, map[int]bool) {
+	texts := testRowTexts
+	near := func(a, b testRow) int {
+		n := 0
+		for _, t := range texts(a) {
+			if contains(texts(b), t) {
+				n += 2
+			}
+		}
+		for _, eq := range []bool{a.action == b.action, a.expect == b.expect, a.expect == b.expect, a.state == b.state} {
+			if eq {
+				n++
+			}
+		}
+		return n
+	}
+	pair := map[int]int{} // 後のテストケース → 前のテストケース
+	used := map[int]bool{}
+	for {
+		best, bi, bj := -1, -1, -1
+		for i, a := range newRows {
+			if _, ok := pair[i]; ok {
+				continue
+			}
+			for j, b := range oldRows {
+				if used[j] || a.scen != b.scen {
+					continue
+				}
+				if n := near(a, b); n > best {
+					best, bi, bj = n, i, j
+				}
+			}
+		}
+		if bi < 0 {
+			break
+		}
+		pair[bi], used[bj] = bj, true
+	}
+	return pair, used
 }
