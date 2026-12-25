@@ -849,7 +849,7 @@ func (s *tsolver) atLeaf(st *tstate) bool {
 	}
 	if many < 0 {
 		if len(st.links) > 0 {
-			return s.solveLinks(st)
+			return s.solveLinksTop(st)
 		}
 		s.model = s.pick(st)
 		return true
@@ -1011,9 +1011,8 @@ func instNode(n *fNode, many int32, cp int16, b *vBlock) *fNode {
 	return n
 }
 
-// 成り立った状態から、値の組を1つ決める。項目の順に、取りうる区間の中で、例の値にいちばん近い値を選ぶ。
-func (s *tsolver) pick(st *tstate) *vModel {
-	st = st.clone()
+// 値の組を決める順。順位、項目の番号、件数、写しの番号の順。
+func (s *tsolver) pickOrder(st *tstate) []int {
 	order := make([]int, 0, st.n-1)
 	for i := 1; i < st.n; i++ {
 		order = append(order, i)
@@ -1031,6 +1030,13 @@ func (s *tsolver) pick(st *tstate) *vModel {
 		}
 		return x.copy < y.copy
 	})
+	return order
+}
+
+// 成り立った状態から、値の組を1つ決める。項目の順に、取りうる区間の中で、例の値にいちばん近い値を選ぶ。
+func (s *tsolver) pick(st *tstate) *vModel {
+	st = st.clone()
+	order := s.pickOrder(st)
 	m := &vModel{}
 	p := s.b.prep
 	for _, i := range order {

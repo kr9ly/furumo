@@ -55,7 +55,7 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 // 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。範囲の中の system が返す値も出す。
 func TestAfterTextsIs(t *testing.T) {
 	m := loadGuideLibrary(t)
-	if posts := postTexts(m); !hasPostPair(posts, "借りている冊数が1増える", "返却までの日数が、会員の種類が学生なら21、一般なら14") {
+	if posts := postTexts(m); !hasPostPair(posts, "借りている冊数が、借りる冊数だけ増える", "返却までの日数が、会員の種類が学生なら21、一般なら14") {
 		t.Errorf("結果のあとの値の文が無い:\n%s", strings.Join(posts, "\n"))
 	}
 }
@@ -69,8 +69,8 @@ func TestValueTestsAfterReturned(t *testing.T) {
 	}
 	doc := string(data)
 	for _, want := range []string{
-		"| 延滞している冊数 | 会員の種類 | 結果のあと: 借りている冊数 | 結果のあと: 返却までの日数 |",
-		"| 1 | 1-a | 借りている冊数に1を足した数が、貸し出しの上限と同じ。延滞している冊数が0 | 10 | 9 | 0 | 学生 | 10 | 21 |",
+		"| 延滞している冊数 | 会員の種類 | 借りる冊数 | 結果のあと: 借りている冊数 | 結果のあと: 返却までの日数 |",
+		"| 1 | 1-a | 借りている冊数に借りる冊数を足した数が、貸し出しの上限と同じ。延滞している冊数が0。借りる冊数が5 | 10 | 5 | 0 | 学生 | 5 | 10 | 21 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)

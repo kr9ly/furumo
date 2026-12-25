@@ -114,7 +114,7 @@ func TestAssumeStateUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "| 1 | 1-b | 借りている冊数が0 |"; !strings.Contains(string(data), want) {
+	if want := "| 1 | 1-b | 借りている冊数が0。借りる冊数が1 |"; !strings.Contains(string(data), want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }

@@ -760,6 +760,54 @@ func divEnd(v, k int64, up bool) int64 {
 	return floorDiv(v, k)
 }
 
+// つながりのある葉。先に、値の組を決める順（pick と同じ）に、項目を1つずつ例の値に近い値に決め、伝播を通す。
+// 全部決まって、つながりが値で合えば、それを値の組にする（例の値に近い組になる）。途中で区間が空になったら、
+// その道を捨て、伝播と分割で解き直す（solveLinks。成り立つかを正しく決める）。
+func (s *tsolver) solveLinksTop(st *tstate) bool {
+	if g := st.clone(); s.propagate(g) && s.greedy(g) {
+		return true
+	}
+	if s.why != whyNone {
+		return false
+	}
+	return s.solveLinks(st)
+}
+
+func (s *tsolver) greedy(st *tstate) bool {
+	order := s.pickOrder(st)
+	for _, i := range order {
+		r := st.vars[i]
+		if r.item >= 0 && s.b.items[r.item].aux > 0 {
+			continue
+		}
+		lo, hi := st.bounds(i)
+		if lo == hi {
+			continue
+		}
+		v := min(max(s.wantOf(r), lo), hi)
+		if v <= -iInf || v >= iInf {
+			return false
+		}
+		changed := false
+		if !s.tighten(st, r, v, v, &changed) || !s.propagate(st) {
+			return false
+		}
+	}
+	return s.checkLinks(st)
+}
+
+// 項目の例の値。無ければ0。
+func (s *tsolver) wantOf(r vref) int64 {
+	if p := s.b.prep; p != nil && r.item >= 0 {
+		if r.count && p.cntHas[r.item] {
+			return p.cnt[r.item]
+		} else if !r.count && p.exHas[r.item] {
+			return p.ex[r.item]
+		}
+	}
+	return 0
+}
+
 // つながりを、伝播と分割で解く。成り立つ値の組が見つかれば、s.model に置いて真。
 func (s *tsolver) solveLinks(st *tstate) bool {
 	if !s.propagate(st) {
