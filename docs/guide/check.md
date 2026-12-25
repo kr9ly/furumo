@@ -38,7 +38,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |
 | `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` の起点の操作へ至る手順が見つからない。テスト仕様書には、起点の操作の1行しか載らない |
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（通し、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
-| `there are too many …, so … was skipped` | 組み合わせが多く、検査を省いた。`state` の分け方を見直す |
+| `there are too many …, so … was skipped` | 1つのトリガーの中の組み合わせが多く、検査を省いた。文の前半が、どの上限に当たったかを言う（1つのトリガーの `state` の組み合わせ、1回の実行の経路、`given` を件に関連づける方法）。そのトリガーの `when` の条件で読む `state` の数か、`given` の数を見直す |
 
 ### 文の下に、経路が付く報告
 
