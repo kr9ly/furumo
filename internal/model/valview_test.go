@@ -191,11 +191,50 @@ usecase 入れる {
 // 組み合わせの行は、等号の点の文に加えて、等号でない水準を、行の値の側の不等式の文で書く。値の条件の文が空の行は出ない。
 func TestValueTestsComboInner(t *testing.T) {
 	doc := renderValueTests(t, loadShopSample(t, nil))
-	want := "| 4 | 4-c | 在庫数が1より大きい。カートの数に1を足した数が、在庫数より小さい。カートの数が、カートの上限から1を引いた数より小さい | 99 | 10 | 1 | 2 |"
+	want := "| 4 | 4-c | 在庫数が2以上。カートの数に1を足した数が、在庫数より小さい。カートの数が、カートの上限より2以上小さい | 99 | 10 | 1 | 2 |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, doc)
 	}
 	if strings.Contains(doc, "| 4 | 4-c |  |") {
 		t.Errorf("値の条件の文が空の組み合わせの行がある")
+	}
+}
+
+// 等号の点でない水準の文。等号の点の文（「より1小さい」）の先は「より2以上小さい」、定数とは値をそのまま、日付は前と後。
+func TestInnerSentences(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  item カートの数: int 0..99 of サーバー.カート
+  bound 上限: int of サーバー { example 99 }
+  item 開始: date of サーバー.商品 { example 2027-01-15 }
+  item 終了: date of サーバー.商品 { example 2027-01-20 }
+  データベース.確かめる is 変えられる when カートの数 < 上限 and 在庫数 >= 1 and 終了 <= 開始 + 3 day
+}`)
+	vl := m.vals
+	id := func(name string) vref {
+		for i := range vl.items {
+			if vl.items[i].name == name {
+				return vref{item: int32(i)}
+			}
+		}
+		t.Fatalf("項目 %q が無い", name)
+		return zeroRef
+	}
+	at := func(x, y vref, c int64) vAtom { return vAtom{l: lit{kind: lDiff, x: x, y: y, c: c}, quant: -1} }
+	rw := newRowWriter(vl)
+	for _, c := range []struct {
+		a    vAtom
+		want string
+	}{
+		{at(id("カートの数"), id("上限"), -1), "カートの数が、上限より2以上小さい"},
+		{at(id("上限"), id("カートの数"), 1), "カートの数が、上限以上"},
+		{at(id("在庫数"), zeroRef, 1), "在庫数が0"},
+		{at(zeroRef, id("在庫数"), -1), "在庫数が2以上"},
+		{at(id("終了"), id("開始"), 3), "終了が、開始の2日後と同じか前"},
+		{at(id("開始"), id("終了"), -3), "終了が、開始の4日以上後"},
+	} {
+		if got := rw.innerSentence(c.a, nil); got != c.want {
+			t.Errorf("%v\n got  %s\n want %s", c.a.l, got, c.want)
+		}
 	}
 }

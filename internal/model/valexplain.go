@@ -89,8 +89,9 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 			}
 			add(rw.atomSentence(c.atom, c.atom.l.c))
 		case citeCombo:
-			// 等号の点は等号の文、内側の水準は不等式の文（どちらも、値の列を読めば確かめられる）。
-			// 等号の点で値が1つに決まる項目（「使った回数が0」）の、定数との不等式（「使った回数が1より小さい」）は省く
+			// 等号の点は等号の文、等号でない水準は不等式の文（どちらも、値の列を読めば確かめられる）。
+			// 定数との不等式は、等号の点で値が1つに決まる項目（「使った回数が0」）なら省き、同じ主語と向きでは、
+			// いちばん強いものだけ残す（「0より大きい」と「1より大きい」なら、「1より大きい」の側）
 			pinned := map[int32]bool{}
 			for i, a := range c.atoms {
 				if c.levels[i] && (a.l.x.item < 0) != (a.l.y.item < 0) {
@@ -98,14 +99,28 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 					pinned[a.l.y.item] = true
 				}
 			}
+			strongest := map[[2]string]int64{}
 			for i, a := range c.atoms {
-				switch {
-				case c.levels[i]:
-					add(rw.atomSentence(a, a.l.c))
-				case (a.l.x.item < 0) != (a.l.y.item < 0) && (pinned[a.l.x.item] && a.l.x.item >= 0 || pinned[a.l.y.item] && a.l.y.item >= 0):
-				default:
-					add(rw.innerSentence(a, r.model))
+				if ic, ok := rw.innerConstOf(a, r.model); ok && !c.levels[i] {
+					k := [2]string{ic.subj, ic.op}
+					if v, seen := strongest[k]; !seen || ic.op == ">" && ic.v > v || ic.op == "<" && ic.v < v {
+						strongest[k] = ic.v
+					}
 				}
+			}
+			for i, a := range c.atoms {
+				if c.levels[i] {
+					add(rw.atomSentence(a, a.l.c))
+					continue
+				}
+				if ic, ok := rw.innerConstOf(a, r.model); ok {
+					if pinned[ic.ref.item] || strongest[[2]string{ic.subj, ic.op}] != ic.v {
+						continue
+					}
+					add(rw.innerConstText(ic))
+					continue
+				}
+				add(rw.innerSentence(a, r.model))
 			}
 		case citeAspect:
 			add(rw.atomSentence(c.atom, c.atom.l.c))
@@ -269,31 +284,38 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	return rw.quantify(a, ls+sep+pred)
 }
 
-// 比べる式 a（x - y <= c）の、等号の点でない水準の文。書いた式の左右で、不等式にする
-// （「カートの数に1を足した数が、在庫数より小さい」）。等号の点の文（atomSentence）と、同じ式の形を使う。
-// 組み合わせの水準は、等号の点か、そうでないかの2つなので、どちらの側（x - y < c か、x - y > c か）かは、行の値の組 m で決める。
-func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
-	vl := rw.vl
-	x, y, c := a.l.x, a.l.y, a.l.c
+// 定数との比較の、等号の点でない水準。項目 ref（書いた式の足し引きを含む主語 subj）が、v より小さい（op が "<"）か大きい（">"）。
+type innerConst struct {
+	ref  vref
+	subj string
+	op   string
+	v    int64
+}
+
+// 比べる式 a（x - y <= c）の、等号の点でない側を、行の値の組 m で決める。x - y > c は y - x < -c にする。
+func innerSide(a vAtom, m *vModel) (x, y vref, c int64) {
+	x, y, c = a.l.x, a.l.y, a.l.c
 	if m != nil && !atomHolds(m, a.l) {
-		// x - y > c は、y - x < -c
 		x, y, c = y, x, -c
 	}
-	if x.item < 0 && y.item < 0 {
-		return ""
+	return x, y, c
+}
+
+// 定数との比較なら、その中身。
+func (rw *rowWriter) innerConstOf(a vAtom, m *vModel) (innerConst, bool) {
+	x, y, c := innerSide(a, m)
+	if (x.item < 0) == (y.item < 0) {
+		return innerConst{}, false
 	}
-	if x.item < 0 || y.item < 0 {
-		// 定数との比較。x - 0 < c なら「…より小さい」、0 - y < c なら「…より大きい」
-		ref, v, op := x, c, "<"
-		if x.item < 0 {
-			ref, v, op = y, -c, ">"
-		}
-		it := &vl.items[ref.item]
-		if ref.count {
-			pred := map[string]string{"<": "件より少ない", ">": "件より多い"}[op]
-			return vl.items[ref.item].name + "が" + fmt.Sprint(v) + pred
-		}
-		subj := rw.w.name(vOperand{item: ref.item}, false)
+	ref, v, op := x, c, "<"
+	if x.item < 0 {
+		ref, v, op = y, -c, ">"
+	}
+	it := &rw.vl.items[ref.item]
+	subj := rw.w.name(vOperand{item: ref.item}, false)
+	if ref.count {
+		subj = it.name
+	} else {
 		for _, s := range rw.srcs[itemPair(ref.item, -1)] {
 			side := s.l
 			if side.item < 0 {
@@ -307,12 +329,56 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 				break
 			}
 		}
-		timeKind := it.kind == vMonth || it.kind == vDate || it.kind == vTime || it.kind == vDatetime
-		return join(subj, comparePred(op, formatValue(it, v), timeKind, false), false, false)
 	}
-	// 項目どうし。D = 左辺 - 右辺。等号の点は D = delta。内側は、左辺が x なら D < delta、y なら D > delta
+	return innerConst{ref: ref, subj: subj, op: op, v: v}, true
+}
+
+// 定数との比較の文。整数は、値をそのまま言う（「在庫数が2以上」。範囲の端と同じなら「在庫数が0」）。
+func (rw *rowWriter) innerConstText(ic innerConst) string {
+	it := &rw.vl.items[ic.ref.item]
+	if ic.ref.count {
+		if ic.op == "<" {
+			return fmt.Sprintf("%sが%d件以下", ic.subj, ic.v-1)
+		}
+		return fmt.Sprintf("%sが%d件以上", ic.subj, ic.v+1)
+	}
+	if it.kind == vInt || it.kind == vEnum && it.ordered {
+		n, pred := ic.v+1, "以上"
+		if ic.op == "<" {
+			n, pred = ic.v-1, "以下"
+		}
+		// 主語が項目そのもので、範囲の端と同じ値なら、その値だけで言う
+		if ic.subj == it.name {
+			end := it.high
+			if ic.op == "<" {
+				end = it.low
+			}
+			if end != nil && end.item < 0 && len(end.terms) == 0 {
+				if e, msg := parseConst(end.lit, vInt, ""); msg == "" && e == n {
+					return ic.subj + "が" + formatValue(it, n)
+				}
+			}
+		}
+		return ic.subj + "が" + formatValue(it, n) + pred
+	}
+	timeKind := it.kind == vMonth || it.kind == vDate || it.kind == vTime || it.kind == vDatetime
+	return join(ic.subj, comparePred(ic.op, formatValue(it, ic.v), timeKind, false), false, false)
+}
+
+// 比べる式 a（x - y <= c）の、等号の点でない水準の文。等号の点の文（atomSentence）と同じ式の形と言い方で、
+// 「より1小さい」の先を「より2以上小さい」と書く。差の無い式は、書いた式の形のまま（「カートの数に1を足した数が、在庫数より小さい」）。
+// 組み合わせの水準は、等号の点か、そうでないかの2つなので、どちらの側（x - y < c か、x - y > c か）かは、行の値の組 m で決める。
+func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
+	if ic, ok := rw.innerConstOf(a, m); ok {
+		return rw.innerConstText(ic)
+	}
+	x, y, c := innerSide(a, m)
+	if x.item < 0 && y.item < 0 {
+		return ""
+	}
+	// 項目どうし。D = 左辺 - 右辺。等号の点は D = delta。この側は、左辺が x なら D < delta、y なら D > delta
 	l, r := vOperand{item: x.item, count: x.count}, vOperand{item: y.item, count: y.count}
-	delta, op := c, "<"
+	delta, less := c, true
 	for _, s := range rw.srcs[itemPair(x.item, y.item)] {
 		if s.l.item < 0 || s.r.item < 0 {
 			continue
@@ -326,14 +392,14 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 		if s.l.item == x.item {
 			delta = c + la - rb
 		} else {
-			delta, op = -c+la-rb, ">"
+			delta, less = -c+la-rb, false
 		}
 		break
 	}
 	of := rw.w.item(l)
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
 	if timeKind {
-		// 月、日、時刻は、足し引きをまとめて、右辺の項目に寄せる（「入庫した時刻の31分後より前」）
+		// 月、日、時刻は、足し引きをまとめて、2つの項目の差で書く
 		if l.item == x.item {
 			delta = c
 		} else {
@@ -341,25 +407,56 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 		}
 		l.terms, r.terms = nil, nil
 	}
-	if delta != 0 {
-		unit := ""
+	ls := rw.w.operand(l, of, false)
+	rs := rw.w.operand(r, of, false)
+	mag := func(n int64) string {
 		if of != nil {
 			switch of.kind {
 			case vMonth:
-				unit = "month"
+				return fmt.Sprintf("%dか月", n)
 			case vDate:
-				unit = "day"
+				return fmt.Sprintf("%d日", n)
 			case vTime, vDatetime:
-				unit = of.unit
+				if of.unit == "second" {
+					return fmt.Sprintf("%d秒", n)
+				}
+				return fmt.Sprintf("%d分", n)
 			}
 		}
-		t := syntaxTerm{Sign: 1, N: delta, Unit: unit}
-		if delta < 0 {
-			t.Sign, t.N = -1, -delta
-		}
-		r.terms = append(append([]syntaxTerm(nil), r.terms...), t)
+		return fmt.Sprint(n)
 	}
-	return join(rw.w.operand(l, of, false), comparePred(op, rw.w.operand(r, of, false), timeKind, true), false, true)
+	small, big := "小さい", "大きい"
+	if timeKind {
+		small, big = "前", "後"
+	}
+	var pred string
+	switch {
+	case delta == 0 && less:
+		pred = comparePred("<", rs, timeKind, true)
+	case delta == 0:
+		pred = comparePred(">", rs, timeKind, true)
+	case less && delta < 0:
+		// D <= delta - 1: 点の「より k 小さい」の先
+		pred = rs + "より" + mag(-delta+1) + "以上" + small
+	case !less && delta > 0:
+		pred = rs + "より" + mag(delta+1) + "以上" + big
+	case less && delta == 1:
+		pred = comparePred("<=", rs, timeKind, true)
+	case !less && delta == -1:
+		pred = comparePred(">=", rs, timeKind, true)
+	case less:
+		// D <= delta - 1（delta が2以上）: 左辺は、右辺より delta - 1 大きい数まで
+		pred = rs + "より" + mag(delta-1) + big + "数以下"
+	default:
+		pred = rs + "より" + mag(-delta-1) + small + "数以上"
+	}
+	if timeKind {
+		pred = strings.Replace(strings.Replace(pred, "数以下", "と同じか前", 1), "数以上", "と同じか後", 1)
+		if strings.HasPrefix(pred, rs+"より") {
+			pred = rs + "の" + strings.TrimPrefix(pred, rs+"より")
+		}
+	}
+	return ls + "が、" + pred
 }
 
 // 単位の付いた項の和（項目の単位で）。
