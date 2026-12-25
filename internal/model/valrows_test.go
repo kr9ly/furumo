@@ -380,6 +380,14 @@ func TestValueRowsCombos(t *testing.T) {
 			return -1
 		}
 		seen = append(seen, lv{v("a") == v("x"), v("b") == v("y"), v("c") == v("z")})
+		// 組み合わせの行が等号の水準とした因子は、値の組で等号が成り立つ（不等式の片側だけで決めない）
+		for _, c := range r.cites {
+			for i, at := range c.atoms {
+				if c.levels[i] && !(atomHolds(r.model, at.l) && atomHolds(r.model, eqLit(at.l))) {
+					t.Errorf("組み合わせの行の等号の水準 %s が、値の組で成り立たない", atomText(b, at))
+				}
+			}
+		}
 		switch r.aim {
 		case aimBound:
 			bounds++
@@ -751,5 +759,44 @@ func TestValueRowsTextUntested(t *testing.T) {
 	}
 	if !strings.Contains(text, "氏名 len max") {
 		t.Errorf("上の端の行が無い:\n%s", text)
+	}
+}
+
+// or の片方の枝の比べる式は、値の組がもう片方の枝に入ると、等号の点の外側になる。組み合わせの行は、
+// それを等号の水準と数えない（x - y <= c の逆の向きだけでは決めない）。
+func TestValueRowsComboLevelsWithOr(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item a: int 0..9 by 購入者 { untested under "欄"; untested over "欄"; example 9 }
+  item b: int 0..9 by 購入者 { untested under "欄"; untested over "欄"; example 1 }
+  item c: int 0..9 by 購入者 { untested under "欄"; untested over "欄"; example 1 }
+  item y: int 0..9 of サーバー.商品 { example 5 }
+  item z: int 0..9 of サーバー.商品 { example 5 }
+  データベース.在庫と数を比べる is 足りる when (a <= 2 or a >= 7) and b <= y and c <= z
+  データベース.在庫と数を比べる is 在庫が足りない when (a > 2 and a < 7) or b > y or c > z
+}`)
+	vl := m.vals
+	b := vl.blocks[0]
+	var ok pathHit
+	for i, pt := range vl.points {
+		if pt.label == "データベース.在庫と数を比べる" {
+			ok = pathHit{point: int32(i), dests: 1}
+		}
+	}
+	out := deriveValueRows(vl, b, []vRowCase{{paths: [][]pathHit{{ok}}, success: true}}, nil, false)
+	combos := 0
+	for _, r := range out.rows {
+		for _, c := range r.cites {
+			if c.kind == citeCombo {
+				combos++
+			}
+			for i, at := range c.atoms {
+				if c.levels[i] && !(atomHolds(r.model, at.l) && atomHolds(r.model, eqLit(at.l))) {
+					t.Errorf("組み合わせの行の等号の水準 %s が、値の組で成り立たない", atomText(b, at))
+				}
+			}
+		}
+	}
+	if combos == 0 {
+		t.Fatal("組み合わせの行が無い")
 	}
 }

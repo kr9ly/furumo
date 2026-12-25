@@ -533,7 +533,8 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) [
 		lv := make([]int8, n)
 		for i, a := range fs {
 			lv[i] = 0
-			if atomHolds(m, eqLit(a.l)) {
+			// 等号の点にいるのは、x - y <= c と、その逆の向きの両方が成り立つとき
+			if atomHolds(m, a.l) && atomHolds(m, eqLit(a.l)) {
 				lv[i] = 1
 			}
 		}

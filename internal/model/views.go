@@ -22,6 +22,15 @@ func (m *Model) Views() []view.Doc {
 	return out
 }
 
+// NothingReason は、文書に載せるものが無いときの、理由の文（". " で始まる）。理由を言えなければ ""。
+// -system を付けずに出すテストの文書は、通しの印（e2e）を付けたシナリオだけを載せる。
+func (m *Model) NothingReason(kind string) string {
+	if kind == "value-tests" && m.scope == nil && len(m.seqs) > 0 && !m.anyE2E() {
+		return ". without -system, it lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to list the values for that system's tests, or mark the scenarios to pass end to end with e2e"
+	}
+	return ""
+}
+
 // 画面遷移図。全体を見る図と、遷移の一覧の表に分ける。
 // 先に、トップレベルのscreenをノードにして、goを書いたトリガーを行として並べたグラフを作る。
 // 図は、そこから名前と矢印だけを取り出す。表は、同じグラフを遷移表にする。goを囲む条件は見ない。

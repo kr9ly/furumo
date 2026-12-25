@@ -48,16 +48,17 @@ print a document
         navigation       navigation diagram
         sequences        sequence diagrams
         scenario-tests   scenario test spec
+        value-tests      values to use in the scenario tests
         open-issues      list of open issues
         scenario-test-changes   scenario test diff. use with -since or -before
 
 flags for views
   -out <file|directory>    write to this file instead of standard output. when the furumospec has a group,
-                           sequences and scenario-tests need a directory: one file per group and README.md
+                           sequences, scenario-tests and value-tests need a directory: one file per group and README.md
   -since <git revision>    limit to changes. read the previous furumospec from this git revision
   -before <directory>      limit to changes. read the previous furumospec from this directory
   -table md|csv             table format. md if not given
-  -system <name>[,<name>]    view the scenario-test spec from this system's perspective. the whole thing if not given
+  -system <name>[,<name>]    view the scenario-test spec and the values from this system's perspective. the end-to-end tests if not given
 
 flags for drift
   -code <directory>        source code directory to search for markers. can repeat
@@ -524,7 +525,7 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 	if !diff && m.SplitKind(only) {
 		split := m.SplitViews(only)
 		if len(split) == 0 {
-			fmt.Fprintln(stderr, "furumospec has nothing for this document")
+			fmt.Fprintln(stderr, "furumospec has nothing for this document"+m.NothingReason(only))
 			return 0
 		}
 		return writeSplit(split, out, only, opts)
@@ -584,7 +585,7 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 	if diff {
 		fmt.Fprintln(stderr, "no changes to show in this document")
 	} else {
-		fmt.Fprintln(stderr, "furumospec has nothing for this document")
+		fmt.Fprintln(stderr, "furumospec has nothing for this document"+m.NothingReason(only))
 	}
 	return 0
 }

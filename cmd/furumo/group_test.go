@@ -88,3 +88,44 @@ func TestOpenIssuesEmpty(t *testing.T) {
 		t.Errorf("中身: %q", data)
 	}
 }
+
+// 通しの印の無い furumospec で、-system を付けずに値の一覧を出すと、出すものが無い理由と、-system を付ける案内を言う。
+func TestValueTestsWithoutE2E(t *testing.T) {
+	dir := t.TempDir()
+	src := `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 物 { state 乙: 内 | 外 }
+  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.乙 is 外 { fail 外だった }
+    when 物.乙 is 内 { result できた }
+  }
+}
+usecase 試す {
+  from サーバー.試す {
+    case 物.乙 is 外 { scenario 外なら失敗 }
+    case 物.乙 is 内 { scenario できる }
+  }
+}
+values 乙 {
+  item 数: int 0..9 of サーバー.物 { example 1 }
+  物.乙 is 内 when 数 <= 5
+  物.乙 is 外 when 数 > 5
+}
+`
+	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644)
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "value-tests", dir}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	if !strings.Contains(e.String(), "no scenario is marked e2e. pass -system <name>") {
+		t.Errorf("理由と案内が無い: %q", e.String())
+	}
+	o.Reset()
+	e.Reset()
+	run(nil, &o, &e)
+	if !strings.Contains(e.String(), "value-tests      values to use in the scenario tests") {
+		t.Errorf("使い方の種類の一覧に value-tests が無い")
+	}
+}
