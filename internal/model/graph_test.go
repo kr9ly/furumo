@@ -1110,3 +1110,26 @@ system A as 中 {
 	}
 	t.Fatalf("題材のグラフが無い")
 }
+
+// どのトリガーもentityのstateを変えないと、グラフにそのentityの件が現れない。
+// externalの値を、遷移元に着けない値として指摘しない。
+func TestGraphNoInstanceExternal(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 物 {
+    state 甲: いいえ | はい { external "外で決まる" }
+  }
+  entry 試す query by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.甲 is いいえ { fail 甲でない }
+    when 物.甲 is はい { result できた }
+  }
+}`
+	for _, d := range buildAll(t, src) {
+		if strings.Contains(d.Msg, "its source value is unreachable") {
+			t.Errorf("件の無いentityの値を、着けない値として指摘した: %s", d.Error())
+		}
+	}
+}

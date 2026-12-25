@@ -57,33 +57,30 @@ case サーバー.送る is 送れた | 受付済みだった { scenario 利用�
 
 ### `and` でつないだ `when` は、`state` ごとに `case` に書く
 
-`when クーポン.期限 is 期限内 and クーポン.利用 is 未使用` は、`case クーポン.期限 is 期限内` にも、その中の `case クーポン.利用 is 未使用` にも入る。`or` でつないだ `when` は、`case` で分けられない。`case` に書く `state` は、1つの `state` を見る `when` を入れ子にして書く。
+`when 宿泊.支払い is 支払済み and 宿泊.部屋 is 用意済み` は、`case 宿泊.支払い is 支払済み` にも、その中の `case 宿泊.部屋 is 用意済み` にも入る。`or` でつないだ `when` は、`case` で分けられない。`case` に書く `state` は、1つの `state` を見る `when` を入れ子にして書く。
 
 ```furumospec
 shape 中 { }
-system 店 as 中 { }
+system フロント as 中 { }
 system サーバー as 中 {
-  entity クーポン {
-    state 期限: 期限内 { describe "期限内" } | 期限切れ { describe "期限切れ" }
-    state 利用: 未使用 { describe "まだ使っていない" } | 使用済み { describe "使った" }
+  entity 宿泊 {
+    state 支払い: 未払い { describe "まだ払っていない" } | 支払済み { describe "払った" }
+    state 部屋: 清掃中 { describe "部屋を清掃している" } | 用意済み { describe "部屋の用意ができた" }
   }
-  entry 使う command by 店 {
-    given クーポン: クーポン "使うクーポン"
-    when クーポン.期限 is 期限切れ { fail 期限切れ }
-    when クーポン.期限 is 期限内 and クーポン.利用 is 使用済み { fail 使用済み }
-    when クーポン.期限 is 期限内 and クーポン.利用 is 未使用 {
-      move クーポン.利用: 未使用 to 使用済み
-      result 使えた
-    }
+  entry チェックインする command by フロント {
+    given 宿泊: 宿泊 "チェックインする宿泊"
+    when 宿泊.支払い is 未払い { fail 支払いが済んでいない }
+    when 宿泊.支払い is 支払済み and 宿泊.部屋 is 清掃中 { fail 部屋の用意ができていない }
+    when 宿泊.支払い is 支払済み and 宿泊.部屋 is 用意済み { result チェックインした }
   }
 }
-usecase クーポンを使う {
-  from サーバー.使う {
-    case クーポン.期限 is 期限内 {
-      case クーポン.利用 is 未使用 { scenario 使う }
-      case クーポン.利用 is 使用済み { scenario 使ったクーポンは使えない }
+usecase チェックインする {
+  from サーバー.チェックインする {
+    case 宿泊.支払い is 支払済み {
+      case 宿泊.部屋 is 用意済み { scenario チェックインする }
+      case 宿泊.部屋 is 清掃中 { scenario 部屋の用意ができるまで待ってもらう }
     }
-    case クーポン.期限 is 期限切れ { scenario 期限切れのクーポンは使えない }
+    case 宿泊.支払い is 未払い { scenario 支払いが済むまでチェックインできない }
   }
 }
 ```

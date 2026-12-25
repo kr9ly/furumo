@@ -2243,6 +2243,11 @@ func (m *Model) reportGraphs() {
 		if sl, ok := m.nest[st]; ok && infos[st].many == "" && reached[sl.State]&(1<<valueIndex(sl.State, sl.Value)) == 0 {
 			continue
 		}
+		if reached[st] == 0 {
+			// どの値も、どのノードにも無い。どのトリガーもこのentityのstateを変えないと、グラフに件が現れない。
+			// 調べていないので、到達できないとは言えない。値を変えるトリガーが無いことは、フロー解析が値ごとに指摘している。
+			continue
+		}
 		for i, v := range st.Values {
 			if reached[st]&(1<<i) != 0 || !(isExternal(v) || m.flow.entered[st][v.Name]) {
 				continue
