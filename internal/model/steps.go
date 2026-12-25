@@ -77,6 +77,7 @@ type stepWait struct {
 	call  *syntax.Call
 	whens []*syntax.When
 	cont  func(wn *syntax.When, st stepState)
+	sp    *stepper // 応答待ちを作った stepper。続きは、この stepper の上で動く（resume）
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -280,6 +281,8 @@ func (s *stepState) show(texts ...string) {
 }
 
 type stepper struct {
+	// ほかの stepper が、この stepper の作った応答待ちの続きを読むとき（resume）と、起動からの記録を延ばすときに取る
+	mu     sync.Mutex
 	acting string // いま実行しているトリガーの名前
 	m      *Model
 	sys    *System
@@ -728,7 +731,7 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 			next(st)
 			return
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp}
 		sp.sink(st)
 	}
 }
@@ -761,9 +764,21 @@ func (sp *stepper) fireScope(sc scope, body []syntax.Item) scope {
 }
 
 // 応答を待っている呼び出しが、結果を1つ受け取ったあとを実行して、進んだ先の状態を全部返す。
+//
+// 続き（cont）は、応答待ちを作った stepper の上で動き、その stepper の sink に状態を渡す。ほかの stepper が作った
+// 応答待ち（起動からの記録の状態、setupで指したシナリオが終わった状態）の続きを読むときは、作った stepper を
+// ロックして、その sink を一時的に差し替える。前は、自分の sink を立てていたので、続きの状態を受け取れなかった。
 func (sp *stepper) resume(w *stepWait, wn *syntax.When, st stepState) []stepState {
 	var out []stepState
-	sp.sink = func(s stepState) { out = append(out, s) }
+	owner := sp
+	if w.sp != nil && w.sp != sp {
+		owner = w.sp
+		owner.mu.Lock()
+		defer owner.mu.Unlock()
+		saved := owner.sink
+		defer func() { owner.sink = saved }()
+	}
+	owner.sink = func(s stepState) { out = append(out, s) }
 	w.cont(wn, st)
 	return out
 }

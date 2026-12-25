@@ -58,6 +58,11 @@ func (ls *stepLogs) of(m *Model, sys *System) *stepLog {
 func (l *stepLog) at(i int) (stepState, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if len(l.entries) <= i && !l.done {
+		// 記録の状態の応答待ちの続きを、ほかの stepper が読むことがある（stepper.resume）
+		l.search.sp.mu.Lock()
+		defer l.search.sp.mu.Unlock()
+	}
 	for len(l.entries) <= i && !l.done {
 		st, ok := l.search.next()
 		l.prog.tick(l.search.n)
