@@ -169,3 +169,68 @@ usecase 試す {
 		}
 	}
 }
+
+// サーバーだけを書いたfurumospecでは、coverageの通しの節が、テストが呼ぶ側の代わりにentryを呼ぶ形を言う。
+func TestCoverageE2EWithoutCaller(t *testing.T) {
+	dir := t.TempDir()
+	src := `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 物 { state 乙: 内 | 外 }
+  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.乙 is 外 { fail 外だった }
+    when 物.乙 is 内 { result できた }
+  }
+}
+usecase 試す {
+  from サーバー.試す {
+    case 物.乙 is 外 { scenario 外なら失敗 }
+    case 物.乙 is 内 { scenario できる }
+  }
+}
+`
+	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644)
+	var o, e bytes.Buffer
+	run([]string{"coverage", dir}, &o, &e)
+	if !strings.Contains(o.String(), "the furumospec has no caller with content, so an e2e test calls the entries in place of the caller") {
+		t.Errorf("呼ぶ側の無いときの文が無い:\n%s", o.String())
+	}
+}
+
+// andでつないだ条件の片方で値を2つ以上書いたとき、事前条件の文は、値ごとの説明を「か、」でつなぐ。
+// 「。または、」でつなぐと、どこまでがandの片方か読めない。
+func TestPreconditionAndWithValues(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(`shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 注文 {
+    state 状況: 待ち { describe "払われるのを待っている注文" } | 済み { describe "支払いが済んだ注文" } | 発送済み { describe "発送した注文" }
+    state 取り消し: 無し { describe "取り消しを受けていない注文" } | 取り消し中 { describe "取り消している途中の注文" }
+  }
+  entry 取り消す command by 呼ぶ側 {
+    given 注文: 注文 "取り消す注文"
+    when 注文.取り消し is 無し and 注文.状況 is 待ち | 済み { result 受け付けた }
+    when 注文.取り消し is 無し and 注文.状況 is 発送済み { fail 発送済み }
+    when 注文.取り消し is 取り消し中 { fail 取り消し中 }
+  }
+}
+usecase 取り消す {
+  from サーバー.取り消す {
+    case 注文.取り消し is 無し {
+      case 注文.状況 is 待ち | 済み { scenario 取り消す }
+      case 注文.状況 is 発送済み { scenario 発送済み }
+    }
+    case 注文.取り消し is 取り消し中 { scenario 取り消し中 }
+  }
+}
+`), 0o644)
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "サーバー", dir}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	if !strings.Contains(o.String(), "取り消しを受けていない注文。かつ、払われるのを待っている注文か、支払いが済んだ注文 |") {
+		t.Errorf("事前条件の文が違う:\n%s", o.String())
+	}
+}

@@ -571,6 +571,9 @@ type E2EReport struct {
 	Unpassed []E2ECall     // 印を付けたシナリオのどれも通らないもの。どのシナリオでも通らないものを除く
 	Never    []E2ECall     // どのシナリオでも通らないもの
 	Empty    []E2EScenario // 印を付けたが、通して作れる経路が無いシナリオ
+	// 画面も、アクターの操作（直下のon）も持つsystemが無い（サーバーだけを書き、呼ぶ側は中身の無いsystem）。
+	// 通しのテストは、呼ぶ側の代わりにテストがentryを呼ぶ形になる。
+	NoCaller bool
 }
 
 // 全部の呼び出しの文と、外から呼ばれるentry。furumospecに書いた順。
@@ -820,7 +823,14 @@ func (m *Model) E2E() *E2EReport {
 		}
 		return false
 	})...)
-	r := &E2EReport{Total: len(calls)}
+	r := &E2EReport{Total: len(calls), NoCaller: true}
+	for _, sys := range m.Systems {
+		r.NoCaller = r.NoCaller && len(sys.Screens) == 0
+		for _, t := range sys.Triggers {
+			_, on := t.(*syntax.On)
+			r.NoCaller = r.NoCaller && !on
+		}
+	}
 	passable, marked := map[string]bool{}, map[string]bool{}
 	for _, es := range scens {
 		if es.cases == 0 {

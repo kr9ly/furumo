@@ -1827,9 +1827,19 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 
 // 条件を、人が読む文にする。値のdescribeがあれば、その文で書く。
 func (w *walker) condText(e syntax.Expr, fc fctx) string {
+	return w.condTextIn(e, fc, false)
+}
+
+// inAndは、andでつないだ条件の片方であること。値を2つ以上書いた条件の、値ごとの説明の文を「か、」でつなぎ、
+// 「。または、」でつながない。「甲である。かつ、丙が一。または、丙が二」は、どこまでがandの片方か読めない。
+func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 	switch e := e.(type) {
 	case *syntax.Atom:
-		if text, _ := w.describeCond(e, fc); text != "" {
+		join := "。または、"
+		if inAnd {
+			join = "か、"
+		}
+		if text, _ := w.describeCondJoin(e, fc, join); text != "" {
 			return text
 		}
 		subject := strings.Join(append([]string{fc.norm(e.Path[0])}, e.Path[1:]...), ".")
@@ -1854,7 +1864,7 @@ func (w *walker) condText(e syntax.Expr, fc fctx) string {
 		if e.Kind == "or" {
 			sep = "。または、"
 		}
-		return w.condText(e.Left, fc) + sep + w.condText(e.Right, fc)
+		return w.condTextIn(e.Left, fc, e.Kind == "and") + sep + w.condTextIn(e.Right, fc, e.Kind == "and")
 	}
 	return ""
 }
@@ -1905,6 +1915,11 @@ func (m *Model) remoteText(target []string) string {
 // 2つ目の戻り値は、describeの無い値。usecaseがその条件を聞いていたときに、指摘する。
 // manyの値のdescribeは、「出庫済みの商品」のような、名詞の形で書いてある。件数の言い方を足して、文にする。
 func (w *walker) describeCond(a *syntax.Atom, fc fctx) (string, []*syntax.Value) {
+	return w.describeCondJoin(a, fc, "。または、")
+}
+
+// joinは、manyでない条件の、値ごとの説明の文をつなぐ語。
+func (w *walker) describeCondJoin(a *syntax.Atom, fc fctx, join string) (string, []*syntax.Value) {
 	if identity(a, fc.sc) {
 		return "", nil
 	}
@@ -1929,7 +1944,7 @@ func (w *walker) describeCond(a *syntax.Atom, fc fctx) (string, []*syntax.Value)
 		return "", missing
 	}
 	if !v.many {
-		return strings.Join(texts, "。または、"), nil
+		return strings.Join(texts, join), nil
 	}
 	what := strings.Join(texts, "か、")
 	switch a.Quant {

@@ -444,7 +444,9 @@ func printE2E(r *model.E2EReport) {
 		}
 		fmt.Fprintf(stdout, "    %s: %s%s\n", how, strings.Join(names, ", "), more)
 	}
-	if len(r.Marked) == 0 {
+	if len(r.Marked) == 0 && r.NoCaller {
+		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller with content, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can pass %d call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as the person picks, as in \"scenario name { e2e }\"\n", r.Total)
+	} else if len(r.Marked) == 0 {
 		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the e2e tests can pass %d call(s) and entry(s). mark the main scenario of each feature, as the person picks, as in \"scenario name { e2e }\". then this section lists the calls that the marked scenarios do not pass\n", r.Total)
 	} else {
 		fmt.Fprintf(stdout, "e2e: %d scenario(s) marked e2e. they do not pass %d of the %d call(s) and entry(s). a reminder, not an error\n", len(r.Marked), len(r.Unpassed)+len(r.Never), r.Total)
