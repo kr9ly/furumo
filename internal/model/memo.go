@@ -86,6 +86,7 @@ type memoRes struct {
 	cascade []int32 // 値が変わったstate。その入れ子のstateを消す
 	wait    int32
 	name    string
+	got     recv
 	pend    []int32
 	cancel  []string
 	batch   int32
@@ -249,7 +250,7 @@ func (g *graph) initialAt(v []int16, i int) int16 {
 }
 
 func (g *graph) toMemo(start env, r gresult) memoRes {
-	m := memoRes{wait: r.wait, name: r.name, pend: r.pend, cancel: r.cancel, batch: r.batch}
+	m := memoRes{wait: r.wait, name: r.name, got: r.got, pend: r.pend, cancel: r.cancel, batch: r.batch}
 	n := len(start.v)
 	if len(r.env.v) > n {
 		n = len(r.env.v)
@@ -306,7 +307,7 @@ func (g *graph) fromMemo(start env, m memoRes) gresult {
 	for len(nv) > 0 && nv[len(nv)-1] == unset {
 		nv = nv[:len(nv)-1]
 	}
-	return gresult{env: &envData{tab: start.tab, v: nv}, wait: m.wait, name: m.name, pend: m.pend, cancel: m.cancel, batch: m.batch}
+	return gresult{env: &envData{tab: start.tab, v: nv}, wait: m.wait, name: m.name, got: m.got, pend: m.pend, cancel: m.cancel, batch: m.batch}
 }
 
 // 葉の結果を、組み合わせに当てる。batchの中は、組み合わせを文字列にしたもので並べる（実行したときと同じ）。
@@ -430,7 +431,7 @@ func (g *graph) verifyMemo(prefix string, e env, leaf *memoLeaf, got []gresult, 
 	default:
 		for i := range want {
 			a, b := want[i], got[i]
-			if a.env.encode() != b.env.encode() || a.wait != b.wait || a.name != b.name || fmt.Sprint(a.pend) != fmt.Sprint(b.pend) || fmt.Sprint(a.cancel) != fmt.Sprint(b.cancel) {
+			if a.env.encode() != b.env.encode() || a.wait != b.wait || a.name != b.name || a.got != b.got || fmt.Sprint(a.pend) != fmt.Sprint(b.pend) || fmt.Sprint(a.cancel) != fmt.Sprint(b.cancel) {
 				why = fmt.Sprintf("result %d differs: running gives %s, the memo gives %s", i, g.f.describe(a.env), g.f.describe(b.env))
 				break
 			}

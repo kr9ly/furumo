@@ -41,11 +41,18 @@ type gedge struct {
 	name     string // 到達したresultかfailの名前
 }
 
+// 呼び出し先が返したresultかfailの名前。名前が無ければ空。
+type recv struct {
+	name string
+	fail bool
+}
+
 // 経路を読んだ結果1つ。トリガーの終わりか、ほかのsystemの呼び出しで止まったところ。
 type gresult struct {
 	env    env
 	wait   int32  // 呼び出しで止まったなら、その呼び出しのキーの番号。止まっていなければ0
 	name   string // 到達したresultかfailの名前
+	got    recv   // 受け取った、呼び出し先が返した名前（pstate.got）
 	pend   []int32
 	cancel []string
 	// 結果を出した箇所の番号。1か所は、組み合わせを文字列にしたものの順に、まとめて出す（memoRunが並びを再現する）
@@ -120,6 +127,13 @@ type graph struct {
 	bads map[syntax.Item]map[string]string
 	// ノードごとの、初めて着いたエッジの番号。割り込みのエラーに、stateを変えたトリガーを添えるのに、遡る
 	inEdge map[int]int
+	// ノードごとの、初めて着いたエッジで受け取った、呼び出し先が返した名前。経路の文に使う。
+	// エッジの重なりの判定には入れないので、エッジには持たない。arrivingは、いま着こうとしている経路のもの
+	inGot    map[int]recv
+	arriving recv
+	// 結果を受け取ったあとの続きを読んでいるあいだの、受け取った名前。遷移元の食い違いの経路の、最後の行に使う。
+	// 呼び出し先の中を読んでいるあいだ（まだ返していない）は空
+	gotNow recv
 	// トリガーの始まり（結果を受け取る前）の、遷移元の食い違い。場所ごとの文から、トリガーのラベルと組み合わせの文へ
 	startBad map[syntax.Item]map[string]string
 	// 成り立たないまま終わる経路のあるinvariantと、furumospecの中の処理だけで入るnever。
@@ -289,7 +303,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 			if g.neverAt[wn] == nil {
 				g.neverAt[wn] = map[string]trailAt{}
 			}
-			g.neverAt[wn][label] = trailAt{node: g.expanding, step: g.step}
+			g.neverAt[wn][label] = trailAt{node: g.expanding, step: g.step, got: st.got}
 			for _, k := range sortedKeys(st.env) {
 				g.quietRead(func() { g.nevers[wn][label] = g.f.describe(st.env[k]) })
 				break
@@ -302,7 +316,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		}
 		b := g.nextBatch()
 		for _, k := range sortedKeys(st.env) {
-			*g.sink = append(*g.sink, gresult{env: st.env[k], name: st.name, pend: st.pend, cancel: st.cancel, batch: b})
+			*g.sink = append(*g.sink, gresult{env: st.env[k], name: st.name, got: st.got, pend: st.pend, cancel: st.cancel, batch: b})
 		}
 	}
 	g.w.remote = g.remote
@@ -702,6 +716,7 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 		g.callOf[key] = c
 		base := st
 		base.pend, base.cancel, base.selfN = nil, nil, 0
+		base.got = recv{}
 		base.acted = true
 		base.tracks = tracks
 		g.conts[key] = func(e env) {
@@ -737,7 +752,7 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 	}
 	b := g.nextBatch()
 	for _, k := range sortedKeys(st.env) {
-		*g.sink = append(*g.sink, gresult{env: st.env[k], wait: key, pend: st.pend, cancel: st.cancel, batch: b})
+		*g.sink = append(*g.sink, gresult{env: st.env[k], wait: key, got: st.got, pend: st.pend, cancel: st.cancel, batch: b})
 	}
 }
 
@@ -770,7 +785,12 @@ func (g *graph) pendKey(c *syntax.Call, sys *System, fc fctx) string {
 func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int32, whens []*syntax.When, outcome func(string, pstate), next func(pstate)) {
 	f := g.f
 	maybe := g.m.maybeFails(sys)
+	// 宣言に無い名前は、shapeのfail。
 	unknown := func(name string) {
+		s := s
+		s.got = recv{name, true}
+		g.gotNow = s.got
+		defer func() { g.gotNow = recv{} }()
 		outcome(name, s)
 		if pkey := g.pendOf[key]; maybe[name] && pkey != 0 {
 			s2 := s
@@ -786,17 +806,23 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 		}
 		if len(whens) == 0 {
 			if len(results) == 1 {
+				s.got = recv{results[0].Name, results[0].Fail}
+				g.gotNow = s.got
 				s.env = apply(results[0])
 			}
 			next(s)
+			g.gotNow = recv{}
 			return
 		}
 		for _, wn := range whens {
 			if o := outcomes[wn.Name]; o != nil {
 				s2 := s
+				s2.got = recv{o.Name, o.Fail}
+				g.gotNow = s2.got
 				if s2.env = apply(o); len(s2.env) > 0 {
 					outcome(wn.Name, s2)
 				}
+				g.gotNow = recv{}
 				continue
 			}
 			unknown(wn.Name)
@@ -821,7 +847,11 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 		received[wn.Name] = true
 	}
 	declared := map[string]bool{}
-	g.m.collectReturns(entry.Body, u.sc, func(r *syntax.Return) { declared[r.Name] = true })
+	fails := map[string]bool{}
+	g.m.collectReturns(entry.Body, u.sc, func(r *syntax.Return) {
+		declared[r.Name] = true
+		fails[r.Name] = fails[r.Name] || r.Fail
+	})
 	for _, b := range g.bindings(u.givens) {
 		se := s
 		se.path = g.names[key] + "[" + bindingText(b) + "]"
@@ -833,12 +863,15 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 			g.finish(s2, u)
 			s2.name, s2.tracks = "", untrack(s2.tracks, u)
 			s2.path = s.path
+			s2.got = recv{name, fails[name]}
+			g.gotNow = s2.got
 			switch {
 			case len(whens) == 0:
 				next(s2)
 			case received[name]:
 				outcome(name, s2)
 			}
+			g.gotNow = recv{}
 		})
 	}
 	for _, wn := range whens {
@@ -856,22 +889,33 @@ func (g *graph) late(c *syntax.Call, sys *System, e env, fc fctx, key string) {
 	if op := sys.Operations[c.Target[1]]; op != nil {
 		octx, outcomes, _, _ := f.opInfo(sys, op, c, fc)
 		for _, name := range sortedKeys(outcomes) {
+			got := recv{name, outcomes[name].Fail}
+			g.gotNow = got
 			ft, _ := f.run(outcomes[name].Body, set, octx)
+			g.gotNow = recv{}
 			b := g.nextBatch()
 			for _, k := range sortedKeys(ft) {
-				*g.sink = append(*g.sink, gresult{env: ft[k], batch: b})
+				*g.sink = append(*g.sink, gresult{env: ft[k], got: got, batch: b})
 			}
 		}
 		return
 	}
-	u := g.byEntry[sys.Entries[c.Target[1]]]
+	entry := sys.Entries[c.Target[1]]
+	u := g.byEntry[entry]
 	if u == nil {
 		return
 	}
+	fails := map[string]bool{}
+	g.m.collectReturns(entry.Body, u.sc, func(r *syntax.Return) { fails[r.Name] = fails[r.Name] || r.Fail })
 	for _, b := range g.bindings(u.givens) {
 		ectx := fctx{sc: u.sc, alias: map[string]string{}, same: b}
 		st := pstate{env: set, path: key + "~[" + bindingText(b) + "]", fin: func(s pstate) { g.finish(s, u) }, tracks: g.track(nil, u, ectx, set)}
-		g.w.walk(statements(u.body), 0, st, ectx, nil, func(pstate) {}, func(_ string, s2 pstate) { g.w.end(s2) })
+		g.w.walk(statements(u.body), 0, st, ectx, nil, func(pstate) {}, func(name string, s2 pstate) {
+			s2.got = recv{name, fails[name]}
+			g.gotNow = s2.got
+			g.w.end(s2)
+			g.gotNow = recv{}
+		})
 	}
 }
 
@@ -1076,7 +1120,7 @@ func (g *graph) finish(st pstate, u *unit) {
 			if g.brokenAt[inv] == nil {
 				g.brokenAt[inv] = map[string]trailAt{}
 			}
-			g.brokenAt[inv][label] = trailAt{node: g.expanding, step: g.step, name: st.name}
+			g.brokenAt[inv][label] = trailAt{node: g.expanding, step: g.step, name: st.name, got: st.got}
 			for _, k := range sortedKeys(st.env) {
 				g.quietRead(func() { g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc) })
 				break
@@ -1130,7 +1174,7 @@ func (g *graph) describeAtoms(e env, cond syntax.Expr, fc fctx) string {
 // フロー解析が見つけたものを、実際に起きるかどうか確かめるのに使う（reportStartBads）。
 func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 	if g.events != nil {
-		*g.events = append(*g.events, fmt.Sprintf("mismatch %p %v %s", site, g.resumed, msg))
+		*g.events = append(*g.events, fmt.Sprintf("mismatch %p %v %v %s", site, g.resumed, g.gotNow, msg))
 	}
 	if g.replaying {
 		return
@@ -1152,9 +1196,9 @@ func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 		return
 	}
 	if g.badLog != nil {
-		*g.badLog = append(*g.badLog, badCall{site, msg, g.f.badKey})
+		*g.badLog = append(*g.badLog, badCall{site, msg, g.f.badKey, g.gotNow})
 	}
-	g.noteBad(badCall{site, msg, g.f.badKey})
+	g.noteBad(badCall{site, msg, g.f.badKey, g.gotNow})
 }
 
 // 割り込みの遷移元の食い違いを、場所ごとの文ごとに覚える。添えるトリガー（changer）は、展開しているノードから遡って求める。
@@ -1170,7 +1214,7 @@ func (g *graph) noteBad(c badCall) {
 		}
 		// 添えるトリガーを見つけたノード（見つからなければ、初めてのノード）の経路を添える
 		if _, had := g.badAt[c.site][c.msg]; !had || g.bads[c.site][c.msg] != "" {
-			g.badAt[c.site][c.msg] = trailAt{node: g.expanding, step: g.step}
+			g.badAt[c.site][c.msg] = trailAt{node: g.expanding, step: g.step, got: c.got}
 		}
 	}
 }
@@ -1180,6 +1224,7 @@ type badCall struct {
 	site syntax.Item
 	msg  string
 	key  string // 食い違ったstateのキー
+	got  recv   // そのときに受け取っていた、呼び出し先が返した名前
 }
 
 // 経路の結果から、行き先のノードを作って、エッジを張る。
@@ -1235,9 +1280,11 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 		}
 		envs = next
 	}
+	g.arriving = r.got
 	for _, e := range envs {
 		g.arrived(from, n, u, label, name, e, code, waits, cancelled, r.wait)
 	}
+	g.arriving = recv{}
 }
 
 // arriveの続き。cancelの文のwhen cancelを読んだあとの組み合わせから、行き先のノードを作る。
@@ -1662,6 +1709,12 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 			g.inEdge = map[int]int{}
 		}
 		g.inEdge[e.to] = len(g.edges)
+		if g.arriving != (recv{}) {
+			if g.inGot == nil {
+				g.inGot = map[int]recv{}
+			}
+			g.inGot[e.to] = g.arriving
+		}
 	}
 	g.edges = append(g.edges, e)
 }
@@ -1669,18 +1722,30 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 // 展開しているノードに着くまでの経路を、初めて着いたエッジで遡って、stateのキーの値を変えた、いちばん近いエッジの
 // ラベルを返す。見つからなければ""。割り込みのエラーで、どのトリガーが待っている間にstateを変えたかを添える。
 // 経路は1本だけ（初めて着いたもの）なので、ほかの経路で変えたトリガーは出ない。
+// 件の入れ替えで代表にしたノード（made）は、出るノードと件の名前が違う。遡るたびに、キーを出るノードの名前に直す。
+// 返すラベルは、展開しているノードの件の名前に揃える。
 func (g *graph) changer(key string) string {
 	node := g.expanding
+	var perms []*perm
 	for steps := 0; steps < len(g.nodes); steps++ {
 		at, ok := g.inEdge[node]
 		if !ok {
 			return ""
 		}
 		e := g.edges[at]
-		before, _ := g.nodes[e.from].env.get(key)
 		after, _ := g.nodes[e.to].env.get(key)
+		p := g.made[e.to]
+		if p != nil {
+			key = p.inv.rep.Replace(key)
+			perms = append(perms, p)
+		}
+		before, _ := g.nodes[e.from].env.get(key)
 		if before != after {
-			return g.changerText(g.names[e.label])
+			text := g.changerText(g.names[e.label], g.inGot[e.to])
+			for i := len(perms) - 1; i >= 0; i-- {
+				text = perms[i].rep.Replace(text)
+			}
+			return text
 		}
 		node = e.from
 	}

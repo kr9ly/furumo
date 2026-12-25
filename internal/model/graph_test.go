@@ -780,8 +780,8 @@ system A as 中 {
       result 返金した } }
 }`, "invariant does not hold", []string{
 			`"A.返金する" runs, then waits for "決済.返す"`,
-			`the result of "決済.返す" arrives at "A.返金する", then waits for "記録.残す"`,
-			`the result of "記録.残す" arrives at "A.返金する", which ends with "記録できない"`,
+			`"決済.返す" returns result "返せた" to "A.返金する", then waits for "記録.残す"`,
+			`"記録.残す" returns fail "届かない" to "A.返金する", which ends with "記録できない"`,
 		}},
 		{"never", head + `system A as 端末の中 { leave { untested "テストの題材" }
   on 起動 by 利用者 { go replace S }
@@ -808,7 +808,7 @@ system A as 中 {
 			`screen "S" becomes active`,
 			`"A.S.進む" runs, then waits for "記録.残す"`,
 			`while waiting for "記録.残す", "A.S.戻す" runs`,
-			`the result of "記録.残す" arrives at "A.S.進む"`,
+			`"記録.残す" returns result "残した" to "A.S.進む"`,
 		}},
 		{"idempotent", `actor 利用者
 shape 中 { }
@@ -833,7 +833,7 @@ system A as 中 {
 			`screen "S" becomes active`,
 			`"A.S.押す" runs, then waits for "サーバー.取る"`,
 			`while waiting for "サーバー.取る", "A.S.やめる" runs`,
-			`the result of "サーバー.取る" arrives at "A.S.押す"`,
+			`"サーバー.取る" returns result "取れた" to "A.S.押す"`,
 		}},
 		{"出るエッジの無いノード", head + `system A as 中 {
   entity 注文 { state 状況: 受付 | 完了 }
@@ -863,5 +863,179 @@ system A as 中 {
 		if !strings.Contains(found.Error(), "\n  one path from the initial state (other paths may lead there too):\n    1. ") {
 			t.Errorf("%s: 経路の書き方が違う:\n%s", c.name, found.Error())
 		}
+	}
+}
+
+// 経路の、結果が届いた行と、呼び出し先があとで処理を実行した行に、呼び出し先が返したresultかfailの名前を書く。
+// 割り込みの食い違いに添える出来事が、結果が届いたことなら、そこにも書く。
+func TestGraphTrailReceived(t *testing.T) {
+	cases := []struct {
+		name, src, msg string
+		want           []string
+	}{
+		{"failで届いた", `actor 利用者
+shape 端末の中 { }
+shape 遠い { fail 届かない }
+system サーバー as 遠い { operation 取る query { result 取れた } }
+system A as 端末の中 { leave { untested "テストの題材" }
+  on 起動 by 利用者 { go replace S }
+  screen S {
+    state s: 初め | 待ち | 済み
+    state t: 空 | 待つ
+    on 押す by 利用者 {
+      when s is 待ち | 済み { ignore }
+      when s is 初め {
+        move s: 初め to 待ち
+        call サーバー.取る() {
+          when result 取れた { move s: 待ち to 済み }
+          when fail 届かない { move s: 待ち to 初め }
+        }
+      }
+    }
+    on 消す by 利用者 {
+      when t is 待つ { ignore }
+      when t is 空 {
+        move t: 空 to 待つ
+        call サーバー.取る() {
+          when result 取れた {
+            when s is 待ち { move s: 待ち to 初め }
+            when s is 初め | 済み { }
+            move t: 待つ to 空
+          }
+          when fail 届かない { move t: 待つ to 空 }
+        }
+      }
+    }
+  }
+}`, `a.furumospec:16: "s" may be "初め" at this point, which is not written as a source value. it happens when "サーバー.取る" returning result "取れた" to "A.S.消す" changes the state`, []string{
+			`screen "S" becomes active`,
+			`"A.S.押す" runs, then waits for "サーバー.取る"`,
+			`while waiting for "サーバー.取る", "A.S.消す" runs, then waits for "サーバー.取る"`,
+			`"サーバー.取る" returns result "取れた" to "A.S.消す"`,
+			`"サーバー.取る" returns fail "届かない" to "A.S.押す"`,
+		}},
+		{"あとで処理を実行した", `actor 利用者
+shape 中 { }
+shape 遠い { fail 断線 maybe applied }
+system 決済 as 遠い {
+  entity 支払い { state 状態: 未 | 済 }
+  operation 払う command(p: 支払い) { result 払えた { move p.状態: 未 to 済 } }
+}
+system A as 中 {
+  entity 注文 { state 状況: 初め | 待ち | 失敗 | 済み }
+  entry 買う command by 利用者 {
+    given 注文: 注文 "指定した注文"
+    given p: 決済.支払い "その注文の支払い"
+    when 注文.状況 is 待ち | 失敗 | 済み { fail できない }
+    when 注文.状況 is 初め and p.状態 is 済 { fail できない }
+    when 注文.状況 is 初め and p.状態 is 未 {
+      move 注文.状況: 初め to 待ち
+      call 決済.払う(p) {
+        when result 払えた { move 注文.状況: 待ち to 済み }
+        when fail 断線 { move 注文.状況: 待ち to 失敗
+          fail 払えない }
+      }
+      result 買った }
+  }
+  entry 確かめる command by 利用者 {
+    given 注文: 注文 "指定した注文"
+    given p: 決済.支払い "その注文の支払い"
+    when 注文.状況 is 初め | 待ち | 済み { fail できない }
+    when 注文.状況 is 失敗 {
+      move 注文.状況: 失敗 to 初め
+      when p.状態 is 済 { never "払ったあとは確かめない" }
+      when p.状態 is 未 { }
+      result 確かめた }
+  }
+}`, "written as never is entered", []string{
+			`"A.買う" runs, then waits for "決済.払う"`,
+			`"決済.払う" returns fail "断線" to "A.買う", which ends with "払えない"`,
+			`"決済.払う(<決済.支払い#1>)" does its processing later, after its response did not arrive, and ends with result "払えた"`,
+			`"A.確かめる" runs`,
+		}},
+	}
+	for _, c := range cases {
+		var found *syntax.Error
+		for _, d := range buildAll(t, c.src) {
+			if found == nil && strings.Contains(d.Error(), c.msg) {
+				found = d
+			}
+		}
+		if found == nil {
+			t.Errorf("%s: %q を含む報告が無い", c.name, c.msg)
+			continue
+		}
+		if got := strings.Join(found.Trail, "\n"); got != strings.Join(c.want, "\n") {
+			t.Errorf("%s: 経路が違う。\n得たもの:\n%s\n期待:\n%s", c.name, got, strings.Join(c.want, "\n"))
+		}
+	}
+}
+
+// 割り込みの食い違いに添える出来事（changer）は、件の入れ替えで代表にしたノードを遡っても、展開しているノードの
+// 件の名前で書く。経路の文（trailTo）と同じ名前になる。
+func TestGraphChangerAlignsInstances(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+shape 遠い { fail 届かない not applied }
+system 外 as 遠い { operation 送る query { result 送れた } }
+system A as 中 {
+  entity 注文 { state 状況: 初め | 待ち | 済み }
+  entry 終える command by 利用者 {
+    given o: 注文 "指定した注文"
+    when o.状況 is 待ち | 済み { fail できない }
+    when o.状況 is 初め { move o.状況: 初め to 済み
+      result 終えた }
+  }
+  entry 続ける command by 利用者 {
+    given a: 注文 "済んだ注文"
+    given b: 注文 "続ける注文"
+    when a.状況 is 初め | 待ち or b.状況 is 待ち | 済み { fail できない }
+    when a.状況 is 済み and b.状況 is 初め {
+      move b.状況: 初め to 待ち
+      call 外.送る() {
+        when result 送れた { move b.状況: 待ち to 済み }
+        when fail 届かない { move b.状況: 待ち to 初め
+          fail 送れない }
+      }
+      result 続けた }
+  }
+  entry 戻す command by 利用者 {
+    given o: 注文 "指定した注文"
+    when o.状況 is 初め | 済み { fail できない }
+    when o.状況 is 待ち { move o.状況: 待ち to 初め
+      result 戻した }
+  }
+}`
+	f, errs := syntax.Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	m.buildGraphs()
+	crossed := 0
+	for _, g := range m.graphs {
+		names := append([]string{}, g.nodes[0].env.tab.names...)
+		for id := range g.nodes {
+			g.expanding = id
+			trail := strings.Join(g.trailTo(id), "\n")
+			for _, k := range names {
+				text := g.changer(k)
+				if text == "" {
+					continue
+				}
+				if !strings.Contains(trail, `"`+text+`"`) {
+					t.Errorf("ノード %d、%s: 添える出来事 %q が、経路に無い:\n%s", id, k, text, trail)
+				}
+				for node := id; node != 0; node = g.edges[g.inEdge[node]].from {
+					if g.made[node] != nil {
+						crossed++
+						break
+					}
+				}
+			}
+		}
+	}
+	if crossed == 0 {
+		t.Fatalf("件の入れ替えで代表にしたノードを遡る例が無い")
 	}
 }

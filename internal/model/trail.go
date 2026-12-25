@@ -18,6 +18,7 @@ type trailAt struct {
 	node int
 	step string
 	name string
+	got  recv
 }
 
 const (
@@ -49,7 +50,7 @@ func (g *graph) trailTo(node int) []string {
 		if p := g.made[e.to]; p != nil {
 			perms = append(perms, p)
 		}
-		text := g.stepText(g.names[e.label], e.name, g.waitsBefore(e), g.nodes[e.to].waits)
+		text := g.stepText(g.names[e.label], e.name, g.inGot[e.to], g.waitsBefore(e), g.nodes[e.to].waits)
 		for j := len(perms) - 1; j >= 0; j-- {
 			text = perms[j].rep.Replace(text)
 		}
@@ -71,14 +72,15 @@ func (g *graph) waitsBefore(e gedge) []int32 {
 func (g *graph) trail(at trailAt) []string {
 	out := g.trailTo(at.node)
 	if at.step != "" {
-		out = append(out, g.stepText(at.step, at.name, nil, nil))
+		out = append(out, g.stepText(at.step, at.name, at.got, nil, nil))
 	}
 	return out
 }
 
-// エッジ1本を文にする。from、toは、エッジの前後のノードの待っている呼び出し。新しく待ちに入った呼び出しを書く。
-// 前のノードで待っている呼び出しがあれば、トリガーは、その待ちのあいだに起きた（割り込み）と書く。
-func (g *graph) stepText(label, name string, from, to []int32) string {
+// エッジ1本を文にする。gotは、呼び出し先が返した名前。from、toは、エッジの前後のノードの待っている呼び出し。
+// 新しく待ちに入った呼び出しを書く。前のノードで待っている呼び出しがあれば、トリガーは、その待ちのあいだに起きた
+// （割り込み）と書く。
+func (g *graph) stepText(label, name string, got recv, from, to []int32) string {
 	var text string
 	ends := ""
 	if name != "" {
@@ -87,12 +89,19 @@ func (g *graph) stepText(label, name string, from, to []int32) string {
 	switch {
 	case strings.HasPrefix(label, labelReceive):
 		key := g.ids[strings.TrimPrefix(label, labelReceive)]
-		text = fmt.Sprintf("the result of %q arrives at %q", g.callTarget(key), g.rootLabel(key))
+		if got.name != "" {
+			text = fmt.Sprintf("%q returns %s to %q", g.callTarget(key), got.text(), g.rootLabel(key))
+		} else {
+			text = fmt.Sprintf("the result of %q arrives at %q", g.callTarget(key), g.rootLabel(key))
+		}
 		if name != "" {
 			text += fmt.Sprintf(", which ends with %q", name)
 		}
 	case strings.HasPrefix(label, labelLate):
-		text = fmt.Sprintf("%q does its processing later, after its response did not arrive", strings.TrimPrefix(label, labelLate)) + ends
+		text = fmt.Sprintf("%q does its processing later, after its response did not arrive", strings.TrimPrefix(label, labelLate))
+		if got.name != "" {
+			text += ", and ends with " + got.text()
+		}
 	case strings.HasPrefix(label, labelActive):
 		text = fmt.Sprintf("screen %q becomes active", strings.TrimPrefix(label, labelActive))
 	case strings.HasPrefix(label, labelBack):
@@ -128,6 +137,14 @@ func (g *graph) stepText(label, name string, from, to []int32) string {
 	return text
 }
 
+// 「result "名前"」か「fail "名前"」。
+func (r recv) text() string {
+	if r.fail {
+		return fmt.Sprintf("fail %q", r.name)
+	}
+	return fmt.Sprintf("result %q", r.name)
+}
+
 func hasKey(list []int32, k int32) bool {
 	for _, x := range list {
 		if x == k {
@@ -159,10 +176,13 @@ func (m *Model) trail(steps []string) {
 }
 
 // 割り込みの食い違いに添える、stateを変えた出来事の名前。トリガーなら、その名前のまま。
-func (g *graph) changerText(label string) string {
+func (g *graph) changerText(label string, got recv) string {
 	switch {
 	case strings.HasPrefix(label, labelReceive):
 		key := g.ids[strings.TrimPrefix(label, labelReceive)]
+		if got.name != "" {
+			return fmt.Sprintf("%q returning %s to %q", g.callTarget(key), got.text(), g.rootLabel(key))
+		}
 		return fmt.Sprintf("the result of %q arriving at %q", g.callTarget(key), g.rootLabel(key))
 	case strings.HasPrefix(label, labelLate):
 		return fmt.Sprintf("%q doing its processing later", strings.TrimPrefix(label, labelLate))

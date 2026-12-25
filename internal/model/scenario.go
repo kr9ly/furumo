@@ -104,6 +104,7 @@ type pstate struct {
 	// 状態遷移グラフを作るときに使うもの。
 	path   string       // いま読んでいる場所。トリガー、givenの関連づけ、通ったprocessの呼び出し
 	name   string       // 到達したresultかfailの名前
+	got    recv         // いまの区切りで受け取った、呼び出し先が返したresultかfailの名前。経路の文に使う
 	pend   []int32      // 呼び出し先が、あとで処理を実行するかもしれない呼び出し。番号で持つ
 	cancel []string     // 通ったcancelの文。トリガーの名前か、allなら"*"
 	acted  bool         // トリガーの中で、stateを変えたか、呼び出しの結果を受け取った
