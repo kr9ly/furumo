@@ -1,0 +1,19 @@
+// 商品とカートの値。どの機能の値でもないので、値のブロックの外に書き、どのブロックからも使う。
+
+bound カートの上限: int of サーバー {
+  describe "1つの商品をカートに入れられる数の上限"
+  example 99
+}
+
+item 在庫数: int 0.. of サーバー.商品 {
+  describe "商品の在庫数"
+  example 10
+}
+
+item 明細: many 0.. of サーバー.カート, サーバー.商品 {
+  describe "カートの明細"
+  item 数: int 1..99 { example 3 }
+  item 在庫数: int 0.. { example 10 }
+  untested max "カートに入れられる商品の種類の上限は、要件に無い"
+  example count 2
+}

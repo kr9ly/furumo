@@ -4,28 +4,15 @@
 values カートの数 {
   describe "カートに入れる数と、在庫数"
 
-  bound カートの上限: int of サーバー {
-    describe "1つの商品をカートに入れられる数の上限"
-    example 99
-  }
-  item 在庫数: int 0.. of サーバー.商品 {
-    describe "商品の在庫数"
-    example 10
-  }
   item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品 {
     describe "カートに入っている、その商品の数"
     example 1
   }
   item 新しい数: int 1..カートの上限 by アプリ {
     describe "カートの商品の、新しい数"
-    example 3
     untested under "アプリの数を変える欄は、1から上限までしか入れられない"
     untested over "アプリの数を変える欄は、1から上限までしか入れられない"
-  }
-  item 明細: many 0.. of サーバー.カート {
-    describe "カートの明細"
-    example count 2
-    untested max "カートに入れられる商品の種類の上限は、要件に無い"
+    example 3
   }
   item 変える商品: カートに有る | カートに無い of サーバー.カート, サーバー.商品 {
     describe "数を変える商品が、カートにあるか"

@@ -4,13 +4,6 @@
 values 注文の確定 {
   describe "注文を確定するときの、カートの中身とカードの値"
 
-  item 明細: many 0.. of サーバー.カート, サーバー.商品 {
-    describe "カートの明細"
-    example count 2
-    item 数: int 1..99 { example 3 }
-    item 在庫数: int 0.. { example 10 }
-    untested max "カートに入れられる商品の種類の上限は、要件に無い"
-  }
   item 合計金額: int 0.. of サーバー.カート {
     describe "カートの商品の合計金額"
     example 5000
@@ -19,7 +12,7 @@ values 注文の確定 {
     describe "カードで使える額"
     example 100000
   }
-  item 有効期限: month by 購入者 {
+  item 有効期限: month by アプリ {
     describe "カードの有効期限"
     example 2028-01
   }

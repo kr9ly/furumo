@@ -710,3 +710,33 @@ values b {
 		t.Fatalf("diags = %q", got)
 	}
 }
+
+// 同じ名前の項目の指摘: entity の組は、片方がもう片方に含まれれば同じ出どころとみなす。入れる人の項目とは比べない。
+func TestValuesSameNameSource(t *testing.T) {
+	src := func(second string) string {
+		return `values a {
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}
+values b {
+  item 在庫数: int 0..99 ` + second + ` { untested under "x"; untested over "x"; example 10 }
+  データベース.在庫と数を比べる is 足りる when 在庫数 <= 0
+  データベース.在庫と数を比べる is 在庫が足りない when 在庫数 >= 1
+}`
+	}
+	has := func(got []string) bool {
+		for _, g := range got {
+			if strings.Contains(g, "have the same name and the same source") {
+				return true
+			}
+		}
+		return false
+	}
+	if got := pathDiags(t, src("of サーバー.カート, サーバー.商品")); !has(got) {
+		t.Errorf("含まれる出どころで指摘しない: %q", got)
+	}
+	if got := pathDiags(t, src("by 購入者")); has(got) {
+		t.Errorf("入れる人の項目を指摘した: %q", got)
+	}
+}

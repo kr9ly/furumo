@@ -488,7 +488,7 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 	return k.out
 }
 
-// 同じ経路で読まれる2つのブロックに、同じ名前で同じ出どころの、別の項目があれば指摘する。
+// 同じ経路で読まれる2つのブロックに、同じ名前で同じ出どころ（sameSource）の、別の項目があれば指摘する。
 // 共有するつもりで、トップレベルに書き忘れた形。たまたま同じ名前の別の値もありうるので、エラーにしない。
 // 読まれる項目は、経路の条件の式に出る項目。並びの鍵ごとに1回だけ調べ、組ごとに最初の経路で1回だけ指摘する。
 func (vl *valueLayer) sameNameItems(ps *pathSolved, paths []valuePath) []vDiag {
@@ -538,14 +538,24 @@ func (vl *valueLayer) sameNameItems(ps *pathSolved, paths []valuePath) []vDiag {
 	return out
 }
 
-// 2つの項目の出どころが同じか（of の並びは、順に依らない）。
+// 2つの項目の出どころが同じか。entity の組は、片方がもう片方に含まれれば同じとみなす
+// （カートの明細を、片方は of サーバー.カート、もう片方は of サーバー.カート, サーバー.商品 と書いた形も拾う）。
+// 呼び出し、environment、system、by は、同じときだけ。
 func sameSource(a, c *vItem) bool {
-	if a.src != c.src || a.srcBy != c.srcBy || len(a.srcRefs) != len(c.srcRefs) {
+	if a.src != c.src || a.srcBy != c.srcBy {
 		return false
 	}
-	for _, r := range a.srcRefs {
+	if a.src != srcEntity {
+		return len(a.srcRefs) == len(c.srcRefs) && refsIn(a.srcRefs, c.srcRefs)
+	}
+	return refsIn(a.srcRefs, c.srcRefs) || refsIn(c.srcRefs, a.srcRefs)
+}
+
+// x の全部が y にあるか。
+func refsIn(x, y [][2]string) bool {
+	for _, r := range x {
 		found := false
-		for _, q := range c.srcRefs {
+		for _, q := range y {
 			found = found || r == q
 		}
 		if !found {
