@@ -51,7 +51,7 @@ func TestUsecase(t *testing.T) {
 			case s is q {
 				case 倉庫.数える is 数えた { scenario 数える }
 			}
-			scenario ほか }`, []string{`no path matches this case. no branch beyond the cases so far has "倉庫.数える" become "数えた"`}, false},
+			scenario ほか }`, []string{`no path matches this case. no path beyond the cases so far takes the branch where "倉庫.数える" is "数えた"`}, false},
 		{"無い値のcase", `usecase U { from A.S.押す
 			case 倉庫.数える is 知らない { scenario x }
 			scenario ほか }`, []string{"no path matches this case"}, false},
@@ -62,7 +62,7 @@ func TestUsecase(t *testing.T) {
 					scenario 数える
 				}
 			}
-			scenario ほか }`, []string{`no path matches this case. no branch beyond the cases so far has "s" become "p"`}, false},
+			scenario ほか }`, []string{`no path matches this case. no path beyond the cases so far takes the branch where "s" is "p"`}, false},
 		{"scenarioに到達せずに終わる", `usecase U { from A.S.押す
 			case s is q { scenario 何もしない }
 			case s is p { } }`, []string{`usecase "U" has a path that ends without reaching a scenario. case so far: "s" is "p"`}, false},
@@ -80,6 +80,84 @@ func TestUsecase(t *testing.T) {
 			}
 		}
 		if c.clean && all != "" {
+			t.Errorf("%s: 報告がある:\n%s", c.name, all)
+		}
+	}
+}
+
+// andでつないだwhenは、stateごとにcaseに書ける。orでつないだwhenは分けられないので、書き直し方を言う。
+func TestUsecaseJoinedWhen(t *testing.T) {
+	const srv = `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 物 {
+    state 甲: いいえ { describe "甲でない" } | はい { describe "甲である" }
+    state 乙: 内 { describe "乙が内" } | 外 { describe "乙が外" }
+  }
+  entry 甲にする command by 呼ぶ側 {
+    given 物: 物 "対象"
+    move 物.甲: いいえ | はい to はい
+    result した
+  }
+  entry 乙にする command by 呼ぶ側 {
+    given 物: 物 "対象"
+    move 物.乙: 内 | 外 to 外
+    result した
+  }
+`
+	const and = srv + `  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.甲 is いいえ { fail 甲でない }
+    when 物.乙 is 外 and 物.甲 is はい { fail 乙が外 }
+    when 物.甲 is はい and 物.乙 is 内 { result できた }
+  }
+}
+`
+	const or = srv + `  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.甲 is いいえ or 物.乙 is 外 { fail だめ }
+    when 物.甲 is はい and 物.乙 is 内 { result できた }
+  }
+}
+`
+	cases := []struct {
+		name, src string
+		want      []string
+	}{
+		{"andの片方のstate", and + `usecase U { from サーバー.試す
+			case 物.甲 is はい { scenario できる }
+			case 物.甲 is いいえ { scenario できない } }`, nil},
+		{"andの両方のstateを入れ子に。書いた順と逆", and + `usecase U { from サーバー.試す
+			case 物.甲 is はい {
+				case 物.乙 is 内 { scenario できる }
+				case 物.乙 is 外 { scenario 外 }
+			}
+			case 物.甲 is いいえ { scenario できない } }`, nil},
+		{"orの中にもあるstate", or + `usecase U { from サーバー.試す
+			case 物.甲 is いいえ { scenario できない }
+			case 物.甲 is はい { scenario できる } }`, []string{`no path beyond the cases so far takes the branch where "物.甲" is "いいえ". it is also checked in a when joined with or, which a case cannot split`}},
+		{"orの中にだけあるstate", srv + `  entry 試す command by 呼ぶ側 {
+    given 物: 物 "対象"
+    when 物.甲 is いいえ or 物.乙 is 外 { fail だめ }
+    when 物.甲 is はい or 物.乙 is 内 { result できた }
+  }
+}
+usecase U { from サーバー.試す
+			case 物.乙 is 外 { scenario できない }
+			scenario ほか }`, []string{`"物.乙" is checked on this trigger's path only in a when joined with or, which a case cannot split`}},
+	}
+	for _, c := range cases {
+		var msgs []string
+		for _, d := range build(t, c.src) {
+			msgs = append(msgs, d.Error())
+		}
+		all := strings.Join(msgs, "\n")
+		for _, want := range c.want {
+			if !strings.Contains(all, want) {
+				t.Errorf("%s: %q が報告されない。報告:\n%s", c.name, want, all)
+			}
+		}
+		if len(c.want) == 0 && all != "" {
 			t.Errorf("%s: 報告がある:\n%s", c.name, all)
 		}
 	}

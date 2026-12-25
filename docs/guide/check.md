@@ -19,6 +19,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `this when matches the same combination as the when at line …` | `when` が重なっている。どちらかの条件を狭める |
 | `no when matches this combination: …` | `when` の並びが、全部の組み合わせを受けるようにする。起きないなら `never` と理由 |
 | `no path matches this case`、`no path reaches scenario …` | `case` の値が、その経路では起きない。`case` の並びを見直す（`furumo guide usecase`） |
+| `… checked … only in a when joined with or`、`… also checked in a when joined with or` | `or` でつないだ `when` は、`case` で分けられない。1つの `state` を見る `when` を入れ子にして書き直す（`furumo guide usecase`） |
 | `… needs command or query after its name` | `entry` と `operation` の名前のあとに、`command`（変える）か `query`（読むだけ）を書く（`furumo guide system`） |
 | `go to screen … must say push, replace, or reset` | 離れる画面を残すなら `go push`、無くすなら `go replace` と書く（`furumo guide go`） |
 | `entity … needs exit keep or exit reset after its name` | アプリを閉じたあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |

@@ -818,20 +818,23 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 						}
 						continue
 					}
-					value := strings.Join(a.Values, " | ")
-					if identity(a, fc.sc) {
-						value = fc.norm(a.Values[0]) + "と同じ1件"
-						if a.Not {
-							value = fc.norm(a.Values[0]) + "とは別の1件"
-						}
-					}
 					var done bool
-					text, missing := w.describeCond(a, fc)
-					w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, fork[0]
-
-					s, done = w.event(s, wn, nil, strings.Join(path, "."), value, text, func(c *syntax.Case) bool {
-						return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && sameChoice(c.Cond, a)
-					})
+					if s, done = w.atomEvent(s, wn, a, fc, fork[0]); done {
+						continue
+					}
+				} else if atoms, _ := andAtoms(wn.Cond); len(atoms) > 0 {
+					// andでつないだ条件。stateの条件ごとに、いまの位置のcaseの対象に合うものから順に、分岐として読む。
+					// 「甲 is はい and 乙 is 内」は、「甲 is はい」のcaseの中の「乙 is 内」のcaseにも、「乙 is 内」のcaseにも入る。
+					var done bool
+					for !done {
+						i := w.atomFor(s, atoms, fc)
+						if i < 0 {
+							break
+						}
+						a := atoms[i]
+						atoms = append(atoms[:i:i], atoms[i+1:]...)
+						s, done = w.atomEvent(s, wn, a, fc, fork[0])
+					}
 					if done {
 						continue
 					}
@@ -846,6 +849,70 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 		}
 	}
 	k(st)
+}
+
+// stateの条件1つを、分岐を1つ通ったこととして、usecaseに照合する。
+func (w *walker) atomEvent(s pstate, wn *syntax.When, a *syntax.Atom, fc fctx, at *syntax.When) (pstate, bool) {
+	path := append([]string{fc.norm(a.Path[0])}, a.Path[1:]...)
+	value := strings.Join(a.Values, " | ")
+	if identity(a, fc.sc) {
+		value = fc.norm(a.Values[0]) + "と同じ1件"
+		if a.Not {
+			value = fc.norm(a.Values[0]) + "とは別の1件"
+		}
+	}
+	text, missing := w.describeCond(a, fc)
+	w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, at
+	return w.event(s, wn, nil, strings.Join(path, "."), value, text, func(c *syntax.Case) bool {
+		return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && sameChoice(c.Cond, a)
+	})
+}
+
+// andでつないだ条件を、stateの条件に分ける。andでつないでいなければ、atomsは空。
+// orとimpliesでつないだ部分は分けられない。その中のstateの条件は、joinedに入る。
+func andAtoms(e syntax.Expr) (atoms, joined []*syntax.Atom) {
+	b, ok := e.(*syntax.Binary)
+	if !ok {
+		return nil, nil
+	}
+	var leaf func(e syntax.Expr, inAnd bool)
+	leaf = func(e syntax.Expr, inAnd bool) {
+		switch e := e.(type) {
+		case *syntax.Atom:
+			if inAnd {
+				atoms = append(atoms, e)
+			} else {
+				joined = append(joined, e)
+			}
+		case *syntax.Binary:
+			leaf(e.Left, inAnd && e.Kind == "and")
+			leaf(e.Right, inAnd && e.Kind == "and")
+		}
+	}
+	leaf(b, true)
+	if b.Kind != "and" {
+		atoms = nil
+	}
+	return atoms, joined
+}
+
+// atomsのうち、usecaseのいまの位置のcaseが対象にするstateの条件を返す。無ければ-1。
+func (w *walker) atomFor(st pstate, atoms []*syntax.Atom, fc fctx) int {
+	p := normPos(st.pos)
+	if p == nil || p == deadPos {
+		return -1
+	}
+	fork, _ := caseFork(p)
+	if len(fork) == 0 || fork[0].Cond == nil {
+		return -1
+	}
+	subject := strings.Join(fork[0].Cond.Path, ".")
+	for i, a := range atoms {
+		if strings.Join(append([]string{fc.norm(a.Path[0])}, a.Path[1:]...), ".") == subject {
+			return i
+		}
+	}
+	return -1
 }
 
 // caseの条件が、whenの条件と同じ分岐先を参照しているかどうかを返す。
@@ -1453,14 +1520,25 @@ func example(set map[string]bool) string {
 	return fmt.Sprintf(". there are %d such paths. example: %s", len(keys), short)
 }
 
+// collectSubjectsが、orでつないだwhenの中にだけ現れるstateに付ける接頭辞。caseには書けないが、エラーの文で、書き直し方を言う。
+const joinedKey = "\x00or "
+
 // トリガーの中の、caseに書ける条件を集める。
 // whenのstateと、結果を受け取るcallの名前。呼んでいるprocessの中も含める。
+// orでつないだwhenの中のstateは、joinedKeyを付けて入れる。
 func (m *Model) collectSubjects(items []syntax.Item, sc scope, seen map[*syntax.Process]bool, out map[string]bool) {
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.When:
 			if a, ok := it.Cond.(*syntax.Atom); ok {
 				out[strings.Join(a.Path, ".")] = true
+			}
+			atoms, joined := andAtoms(it.Cond)
+			for _, a := range atoms {
+				out[strings.Join(a.Path, ".")] = true
+			}
+			for _, a := range joined {
+				out[joinedKey+strings.Join(a.Path, ".")] = true
 			}
 			m.collectSubjects(it.Body, sc, seen, out)
 		case *syntax.Tx:
@@ -1488,6 +1566,9 @@ func (m *Model) collectSubjects(items []syntax.Item, sc scope, seen map[*syntax.
 	}
 }
 
+// orでつないだwhenを、caseが分けられないことを言う文。
+const orHint = ", which a case cannot split. rewrite it with whens that each check one state, nesting one inside another"
+
 // 一致する経路の無いcaseとscenarioを報告する。
 // 外側のcaseに経路が無ければ、内側は報告しない。
 func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker, live bool) {
@@ -1505,10 +1586,14 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 			subject := strings.Join(it.Cond.Path, ".")
 			switch {
 			case !live:
+			case !w.subjects[subject] && w.subjects[joinedKey+subject]:
+				m.errf(it, "%q is checked on this trigger's path only in a when joined with or%s", subject, orHint)
 			case !w.subjects[subject]:
 				m.errf(it, "%q is not on this trigger's path. a case can only name a state from a when on the path, or the name a call receives as its result", subject)
+			case !hit && w.subjects[joinedKey+subject]:
+				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q. it is also checked in a when joined with or%s", subject, strings.Join(it.Cond.Values, " | "), orHint)
 			case !hit:
-				m.errf(it, "no path matches this case. no branch beyond the cases so far has %q become %q", subject, strings.Join(it.Cond.Values, " | "))
+				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q", subject, strings.Join(it.Cond.Values, " | "))
 			}
 			m.reportUsecase(u, it.Items, w, live && hit)
 		case *syntax.Scenario:

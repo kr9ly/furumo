@@ -55,6 +55,39 @@ from サーバー.送る {
 case サーバー.送る is 送れた | 受付済みだった { scenario 利用者が送る { e2e } }
 ```
 
+### `and` でつないだ `when` は、`state` ごとに `case` に書く
+
+`when クーポン.期限 is 期限内 and クーポン.利用 is 未使用` は、`case クーポン.期限 is 期限内` にも、その中の `case クーポン.利用 is 未使用` にも入る。`or` でつないだ `when` は、`case` で分けられない。`case` に書く `state` は、1つの `state` を見る `when` を入れ子にして書く。
+
+```furumospec
+shape 中 { }
+system 店 as 中 { }
+system サーバー as 中 {
+  entity クーポン {
+    state 期限: 期限内 { describe "期限内" } | 期限切れ { describe "期限切れ" }
+    state 利用: 未使用 { describe "まだ使っていない" } | 使用済み { describe "使った" }
+  }
+  entry 使う command by 店 {
+    given クーポン: クーポン "使うクーポン"
+    when クーポン.期限 is 期限切れ { fail 期限切れ }
+    when クーポン.期限 is 期限内 and クーポン.利用 is 使用済み { fail 使用済み }
+    when クーポン.期限 is 期限内 and クーポン.利用 is 未使用 {
+      move クーポン.利用: 未使用 to 使用済み
+      result 使えた
+    }
+  }
+}
+usecase クーポンを使う {
+  from サーバー.使う {
+    case クーポン.期限 is 期限内 {
+      case クーポン.利用 is 未使用 { scenario 使う }
+      case クーポン.利用 is 使用済み { scenario 使ったクーポンは使えない }
+    }
+    case クーポン.期限 is 期限切れ { scenario 期限切れのクーポンは使えない }
+  }
+}
+```
+
 ### `case` に無い分岐先は、どこにも入らない
 
 同じ条件の `case` を並べたものが、1つの分岐。`case` に書いた値の分岐先だけが、その `scenario` に入る。聞いた分岐で `case` に無い分岐先に入った経路は、どの `scenario` にも入らない。`furumo coverage` が報告する。
