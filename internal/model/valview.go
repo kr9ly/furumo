@@ -51,6 +51,8 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	}
 	secs := m.valueRows(g)
 	rw := newRowWriter(m.vals)
+	calls := m.outgoingCalls()
+	near := m.nearItems(calls)
 	group := map[*syntax.Usecase]int{}
 	for _, s := range secs {
 		var sq *sequence
@@ -63,8 +65,8 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		if sq == nil {
 			continue
 		}
-		items, tbl := m.valueTable(s, rw)
-		if len(tbl.Rows) == 0 {
+		items, tbl := m.valueTable(s, rw, calls, near)
+		if tbl == nil || len(tbl.Rows) == 0 {
 			continue
 		}
 		rows += len(tbl.Rows)
@@ -103,20 +105,112 @@ func (m *Model) roleOf(it *vItem) valueRole {
 	return roleHint
 }
 
-// 節1つの、項目の表と、値の行の表。
-func (m *Model) valueTable(s vSectionRows, rw *rowWriter) (items, tbl *view.Table) {
+// 項目の値を、見ている範囲のテストで用意できるか。範囲の中の entity の値、範囲の中の system の値（bound を含む）、
+// 実施する環境の値、操作で入れる値（by）、範囲の中から範囲の外へ呼ぶ呼び出しが返す値（calls）。
+// 範囲の外の entity と system の値と、範囲の外どうしの呼び出しが返す値は、テスト仕様書がその分岐を
+// 「…の呼び出しが…を返す」のまま書くので、用意しない。
+func (m *Model) providable(it *vItem, calls map[[2]string]bool) bool {
+	switch it.src {
+	case srcEnv:
+		return true
+	case srcCall:
+		return len(it.srcRefs) > 0 && calls[[2]string{it.srcRefs[0][0], it.srcRefs[0][1]}]
+	case srcBy:
+		// 入れる値は、範囲の中で判断する分岐点が読むときだけ列になる（nearItems）。アプリの側では、サーバーの分岐点が読む値は出ない
+		return true
+	case srcEntity:
+		for _, r := range it.srcRefs {
+			if !m.inScope(r[0]) {
+				return false
+			}
+		}
+		return len(it.srcRefs) > 0
+	case srcSystem:
+		return it.decl != nil && len(it.decl.Of) > 0 && m.inScope(it.decl.Of[0][0])
+	}
+	return false
+}
+
+// 見ている範囲の中から、範囲の外へ呼ぶ呼び出し（system と呼び出し先の名前）。経路の記録から集める。
+func (m *Model) outgoingCalls() map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for _, sq := range m.seqs {
+		for _, p := range sq.all {
+			for _, ev := range p.trace {
+				if ev.kind == "call" && ev.callee != "" && m.external(ev) {
+					out[[2]string{ev.to, ev.callee}] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// 見ている範囲のテストが値を決める分岐点の、条件に出る項目（一覧の中の項目は一覧）。分岐点は、範囲の中の entity の state と、
+// 範囲の中の system の呼び出しと、範囲の中から外へ呼ぶ呼び出し。範囲の外どうしの呼び出しの結果は、テストが値で決めない。
+func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 	vl := m.vals
-	// 列: 行が読む項目。一覧の中の項目は、一覧の列にまとめる
-	used := map[int32]bool{}
-	for _, bo := range s.blocks {
-		for _, r := range bo.rows {
-			for _, i := range r.reads {
+	out := map[int32]bool{}
+	for _, pt := range vl.points {
+		near := pt.state != nil && m.inScope(pt.sys) || pt.state == nil && (m.inScope(pt.call[0]) || calls[pt.call])
+		if !near {
+			continue
+		}
+		for _, r := range pt.rows {
+			walkOperands(vl, r.expr, func(o vOperand) {
+				if o.item < 0 || int(o.item) >= len(vl.items) {
+					return
+				}
+				i := o.item
 				if p := vl.items[i].parent; p >= 0 {
 					i = p
 				}
-				used[i] = true
+				out[i] = true
+			})
+		}
+	}
+	// 範囲の端に書いた項目と境界（新しい数の上の端のカートの上限）も、その項目と一緒に決める
+	for i := range vl.items {
+		it := &vl.items[i]
+		if !out[int32(i)] {
+			continue
+		}
+		for _, e := range []*vOperand{it.low, it.high} {
+			if e != nil && e.item >= 0 {
+				out[e.item] = true
 			}
 		}
+	}
+	return out
+}
+
+// 節1つの、項目の表と、値の行の表。列にする項目が無ければ、tbl は nil。
+func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool) (items, tbl *view.Table) {
+	vl := m.vals
+	root := func(i int32) int32 {
+		if p := vl.items[i].parent; p >= 0 {
+			return p
+		}
+		return i
+	}
+	// 列: 行の経路が読む項目のうち、見ている範囲で用意できるもの。一覧の中の項目は、一覧の列にまとめる。
+	// assume で決まる項目は、節のどれかの行の経路が読むときだけ
+	read := map[int32]bool{}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, i := range r.reads {
+				read[root(i)] = true
+			}
+		}
+	}
+	used := map[int32]bool{}
+	for i := range read {
+		if near[i] && m.providable(&vl.items[i], calls) {
+			used[i] = true
+		}
+	}
+	if len(used) == 0 {
+		return nil, nil
 	}
 	cols := sortedIDs(used)
 	sort.SliceStable(cols, func(a, b int) bool {
@@ -148,7 +242,9 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter) (items, tbl *view.Tabl
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
 			for _, a := range r.afters {
-				hasAfter[a.item] = true
+				if near[a.item] && m.providable(&vl.items[a.item], calls) {
+					hasAfter[a.item] = true
+				}
 			}
 		}
 	}
@@ -178,9 +274,11 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter) (items, tbl *view.Tabl
 		row := []string{num, fmt.Sprintf("%s-%c", num, 'a'+r.sub), rw.rowCondition(&r)}
 		reads := map[int32]bool{}
 		for _, i := range r.reads {
-			reads[i] = true
-			if p := vl.items[i].parent; p >= 0 {
-				reads[p] = true
+			reads[root(i)] = true
+		}
+		for _, i := range r.assumed {
+			if read[i] {
+				reads[i] = true
 			}
 		}
 		for _, c := range cols {

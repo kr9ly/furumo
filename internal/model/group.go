@@ -114,7 +114,7 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 			d.ID, d.Title = groupFile(g.Name), g.Name
 			counts.usecases, counts.scenarios = len(d.Blocks), len(links)
 			kind, _ := m.testsKind()
-			index.Title = "値のテスト（" + kind + "）"
+			index.Title = "テストで使う値の一覧（" + kind + "）"
 		case "sequences":
 			d, counts = m.groupSequencesDoc(g)
 			index.Title = "シーケンス図"
@@ -132,6 +132,10 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 		for i := range tbl.Rows {
 			tbl.Rows[i] = tbl.Rows[i][:4]
 		}
+	}
+	// 値の一覧は、載せるものが1つも無ければ、目次も作らない
+	if kind == "value-tests" && len(out) == 0 {
+		return nil
 	}
 	if kind == "scenario-tests" && m.scope == nil && !m.anyE2E() {
 		index.Intro = append(index.Intro, noE2EText)

@@ -2,7 +2,7 @@ package model
 
 // 値の行の、assume で決まる項目と、結果のあとの値。
 
-// 行の値の組で、assume が値を1つに決める項目を、読む項目に足す。
+// 行の値の組で、assume が値を1つに決める項目を、assumed に並べる。
 // 経路の条件に出る項目の値を固めたとき、assume でつながった項目が、行の値の組の値のほかに取れなければ、その項目は決まっている
 // （明細が0件なら、合計金額は0）。決まらない項目は、値を決めなくてもテストの結果は変わらないので、読む項目に入れない。
 func (d *rowDeriver) assumedReads(r *vValRow) {
@@ -28,7 +28,7 @@ func (d *rowDeriver) assumedReads(r *vValRow) {
 			continue
 		}
 		if d.solveQuiet(fAndOf(g, fix, ne)).status == solveUnsat {
-			r.reads = insertSorted(r.reads, c)
+			r.assumed = insertSorted(r.assumed, c)
 		}
 	}
 }

@@ -95,6 +95,8 @@ type vValRow struct {
 	// 行を導いた経路の番号（vRowCase.paths の番号）。結果のあとの値は、この経路が着いた after から求める
 	at     int
 	afters []vAfterVal
+	// assume で、行の値の組から値が1つに決まる項目（reads に無いもの）。値の表は、節のどれかの行が読む項目だけを出す
+	assumed []int32
 }
 
 // 結果のあとの値。項目 item が、値 v になる（列挙は値の番号）。
@@ -421,7 +423,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, hits []pathHit, rows []vValRow
 				continue
 			}
 			d.seen[key] = true
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.readsOf(f), cites: []vCite{e}})
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.readsOf(fAndOf(f, eqNode(e.atom))), cites: []vCite{e}})
 		}
 		// 日付の観点
 		for _, a := range atoms {

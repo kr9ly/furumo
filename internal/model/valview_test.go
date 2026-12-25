@@ -55,7 +55,9 @@ func TestValueTestsDocAfter(t *testing.T) {
 		"| 番号 | 行 | 値の条件 | カートの上限 | 在庫数 | カートの数 | 結果のあと: カートの数 |",
 		"| 4-b | カートの数が0 | 99 | 10 | 0 | 1 |",
 		"| 5-a | カートの数に1を足した数が、在庫数より1大きい | 99 | 10 | 10 | - |",
-		"| 1-c | 新しい数が1 | - | 10 | (3, 10) (3, 10) | カートに有る | - | 1 | 1 |",
+		"| 1-c | 新しい数が1 | - | 10 | (3, 10) (3, 10) | カートに有る | 1 | 1 |",
+		// assume で決まる値は、節の経路が読む項目だけ。注文の確定の節に、変える商品の列は無い
+		"| 7-1 | 7-1-a | 明細が0件 | - | 0件 | 0 | - | - |",
 		"| 3-1-a | 有効期限が、注文した月の1か月前 |",
 	} {
 		if !strings.Contains(doc, want) {
@@ -82,5 +84,68 @@ func TestValueTestsDocBoundWithoutExample(t *testing.T) {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
 		}
+	}
+}
+
+// 値の列は、見ている範囲のテストが値を決める分岐点の項目のうち、その範囲で用意できるものだけ。
+// アプリの側では、利用者が入れる値は列になり、サーバーの記録の値は列にならない（サーバーの応答はテストが決める）。
+// 通しでは、どちらも列になる。
+func TestValueTestsDocScope(t *testing.T) {
+	const spec = `actor 利用者
+shape 越し { fail 届かない }
+shape 中 { }
+system サーバー as 越し {
+  entity 棚 { state 有無: 有る | 無い }
+  operation 受ける command { result 受けた; fail 多すぎる }
+}
+system アプリ as 中 {
+  on 起動する by 利用者 { go replace 入力 }
+  screen 入力 {
+    state 送信: まだ { show "冊数の欄と送るボタン" } | 済み { show "受けたと表示される" } | 失敗 { show "多すぎると表示される" }
+    on 送る by 利用者 {
+      describe "冊数を入れて送る"
+      when 送信 is まだ {
+        call サーバー.受ける() {
+          when result 受けた { move 送信: まだ to 済み }
+          when fail 多すぎる { move 送信: まだ to 失敗 }
+          when fail 届かない { ignore }
+        }
+      }
+      when 送信 is 済み | 失敗 { ignore }
+    }
+  }
+}
+usecase 送る {
+  from アプリ.入力.送る {
+    case サーバー.受ける is 受けた { scenario 受けた }
+    case サーバー.受ける is 多すぎる { scenario 多すぎる }
+    case サーバー.受ける is 届かない { untested "通信の失敗は別に見る" }
+  }
+}
+values 冊数 {
+  item 冊数: int 1..10 by 利用者 { untested under "欄が1から"; untested over "欄が10まで"; example 3 }
+  item 残り: int 0.. of サーバー.棚 { example 5 }
+  サーバー.受ける is 受けた when 冊数 <= 残り
+  サーバー.受ける is 多すぎる when 冊数 > 残り
+}
+`
+	render := func(scope []string) string {
+		m := buildModel(t, spec)
+		if err := m.SetScope(scope); err != nil {
+			t.Fatal(err)
+		}
+		_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	app := render([]string{"アプリ"})
+	if !strings.Contains(app, "| 番号 | 行 | 値の条件 | 冊数 |") {
+		t.Errorf("アプリの側に、冊数だけの列が無い:\n%s", app)
+	}
+	all := render(nil)
+	if !strings.Contains(all, "| 番号 | 行 | 値の条件 | 残り | 冊数 |") && !strings.Contains(all, "| 番号 | 行 | 値の条件 | 冊数 | 残り |") {
+		t.Errorf("通しに、冊数と残りの列が無い:\n%s", all)
 	}
 }

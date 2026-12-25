@@ -159,6 +159,7 @@ type vPoint struct {
 	key   string      // 2つのブロックに同じ分岐点があるかを見るためのもの
 	label string      // 文に出す名前（書いたとおり）
 	state *syntax.State
+	sys   string // state の分岐点の、entity がある system
 	call  [2]string
 	dests []string // 行き先。furumospecに書いた順
 	rows  []vRow
@@ -821,7 +822,7 @@ func (r *vResolver) lookupPoint(at syntax.Item, path []string) (*vPoint, bool) {
 			r.errf(at, "entity %q of system %q has no state %q", path[0], sn, path[1])
 			return nil, false
 		}
-		pt := &vPoint{key: fmt.Sprintf("state\x00%p", st), state: st}
+		pt := &vPoint{key: fmt.Sprintf("state\x00%p", st), state: st, sys: sn}
 		for _, v := range st.Values {
 			pt.dests = append(pt.dests, v.Name)
 		}

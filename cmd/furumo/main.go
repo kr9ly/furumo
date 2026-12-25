@@ -522,7 +522,12 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 	docs := m.Views()
 	diff := since != "" || beforeDir != ""
 	if !diff && m.SplitKind(only) {
-		return writeSplit(m.SplitViews(only), out, only, opts)
+		split := m.SplitViews(only)
+		if len(split) == 0 {
+			fmt.Fprintln(stderr, "furumospec has nothing for this document")
+			return 0
+		}
+		return writeSplit(split, out, only, opts)
 	}
 	if !diff && only == "open-issues" {
 		docs = []view.Doc{m.OpenIssues()}
