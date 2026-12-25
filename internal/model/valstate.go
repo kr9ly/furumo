@@ -161,3 +161,83 @@ func stateValueErr(it *vItem, v string) string {
 	}
 	return fmt.Sprintf("entity %q has no value %q in state %q. it has: %s", ent, v, st, strings.Join(it.enum[:len(it.enum)-1], ", "))
 }
+
+// assume から来る、テストケースの事前条件の文。`state is 値 implies 条件` の形で、経路が読んだ state の値（ピン）が
+// 左を満たすものの、右の条件。右に出る項目が、見ている範囲で用意できる項目（値の一覧の列と同じ線引き）のときだけ。
+// state を含まない assume は出さない（どのテストケースでも同じ関係なので、値の一覧の値が満たしていればよい）。読むだけ。
+func (m *Model) assumeCondTexts(p *keptPath) []condText {
+	vl := m.vals
+	if vl == nil || len(vl.stateOf) == 0 {
+		return nil
+	}
+	pins := m.statePins(p)
+	if len(pins) == 0 {
+		return nil
+	}
+	pinOf := func(item int32) (uint64, bool) {
+		for _, pn := range pins {
+			if pn.item == item {
+				return pn.set, true
+			}
+		}
+		return 0, false
+	}
+	// 左が、state の値の条件だけの and で、全部がピンで成り立つか
+	var holds func(x *vExpr) bool
+	holds = func(x *vExpr) bool {
+		switch x.kind {
+		case exAnd:
+			return holds(x.a) && holds(x.b)
+		case exEnum:
+			if x.l.item < 0 || vl.items[x.l.item].src != srcState {
+				return false
+			}
+			set, ok := pinOf(x.l.item)
+			return ok && set&^x.set == 0
+		}
+		return false
+	}
+	var calls map[[2]string]bool
+	var near map[int32]bool
+	var out []condText
+	w := &condWriter{vl: vl}
+	blocks := append([]*vBlock{vl.top}, vl.blocks...)
+	for _, b := range blocks {
+		for _, x := range b.assumes {
+			if x == nil || x.kind != exImplies || !holds(x.a) {
+				continue
+			}
+			if near == nil {
+				calls = m.outgoingCalls()
+				near = m.nearItems(calls)
+			}
+			ok := true
+			walkOperands(vl, x.b, func(o vOperand) {
+				if o.item < 0 {
+					return
+				}
+				it := &vl.items[o.item]
+				root := o.item
+				if it.parent >= 0 {
+					root = it.parent
+				}
+				if !near[root] || !m.providable(&vl.items[root], calls) {
+					ok = false
+				}
+			})
+			if !ok {
+				continue
+			}
+			step := w.hasBy(x.b)
+			t := condText{text: w.sentence(x.b, step), step: step}
+			dup := false
+			for _, c := range out {
+				dup = dup || c == t
+			}
+			if !dup {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}

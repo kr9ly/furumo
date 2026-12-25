@@ -137,3 +137,29 @@ func TestValueRowsAfterOnly(t *testing.T) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }
+
+// assume の「state is 値 implies 条件」は、経路が読んだ state の値が左を満たすテストケースの事前条件に、右の条件を出す。
+func TestAssumeStatePrecondition(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", stateAssumeSpec+"assume 注文.クーポン is 使っている implies 使った回数 >= 1\n")
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range m.testRows(m.seqs) {
+		var ps []string
+		for _, c := range r.pre {
+			ps = append(ps, c.text)
+		}
+		got[r.scen] = strings.Join(ps, "、")
+	}
+	if want := "注文にクーポンを使っている、使った回数が1以上"; got["クーポンを外す"] != want {
+		t.Errorf("外すの事前条件: %q（ほしいのは %q）", got["クーポンを外す"], want)
+	}
+	if strings.Contains(got["使っていなければ外せない"], "使った回数") {
+		t.Errorf("使っていない経路に、assume の条件が出た: %q", got["使っていなければ外せない"])
+	}
+}

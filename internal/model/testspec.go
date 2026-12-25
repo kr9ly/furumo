@@ -1050,6 +1050,14 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
+	// assume から来る条件（読んだ state の値のもとで成り立つ、項目の関係）。値の層が文を返す
+	for _, t := range m.assumeCondTexts(&p) {
+		if t.step {
+			valueSteps = uniq(valueSteps, t.text)
+		} else {
+			addPre(t.text, t.text)
+		}
+	}
 	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する。
 	// 指したscenarioが作る値を事前条件から外すだけでは、指したscenarioが要る値が、どこにも書かれない。
 	// 通しでは、手順の1行目に書く。アプリの中のデータは、手順が作るので書かない。
