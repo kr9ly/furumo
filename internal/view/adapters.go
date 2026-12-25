@@ -205,9 +205,9 @@ func (textGraph) Render(g *Graph) string {
 		mark := ""
 		switch n.Kind {
 		case "external":
-			mark = "（外部の要因で起きる）"
+			mark = "（外部イベント）"
 		case "exit":
-			mark = "（出口）"
+			mark = "（終了）"
 		}
 		if n.Group != "" {
 			mark += "［" + n.Group + "］"
@@ -287,7 +287,7 @@ func GraphTable(g *Graph) *Table {
 		name := n.Label
 		switch n.Kind {
 		case "external":
-			name += "（外部の要因で起きる）"
+			name += "（外部イベント）"
 		}
 		if n.Group != "" {
 			name += "［" + n.Group + "］"

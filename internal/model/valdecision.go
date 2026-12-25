@@ -46,9 +46,9 @@ func (m *Model) checkDecisions() {
 	}
 }
 
-// decision が結果 result を返す条件の文。decision は見ている範囲の中の判断なので、範囲の線引き（condInScope）を通さず、
-// いつも値の条件の文にする（environment の値も、範囲の外の system の値も、用意する値として書く）。
-// テスト仕様書の、記録の種類 decision のところから呼ぶ。行き先が無ければ ok が偽。
+// decision が結果 result を返す条件の文。decision は見ているテスト対象の判断なので、範囲の線引き（condInScope）を通さず、
+// いつも値の条件の文にする（environment の値も、テスト対象外のsystemの値も、準備する値として書く）。
+// テスト仕様書の、記録の種類 decision のところから呼ぶ。分岐先が無ければ ok が偽。
 func (m *Model) decisionCondTexts(system, name, result string) (out []condText, ok bool) {
 	vl := m.vals
 	if vl == nil || vl.all == nil {

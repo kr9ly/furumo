@@ -99,7 +99,7 @@ func TestContinueAfterScenario(t *testing.T) {
 	if n := strings.Count(doc, "| ログインする |"); n != 1 {
 		t.Errorf("続きの中の分岐で、テストケースが%d件に分かれた:\n%s", n, doc)
 	}
-	// サーバーの側では、続きの中の呼び出しを、ログインの操作のテストケースに載せない。
+	// サーバーのテストでは、続きの中の呼び出しを、ログインの操作のテストケースに載せない。
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}

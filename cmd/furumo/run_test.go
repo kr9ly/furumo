@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 引数の並びごとに、終了コードと、標準エラーの最初の行と、そのあとの行を確かめる。
+// 引数の並びごとに、終了コードと、標準エラーの最初の行と、そのあとの行を検証する。
 // 使い方の誤りは、何が誤りかを1行で言い、そのコマンドの使い方を1行付ける。使い方の全文は、引数なしと、知らないコマンドのときだけ。
 func TestRunArguments(t *testing.T) {
 	spec := "../../samples/meeting-room/spec"
@@ -16,7 +16,7 @@ func TestRunArguments(t *testing.T) {
 		args  []string
 		code  int
 		first string // 標準エラーの最初の行。""なら、標準エラーが空であること
-		usage string // 2行目に出る、そのコマンドの使い方の1行。""なら確かめない
+		usage string // 2行目に出る、そのコマンドの使い方の1行。""なら検証しない
 	}{
 		// オプションと引数は、どの順番でもよい。
 		{[]string{"views", "scenario-tests", spec, "-out", out}, 0, "", ""},

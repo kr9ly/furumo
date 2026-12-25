@@ -73,7 +73,7 @@ type memoLeaf struct {
 	// 実行の中で見つけた、結果を受け取ったあとの遷移元の食い違い。添えるトリガーは、ノードの来歴で決まるので、
 	// 覚え書きを使うノードでも、まだ見つかっていなければ、求め直す（実行したときと同じ）
 	bads []badCall
-	// 確かめのモードだけで使う。初めての実行の、開始の組み合わせ、読んだキー、記録
+	// 検証のモードだけで使う。初めての実行の、開始の組み合わせ、読んだキー、記録
 	start  env
 	read   map[string]bool
 	events []string
@@ -516,11 +516,11 @@ func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() strin
 	return res
 }
 
-// 確かめのモード。覚え書きを使ったときも実行し、差分を当てた結果と、記録が同じかを比べる。
+// 検証のモード。覚え書きを使ったときも実行し、差分を当てた結果と、記録が同じかを比べる。
 // 実行のあいだは、報告の記録（g.bads など）を書かずに、記録の並びだけを取る。
 var verifyGraphMemo bool
 
-// VerifyGraphMemo は、テストが立てる。グラフの覚え書きを使うたびに実行し直して、結果が同じかを確かめる。
+// VerifyGraphMemo は、テストが立てる。グラフの覚え書きを使うたびに実行し直して、結果が同じかを検証する。
 // 違えば、グラフを作り終えたところでpanicする。
 func VerifyGraphMemo(on bool) { verifyGraphMemo = on }
 

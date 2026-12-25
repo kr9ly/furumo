@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 手順の行の見えるものは、同じ行の中で1度出た文を、もう1度書かない（起点の操作の行と同じ）。
+// 手順の行の見えるものは、同じ行の中で1度出た文を、もう1度書かない（ユースケースのトリガーの行と同じ）。
 func TestStepShowsOnce(t *testing.T) {
 	s := stepState{lines: (*lineList)(nil).add(stepLine{Text: "商品を選ぶ"})}
 	s.show("遷移する", "読み込み中と表示される", "ボタンは表示されない")

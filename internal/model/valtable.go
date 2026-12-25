@@ -9,7 +9,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 値の表の行を、テスト仕様書の節（起点）ごとに導く。見る範囲（SetScope）は、テスト仕様書と同じ。
+// 値の表の行を、テスト仕様書の節（ユースケースのトリガー）ごとに導く。見る範囲（SetScope）は、テスト仕様書と同じ。
 //
 // 経路を読む処理と、テストケースの番号を振る処理は、並行でない。値の行を導く処理は、(節, まとまり) ごとに並行に動き、
 // 結果を配列で返す（Modelに書かない）。まとまりは、使う項目（トップレベルの項目）でつながったブロックを合わせたもの（vl.groups）。
@@ -243,7 +243,7 @@ type sectionPath struct {
 	success bool
 }
 
-// 分岐点ごとの、誤りの行き先のビット。fail で終わる経路だけが通る行き先。
+// 分岐点ごとの、誤りの分岐先のビット。fail で終わる経路だけが通る分岐先。
 func sectionErrDests(all []sectionPath) map[int32]uint64 {
 	failed, ok := map[int32]uint64{}, map[int32]uint64{}
 	for _, p := range all {
@@ -264,16 +264,16 @@ func sectionErrDests(all []sectionPath) map[int32]uint64 {
 	return out
 }
 
-// 優先順位の行の候補。テストケースの経路が fail で終わった位置から、後ろで調べる分岐点の誤りの行き先を、調べる順に並べる。
+// 優先順位の行の候補。テストケースの経路が fail で終わった位置から、後ろで調べる分岐点の誤りの分岐先を、調べる順に並べる。
 //
 // 誤りで終わる経路には、その先の分岐点が無い。節の中で、経路の出来事の並びがいちばん長く同じ、ほかのテストケースの
 // 経路から、この経路が読まなかった分岐点を読む（state の分岐を先に、呼び出しは経路の順）。state を読んだ位置は
 // 経路に残らないので、呼び出しより先に調べたものとして並べる。
-// 経路が最後に通った分岐点に priority があれば、その次の行き先を先に置く。
-// nSame は、先頭の、同じ priority の後ろの行き先の数。
+// 経路が最後に通った分岐点に priority があれば、その次の分岐先を先に置く。
+// nSame は、先頭の、同じ priority の後ろの分岐先の数。
 func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []pathHit, trace []traceEvent, errDests map[int32]uint64) (out []pathHit, nSame int) {
 	vl := m.vals
-	// 最後に通った呼び出しの分岐の、priority の次の行き先
+	// 最後に通った呼び出しの分岐の、priority の次の分岐先
 	if len(hits) > 0 {
 		last := hits[len(hits)-1]
 		pt := vl.points[last.point]
@@ -289,7 +289,7 @@ func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []p
 				}
 			}
 			nSame = len(out)
-			// priority に書いていない行き先が誤りの行き先なら、後ろに置く
+			// priority に書いていない分岐先が誤りの分岐先なら、後ろに置く
 			for i := range pt.dests {
 				if after && errDests[last.point]&(1<<uint(i)) != 0 && !containsInt32(pt.prio, int32(i)) && int32(i) != d {
 					out = append(out, pathHit{point: last.point, dests: 1 << uint(i)})
@@ -297,7 +297,7 @@ func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []p
 			}
 		}
 	}
-	// 読んだ分岐点と、呼んだ呼び出しの分岐点（値の層の行き先でない結果を返したものも）は、後ろではない
+	// 読んだ分岐点と、呼んだ呼び出しの分岐点（値の層の分岐先でない結果を返したものも）は、後ろではない
 	read := map[int32]bool{}
 	for _, h := range hits {
 		read[h.point] = true
@@ -361,9 +361,9 @@ func commonPrefix(a, b []traceEvent) int {
 }
 
 // 項目ごとの、値を決める順位と、まとまり（vl.groups）が手がかりの行だけになるか。
-// 順位: 実施する環境、例のある境界、範囲の中の entity の値、範囲の外の値（呼び出しの結果を含む）、操作で入れる値、例の無い境界。
+// 順位: 実施する環境、例のある境界、テスト対象の entity の値、テスト対象外の値（呼び出しの結果を含む）、操作で入れる値、例の無い境界。
 // 動かしにくい値から決めるので、境界の点で動くのは、操作で入れる値になる。
-// 手がかりの行だけになるのは、範囲の中の entity の値も、範囲の外から入れる値も、実施する環境の値も無いブロック。
+// 手がかりの行だけになるのは、テスト対象の entity の値も、テスト対象外から入れる値も、実施する環境の値も無いブロック。
 // 順位は項目だけで決まるので、値の層の全体で1つの表にし、どのブロックも同じ表を使う。
 func (m *Model) valueRanks() ([][]int32, []bool) {
 	vl := m.vals
@@ -405,7 +405,7 @@ func (m *Model) valueRanks() ([][]int32, []bool) {
 	return ranks, hint
 }
 
-// 行き先の集まり dests のどれかに、値の条件の行（external でない行）があるか。
+// 分岐先の集まり dests のどれかに、値の条件の行（external でない行）があるか。
 func destHasCond(pt *vPoint, dests uint64) bool {
 	for _, r := range pt.rows {
 		if dests&(1<<uint(r.dest)) != 0 && r.expr != nil {

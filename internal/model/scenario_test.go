@@ -195,7 +195,7 @@ usecase U { from サーバー.試す
 }
 
 // 画面と同じ名前のgivenの条件を、caseに書ける。名前の解決で、fromのトリガーから見えるgivenを先に引く。
-// 前は、名前の最初の部分が画面の名前なので、離れて戻る経路のcaseと読み、「画面に、そのstateが無い」のエラーになった。
+// 前は、名前の最初の部分が画面の名前なので、別の画面から戻る経路のcaseと読み、「画面に、そのstateが無い」のエラーになった。
 func TestUsecaseGivenNamedLikeScreen(t *testing.T) {
 	src := `actor 人
 shape 端末の中 { }

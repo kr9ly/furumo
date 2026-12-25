@@ -35,7 +35,7 @@ func TestRender(t *testing.T) {
 			"```csv\n名前,内容\na,x | y\nb,\"1,2\"\n```",
 		}},
 		{"文字だけのグラフ", Options{"md", "text", "steps"}, []string{
-			"```text\n初め\n  → 途中: 進む\n途中\n  ⇢ 初め: 戻る\n外（外部の要因で起きる）\n  出る矢印が無い\n孤立\n  入る矢印も、出る矢印も無い\n```",
+			"```text\n初め\n  → 途中: 進む\n途中\n  ⇢ 初め: 戻る\n外（外部イベント）\n  出る矢印が無い\n孤立\n  入る矢印も、出る矢印も無い\n```",
 		}},
 	}
 	for _, c := range cases {

@@ -82,7 +82,7 @@ entity 下書き exit reset {
 
 ### 違う値で戻るなら `leave to` を書く
 
-離れたときと違う値で戻るなら、その値に `leave to 値` を書く。その値のまま `go push` で離れると、`state` は戻ったときにその値になる。`leave to` の行き先は、同じ `state` の値で、`leave to` を持たない値にする。値の中の `state` には書かない。外側の値に `leave to` があれば、離れると無くなるため。
+離れたときと違う値で戻るなら、その値に `leave to 値` を書く。その値のまま `go push` で離れると、`state` は戻ったときにその値になる。`leave to` の分岐先は、同じ `state` の値で、`leave to` を持たない値にする。値の中の `state` には書かない。外側の値に `leave to` があれば、離れると無くなるため。
 
 ```furumospec excerpt
 | 読み込み中 { show "読み込み中と表示される"; leave to まだ }
@@ -94,7 +94,7 @@ entity 下書き exit reset {
 
 ### 離れたときの値を書かないと決める
 
-このfurumospecでは、離れたときの値を決めないと人が決めたら、`system` に `leave { untested "理由" }` を書く。書くと、furumoは `leave to` の書き落としを報告しなくなる。これを書く前に、人に確かめる。
+このfurumospecでは、離れたときの値を決めないと人が決めたら、`system` に `leave { untested "理由" }` を書く。書くと、furumoは `leave to` の書き落としを報告しなくなる。これを書く前に、人に確認する。
 
 ```furumospec excerpt
 leave { untested "離れたときの値は、このfurumospecでは決めない" }
@@ -186,7 +186,7 @@ system アプリ as 端末の中 {
 }
 ```
 
-同じメモ帳アプリの、閉じても残る値がある例。一覧の読み込みは、設定へ寄り道しても止まらずに戻せる。ログインの状態は閉じても残るが、下書きは閉じると消える。`端末` と `下書き` は、`exit keep` と `exit reset` の書き方を見せるためだけに置き、遷移は書いていない。furumoは、この2つの `entity` に遷移が無いという指摘を報告する。
+同じメモ帳アプリの、閉じても残る値がある例。一覧の読み込みは、設定へ寄り道しても止まらずに戻せる。ログインの状態は閉じても残るが、下書きは閉じると消える。`端末` と `下書き` は、`exit keep` と `exit reset` の書き方を見せるためだけに置き、遷移は書いていない。furumoは、この2つの `entity` に遷移が無いという警告を報告する。
 
 ```furumospec
 actor 利用者

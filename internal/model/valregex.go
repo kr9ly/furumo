@@ -163,7 +163,7 @@ func (b *vBlock) buildRegexes() []vDiag {
 	return b.buildTextGroups(links)
 }
 
-// 正規表現を読み、まとまりごとにアルファベットと自動機械を作る。読めない書き方はエラー、上限は指摘で返す。
+// 正規表現を読み、まとまりごとにアルファベットと自動機械を作る。読めない書き方はエラー、上限は警告で返す。
 // 作れなかった正規表現は、中身の分からない条件のまま扱う（まとまりの rx の値が nil）。
 // rule の例を調べるための、正規表現ごとの自動機械（vRegex の solo）も作る。
 func (b *vBlock) buildTextGroups(links []textLink) []vDiag {

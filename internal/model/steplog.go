@@ -12,14 +12,14 @@ import (
 // 先頭から見て、goal に合う最初の状態を返す。記録が足りなければ、続きを取り出して延ばす。上限（取り出した数）も、
 // 記録の中で同じに数えるので、見つかる状態も、見つからないことも、前と同じ。
 //
-// 使うのは、stepperの設定が記録と同じ探索だけ。離れて戻る経路を探す stepper（returning）、E2Eテストのテストケースの
-// stepper（e2e）は使わない。離れて戻る経路の1つ目の段階は、ふつうの探索と同じ設定なので、使う。
+// 使うのは、stepperの設定が記録と同じ探索だけ。別の画面から戻る経路を探す stepper（returning）、E2Eテストのテストケースの
+// stepper（e2e）は使わない。別の画面から戻る経路の1つ目の段階は、ふつうの探索と同じ設定なので、使う。
 //
 // 記録は、手順をまとめて求める処理（deriveAllSteps）が持ち、並行の処理に渡す。Modelには書かない。
 type stepLogs struct {
 	mu   sync.Mutex
 	logs map[*System]*stepLog
-	// 確かめのモードで見つけた食い違い。deriveAllSteps が、並行の処理のあとでpanicする
+	// 検証モードで見つけた食い違い。deriveAllSteps が、並行の処理のあとでpanicする
 	fail string
 }
 
@@ -29,7 +29,7 @@ type stepLog struct {
 	entries []stepState
 	done    bool
 	prog    *progress // 延ばすのに時間がかかったときの、途中経過
-	// 確かめのモードで、記録したときの状態の中身。あとで、記録した状態が書き換えられていないかを比べる
+	// 検証モードで、記録したときの状態の中身。あとで、記録した状態が書き換えられていないかを比べる
 	texts []string
 }
 
@@ -97,14 +97,14 @@ func (l *stepLog) find(goal func(stepState) bool) (stepState, bool) {
 	}
 }
 
-// 確かめのモード。記録を使うたびに、記録を使わない探索もして、返した状態を比べる。
+// 検証モード。記録を使うたびに、記録を使わない探索もして、返した状態を比べる。
 var verifyStepLog bool
 
-// VerifyStepLog は、テストが立てる。手順の探索の記録を使うたびに、使わない探索もして、結果が同じかを確かめる。
+// VerifyStepLog は、テストが立てる。手順の探索の記録を使うたびに、使わない探索もして、結果が同じかを検証する。
 // 違えば、手順をまとめて求め終えたところでpanicする。
 func VerifyStepLog(on bool) { verifyStepLog = on }
 
-// 確かめのモードで比べる、状態の中身。
+// 検証モードで比べる、状態の中身。
 func stepStateText(st stepState, ok bool) string {
 	if !ok {
 		return "not found"
@@ -125,7 +125,7 @@ func stepStateText(st stepState, ok bool) string {
 		st.keyWith(true, nil), st.acts, st.fails, st.races, st.exited, st.passed, choices, left, lines)
 }
 
-// 確かめのモード。記録した状態が、使ったあとも変わっていないか。並行の処理が終わってから呼ぶ。
+// 検証モード。記録した状態が、使ったあとも変わっていないか。並行の処理が終わってから呼ぶ。
 func (ls *stepLogs) checkUnchanged() {
 	for sys, l := range ls.logs {
 		for i, st := range l.entries {

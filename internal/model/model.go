@@ -28,7 +28,7 @@ type Model struct {
 	owner map[*syntax.Entity]string // entityを定義しているsystem
 	nest  map[*syntax.State]slot    // 入れ子のstateが、どのstateのどの値の中にあるか
 	// 入れ子のscreenへのgoが、親のstateを移すmove。外側の親から順。名前の解決のときに作る。
-	// フロー解析は、goのところで、これをmoveとして読む。furumospecに書いたmoveではないので、遷移元の指摘には数えない。
+	// フロー解析は、goのところで、これをmoveとして読む。furumospecに書いたmoveではないので、遷移元の警告には数えない。
 	goMoves     map[*syntax.Go][]*syntax.Move
 	goMove      map[*syntax.Move]*syntax.State // そのmoveが移す、親のstate
 	flow        flowFacts
@@ -36,20 +36,20 @@ type Model struct {
 	units       []*unit         // トリガーごとの、読むstateと変えるstate
 	infos       map[*syntax.State]stateInfo
 	sliceCache  []*slice
-	undescribed map[*syntax.Value]bool          // describeが無いことを、すでに指摘した値
+	undescribed map[*syntax.Value]bool          // describeが無いことを、すでに警告した値
 	files       []*syntax.File                  // 読み込んだファイル。アノテーションを集めるのに使う
 	seqs        []sequence                      // scenarioごとの経路。usecaseの検査が集める
 	steps       map[*syntax.Scenario]stepResult // scenarioごとの、起動からの手順。求めたものを持っておく
 	stepIgnore  map[*System]map[string]bool     // 手順の探索のキーに入れない画面のstate（stepkey.go）。手順を求める前に作る
 	scope       map[string]bool                 // シナリオテスト仕様書で、見ているsystem。nilなら、全部
-	cover       []Coverage                      // 起点ごとの、scenarioのカバレッジ。usecaseの検査が集める
+	cover       []Coverage                      // ユースケースのトリガーごとの、scenarioのカバレッジ。usecaseの検査が集める
 	entryTraces map[string][]traceEvent
-	retCases    map[*syntax.Case]*Screen // 離れて戻る経路のcaseと、その画面（returnCases）
+	retCases    map[*syntax.Case]*Screen // 別の画面から戻る経路のcaseと、その画面（returnCases）
 	// E2Eテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
 	entryPathCache map[string][]entryPath
 	e2eSteps       map[string]stepResult
 	// E2Eテストのテストケースの手順の探索を、上限で打ち切ったために、E2Eテストの仕様書に載せないテストケース。シナリオごとの、
-	// 探索の数（サーバーの記録が違うテストケースごとに1つ）と、その上限
+	// 探索の数（サーバーのデータが違うテストケースごとに1つ）と、その上限
 	e2eCapped   map[*syntax.Scenario]int
 	e2eCapLimit int
 	setupCache  map[*syntax.Scenario][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
@@ -65,10 +65,10 @@ type Model struct {
 	backs     map[*System]bool       // go backを持つsystem
 	trigInfos map[*System][]*trigInfo
 	backTo    map[*Screen]bool
-	// 離れて戻る経路と、cancelの文の経路のうち、どれかのscenarioかuntestedに到達したもの
-	cancelNeeds  map[*syntax.Call][]cancelCause // 状態遷移グラフで確かめた、cancelの文で止められうる呼び出し
+	// 別の画面から戻る経路と、cancelの文の経路のうち、どれかのscenarioかuntestedに到達したもの
+	cancelNeeds  map[*syntax.Call][]cancelCause // 状態遷移グラフで検査した、cancelの文で止められうる呼び出し
 	leaveCovered map[*syntax.Value]bool
-	// 離れて戻る経路のうち、systemの直下のトリガーで離れたものが、scenarioかuntestedに到達した、そのトリガーの名前。
+	// 別の画面から戻る経路のうち、systemの直下のトリガーで離れたものが、scenarioかuntestedに到達した、そのトリガーの名前。
 	leaveByCovered map[string]bool
 	cancelCovered  map[*syntax.Call]bool
 	sysPush        map[syntax.Item]*syntax.Go
@@ -395,7 +395,7 @@ func (m *Model) shapeHas(shape, fail string) bool {
 }
 
 // その名前のentryかoperationを返す。2つは、呼び出し元から同じ構文で呼び出すので、名前空間を共有する。
-// decisionの中身を確かめる。結果が1つも無ければ、分岐にならない。同じ名前の結果を2つ書かない。
+// decisionの中身を検査する。結果が1つも無ければ、分岐にならない。同じ名前の結果を2つ書かない。
 func (m *Model) checkDecision(d *syntax.Decision) {
 	seen := map[string]bool{}
 	results := 0
@@ -645,7 +645,7 @@ func (m *Model) placeScreens(refs []screenRef) {
 	}
 }
 
-// Skipped は、組み合わせが多すぎて検査を省いたことを知らせる指摘かどうかを返す。
+// Skipped は、組み合わせが多すぎて検査を省いたことを知らせる警告かどうかを返す。
 // グラフの検査、トリガーのフロー解析、usecaseの検査、同じ1件の検査の、4つ。
 func Skipped(d *syntax.Error) bool {
 	return d.Note && strings.HasPrefix(d.Msg, "there are too many ") && strings.Contains(d.Msg, " was skipped")

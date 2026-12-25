@@ -318,8 +318,8 @@ type Usecase struct {
 	Items []Item `json:"items"`
 }
 
-// usecaseの起点。「from トリガー」と書くと、そのusecaseの残りの文が、この起点についてのものになる。
-// 「from トリガー { … }」と書くと、ブロックの中の文が、この起点についてのものになる。1つのusecaseに、複数書ける。
+// usecaseのトリガー。「from トリガー」と書くと、そのusecaseの残りの文が、このトリガーについてのものになる。
+// 「from トリガー { … }」と書くと、ブロックの中の文が、このトリガーについてのものになる。1つのusecaseに、複数書ける。
 type From struct {
 	Node
 	Path     []string `json:"path"`
@@ -335,7 +335,7 @@ type Case struct {
 	Node
 	Cond   *Atom `json:"cond"`
 	Cancel bool  `json:"cancel,omitempty"`
-	// 「case leave rest」。離れて戻る経路のうち、兄弟の case が取らないもの全部。Cond は nil
+	// 「case leave rest」。別の画面から戻る経路のうち、兄弟の case が取らないもの全部。Cond は nil
 	LeaveRest bool     `json:"leaveRest,omitempty"`
 	By        []string `json:"by,omitempty"`
 	Items     []Item   `json:"items"`
@@ -353,7 +353,7 @@ type Scenario struct {
 	Priors   []*Prior `json:"priors,omitempty"`
 	// E2Eは、scenarioのブロックに「e2e」と書いたもの。E2Eテストで実行するシナリオに選んだ
 	E2E bool `json:"e2e,omitempty"`
-	// Itemsは、scenarioのブロックに書いたアノテーション。成果物には載らない。checkの指摘に添える
+	// Itemsは、scenarioのブロックに書いたアノテーション。成果物には載らない。checkの警告に添える
 	Items []Item `json:"items,omitempty"`
 	// E2EBlocks は、e2e のブロック。書いた順。ブロックどうしは「または」で、ブロックごとにE2Eテストのテストケースを求める
 	E2EBlocks []*E2EBlock `json:"e2e_blocks,omitempty"`
@@ -367,7 +367,7 @@ type E2EBlock struct {
 }
 
 // scenarioのブロックの中の「setup シナリオ名」と「meanwhile シナリオ名 by アクター」。
-// このscenarioの手順の中で、ほかのscenarioを行うことを表す。setupは、手順の最初。meanwhileは、起点の操作の直前。
+// このscenarioの手順の中で、ほかのscenarioを行うことを表す。setupは、手順の最初。meanwhileは、ユースケースのトリガーの直前。
 // Otherは、「by other アクター」と書いたもの。同じ種類のアクターの、別の人が行う。
 type Prior struct {
 	Node

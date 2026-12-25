@@ -10,15 +10,15 @@ import (
 	"github.com/kr9ly/furumo/internal/view"
 )
 
-// テストデータ（種類 test-data）。テスト仕様書と同じ節（起点）、同じ番号で、テストケースごとの値の行を表にする。
+// テストデータ（種類 test-data）。テスト仕様書と同じ節（ユースケースのトリガー）、同じ番号で、テストケースごとの値の行を表にする。
 //
-// 1行が、テストを1回行うときの値の組。列は、番号、行、値の条件（この行の値が満たす条件）、項目ごとの値、結果のあとの値。
-// 列の見出しは項目の名前だけ。値をどこで決めるかは、節の冒頭の項目の表の「出どころ」にある。結果のあとの値だけは、
-// 実行の前に用意する値と分けるため、見出しに「結果のあと:」を付ける。
+// 1行が、テストを1回行うときの値の組。列は、番号、行、値の条件（この行の値が満たす条件）、項目ごとの値、事後条件の値。
+// 列の見出しは項目の名前だけ。値をどこで決めるかは、節の冒頭の項目の表の「データソース」にある。事後条件の値だけは、
+// 実行の前に準備する値と分けるため、見出しに「期待値:」を付ける。
 // 経路が読まない項目は「-」。列に出すのは、その節の行が読む項目だけ。
 // 行の記号（4-b）は、人が表で探すためのもの。テストコードは、シナリオの名前と行の鍵で参照する。
 
-// 値の出どころの区分。列の並びの順にだけ使う。
+// 値のデータソースの区分。列の並びの順にだけ使う。
 type valueRole uint8
 
 const (
@@ -90,7 +90,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	return d, links, rows
 }
 
-// 項目の、値の出どころの区分。
+// 項目の、値のデータソースの区分。
 func (m *Model) roleOf(it *vItem) valueRole {
 	switch {
 	case it.src == srcEnv:
@@ -105,10 +105,10 @@ func (m *Model) roleOf(it *vItem) valueRole {
 	return roleHint
 }
 
-// 項目の値を、見ている範囲のテストで用意できるか。範囲の中の entity の値、範囲の中の system の値（bound を含む）、
-// 実施する環境の値、操作で入れる値（by）、範囲の中から範囲の外へ呼ぶ呼び出しが返す値（calls）。
-// 範囲の外の entity と system の値と、範囲の外どうしの呼び出しが返す値は、テスト仕様書がその分岐を
-// 「…の呼び出しが…を返す」のまま書くので、用意しない。
+// 項目の値を、見ているテスト対象のテストで準備できるか。テスト対象の entity の値、テスト対象の system の値（bound を含む）、
+// 実施する環境の値、操作で入れる値（by）、テスト対象からテスト対象外へ呼ぶ呼び出しが返す値（calls）。
+// テスト対象外の entity と system の値と、テスト対象外どうしの呼び出しが返す値は、テスト仕様書がその分岐を
+// 「…の呼び出しが…を返す」のまま書くので、準備しない。
 func (m *Model) providable(it *vItem, calls map[[2]string]bool) bool {
 	switch it.src {
 	case srcEnv:
@@ -116,7 +116,7 @@ func (m *Model) providable(it *vItem, calls map[[2]string]bool) bool {
 	case srcCall:
 		return len(it.srcRefs) > 0 && calls[[2]string{it.srcRefs[0][0], it.srcRefs[0][1]}]
 	case srcBy:
-		// 入れる値は、範囲の中で判断する分岐点が読むときだけ列になる（nearItems）。アプリの側では、サーバーの分岐点が読む値は出ない
+		// 入れる値は、テスト対象の中で判断する分岐点が読むときだけ列になる（nearItems）。アプリのテストでは、サーバーの分岐点が読む値は出ない
 		return true
 	case srcEntity:
 		for _, r := range it.srcRefs {
@@ -131,7 +131,7 @@ func (m *Model) providable(it *vItem, calls map[[2]string]bool) bool {
 	return false
 }
 
-// 見ている範囲の中から、範囲の外へ呼ぶ呼び出し（system と呼び出し先の名前）。経路の記録から集める。
+// 見ているテスト対象から、テスト対象外へ呼ぶ呼び出し（system と呼び出し先の名前）。経路の記録から集める。
 // 呼び出し元の一覧（collectCallers）があれば、それから作る。
 func (m *Model) outgoingCalls() map[[2]string]bool {
 	out := map[[2]string]bool{}
@@ -152,7 +152,7 @@ func (m *Model) outgoingCalls() map[[2]string]bool {
 	return m.outgoingCallsScan()
 }
 
-// 範囲の中から外へ呼ぶ呼び出しを、全部の経路の記録を読んで集める。呼び出し元の一覧を使う形と、同じ結果になる（テストで比べる）。
+// テスト対象の中からテスト対象外へ呼ぶ呼び出しを、全部の経路の記録を読んで集める。呼び出し元の一覧を使う形と、同じ結果になる（テストで比べる）。
 func (m *Model) outgoingCallsScan() map[[2]string]bool {
 	out := map[[2]string]bool{}
 	for _, sq := range m.seqs {
@@ -167,8 +167,8 @@ func (m *Model) outgoingCallsScan() map[[2]string]bool {
 	return out
 }
 
-// 見ている範囲のテストが値を決める分岐点の、条件に出る項目（一覧の中の項目は一覧）。分岐点は、範囲の中の entity の state と、
-// 範囲の中の system の呼び出しと、範囲の中から外へ呼ぶ呼び出し。範囲の外どうしの呼び出しの結果は、テストが値で決めない。
+// 見ているテスト対象のテストが値を決める分岐点の、条件に出る項目（一覧の中の項目は一覧）。分岐点は、テスト対象の entity の state と、
+// テスト対象の system の呼び出しと、テスト対象の中からテスト対象外へ呼ぶ呼び出し。テスト対象外どうしの呼び出しの結果は、テストが値で決めない。
 func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 	vl := m.vals
 	out := map[int32]bool{}
@@ -190,10 +190,10 @@ func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 			})
 		}
 	}
-	// 範囲の中の system の呼び出しの after が読み書きする項目も、範囲のテストが値を決める（用意して、結果のあとの値を確かめる）
+	// テスト対象の system の呼び出しの after が読み書きする項目も、テスト対象のテストが値を決める（準備して、事後条件の値を検証する）
 	for _, bl := range vl.blocks {
 		for _, a := range bl.afters {
-			// 範囲の外へ呼ぶ呼び出しの after は、呼び出し先の分岐が決める値なので、入れない（アプリの側に、サーバーの値を出さない）
+			// テスト対象外へ呼ぶ呼び出しの after は、呼び出し先の分岐が決める値なので、入れない（アプリのテストに、サーバーの値を出さない）
 			if !m.inScope(a.call[0]) {
 				continue
 			}
@@ -242,7 +242,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		}
 		return i
 	}
-	// 列: 行の経路が読む項目のうち、見ている範囲で用意できるもの。一覧の中の項目は、一覧の列にまとめる。
+	// 列: 行の経路が読む項目のうち、見ている範囲で準備できるもの。一覧の中の項目は、一覧の列にまとめる。
 	// assume で決まる項目は、節のどれかの行の経路が読むときだけ
 	read := map[int32]bool{}
 	for _, bo := range s.blocks {
@@ -258,7 +258,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			used[i] = true
 		}
 	}
-	// 結果のあとの値を決める条件が読む項目も、列に出す（その値を用意すると、結果のあとの値が決まる）
+	// 事後条件の値を決める条件が読む項目も、列に出す（その値を用意すると、事後条件の値が決まる）
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
 			shown := false
@@ -301,7 +301,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		tbl.Columns = append(tbl.Columns, name)
 		items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
 	}
-	// 結果のあとの値の列。節のどれかの行に値があれば出す
+	// 事後条件の値の列。節のどれかの行に値があれば出す
 	hasAfter := map[int32]bool{}
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
@@ -403,7 +403,7 @@ func itemDescribe(it *vItem) string {
 	return ""
 }
 
-// 出どころの文。entity の名前、system の設定、呼び出し、environment、入れる人。
+// データソースの文。entity の名前、system の設定、呼び出し、environment、入れる人。
 func (m *Model) sourceText(it *vItem) string {
 	switch it.src {
 	case srcEnv:

@@ -20,7 +20,7 @@ func renderValueTests(t *testing.T, m *Model) string {
 }
 
 // テストデータは、テスト仕様書と同じ番号で、1行に値の組と、その値が満たす条件を並べる。列の見出しは項目の名前。
-// 結果のあとの値だけ、見出しに「結果のあと:」を付ける。経路が読まない項目は「-」。
+// 事後条件の値だけ、見出しに「期待値:」を付ける。経路が読まない項目は「-」。
 func TestValueTestsDoc(t *testing.T) {
 	doc := renderValueTests(t, loadRowsShop(t, nil))
 	for _, want := range []string{
@@ -48,7 +48,7 @@ func TestValueTestsDoc(t *testing.T) {
 	}
 }
 
-// 結果のあとの値は、経路が着いた after の値。着かない行は「-」。年またぎの観点は、足し引きの無い比較（有効期限と注文した月）に付けない。
+// 事後条件の値は、経路が着いた after の値。着かない行は「-」。年またぎの観点は、足し引きの無い比較（有効期限と注文した月）に付けない。
 func TestValueTestsDocAfter(t *testing.T) {
 	doc := renderValueTests(t, loadShopSample(t, nil))
 	for _, want := range []string{
@@ -87,8 +87,8 @@ func TestValueTestsDocBoundWithoutExample(t *testing.T) {
 	}
 }
 
-// 値の列は、見ている範囲のテストが値を決める分岐点の項目のうち、その範囲で用意できるものだけ。
-// アプリの側では、利用者が入れる値は列になり、サーバーの記録の値は列にならない（サーバーの応答はテストが決める）。
+// 値の列は、見ている範囲のテストが値を決める分岐点の項目のうち、その範囲で準備できるものだけ。
+// アプリのテストでは、利用者が入れる値は列になり、サーバーのデータの値は列にならない（サーバーの応答はテストが決める）。
 // E2Eテストでは、どちらも列になる。
 func TestValueTestsDocScope(t *testing.T) {
 	const spec = `actor 利用者

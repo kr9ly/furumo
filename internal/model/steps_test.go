@@ -54,7 +54,7 @@ func stepsText(lines []stepLine) string {
 	return strings.Join(out, " / ")
 }
 
-// シナリオの始まりの操作に至る手順が、アプリの起動から導かれることを確かめる。
+// シナリオのユースケースのトリガーに至る手順が、アプリの起動から導かれることを検証する。
 func TestStepsOfSample(t *testing.T) {
 	m := loadSample(t, "meeting-room/spec", nil)
 	want := map[string]string{
@@ -86,7 +86,7 @@ func TestStepsOfSample(t *testing.T) {
 	}
 }
 
-// 始まりの状態が、失敗のあとにしか無いときは、失敗を起こす行が手順に入ることを確かめる。
+// 始まりの状態が、失敗のあとにしか無いときは、失敗を起こす行が手順に入ることを検証する。
 func TestStepsThroughFailure(t *testing.T) {
 	m := loadSample(t, "meeting-room/spec", nil)
 	for _, sq := range m.seqs {
@@ -103,7 +103,7 @@ func TestStepsThroughFailure(t *testing.T) {
 	t.Errorf("scenarioが無い")
 }
 
-// usecaseのfromに、画面を表示させるアクターの操作を書くと、表示した画面が自分で始める処理まで、経路が続くことを確かめる。
+// usecaseのfromに、画面を表示させるアクターの操作を書くと、表示した画面が自分で始める処理まで、経路が続くことを検証する。
 func TestFromActorContinuesIntoDo(t *testing.T) {
 	m := loadSample(t, "meeting-room/spec", func(s string) string {
 		i := strings.Index(s, "usecase 会議室の空きを見る")
@@ -154,7 +154,7 @@ func TestFromActorContinuesIntoDo(t *testing.T) {
 	}
 }
 
-// 画面へ至る操作が無いと、手順を導けない。checkが、そのシナリオを指摘する。
+// 画面へ至る操作が無いと、手順を導けない。checkが、そのシナリオを警告する。
 func TestCheckReportsUnderivableSteps(t *testing.T) {
 	src := `actor 利用者
 shape 端末の中 { }
@@ -186,7 +186,7 @@ usecase U by 利用者 {
 	}
 }
 
-// whenの値の一部だけを書いたcaseで、経路が値ごとに分かれることを確かめる。
+// whenの値の一部だけを書いたcaseで、経路が値ごとに分かれることを検証する。
 // 始まりの状態が違えば、手順が違う。別のscenarioにできる。
 func TestCaseSplitsWhenValues(t *testing.T) {
 	// 会議室の見本は、「確認 | 失敗」のwhenを、「確認」のcaseと「失敗」のcaseに分けて書いている。
@@ -214,7 +214,7 @@ func TestCaseSplitsWhenValues(t *testing.T) {
 	}
 }
 
-// setupとmeanwhileで指したscenarioが、手順の行になり、それが作る条件が、事前条件から消えることを確かめる。
+// setupとmeanwhileで指したscenarioが、手順の行になり、それが作る条件が、事前条件から消えることを検証する。
 func TestPriorScenarios(t *testing.T) {
 	m := loadSample(t, "meeting-room/change/spec", nil)
 	var doc string
@@ -225,9 +225,9 @@ func TestPriorScenarios(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		// meanwhileは、起点の操作の直前。「枠が予約されている」は、事前条件に出ない。
+		// meanwhileは、ユースケースのトリガーの直前。「枠が予約されている」は、事前条件に出ない。
 		"|  |  |  | 3. ほかの社員が「社員が会議室を予約する」を行う |  |  |\n|  |  |  | 4. 予約するボタンを押す |",
-		// setupは、手順の最初。指したscenarioが始める前に要るもの（枠が空いている）は、このテストケースでも用意する。
+		// setupは、手順の最初。指したscenarioが始める前に要るもの（枠が空いている）は、このテストケースでも準備する。
 		// E2Eテストでは、指したscenarioが終わった画面（自分の予約の一覧）から、手順を続ける。アプリを起動し直さない。
 		"| 1 | 社員が予約を取り消す | 枠が空いている | 1. 「社員が会議室を予約する」を行う |  |  |\n|  |  |  | 2. 取り消すボタンを押す |",
 		// meanwhileで指したscenarioが要るものも、手順の1行目に書く。
@@ -291,8 +291,8 @@ func TestPriorQualified(t *testing.T) {
 	}
 }
 
-// 起点のトリガーが、1つの値でだけ受け付け、ほかの値をneverで外しているときは、usecaseに画面のstateのcaseが無くても、
-// 手順に、その値を作る操作と、失敗を起こす行が入ることを確かめる。caseを兄弟に並べた形でも、同じ手順になる。
+// ユースケースのトリガーが、1つの値でだけ受け付け、ほかの値をneverで外しているときは、usecaseに画面のstateのcaseが無くても、
+// 手順に、その値を作る操作と、失敗を起こす行が入ることを検証する。caseを兄弟に並べた形でも、同じ手順になる。
 func TestStepsFollowTriggerValues(t *testing.T) {
 	spec := `actor 利用者
 shape ネットワーク越し {
@@ -371,7 +371,7 @@ system アプリ as 端末の中 { leave { untested "テストの題材" }
 	}
 }
 
-// go backの期待結果に、戻る先の画面の名前が出ることを確かめる。起点の操作と、起点より前の手順の両方。
+// go backの期待結果に、戻る先の画面の名前が出ることを検証する。ユースケースのトリガーと、トリガーより前の手順の両方。
 // シーケンス図の矢印も、同じ文になる。
 func TestBackNamesScreen(t *testing.T) {
 	src := `actor 利用者
@@ -419,7 +419,7 @@ usecase 見る by 利用者 {
 	if !strings.Contains(docs["sequences"], "3. 利用者が戻る\n4. 一覧の画面へ戻る") || !strings.Contains(docs["sequences"], "一覧が表示される\n6. 前の画面へ戻る") {
 		t.Errorf("シーケンス図の戻る先が、画面の名前になっていない:\n%s", docs["sequences"])
 	}
-	// 起点の操作の中で、別の画面へ遷移したあとのgo backは、重なりが変わっているので、書き直さない。
+	// ユースケースのトリガーの中で、別の画面へ遷移したあとのgo backは、重なりが変わっているので、書き直さない。
 	if !strings.Contains(docs["scenario-tests"], "| 1. 一覧の画面へ遷移する<br>2. 一覧が表示される<br>3. 前の画面へ戻る |") {
 		t.Errorf("遷移のあとのgo backが、書き直されている:\n%s", docs["scenario-tests"])
 	}
@@ -506,7 +506,7 @@ usecase 見る by 利用者 {
 		docs[d.ID] = string(data)
 	}
 	for _, want := range []string{
-		// 起点より前の手順。goで遷移した時点で、遷移の文、直下のshow、stateの初期値のshowの順に見える。
+		// ユースケースのトリガーより前の手順。goで遷移した時点で、遷移の文、直下のshow、stateの初期値のshowの順に見える。
 		"| 1 | 完了の画面を閉じる |  | 1. 起動する | 1. 一覧の画面へ遷移する<br>2. 見出しが表示される<br>3. 新着が表示される |  |\n|  |  |  | 2. 完了へ | 1. 完了の画面へ遷移する<br>2. 完了したと表示される |  |",
 		// 初期値に入れ子のscreenを持つscreenへ遷移した。入れ子のscreenの直下のshowも、1回だけ続く。
 		"|  |  |  | 2. ホームへ | 1. ホームの画面へ遷移する<br>2. 下部のナビゲーションが表示される<br>3. おすすめのレシピが表示される |  |",
@@ -643,7 +643,7 @@ usecase 見る by 利用者 {
 	}
 }
 
-// 起動から探す手順の探索を、上限で打ち切ったときは、探し尽くして見つからなかったときと違う文で指摘する。
+// 起動から探す手順の探索を、上限で打ち切ったときは、探し尽くして見つからなかったときと違う文で警告する。
 // 上限を小さくして、打ち切らせる。上限を戻せば、同じ題材で手順を導ける。
 func TestCheckReportsCappedStepSearch(t *testing.T) {
 	src := `actor 利用者
@@ -698,8 +698,8 @@ usecase U by 利用者 {
 	}
 }
 
-// E2Eテストのテストケースの手順の探索を、上限で打ち切ったときは、シナリオごとに、載せていないテストケースの数を指摘する。
-// ネットショップの見本では、探す前に作れないと分かるもの（e2ecannot.go）のほかは、どれも上限の中で見つかるので、
+// E2Eテストのテストケースの手順の探索を、上限で打ち切ったときは、シナリオごとに、載せていないテストケースの数を警告する。
+// ネットショップの見本では、探す前に実行不可能と分かるもの（e2ecannot.go）のほかは、どれも上限の中で見つかるので、
 // 上限を小さくして打ち切らせる。
 func TestCheckReportsCappedE2ESearch(t *testing.T) {
 	saved := maxStepPops

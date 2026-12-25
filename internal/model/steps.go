@@ -11,15 +11,15 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// シナリオの始まりの操作に至るまでの、アクターの操作の並びを導く。
+// シナリオのユースケースのトリガーに至るまでの、アクターの操作の並びを導く。
 //
-// シナリオは、始まりの操作を1つ指定しているだけで、そこに至る操作は書いていない。
+// シナリオは、ユースケースのトリガーを1つ指定しているだけで、そこに至る操作は書いていない。
 // テスト仕様書とシーケンス図には、アクターが何をするかを、アプリの起動から順に並べる必要がある。
 // 並びは、furumospecの画面の遷移（go）と、画面のstateの変化（move）から探す。いちばん短いものを選ぶ。
 //
 // 探す範囲。画面の重なりと、画面のstateと、画面を持つsystemのentityのstate（アプリの中のデータ）。
 // entityのstateは、始める前は初期値（アプリを入れたばかり）。初期値でない値は、手順で作る。
-// ほかのsystemのentityのstateは、たどらない。E2Eテストでは、テストケースのサーバーの記録で、呼び出しの結果を絞る（e2e.go）。
+// ほかのsystemのentityのstateは、たどらない。E2Eテストでは、テストケースのサーバーのデータで、呼び出しの結果を絞る（e2e.go）。
 
 // 手順の1行。Noteがtrueの行は、アクターの操作ではなく、その時点で成り立っている条件。
 type stepLine struct {
@@ -31,7 +31,7 @@ type stepLine struct {
 	Label  string     // アクターの名前を除いた、操作の文
 	About  string     // 条件の行で、何についての条件か。呼び出しの結果なら、callAbout
 	Result string     // 呼び出しの結果の行で、resultかfailの名前
-	// E2Eテストで、範囲の中のentryが返す結果の行。サーバーの記録から決まるので、事前条件には書かない。
+	// E2Eテストで、テスト対象のentryが返す結果の行。サーバーのデータから決まるので、事前条件には書かない。
 	// 戻った画面の読み込み直しの結果を、手順の前の行と合わせる（pickTail）ためだけに持つ
 	Silent bool
 }
@@ -43,7 +43,7 @@ type stepFrame struct {
 	scr  string
 	vals map[string]string
 	on   map[string]bool
-	// go push で離れたときの値（leave to で写す前）と、離れた操作の名前。離れて戻る経路の手順を探すのに使う
+	// go push で離れたときの値（leave to で写す前）と、離れた操作の名前。別の画面から戻る経路の手順を探すのに使う
 	left   map[string]string
 	leftBy string
 	// valsとonを、この状態だけが持っているか。falseなら、写した元と共有しているので、書く前にmutで写す
@@ -92,11 +92,11 @@ type stepState struct {
 	races int // 応答を待つ間にした、アクターの操作の数
 	// 通ったつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。E2Eテストで実行するシナリオの候補を選ぶのに使う
 	passed []string
-	// 受け取った呼び出しの結果。E2Eテストで、手順を導き直さずに済むかを確かめるのに使う（e2e.goのreuse）
+	// 受け取った呼び出しの結果。E2Eテストで、手順を導き直さずに済むかを確認するのに使う（e2e.goのreuse）
 	choices []stepChoice
 	// go exit でアプリを閉じた。画面が無く、systemの直下の操作（起動する）で、起動し直せる
 	exited bool
-	// E2Eテストで、手順の中で呼んだentryが書いた、サーバーの記録の値（e2e.goのat）。書き換えないで、写して足す
+	// E2Eテストで、手順の中で呼んだentryが書いた、サーバーのデータの値（e2e.goのat）。書き換えないで、写して足す
 	srv map[*syntax.State]int
 	// 探索が見つからずに終わった状態でだけ使う。上限で打ち切ったなら、その上限（探し尽くしていない）。0なら探し尽くした。
 	// computeStepsIn が stepResult に写す
@@ -259,9 +259,9 @@ func (s *stepState) show(texts ...string) {
 	}
 	shows := at.l.Shows
 	copied := false
-	// 同じ行の中で、すでに出た文は書かない。起点の操作の行（testCaseのuniq）と同じ決まり。
+	// 同じ行の中で、すでに出た文は書かない。ユースケースのトリガーの行（testCaseのuniq）と同じ決まり。
 	// 前は、直前と同じ文だけを省いていたので、画面にstateが2つある商品の詳しい説明では、2つのstateの初期値の文が、
-	// 読み込みを始めたあとにもう1度並んだ。起点の操作の行では1回なので、同じ画面を開く行が、テストによって違って見えた。
+	// 読み込みを始めたあとにもう1度並んだ。ユースケースのトリガーの行では1回なので、同じ画面を開く行が、テストによって違って見えた。
 	for _, t := range texts {
 		if !contains(shows, t) {
 			if !copied {
@@ -291,11 +291,11 @@ type stepper struct {
 	m      *Model
 	sys    *System
 	sink   func(stepState) // トリガーが終わった状態と、応答を待つ状態の、渡し先
-	// 離れて戻る経路の手順を探している。画面を離れたときの値を区別し、systemの直下のアクターの操作を、
+	// 別の画面から戻る経路の手順を探している。画面を離れたときの値を区別し、systemの直下のアクターの操作を、
 	// 画面を使っている途中にも起こす。ほかの手順では、どちらもしない。探す状態の数が増え、
 	// 通知を開く操作のような近道が、ふつうの手順に混ざるため。
 	returning bool
-	// E2Eテストで、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。nilなら、結果を選べるものとして扱う
+	// E2Eテストで、テスト対象のentryが返す結果を、テストケースのサーバーのデータから決める。nilなら、結果を選べるものとして扱う
 	e2e *e2eCtx
 	// systemの直下の操作が、アプリを閉じるものか（closes）、起動の操作か（launcher）。stepperごとに覚える
 	closers   map[*syntax.On]bool
@@ -554,7 +554,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 			st.show(it.Text)
 		case *syntax.Send:
 			// ほかのsystemへの送信は、操作をした人には、その場で見えない。手順の行の期待結果に載せない。
-			// 事後条件は、起点の操作のあとで成り立っていることだけを書く。手順の行の変更（記録の変化）と同じく、載せない。
+			// 事後条件は、ユースケースのトリガーのあとで成り立っていることだけを書く。手順の行の変更（記録の変化）と同じく、載せない。
 		case *syntax.Ignore:
 			st.show("表示は変わらない")
 		case *syntax.Go:
@@ -838,7 +838,7 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 // goalは、探している状態かどうかを返す。見つからなければ、2つ目の戻り値がfalse。
 // 短さは、アクターの操作の数で比べる。同じなら、通ったfailの数が少ないほう。
 func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
-	// E2Eテストで、setupで指したシナリオを先に行うときは、そのシナリオが終わった状態から始める。
+	// E2Eテストで、setupで指したシナリオを事前に実行するときは、そのシナリオが終わった状態から始める。
 	if sp.e2e != nil && sp.e2e.start != nil {
 		return sp.searchFrom([]stepState{sp.e2e.start.clone()}, goal)
 	}
@@ -937,7 +937,7 @@ func (sp *stepper) trigsAt(top *stepFrame, systems bool) []stepTrig {
 	ons, _ := sp.triggers("")
 	for _, on := range ons {
 		// systemの直下の操作のうち、アプリを閉じるもの（本体が go exit で終わるもの）は、画面を使っている途中に、いつでも行える。
-		// ほかの直下の操作（通知を開く）は、離れて戻る経路のときだけ混ぜる。ふつうの手順に、近道が混ざらないように。
+		// ほかの直下の操作（通知を開く）は、別の画面から戻る経路のときだけ混ぜる。ふつうの手順に、近道が混ざらないように。
 		if systems || sp.closes(on) {
 			trigs = append(trigs, stepTrig{sc: scope{sys: sp.sys}, on: on})
 		}
@@ -995,9 +995,9 @@ func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (st
 
 // 探索の上限。取り出した、違う状態の数（同じキーで捨てたものは数えない）。起動から探すふつうの探索は、記録を1つ作って
 // 使い回すので（steplog.go）、上限を大きくしても、どのシナリオも見つかるかぎり、時間は変わらない。
-// 記録を使わない探索（E2Eテストのテストケース、離れて戻る経路、setupの続き）は、テストケースやシナリオごとに探すので、
-// 上限を小さくしておく。E2Eテストとして作れない組み合わせは、探し尽くすまでに数万から数十万の違う状態をたどることがある。
-// 変数なのは、テストが小さくして、打ち切ったときの報告を確かめるため。
+// 記録を使わない探索（E2Eテストのテストケース、別の画面から戻る経路、setupの続き）は、テストケースやシナリオごとに探すので、
+// 上限を小さくしておく。E2Eテストとして実行不可能な組み合わせは、探し尽くすまでに数万から数十万の違う状態をたどることがある。
+// 変数なのは、テストが小さくして、打ち切ったときの報告を検証するため。
 var (
 	maxStepPopsLogged = 50000
 	maxStepPops       = 1500
@@ -1130,7 +1130,7 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 				var ok bool
 				ok, handled, notes, passed, writes = sp.e2e.at(cur.srv).resolve(w.call, wn, results)
 				if !ok {
-					continue // テストケースのサーバーの記録では、この結果にならない
+					continue // テストケースのサーバーのデータでは、この結果にならない
 				}
 			}
 			s := cur.clone()
@@ -1182,7 +1182,7 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 	}
 }
 
-// 離れて戻る経路の手順を探す。離れて戻る経路でなければ、ふつうに探す。
+// 別の画面から戻る経路の手順を探す。別の画面から戻る経路でなければ、ふつうに探す。
 //
 // 2つの段階に分ける。1つ目は、次の1歩で、離れる画面を、求める値のまま go push で離れる状態を探す。次の1歩は、
 // ふつうの探索が広げるもの（応答の続き、画面が自分で始める処理、アクターの操作）に、systemの直下のアクターの操作
@@ -1207,7 +1207,7 @@ func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep b
 	return sp.searchFrom(sp.leavesFrom(st, ret), goal)
 }
 
-// 状態sから次の1歩で、離れて戻る経路の画面を、求める値のまま、離れた操作（leftByOK）で go push で離れた状態を、全部返す。
+// 状態sから次の1歩で、別の画面から戻る経路の画面を、求める値のまま、離れた操作（leftByOK）で go push で離れた状態を、全部返す。
 func (sp *stepper) leavesFrom(s stepState, ret *returnNeed) []stepState {
 	topName := sp.sys.topOf(sp.sys.Screens[ret.screen]).Def.Name
 	top := s.top()
@@ -1230,7 +1230,7 @@ func (sp *stepper) leavesFrom(s stepState, ret *returnNeed) []stepState {
 	return out
 }
 
-// シナリオの始まりの操作に至る手順を返す。最後の行が、始まりの操作。
+// シナリオのユースケースのトリガーに至る手順を返す。最後の行が、ユースケースのトリガー。
 //
 // pathは、usecaseのfromに書いたトリガー。needは、始まりの時点で、画面のstateが取っている必要のある値。
 // 手順を導けないトリガーでは、2つ目の戻り値がfalse。entryと、systemの直下のトリガーと、入れ子のscreenのトリガーが、これにあたる。
@@ -1248,15 +1248,15 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 	sp := &stepper{m: m, sys: sys, returning: ret != nil && ret.screen != "" && sys.Screens[ret.screen] != nil, e2e: e2e, logs: logs}
 	sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
 	trigger := scr.Triggers[path[len(path)-1]]
-	deep := false // 起点の操作が、go back 画面 で戻る
+	deep := false // ユースケースのトリガーが、go back 画面 で戻る
 	if _, t := m.fromTrigger(path); t != nil {
 		for _, g := range t.backs {
 			deep = deep || g.Screen != ""
 		}
 	}
-	// 離れて戻る経路の case に by が無いとき、離れる操作は、経路の検査（checkStopCases）が by を求めないことから、
-	// 戻る先の画面を、起点の画面へ go push で離れる操作の1つ（returnLeavers。go back 画面 で戻るなら、行き先を問わない）。
-	// 手順も、その操作で離れたものだけを受ける。受けないと、起点の画面へ直接離れない操作（policyの中の go push で
+	// 別の画面から戻る経路の case に by が無いとき、離れる操作は、経路の検査（checkStopCases）が by を求めないことから、
+	// 戻る先の画面を、トリガーがある画面へ go push で離れる操作の1つ（returnLeavers。go back 画面 で戻るなら、行き先を問わない）。
+	// 手順も、その操作で離れたものだけを受ける。受けないと、トリガーがある画面へ直接離れない操作（policyの中の go push で
 	// ほかの画面へ離れる、など）を経由した手順を選び、経路の検査が見ている離れ方と食い違う。
 	if ret != nil && ret.by == "" && sp.returning {
 		to := sys.topOf(scr)
@@ -1280,11 +1280,11 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 				return false
 			}
 		}
-		// 起点の経路が読む、アプリのentityのstate。
+		// トリガーの経路が読む、アプリのentityのstate。
 		if !entityNeedsMet(entNeed, s) {
 			return false
 		}
-		// 離れて戻る経路: 1つ下の画面が、その値のときに離れたものであること。
+		// 別の画面から戻る経路: 1つ下の画面が、その値のときに離れたものであること。
 		if ret != nil && ret.screen != "" && sys.Screens[ret.screen] != nil {
 			if len(s.stack) < 2 {
 				return false
@@ -1320,7 +1320,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		}
 		return st.lines.add(sp.act(t, st.wait != nil)).slice(), sp.backText(st.stack), st.passed, st.choices, true, st
 	case *syntax.Do:
-		// 画面が自分で始める処理。条件が成り立つ状態に至った時点で、始まる。最後のアクターの操作が、始まりの操作になる。
+		// 画面が自分で始める処理。条件が成り立つ状態に至った時点で、始まる。最後のアクターの操作が、ユースケースのトリガーになる。
 		st, ok := sp.searchBack(func(s stepState) bool {
 			if s.wait != nil || !matches(s) {
 				return false
@@ -1376,7 +1376,7 @@ type UnusedOperation struct {
 }
 
 // アクターの操作のうち、どのscenarioの手順にも出てこないものを返す。
-// usecaseの起点でもなく、ほかの起点へ至る途中でも通らない操作は、テスト仕様書のどこにも載らない。
+// usecaseのトリガーでもなく、ほかのトリガーへ至る途中でも通らない操作は、テスト仕様書のどこにも載らない。
 // usecaseが1つも無いsystemの操作は、返さない。
 func (m *Model) UnusedOperations() []UnusedOperation {
 	used := map[*syntax.On]bool{}
@@ -1390,7 +1390,7 @@ func (m *Model) UnusedOperations() []UnusedOperation {
 				}
 			}
 		}
-		// 起点の操作のあとに入れた、呼び出しを止める操作も、そのシナリオが行う。
+		// ユースケースのトリガーのあとに入れた、呼び出しを止める操作も、そのシナリオが行う。
 		for _, p := range sq.all {
 			for _, ev := range p.trace {
 				if ev.on != nil {
@@ -1398,7 +1398,7 @@ func (m *Model) UnusedOperations() []UnusedOperation {
 				}
 			}
 		}
-		// 手順を導けなくても、起点の操作そのものは、テストケースに載る。
+		// 手順を導けなくても、ユースケースのトリガーそのものは、テストケースに載る。
 		if sys := m.Systems[sq.from.Path[0]]; sys != nil {
 			triggers := sys.Triggers
 			if n := len(sq.from.Path); n > 2 && sys.Screens[sq.from.Path[n-2]] != nil {
@@ -1433,18 +1433,18 @@ func (m *Model) UnusedOperations() []UnusedOperation {
 
 type stepResult struct {
 	lines   []stepLine
-	back    string // 起点の操作の時点で、go backが戻る先の画面の文
+	back    string // ユースケースのトリガーの時点で、go backが戻る先の画面の文
 	ok      bool
-	passed  []string // 起点の操作より前に通ったつながり
+	passed  []string // ユースケースのトリガーより前に通ったつながり
 	choices []stepChoice
-	// 起点の操作をする直前の状態。setupで指されたときに、そのシナリオが終わった状態を求めるのに使う（setupEnd）
+	// ユースケースのトリガーをする直前の状態。setupで指されたときに、そのシナリオが終わった状態を求めるのに使う（setupEnd）
 	end stepState
 	// 導けなかったのが、探索の上限で打ち切ったためなら、その上限（探し尽くしていない）。そうでなければ0
 	capped int
 }
 
-// 画面の操作から始まるscenarioのうち、アプリの起動からの手順を導けないものを、指摘する。
-// 手順が無いと、テスト仕様書には、始まりの操作の1行しか載らない。その操作をする状態を、どう作るかが分からない。
+// 画面の操作から始まるscenarioのうち、アプリの起動からの手順を導けないものを、警告する。
+// 手順が無いと、テスト仕様書には、ユースケースのトリガーの1行しか載らない。その操作をする状態を、どう作るかが分からない。
 func (m *Model) checkSteps() {
 	m.deriveAllSteps()
 	for _, sq := range m.seqs {
@@ -1537,7 +1537,7 @@ func (m *Model) deriveAllSteps() {
 // 起動からの手順を導けなかったことを、テスト仕様書とシーケンス図に書く文。
 const underivedText = "起動からの手順を導けなかった。事前条件の状態を作ってから、次の操作をする"
 
-// 画面の操作から始まるscenarioで、起動からの手順を導けなかったか。checkStepsが指摘するものと同じ。
+// 画面の操作から始まるscenarioで、起動からの手順を導けなかったか。checkStepsが警告するものと同じ。
 func (m *Model) underived(sq sequence) bool {
 	if !m.inScope(sq.system) || len(sq.from.Path) < 3 {
 		return false
@@ -1546,7 +1546,7 @@ func (m *Model) underived(sq sequence) bool {
 	return !ok
 }
 
-// シーケンスの、始まりの操作に至る手順を返す。
+// シーケンスの、ユースケースのトリガーに至る手順を返す。
 func (m *Model) stepsOf(sq sequence) ([]stepLine, bool) {
 	r := m.stepResultOf(sq)
 	return r.lines, r.ok
@@ -1569,7 +1569,7 @@ func (m *Model) computeSteps(sq sequence) stepResult {
 	return m.computeStepsWith(sq, nil)
 }
 
-// 手順を求める。e2eがあれば、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。
+// 手順を求める。e2eがあれば、テスト対象のentryが返す結果を、テストケースのサーバーのデータから決める。
 func (m *Model) computeStepsWith(sq sequence, e2e *e2eCtx) stepResult {
 	return m.computeStepsIn(sq, e2e, nil)
 }
@@ -1589,9 +1589,9 @@ func (m *Model) computeStepsIn(sq sequence, e2e *e2eCtx, logs *stepLogs) stepRes
 	return stepResult{lines: lines, back: back, ok: ok, passed: passed, choices: choices, end: end, capped: capped}
 }
 
-// 起点の操作の中のgo backの文を、戻る先の画面の名前で書き直す。経路の出来事を、順に1つずつ渡す。
+// ユースケースのトリガーの中のgo backの文を、戻る先の画面の名前で書き直す。経路の出来事を、順に1つずつ渡す。
 // 書き直すのは、経路の中の最初のgo backだけ。それより前に、goで別の画面へ遷移していれば、重なりが変わっているので、書き直さない。
-// 手順を導けないときと、起点のsystemを見ていないときも、戻る先が分からないので、そのまま返す。
+// 手順を導けないときと、トリガーがあるsystemを見ていないときも、戻る先が分からないので、そのまま返す。
 func (m *Model) backLabel(sq sequence) func(kind, label string) string {
 	return m.backLabelOf(sq, m.stepResultOf(sq))
 }
@@ -1615,7 +1615,7 @@ func (m *Model) backLabelOf(sq sequence, r stepResult) func(kind, label string) 
 	}
 }
 
-// 手順のうち、起点の操作より前の行を返す。2つ目の戻り値は、起点の操作の行の文。経路が画面の自分で始める処理から始まるときは""。
+// 手順のうち、ユースケースのトリガーより前の行を返す。2つ目の戻り値は、トリガーの行の文。経路が画面の自分で始める処理から始まるときは""。
 // 経路がアクターの操作から始まっていれば、手順の最後の行が、その操作にあたる。
 // 画面が自分で始める処理から始まっていれば、手順の全部が、その前に来る。
 func (m *Model) priorSteps(sq sequence) ([]stepLine, string, bool) {
@@ -1647,8 +1647,8 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return nil, "", nil, nil, false, stepState{}
 		}
 		sp := &stepper{m: m, sys: sys, e2e: e2e, logs: logs}
-		// 起点の経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、起動し直す。
-		// 画面が無く、その値を取る状態を探して、起点の操作をつなぐ。見つからなければ、導けない。
+		// トリガーの経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、起動し直す。
+		// 画面が無く、その値を取る状態を探して、ユースケースのトリガーをつなぐ。見つからなければ、導けない。
 		needs := entityNeeds(sq, sys)
 		initial := stepState{}
 		if entityNeedsMet(needs, initial) {
@@ -1672,8 +1672,8 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 	return m.stepsTo(path, g.need, g.ent, g.ret, e2e, logs)
 }
 
-// 画面の操作から始まるシナリオの、手順の探索が、goal で求めるもの。起点の画面のstateの値（キーはstateの名前）と、
-// アプリのentityのstateの値と、離れて戻る経路の、離れたときの値。E2Eテストとして作れるかの判定（e2ecannot.go）と、キーから外すstateの
+// 画面の操作から始まるシナリオの、手順の探索が、goal で求めるもの。トリガーがある画面のstateの値（キーはstateの名前）と、
+// アプリのentityのstateの値と、別の画面から戻る経路の、離れたときの値。E2Eテストとして実行可能かの判定（e2ecannot.go）と、キーから外すstateの
 // 判定（stepkey.go）も、ここから読む。
 type stepGoal struct {
 	need map[string][]string
@@ -1692,8 +1692,8 @@ func (m *Model) stepGoalOf(sq sequence, sys *System) stepGoal {
 	if !ok {
 		need = map[string][]string{}
 	}
-	// caseを書いていなくても、経路が通るのは、起点のトリガーが受け付ける値から始めたときだけ。
-	// whenの条件と、neverで外した値は、経路の始める前の値に現れている。両方あれば、両方に入っている値だけを残す。
+	// caseを書いていなくても、経路が通るのは、ユースケースのトリガーが受け付ける値から始めたときだけ。
+	// whenの条件と、neverで外した値は、経路の事前条件のデータに現れている。両方あれば、両方に入っている値だけを残す。
 	for state, values := range originNeeds(sq, sys, scr) {
 		if prev, has := need[state]; has {
 			var both []string
@@ -1709,20 +1709,20 @@ func (m *Model) stepGoalOf(sq sequence, sys *System) stepGoal {
 	return stepGoal{need: need, ent: entityNeeds(sq, sys), ret: m.returnNeedOf(sys, items, sq.scen)}
 }
 
-// 離れて戻る経路のcase（case 画面.state is 値）が求める、1つ下の画面の、離れたときの値。
+// 別の画面から戻る経路のcase（case 画面.state is 値）が求める、1つ下の画面の、離れたときの値。
 type returnNeed struct {
 	screen, state string
 	values        []string
 	by            string // 離れる操作。画面まで含めて書いたもの（trigPath）。caseにbyが無ければ""（stepsTo が、離れる操作が1つなら、それにする）
 }
 
-// 画面fが、離れて戻る経路の離れた操作で離れたか。byが無ければ（離れる操作を決めていなければ）、どれでもよい。
+// 画面fが、別の画面から戻る経路の離れた操作で離れたか。byが無ければ（離れる操作を決めていなければ）、どれでもよい。
 func (sp *stepper) leftByOK(ret *returnNeed, f stepFrame) bool {
 	return ret.by == "" || f.leftBy == ret.by
 }
 
-// scenarioに至るまでのcaseのうち、離れて戻る経路のものを返す。無ければnil。
-// 離れて戻る経路のcaseは「画面.state」。「system.呼び出し」のcaseも2つの部分から成るので、画面の名前で見分ける。
+// scenarioに至るまでのcaseのうち、別の画面から戻る経路のものを返す。無ければnil。
+// 別の画面から戻る経路のcaseは「画面.state」。「system.呼び出し」のcaseも2つの部分から成るので、画面の名前で見分ける。
 // 見分けないと、離れて戻るcaseの中に書いた呼び出しの結果のcaseを、離れたときの値の条件と取り違え、
 // 離れたときの値を問わない手順（読み込みを終えてから離れる）を導いていた。
 func (m *Model) returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scenario) *returnNeed {
@@ -1749,14 +1749,14 @@ func (m *Model) returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scen
 	return nil
 }
 
-// scenarioに流れ込む経路の、始める前の値から、画面のstateごとに、始まりの時点で取っている必要のある値を求める。
+// scenarioに流れ込む経路の、事前条件のデータから、画面のstateごとに、始まりの時点で取っている必要のある値を求める。
 // 経路が複数あれば、どれかの経路が通る値を全部残す。どの値から始めても通るstateは、絞らないので返さない。
-// 対象は、起点のトリガーがあるscreenと、その外側のscreenのstate。キーは、stateの名前。
+// 対象は、ユースケースのトリガーがあるscreenと、その外側のscreenのstate。キーは、stateの名前。
 func originNeeds(sq sequence, sys *System, scr *Screen) map[string][]string {
 	if scr == nil || len(sq.all) == 0 {
 		return nil
 	}
-	// 経路のキーは、screenのstateでは名前だけなので、stateの定義で、どのscreenのものかを確かめる。
+	// 経路のキーは、screenのstateでは名前だけなので、stateの定義で、どのscreenのものかを確認する。
 	owned := map[*syntax.State]string{}
 	for _, s := range sys.chain(scr) {
 		for name, st := range s.States {
@@ -1766,7 +1766,7 @@ func originNeeds(sq sequence, sys *System, scr *Screen) map[string][]string {
 		}
 	}
 	sets := map[*syntax.State]map[int]bool{}
-	open := map[*syntax.State]bool{} // どれかの経路で、始める前の値を問わないstate
+	open := map[*syntax.State]bool{} // どれかの経路で、事前条件のデータを問わないstate
 	var order []*syntax.State
 	for _, p := range sq.all {
 		seen := map[*syntax.State]bool{}
@@ -1787,7 +1787,7 @@ func originNeeds(sq sequence, sys *System, scr *Screen) map[string][]string {
 				sets[v.st][i] = true
 			}
 		}
-		// 経路が始める前の値を読んでいないstateは、どの値から始めても、その経路が通る。
+		// 経路が事前条件のデータを読んでいないstateは、どの値から始めても、その経路が通る。
 		for st := range owned {
 			if !seen[st] {
 				open[st] = true
@@ -1974,14 +1974,14 @@ func (sp *stepper) withGivens(sc scope, body []syntax.Item) scope {
 	return sc
 }
 
-// 起点の経路が、始める前の値を読む、画面を持つsystemのentityのstateと、取っている必要のある値。
+// トリガーの経路が、事前条件のデータを読む、画面を持つsystemのentityのstateと、取っている必要のある値。
 type entityNeed struct {
 	e      *syntax.Entity
 	sd     *syntax.State
 	values []string
 }
 
-// scenarioに流れ込む経路の、始める前の値から、画面を持つsystemのentityのstateごとに、取っている必要のある値を求める。
+// scenarioに流れ込む経路の、事前条件のデータから、画面を持つsystemのentityのstateごとに、取っている必要のある値を求める。
 // originNeedsと同じ決め方。どの値から始めても通るstateは返さない。
 func entityNeeds(sq sequence, sys *System) []entityNeed {
 	owner := map[*syntax.State]*syntax.Entity{}
@@ -2037,7 +2037,7 @@ func entityNeeds(sq sequence, sys *System) []entityNeed {
 	return out
 }
 
-// 状態が、起点の経路が読むアプリのentityの値を、全部取っているか。
+// 状態が、トリガーの経路が読むアプリのentityの値を、全部取っているか。
 func entityNeedsMet(needs []entityNeed, s stepState) bool {
 	for _, en := range needs {
 		if !contains(en.values, s.ent(en.e, en.sd)) {
@@ -2106,7 +2106,7 @@ func (sp *stepper) closeApp(st *stepState) {
 // systemの直下の操作を、画面がある途中に起こすとき、それが起動の操作なら、アプリを終了させてから起こしたものとして読む。
 // systemの直下の on は、どのノードからでも起きる。使っている途中の起動は、アプリを終了させて起動し直す場合にあたる
 // （docs/vocabulary.md）。終了させるので、画面の重なりと、待っている呼び出しは無くなり、exit reset の entity は
-// 初期値に戻る。前は、重なりを残したまま、いちばん上の画面だけを go replace で替えていたので、離れて戻る経路の手順が、
+// 初期値に戻る。前は、重なりを残したまま、いちばん上の画面だけを go replace で替えていたので、別の画面から戻る経路の手順が、
 // アプリを閉じているときの操作（通知から起動する）のあとに、下の画面へ戻っていた。
 // furumoは、閉じる操作を手順に足さない（go exit で閉じたあとの起動と同じ）。
 func (sp *stepper) relaunch(on *syntax.On, st *stepState) {
@@ -2157,7 +2157,7 @@ func (sp *stepper) closes(on *syntax.On) bool {
 	if v, ok := sp.closers[on]; ok {
 		return v
 	}
-	// 画面が1つあるものとして本体を読み、全部の行き先が、閉じたあとの状態かを見る。
+	// 画面が1つあるものとして本体を読み、全部の分岐先が、閉じたあとの状態かを見る。
 	probe := stepState{stack: []stepFrame{{scr: "", vals: map[string]string{}, on: map[string]bool{}}}, lines: (*lineList)(nil).add(stepLine{})}
 	saved := sp.sink
 	outs := sp.fire(on.Name, on.Body, probe, scope{sys: sp.sys})

@@ -8,8 +8,8 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// furumospecを検査し、報告を返す。入る遷移と出る遷移の指摘、画面遷移の指摘、到達できない値と終端のノードの指摘、describeの無い値の指摘は除く。
-// ほかの検査のテストは、stateを最後まで遷移させていない。screenをgoでつないでもいない。
+// furumospecを検査し、報告を返す。入る遷移と出る遷移の警告、画面遷移の警告、到達できない値と終端のノードの警告、describeの無い値の警告は除く。
+// ほかの検査のテストは、stateを最後まで遷移させていない。screen間の画面遷移をgoで書いてもいない。
 func build(t *testing.T, srcs ...string) []*syntax.Error {
 	t.Helper()
 	var out []*syntax.Error
@@ -174,7 +174,7 @@ func TestResolveErrors(t *testing.T) {
 }
 
 // screenに、systemの直下のon、do、processと同じ名前は付けられない。1つの名前が2つの役割を持つ。
-// doは、onと同じ表（Triggers）を引くので、onで確かめる。
+// doは、onと同じ表（Triggers）を引くので、onで検証する。
 func TestScreenNameClashesWithTrigger(t *testing.T) {
 	for _, c := range []struct{ name, decl, kind string }{
 		{"on", `on 完了 by 利用者 { go push 完了 }`, "trigger"},
@@ -199,7 +199,7 @@ system アプリ as 端末の中 {
 	}
 }
 
-// 指摘には、指しているもののブロックに直接書いてあるアノテーションを、書いた順に添える。
+// 警告には、指しているもののブロックに直接書いてあるアノテーションを、書いた順に添える。
 // 入れ子のブロックの中のものと、エラーには、添えない。文の2行目からは、さらに字下げする。
 func TestNoteAnnotations(t *testing.T) {
 	src := `actor 利用者

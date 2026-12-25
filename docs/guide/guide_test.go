@@ -34,7 +34,7 @@ func examples(page string) []example {
 	return out
 }
 
-// 完結した例は、それだけで読み込んで、checkがエラーを報告しないこと。指摘は、出てよい。
+// 完結した例は、それだけで読み込んで、checkがエラーを報告しないこと。警告は、出てよい。
 // 抜き出した例は、その行の全部が、同じページの完結した例のどれかの中に、その順で並んでいること。
 func TestExamples(t *testing.T) {
 	for _, name := range append([]string{Index}, Topics()...) {

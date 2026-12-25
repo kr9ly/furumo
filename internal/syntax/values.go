@@ -106,7 +106,7 @@ type Assume struct {
 	Expr Expr `json:"expr"`
 }
 
-// 条件の行。「分岐 is 行き先 when 条件」か「分岐 is 行き先 external "理由"」。
+// 条件の行。「分岐 is 分岐先 when 条件」か「分岐 is 分岐先 external "理由"」。
 // Branchは entity.state か、system.呼び出し。
 type ValueRow struct {
 	Node
@@ -116,7 +116,7 @@ type ValueRow struct {
 	External string   `json:"external,omitempty"`
 }
 
-// 「priority 呼び出し: 行き先, …」か「priority 呼び出し: external "理由"」。
+// 「priority 呼び出し: 分岐先, …」か「priority 呼び出し: external "理由"」。
 type Priority struct {
 	Node
 	Call     []string `json:"call"`
@@ -132,7 +132,7 @@ type After struct {
 	Items  []Item   `json:"items"`
 }
 
-// after の中の「項目 to 式」。結果に着いた直後に、項目がその値に変わる。
+// after の中の「項目 to 式」。結果に到達した直後に、項目がその値に変わる。
 type AfterTo struct {
 	Node
 	Item  []string `json:"item"`
@@ -408,7 +408,7 @@ func (p *parser) valuesKeyword(c ctx, t Token, n Node) (Item, error) {
 }
 
 // item と bound の宣言。「名前: 型 of 持つもの, … { … }」か「名前: 型 by 入れる人 { … }」。
-// many の中の item は、出どころを書かない（many の出どころを継ぐ）。
+// many の中の item は、データソースを書かない（many のデータソースを継ぐ）。
 func (p *parser) valueItem(c ctx, n Node, bound bool) (Item, error) {
 	what := "the item's name"
 	if bound {

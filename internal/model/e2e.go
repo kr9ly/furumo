@@ -10,28 +10,28 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// E2Eテスト（範囲を渡さないテスト仕様書）の手順を、テストケースのサーバーの記録と、つじつまが合うように導く。
+// E2Eテスト（範囲を渡さないテスト仕様書）の手順を、テストケースのサーバーのデータと、つじつまが合うように導く。
 //
 // 手順の探索は、ほかのsystemの呼び出しの結果を、選べるものとして扱う。アプリだけのテストでは、それでよい。
-// サーバーが返す結果は、テストで用意するもの。E2Eテストでは、サーバーもテスト対象なので、サーバーが返す結果は、
-// サーバーの記録（stateの値）と、その先の、中身の無いsystem（データベース、決済）が返す結果で決まる。
-// 手順の探索が選んだ結果と、起点の操作の経路の事前条件（始める前の値）が、別々に選ばれると、
-// 「画面では支払い待ちと表示されたのに、事前条件では取り消された注文」という、E2Eテストとして作れない組み合わせになった。
+// サーバーが返す結果は、テストで準備するもの。E2Eテストでは、サーバーもテスト対象なので、サーバーが返す結果は、
+// サーバーのデータ（stateの値）と、その先の、外部システム（データベース、決済）が返す結果で決まる。
+// 手順の探索が選んだ結果と、ユースケースのトリガーの経路の事前条件（事前条件のデータ）が、別々に選ばれると、
+// 「画面では支払い待ちと表示されたのに、事前条件では取り消された注文」という、E2Eテストとして実行不可能な組み合わせになった。
 //
-// そこで、E2Eテストのときは、テストケース（経路）ごとに、手順の中の、範囲の中のentryの呼び出しが返しうる結果を、
-// 経路の始める前の値から求めて、その結果だけを選べるようにして、手順を探し直す（2026-12-24、ユーザーが決めた案A）。
-// entryを1回読んで、返す結果ごとに、その経路の始める前の値を集めておく。経路の始める前の値と重なる結果だけを選べる。
-// 導けない経路は、E2Eテストとして作れないので、E2Eテストのテストケースにしない。
+// そこで、E2Eテストのときは、テストケース（経路）ごとに、手順の中の、テスト対象のentryの呼び出しが返しうる結果を、
+// 経路の事前条件のデータから求めて、その結果だけを選べるようにして、手順を探し直す（2026-12-24、ユーザーが決めた案A）。
+// entryを1回読んで、返す結果ごとに、その経路の事前条件のデータを集めておく。経路の事前条件のデータと重なる結果だけを選べる。
+// 導けない経路は、E2Eテストとして実行不可能なので、E2Eテストのテストケースにしない。
 //
-// 手順の中で呼んだentryが変えた記録（ログインしたセッション）は、起点の経路がその値を読むなら、事前条件に書かない（stepWrites）。
-// 近似。手順の中の呼び出しが読むサーバーの記録を、起点の操作の時点の値と同じとみなす。手順の中に、記録を書く呼び出し
+// 手順の中で呼んだentryが変えたデータ（ログインしたセッション）は、ユースケースのトリガーの経路がその値を読むなら、事前条件に書かない（stepWrites）。
+// 近似。手順の中の呼び出しが読むサーバーのデータを、ユースケースのトリガーの時点の値と同じとみなす。手順の中に、データを書く呼び出し
 // （カートに入れる、など）があると、それより前の読み込みの結果は、ずれうる。同じ種類のentityは、同じ1件とみなす。
 // 採らなかった案（手順の探索がサーバーのstateを持つ、手順は1つのまま合わない経路を外す）は、docs/views.md にある。
 
 // E2Eテストのテストケース1つについて、手順の探索に渡すもの。
 type e2eCtx struct {
 	m *Model
-	// テストケースの始める前の値。stateの宣言ごと。同じ種類のentityの件は、区別しない
+	// テストケースの事前条件のデータ。stateの宣言ごと。同じ種類のentityの件は、区別しない
 	origin map[*syntax.State]map[int]bool
 	// setupで指したシナリオが終わった、アプリの状態。手順は、起動からではなく、ここから導く。nilなら、起動から
 	start *stepState
@@ -39,7 +39,7 @@ type e2eCtx struct {
 	limit int
 }
 
-// entryを通る経路1本。返す結果と、始める前の値と、経路で起きたこと。
+// entryを通る経路1本。返す結果と、事前条件のデータと、経路で起きたこと。
 type entryPath struct {
 	name   string
 	fail   bool
@@ -104,7 +104,7 @@ func (m *Model) entryPaths(sysName, entry string) []entryPath {
 	return out
 }
 
-// 経路の始める前の値を、stateの宣言ごとにまとめる。skipのstate（meanwhileで、手順のあとに作るもの）は入れない。
+// 経路の事前条件のデータを、stateの宣言ごとにまとめる。skipのstate（meanwhileで、手順のあとに作るもの）は入れない。
 func originByState(p keptPath, skip map[string]bool) map[*syntax.State]map[int]bool {
 	out := map[*syntax.State]map[int]bool{}
 	for k, vals := range p.origin {
@@ -122,7 +122,7 @@ func originByState(p keptPath, skip map[string]bool) map[*syntax.State]map[int]b
 	return out
 }
 
-// entryの経路が、テストケースの始める前の値と重なるか。両方が見ているstateで、値が1つでも重なれば、重なる。
+// entryの経路が、テストケースの事前条件のデータと重なるか。両方が見ているstateで、値が1つでも重なれば、重なる。
 func (e *e2eCtx) fits(ep entryPath) bool {
 	for st, need := range ep.origin {
 		have, ok := e.origin[st]
@@ -143,7 +143,7 @@ func (e *e2eCtx) fits(ep entryPath) bool {
 	return true
 }
 
-// 範囲の中のentryの呼び出しか。中身のあるsystemのentry。
+// テスト対象のentryの呼び出しか。外部システムでないsystemのentry。
 func (m *Model) entryCall(c *syntax.Call) bool {
 	if len(c.Target) != 2 || c.Inline {
 		return false
@@ -152,11 +152,11 @@ func (m *Model) entryCall(c *syntax.Call) bool {
 	return sys != nil && sys.Entries[c.Target[1]] != nil && m.hasContent(sys)
 }
 
-// 呼び出しの結果を、テストケースのサーバーの記録から決める。
+// 呼び出しの結果を、テストケースのサーバーのデータから決める。
 //
-// handledは、範囲の中のentryの結果として扱ったか。falseなら、手順の探索は、いままでどおりに結果の行を書く。
+// handledは、テスト対象のentryの結果として扱ったか。falseなら、手順の探索は、いままでどおりに結果の行を書く。
 // shapeのfail（通信できない）は、entryの中からは返らない。データでは起こせないので、いままでどおり事前条件に書く。
-// okがfalseなら、この結果にはならない。notesは、手順の行に足す、条件の行。entryの中で呼んだ、中身の無いsystemの結果と、
+// okがfalseなら、この結果にはならない。notesは、手順の行に足す、条件の行。entryの中で呼んだ、外部システムの結果と、
 // 結果の行（Silent）。passedは、entryの中で通ったつながり（最初の階層の呼び出しと、その成功の結果）。
 func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, handled bool, notes []stepLine, passed []string, writes map[*syntax.State]int) {
 	m := e.m
@@ -172,7 +172,7 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 	}
 	party, op := m.partyText(c.Target[0]), m.remoteText(c.Target)
 	// 選んだ経路が、externalの値（時間で切れる、など）を読んでいれば、その値のdescribeを、この行の事前条件に書く
-	// externalの値は、データとして用意するものではなく、時間で変わるものなので、手順の1行目ではなく、要る行に書く。
+	// externalの値は、データとして準備するものではなく、時間で変わるものなので、手順の1行目ではなく、要る行に書く。
 	// 書かないと、ログインし直すテストケースの事前条件が空になる。ログインが切れていることを用意しないので、
 	// ログインし直す画面にならない。
 	for _, st := range sortedStates(best.origin) {
@@ -183,7 +183,7 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 				inside = inside && set[i]
 			}
 			if inside {
-				continue // テストケースの始める前の値（手順の1行目の事前条件）が、すでにこの経路に決めている
+				continue // テストケースの事前条件のデータ（手順の1行目の事前条件）が、すでにこの経路に決めている
 			}
 		}
 		// 経路が、externalの値（時間で切れる）でしか通れないときだけ書く。ほかの値でも通れる経路（どの値からでも
@@ -202,7 +202,7 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 		if x.ret == nil || m.hasContent(m.Systems[x.call.to]) || m.Systems[x.call.to] == nil {
 			continue
 		}
-		// 中身の無いsystem（データベース、決済）の結果は、用意するもの。失敗と、成功の結果が2つ以上ある場合に書く。
+		// 外部システム（データベース、決済）の結果は、準備するもの。失敗と、成功の結果が2つ以上ある場合に書く。
 		if x.ret.fail || x.call.results > 1 {
 			p, o := m.partyText(x.call.to), x.call.label
 			notes = append(notes, stepLine{Text: callText(p, o, 0, x.ret.label, x.ret.fail, x.ret.applied), Note: true, About: callAbout(p, o), Result: x.ret.label})
@@ -211,9 +211,9 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 	return true, true, notes, passed, best.writes
 }
 
-// 手順の中で、それまでに呼んだentryが書いた値（srv）を、始める前の値に重ねる。書いたあとの読み込みは、書いた値を読む。
+// 手順の中で、それまでに呼んだentryが書いた値（srv）を、事前条件のデータに重ねる。書いたあとの読み込みは、書いた値を読む。
 // 書いた値のほかに、externalの値（時間で切れる）にもなりうる。ログインしたあとで、ログインが切れていた、は、
-// 時間が経ったときにだけ起きる。前は、手順でログインしたあとの読み込みが、ログインしていない記録も読めるものとして、
+// 時間が経ったときにだけ起きる。前は、手順でログインしたあとの読み込みが、ログインしていないデータも読めるものとして、
 // ログインが切れる経路を、事前条件を書かずに選んでいた（2026-12-24）。
 func (e *e2eCtx) at(srv map[*syntax.State]int) *e2eCtx {
 	if len(srv) == 0 {
@@ -325,8 +325,8 @@ func goStmtKey(g *syntax.Go) string {
 	return posKey("go", file, line)
 }
 
-// テストケースの手順。E2Eテストで、手順を導ける画面の操作から始まるなら、テストケースのサーバーの記録に合わせて導き直す。
-// 2つ目の戻り値がfalseなら、このテストケースは、E2Eテストとして作れない。
+// テストケースの手順。E2Eテストで、手順を導ける画面の操作から始まるなら、テストケースのサーバーのデータに合わせて導き直す。
+// 2つ目の戻り値がfalseなら、このテストケースは、E2Eテストとして実行不可能。
 func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 	r := m.stepResultOf(sq)
 	key, e := m.e2eKey(sq, p, r)
@@ -350,11 +350,11 @@ func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 	return got, got.ok
 }
 
-// テストケースの経路と手順を決める。E2Eテストで、scenarioに着いたあとの続きに候補があれば（戻った画面の読み込み直し）、
-// 手順を導けるものを選ぶ。続きの読み込みも、サーバーの記録を読むので、続きの選び方で、始める前の値が変わる。
+// テストケースの経路と手順を決める。E2Eテストで、scenarioに到達したあとの続きに候補があれば（戻った画面の読み込み直し）、
+// 手順を導けるものを選ぶ。続きの読み込みも、サーバーのデータを読むので、続きの選び方で、事前条件のデータが変わる。
 // 候補は、失敗の少ない順に試す。どれでも導けなければ、3つ目の戻り値がfalse。
 func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
-	// 続きの読み込みが、起点の経路が書いた値と合う候補を先に試す（同じ種類のentityは同じ1件とみなす）
+	// 続きの読み込みが、トリガーの経路が書いた値と合う候補を先に試す（同じ種類のentityは同じ1件とみなす）
 	if m.scope == nil && p.tailAt > 0 && len(p.alts) >= 2 && !m.contConsistent(sq, p) {
 		alts := append([]keptPath(nil), p.alts...)
 		sort.SliceStable(alts, func(i, j int) bool { return betterTrace(alts[i].trace, alts[j].trace) })
@@ -384,7 +384,7 @@ func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
 }
 
 // 範囲を渡さない手順の探索（結果を選べるものとして扱ったもの）が選んだ結果が、全部、このテストケースの
-// サーバーの記録で起きるなら、探し直さずに、その手順を使う。結果の行だけを書き直す。
+// サーバーのデータで起きるなら、探し直さずに、その手順を使う。結果の行だけを書き直す。
 // 探し直しても、探索がたどる順は同じで、選べない結果の先が抜けるだけなので、同じ長さの手順になる。
 func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 	var lines []stepLine
@@ -412,10 +412,10 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 	return stepResult{lines: lines, back: r.back, ok: true, passed: passed, choices: r.choices, end: r.end}, true
 }
 
-// 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確かめる。
+// 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確認する。
 // 並行に呼ばれるので、rは呼び出し元が求めて渡す。ここでm.stepsを引くと、無いときに書き込むことになる。
 func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
-	// 探す前に、E2Eテストとして作れないと分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
+	// 探す前に、E2Eテストとして実行不可能と分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
 	if m.e2eCannot(sq, e) {
 		m.checkE2ECannot(sq, e, maxStepPops)
 		return stepResult{}
@@ -434,7 +434,7 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 	if m.scope != nil || !m.inScope(sq.system) || len(sq.from.Path) < 3 || !r.ok {
 		return "", nil
 	}
-	// meanwhileで指したscenarioが作るstateは、手順のあと、起点の操作の直前にできる。手順の中の読み込みは、その前の値を読む。
+	// meanwhileで指したscenarioが作るstateは、手順のあと、ユースケースのトリガーの直前にできる。手順の中の読み込みは、その前の値を読む。
 	skip := map[string]bool{}
 	for _, pr := range sq.scen.Priors {
 		if pr.Kind == "meanwhile" && m.performs(sq, pr) {
@@ -498,7 +498,7 @@ func (m *Model) deriveE2ESteps(seqs []sequence) {
 	}
 }
 
-// 手順の探索の結果を決めるものを、文字列にする。範囲の中のentryごとに、選べる結果と、選ぶ経路。
+// 手順の探索の結果を決めるものを、文字列にする。テスト対象のentryごとに、選べる結果と、選ぶ経路。
 func (e *e2eCtx) signature() string {
 	m := e.m
 	var b strings.Builder
@@ -535,22 +535,22 @@ func (e *e2eCtx) signature() string {
 
 // E2Eテストで実行するもの1つ（2026-12-24、ユーザーが決めた）。2種類だけ。
 //   - 呼び出しの文（systemの境界をまたぐcall）
-//   - 範囲の外（中身の無いsystem）から呼ばれるentry
+//   - テスト対象外（外部システム）から呼ばれるentry
 //
 // 画面の遷移と、結果の種類と、failは数えない。数える呼び出しは、利用者の操作か、外から呼ばれるentryのトリガーの中の文と、
-// そこから呼ばれるentryの中の、最初の階層だけ。アプリから呼ばれるentryの中の分岐は、サーバーの側のテスト仕様書が持つ。
+// そこから呼ばれるentryの中の、最初の階層だけ。アプリから呼ばれるentryの中の分岐は、サーバーのテスト仕様書が持つ。
 //
 // 前は、画面の遷移と結果の種類も数え、全部を通すいちばん少ないシナリオの組を、候補として出していた。
 // 選び方を3回変えても、書く側が選ぶもの（主な流れを、機能ごとに1つ）に近づききらなかった。書く側は意味で選ぶ。
-// いまは、通っていない呼び出しごとに、それを通すシナリオを添えるだけにしている。
+// いまは、カバーされていない呼び出しごとに、それをカバーするシナリオを添えるだけにしている。
 type E2ECall struct {
 	Key  string
 	Kind string // call、entry
 	Text string // 呼び出し先（「system.entryかoperation」）。entryなら「system.entry, called from 呼ぶsystem」
 	File string
 	Line int
-	// 通っていない呼び出しを通すシナリオ。起点の操作（と、そこから続くdo）で通るものを、失敗を含まないもの、
-	// 手順の短いものから3つまで。起点の操作で通るものが無ければ、起動からの手順の中で通るもの（InSteps）
+	// カバーされていない呼び出しをカバーするシナリオ。ユースケースのトリガー（と、そこから続くdo）で通るものを、失敗を含まないもの、
+	// 手順の短いものから3つまで。トリガーで通るものが無ければ、起動からの手順の中で通るもの（InSteps）
 	Passers []E2EScenario
 	More    int  // Passersに入らなかった数
 	InSteps bool // Passersは、起動からの手順の中で通るもの
@@ -567,11 +567,11 @@ type E2EScenario struct {
 // E2Eテストで実行するシナリオについての報告。coverageの最後の節に出す。
 type E2EReport struct {
 	Total    int           // 呼び出しの文と、外から呼ばれるentryの数
-	Marked   []E2EScenario // e2eの印を付けたシナリオ
-	Unpassed []E2ECall     // 印を付けたシナリオのどれも通らないもの。どのシナリオでも通らないものを除く
+	Marked   []E2EScenario // e2eの指定を付けたシナリオ
+	Unpassed []E2ECall     // 指定を付けたシナリオのどれも通らないもの。どのシナリオでも通らないものを除く
 	Never    []E2ECall     // どのシナリオでも通らないもの
-	Empty    []E2EScenario // 印を付けたが、E2Eテストとして作れる経路が無いシナリオ
-	// 画面も、アクターの操作（直下のon）も持つsystemが無い（サーバーだけを書き、呼ぶ側は中身の無いsystem）。
+	Empty    []E2EScenario // 指定を付けたが、E2Eテストとして実行可能な経路が無いシナリオ
+	// 画面も、アクターの操作（直下のon）も持つsystemが無い（サーバーだけを書き、呼ぶ側は外部システム）。
 	// E2Eテストは、呼ぶ側の代わりにテストがentryを呼ぶ形になる。
 	NoCaller bool
 }
@@ -648,7 +648,7 @@ func (m *Model) e2eCalls() []E2ECall {
 		for _, n := range sortedKeys(sys.Entries) {
 			e := sys.Entries[n]
 			if m.hasContent(m.Systems[e.By]) {
-				continue // 中身のあるsystemから呼ばれるentry。呼び出す側のトリガーから数える
+				continue // 外部システムでないsystemから呼ばれるentry。呼び出す側のトリガーから数える
 			}
 			starts = append(starts, []string{sname, n})
 			file, line := e.Pos()
@@ -671,7 +671,7 @@ func (m *Model) e2eCalls() []E2ECall {
 
 func entryKey(sys, entry string) string { return "entry@" + sys + "." + entry }
 
-// 経路の中で、通った呼び出しの文と、その成功の結果と、画面への遷移の鍵。maxDepthは、entryの中を続けて読んだ深さの上限
+// 経路の中で、カバーした呼び出しの文と、その成功の結果と、画面への遷移の鍵。maxDepthは、entryの中を続けて読んだ深さの上限
 // （0なら、トリガーの文だけ）。E2Eテストの報告は、呼び出しの文の鍵だけを使う。
 func passedIn(trace []traceEvent, maxDepth int) []string {
 	var out []string
@@ -714,7 +714,7 @@ func passedIn(trace []traceEvent, maxDepth int) []string {
 	return out
 }
 
-// シナリオ1つが、E2Eテストのテストケースで通るもの。passedは、起動からの手順も含めて通るもの。startは、起点の操作（と、そこから続くdo）で通るもの。
+// シナリオ1つが、E2Eテストのテストケースで通るもの。passedは、起動からの手順も含めて通るもの。startは、ユースケースのトリガー（と、そこから続くdo）で通るもの。
 type e2eScen struct {
 	sq     sequence
 	passed map[string]bool
@@ -748,8 +748,8 @@ func (m *Model) e2eScenarios(take func(sq sequence) bool) []e2eScen {
 				es.passed[k], es.start[k] = true, true
 			}
 		}
-		// 数えるのは、E2Eテストの仕様書に載るテストケース（まとめたあとに残る経路）だけ。まとめて消えた経路で通った呼び出しを、
-		// 通ったと数えない。数えると、どのテストケースにも載らない呼び出し（決済の代金の解放）を、通ったと報告する。
+		// 数えるのは、E2Eテストの仕様書に載るテストケース（まとめたあとに残る経路）だけ。まとめて消えた経路でカバーした呼び出しを、
+		// カバーしたと数えない。数えると、どのテストケースにも載らない呼び出し（決済の代金の解放）を、カバーしたと報告する。
 		for _, c := range m.casesOf(sq) {
 			p, sr, _ := m.casePath(sq, c.p)
 			es.cases++
@@ -786,14 +786,14 @@ func (m *Model) e2eScenarioOf(es e2eScen) E2EScenario {
 	return E2EScenario{Name: es.sq.usecase.Name + "." + es.sq.scen.Name, File: file, Line: line, Cases: es.cases}
 }
 
-// E2Eテストで実行するシナリオについての報告を作る。範囲を渡したときは、作らない（印は、E2Eテストの仕様書にだけ効く）。
+// E2Eテストで実行するシナリオについての報告を作る。範囲を渡したときは、作らない（指定は、E2Eテストの仕様書にだけ効く）。
 func (m *Model) E2E() *E2EReport {
 	if m.scope != nil || len(m.seqs) == 0 {
 		return nil
 	}
 	calls := m.e2eCalls()
-	// 印のあるシナリオを先に求める。印の無いシナリオは、印のあるシナリオが通らない呼び出しを、通りうるものだけ求める
-	// （通っていない呼び出しを通すシナリオの名前を出すため）。通りうるかは、E2Eテストに合わせて導き直す前の経路と手順で見る。
+	// 指定のあるシナリオを先に求める。指定の無いシナリオは、指定のあるシナリオが通らない呼び出しを、通りうるものだけ求める
+	// （カバーされていない呼び出しをカバーするシナリオの名前を出すため）。通りうるかは、E2Eテストに合わせて導き直す前の経路と手順で見る。
 	// 前は、全部のシナリオについて、E2Eテストの手順を導き直していて、coverage が check の2倍かかった（2026-12-24）。
 	scens := m.e2eScenarios(func(sq sequence) bool { return sq.scen.E2E || e2eAll })
 	got := map[string]bool{}
@@ -893,8 +893,8 @@ func (m *Model) E2E() *E2EReport {
 	return r
 }
 
-// e2eの印を、E2Eテストの仕様書に載らないscenarioに書いたら、エラーにする。
-// 中身のあるsystemから呼ばれるentryを起点にしたusecaseは、サーバーの側のテスト仕様書が持つ。E2Eテストでは、呼び出す側のusecaseが通る。
+// e2eの指定を、E2Eテストの仕様書に載らないscenarioに書いたら、エラーにする。
+// 外部システムでないsystemから呼ばれるentryをユースケースのトリガーにしたusecaseは、サーバーのテスト仕様書が持つ。E2Eテストでは、呼び出す側のusecaseが通る。
 func (m *Model) checkE2EMarks() {
 	for _, sq := range m.seqs {
 		if !sq.scen.E2E || !m.calledInside(sq.from) {
@@ -915,7 +915,7 @@ func sortedStates(m map[*syntax.State]map[int]bool) []*syntax.State {
 	return out
 }
 
-// 呼び出しの結果wnを返すentryの経路のうち、テストケースの始める前の値と重なるものから、1本を選ぶ。
+// 呼び出しの結果wnを返すentryの経路のうち、テストケースの事前条件のデータと重なるものから、1本を選ぶ。
 // externalの値（時間で切れる）でしか通れない経路は、ほかに無いときだけ選ぶ。同じなら、betterTrace。
 // 2つ目の戻り値は、その結果を返す経路が、1本でもあるか。
 func (e *e2eCtx) pick(c *syntax.Call, wn *syntax.When) (*entryPath, bool) {
@@ -950,7 +950,7 @@ func (e *e2eCtx) needsExternal(ep entryPath) bool {
 	return false
 }
 
-// 経路の始める前の値setのうち、テストケースの始める前の値と重なるものが、全部externalの値か。
+// 経路の事前条件のデータsetのうち、テストケースの事前条件のデータと重なるものが、全部externalの値か。
 // 全部externalなら、その値のdescribeを返す。
 func (e *e2eCtx) externalNeed(st *syntax.State, set map[int]bool) ([]string, bool) {
 	have, limited := e.origin[st]
@@ -967,8 +967,8 @@ func (e *e2eCtx) externalNeed(st *syntax.State, set map[int]bool) ([]string, boo
 	return texts, len(texts) > 0
 }
 
-// E2Eテストのテストケースで、手順の中で呼び出したentryが変えたサーバーの記録。stateの宣言ごとに、最後に変えた値の番号。
-// その値を、起点の経路が始める前の値として読むなら、手順が作るものなので、事前条件に書かない。
+// E2Eテストのテストケースで、手順の中で呼び出したentryが変えたサーバーのデータ。stateの宣言ごとに、最後に変えた値の番号。
+// その値を、トリガーの経路が事前条件のデータとして読むなら、手順が作るものなので、事前条件に書かない。
 func (m *Model) stepWrites(sq sequence, p keptPath, sr stepResult) map[*syntax.State]int {
 	_, e := m.e2eKey(sq, p, sr)
 	if e == nil {
@@ -1023,7 +1023,7 @@ func traceWrites(trace []traceEvent, vars map[string]*fvar) map[*syntax.State]in
 }
 
 // E2Eテストのテストケースの手順を、探索の上限で打ち切ったために導けなかったなら、覚えておく。
-// 打ち切ったものは、探し尽くして導けなかったもの（E2Eテストとして作れない）と同じに、E2Eテストの仕様書には載せない。
+// 打ち切ったものは、探し尽くして導けなかったもの（E2Eテストとして実行不可能）と同じに、E2Eテストの仕様書には載せない。
 // 導けないとは限らないので、checkが、シナリオごとに数を報告する（checkCappedE2E）。
 func (m *Model) noteCappedE2E(sq sequence, r stepResult) {
 	if r.ok || r.capped == 0 {
@@ -1049,7 +1049,7 @@ func (m *Model) checkCappedE2E() {
 }
 
 // E2Eテストで、続き（戻った画面の読み込み直しなど。tailAt より後）が読む値が、どの値になっているはずか。stateごとの値と、
-// 書いたキー。起点の経路が続きより前に書いた値と、meanwhile で指したシナリオが書いた値（起点の操作の直前に行う）。
+// 書いたキー。トリガーの経路が続きより前に書いた値と、meanwhile で指したシナリオが書いた値（ユースケースのトリガーの直前に行う）。
 // 同じ種類のentityは、同じ1件とみなす（E2Eテストの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
 type contWrite struct {
 	idx int
@@ -1085,7 +1085,7 @@ func (m *Model) contWrites(sq sequence, p keptPath) map[*syntax.State]contWrite 
 	return out
 }
 
-// 続きで読むキーの、始める前の値が、contWrites の値と合うか。書いたキーそのものは、書く前の値を読むので、見ない。
+// 続きで読むキーの、事前条件のデータが、contWrites の値と合うか。書いたキーそのものは、書く前の値を読むので、見ない。
 func (m *Model) contConsistent(sq sequence, p keptPath) bool {
 	ws := m.contWrites(sq, p)
 	for k, set := range p.origin {
@@ -1100,7 +1100,7 @@ func (m *Model) contConsistent(sq sequence, p keptPath) bool {
 	return true
 }
 
-// キーを、続き（tailAt より後）で読んでいるか。続きの候補のあいだで、始める前の値が違えば、続きで読んでいる。
+// キーを、続き（tailAt より後）で読んでいるか。続きの候補のあいだで、事前条件のデータが違えば、続きで読んでいる。
 // 候補は、tailAt より前が同じ経路なので、違いは続きから来る。
 func tailRead(p keptPath, key string) bool {
 	if len(p.alts) < 2 {

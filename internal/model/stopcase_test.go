@@ -8,7 +8,7 @@ import (
 	"github.com/kr9ly/furumo/internal/view"
 )
 
-// 離れて戻る経路と、cancelの文の経路の題材。%EXTRAに、商品一覧のトリガーを足す。
+// 別の画面から戻る経路と、cancelの文の経路の題材。%EXTRAに、商品一覧のトリガーを足す。
 const stopSpec = `actor 購入者
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
@@ -133,7 +133,7 @@ func TestReturnCaseSteps(t *testing.T) {
 	if strings.Contains(doc, "| 1-2 |") {
 		t.Errorf("戻ったあとの分岐で、テストケースが分かれた:\n%s", doc)
 	}
-	// 「続きを読み込み中」の離れて戻る経路だけは、usecaseに書いていない。
+	// 「続きを読み込み中」の別の画面から戻る経路だけは、usecaseに書いていない。
 	if rs := m.Reminders(); len(rs) != 1 || !strings.Contains(rs[0].Text, `"続きを読み込み中" of "続き"`) {
 		t.Errorf("催促が、続きを読み込み中の1つでない: %v", rs)
 	}

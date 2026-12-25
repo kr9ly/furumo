@@ -48,7 +48,7 @@ func TestCommandNeedsApplied(t *testing.T) {
 	}
 }
 
-// commandのoperationの呼び出しは、E2Eテストとサーバーの側のテスト仕様書の事後条件に「…の『…』を呼び出してある」と載る。
+// commandのoperationの呼び出しは、E2Eテストとサーバーのテストの仕様書の事後条件に「…の『…』を呼び出してある」と載る。
 // 期待結果には載らない。queryの呼び出しは載らない。送信の文も「…に『…』を送ってある」で、形を揃える。
 func TestCommandInPostcondition(t *testing.T) {
 	src := `actor 人

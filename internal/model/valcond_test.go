@@ -79,8 +79,8 @@ func TestCondSentences(t *testing.T) {
 	}
 }
 
-// 呼び出しの結果を、値の条件の文で置き換える。and は分け、入れる値を含む文は手順に、priority で前の行き先は否定を足す。
-// 範囲の外の system の値と environment を含む行き先、external の行のある行き先は、置き換えない。
+// 呼び出しの結果を、値の条件の文で置き換える。and は分け、入れる値を含む文は手順に、priority で前の分岐先は否定を足す。
+// テスト対象外のsystemの値とenvironmentを含む分岐先、externalの行のある分岐先は、置き換えない。
 func TestCallCondTexts(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
   item 在庫数: int 0.. of サーバー.商品 { example 10 }
@@ -121,7 +121,7 @@ func TestCallCondTexts(t *testing.T) {
 	if _, ok := m.callCondTexts("データベース", "在庫と数を比べる", "足りる"); ok {
 		t.Errorf("environment の値を含む行き先を置き換えた")
 	}
-	// 見ている範囲にサーバーが無ければ、サーバーの entity の値は用意できないので、置き換えない
+	// 見ている範囲にサーバーが無ければ、サーバーの entity の値は準備できないので、置き換えない
 	m.scope = map[string]bool{"データベース": true}
 	if _, ok := m.callCondTexts("データベース", "確かめる", "カートに無い"); ok {
 		t.Errorf("範囲の外の entity の値を含む行き先を置き換えた")
@@ -159,7 +159,7 @@ func TestUnreachableCase(t *testing.T) {
 	}
 }
 
-// 行き先の条件のうち、ほかの条件から導けるもの（priority で前にある行き先の否定から出る、同じ意味の条件）は、文にしない。
+// 分岐先の条件のうち、ほかの条件から導けるもの（priority で前にある分岐先の否定から出る、同じ意味の条件）は、文にしない。
 func TestCondDropsImplied(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
   item 在庫数: int 0.. of サーバー.商品 { example 0 }

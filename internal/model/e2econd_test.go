@@ -12,7 +12,7 @@ func e2eCondSrc(block string) string {
 	return strings.Replace(src, "{ e2e SETUP }", "{ e2e "+block+" }", 1)
 }
 
-// e2e の中の case は、テストケースの始める前の記録と、外の結果を指して、合うテストケースだけをE2Eテストに残す。
+// e2e の中の case は、テストケースの事前条件のデータと、外の結果を指して、合うテストケースだけをE2Eテストに残す。
 // setup で行ったシナリオの中の呼び出し（配送の出荷を頼む）にも効く。範囲を渡した仕様書には効かない。
 func TestE2ECondsFilter(t *testing.T) {
 	section := func(doc string) string {
@@ -33,7 +33,7 @@ func TestE2ECondsFilter(t *testing.T) {
 	if !strings.Contains(doc, "| 1 | 注文を取り消す |") || !strings.Contains(doc, "カードで払った注文") || strings.Contains(doc, "現金で払った注文") {
 		t.Errorf("カードの1件だけになっていない:\n%s", doc)
 	}
-	// サーバーの側の仕様書には効かない。
+	// サーバーのテストの仕様書には効かない。
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}

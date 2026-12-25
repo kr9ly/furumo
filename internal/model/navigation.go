@@ -41,7 +41,7 @@ func (m *Model) navTargets() map[*Screen][]navTarget {
 	return m.navTo
 }
 
-// 画面遷移の過不足を、指摘として報告する。
+// 画面遷移の過不足を、警告として報告する。
 // どこからもgoされないscreen、出るgoの無いscreen、始まりのノードから到達できないscreen。
 func (m *Model) reportNavigation() {
 	for _, sname := range sortedKeys(m.Systems) {

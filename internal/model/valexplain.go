@@ -8,13 +8,13 @@ import (
 
 // 値の行の「値の条件」の列。この行の値が満たす条件を、テスト仕様書の条件の文と同じ作り方で書く。
 //
-// 書くのは、右の値の列を読めば、成り立つと確かめられる文だけ。行を選んだ理由の分類（境界、範囲の端、優先順位など）は書かない。
-// 確かめる結果は、テスト仕様書の同じ番号のテストケースにあるので、書かない。
+// 書くのは、右の値の列を読めば、成り立つと確認できる文だけ。行を選んだ理由の分類（境界、範囲の端、優先順位など）は書かない。
+// 検証する結果は、テスト仕様書の同じ番号のテストケースにあるので、書かない。
 //   - 比べる式の点: 書いた条件の式の形で、差を数で書く（カートの数に1を足した数が、在庫数より1大きい）
 //   - 範囲の端: 値そのもの（合計金額が0）。端がほかの項目なら、その項目との関係（新しい数が、カートの上限と同じ）
 //   - 2つの誤りが重なる行: 重なっている条件を、両方
 //   - 組み合わせ: 等号の点の文を並べる（内側の水準の式は書かない）
-//   - 日付の切り替わり: 点の文と、切り替わりを値で確かめられる文（年が違う）
+//   - 日付の切り替わり: 点の文と、切り替わりを値で確認できる文（年が違う）
 //   - 値で決まらない結果の行と、例の値だけの行: 空
 
 // 比べる式の、書いたときの左右（単位の付いた項を含む）。
@@ -93,7 +93,7 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 			}
 			add(rw.atomSentence(c.atom, c.atom.l.c))
 		case citeCombo:
-			// 等号の点は等号の文、等号でない水準は不等式の文（どちらも、値の列を読めば確かめられる）。
+			// 等号の点は等号の文、等号でない水準は不等式の文（どちらも、値の列を読めば確認できる）。
 			// 定数との不等式は、等号の点で値が1つに決まる項目（「使った回数が0」）なら省き、同じ主語と向きでは、
 			// いちばん強いものだけ残す（「0より大きい」と「1より大きい」なら、「1より大きい」の側）
 			pinned := map[int32]bool{}
@@ -161,7 +161,7 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 	return strings.Join(parts, "。")
 }
 
-// 分岐点 pi の行き先 d の、行の式の文（priority の否定は足さない）。行き先の行が2つ以上なら「または」でつなぐ。
+// 分岐点 pi の分岐先 d の、行の式の文（priority の否定は足さない）。分岐先の行が2つ以上なら「または」でつなぐ。
 func (rw *rowWriter) hitSentence(pi, d int32) string {
 	if pi < 0 || int(pi) >= len(rw.vl.points) || d < 0 {
 		return ""
@@ -176,7 +176,7 @@ func (rw *rowWriter) hitSentence(pi, d int32) string {
 		alts = append(alts, rw.w.sentence(row.expr, false))
 	}
 	if len(alts) != 1 {
-		// 行き先に入る書き方が2つ以上あると、この行の値がどれを満たすかを、文だけで言えない
+		// 分岐先に入る書き方が2つ以上あると、この行の値がどれを満たすかを、文だけで言えない
 		return strings.Join(alts, "。または、")
 	}
 	return alts[0]
@@ -476,7 +476,7 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 	return ls + "が、" + pred
 }
 
-// 結果のあとの値が、範囲の端に着く文（「結果のあとの使った回数が0」「結果のあとの使った回数が、使える回数と同じ」）。
+// 事後条件の値が、範囲の端に着く文（「事後条件の使った回数が0」「事後条件の使った回数が、使える回数と同じ」）。
 func (rw *rowWriter) afterEndSentence(c vCite) string {
 	it := &rw.vl.items[c.item]
 	end := it.low
@@ -521,7 +521,7 @@ func (rw *rowWriter) quantify(a vAtom, s string) string {
 	return s + "の" + list + "がある"
 }
 
-// 日付の切り替わりの文。値の列で確かめられる形にする。
+// 日付の切り替わりの文。値の列で確認できる形にする。
 func (rw *rowWriter) aspectSentence(c vCite) string {
 	vl := rw.vl
 	x, y := c.atom.l.x, c.atom.l.y

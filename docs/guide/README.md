@@ -8,14 +8,14 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 
 ## 作業の順番
 
-する側は3つ。エージェント（このページを読むAI）、人（エージェントに仕事を頼み、生成した仕様書を読む人）、furumo（コマンド）。furumoは、エージェントがfurumospecに書いた、操作ごとの動きと結果を、人が確かめるための道具。人が決めることを、エージェントが自分で片づけない。
+する側は3つ。エージェント（このページを読むAI）、人（エージェントに仕事を頼み、生成した仕様書を読む人）、furumo（コマンド）。furumoは、エージェントがfurumospecに書いた、操作ごとの動きと結果を、人が確認するための道具。人が決めることを、エージェントが自分で片づけない。
 
-| 順 | エージェントがすること | 人に確かめること |
+| 順 | エージェントがすること | 人に確認すること |
 |---|---|---|
 | 1 | furumospecを書く。furumoは、コマンドに渡したディレクトリの下の `.furumospec` を、全部まとめて読む | |
-| 2 | `furumo check <furumospecのディレクトリ>` を実行し、エラーを直す | 直し方で、利用者に見える動きが変わるエラーは、直し方を選んでもらう。指摘（エラーではない報告。`check` の終了コードを変えない）は、そのままにするか直すかを決めてもらう。そのままにするなら、理由をアノテーションに書く |
+| 2 | `furumo check <furumospecのディレクトリ>` を実行し、エラーを直す | 直し方で、利用者に見える動きが変わるエラーは、直し方を選んでもらう。警告（エラーではない報告。`check` の終了コードを変えない）は、そのままにするか直すかを決めてもらう。そのままにするなら、理由をアノテーションに書く |
 | 3 | `furumo coverage <furumospecのディレクトリ>` を実行し、`scenario` も `untested` も無い分岐に、`scenario` を書く | テストしない分岐を決めてもらい、理由を `untested` に書く |
-| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。`group` を書かないときは、種類の名前のファイルに書き出す。`-system` を付けたものは、`docs/scenario-tests.server.md` のように、その `system` を表す語を付ける（E2Eテストは `docs/scenario-tests.md`。`test-data` も同じ形）。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確かめる | 仕様書を読んで、作りたいものと合っているかを確かめてもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
+| 4 | `furumo views <種類> <furumospecのディレクトリ>` で仕様書を生成する。`group` を書いたときは、テスト仕様書（`scenario-tests`）とシーケンス図（`sequences`）に `-out <ディレクトリ>` を付ける。`group` ごとのファイルと、目次の `README.md` ができる。`group` を書かないときは、種類の名前のファイルに書き出す。`-system` を付けたものは、`docs/scenario-tests.server.md` のように、その `system` を表す語を付ける（E2Eテストは `docs/scenario-tests.md`。`test-data` も同じ形）。テスト仕様書の手順が、そのとおりに実施できるかを、自分で読んで確認する | 仕様書を読んで、作りたいものと合っているかを確認してもらう。未決事項の一覧（`open-issues`）に載った点を、決めてもらう |
 | 5 | コードとテストを書き、マーカーを置く。`furumo drift -code <コードのディレクトリ> <furumospecのディレクトリ>` を実行し、報告が無くなるまで直す | |
 
 完了の条件は、次の4つ。
@@ -27,7 +27,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 
 ## 話題
 
-エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。サーバーだけを書くときは、`screen` と `go` と、`paths` の離れて戻る経路の節は読まなくてよい。
+エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。サーバーだけを書くときは、`screen` と `go` と、`paths` の別の画面から戻る経路の節は読まなくてよい。
 
 - `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この決まりで書いてある
 - `system`: `system`、`shape`、`actor`、`entry`、`operation`、`decision`。ほかの全部を、この骨組みの中に書く
@@ -35,11 +35,11 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 - `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`）。`state` を使い、`call` の結果の受け取りも同じ形で書く
 - `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`cancel` と `when cancel`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面の `on`、`do` の中身になる
 - `screen`: 画面（`screen`、`on`、`do`、`show`、`ignore`、入れ子の画面）。`state`、`when`、`call` を使う
-- `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`）、アプリを閉じたあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面をつなぐ
-- `usecase`: `usecase`、`from`、`case`、`scenario`、`untested`、`manual`、`group`。書いた画面と `entry` の操作を、起点に選ぶ。テスト仕様書の手順がおかしいときにも読む
-- `paths`: 離れて戻る経路と、`cancel` で止める経路のシナリオ、先に行う操作（`setup`、`meanwhile`）。`usecase` で書いたシナリオに足す
-- `e2e`: E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオの選び方、`setup` で先に行う操作、通す経路の条件。`usecase` で `scenario` を書いたあとに読む
+- `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`）、アプリを閉じたあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面に、画面遷移を書く
+- `usecase`: `usecase`、`from`、`case`、`scenario`、`untested`、`manual`、`group`。書いた画面と `entry` の操作を、ユースケースのトリガーに選ぶ。テスト仕様書の手順がおかしいときにも読む
+- `paths`: 別の画面から戻る経路と、`cancel` でキャンセルする経路のシナリオ、事前に実行する操作（`setup`、`meanwhile`）。`usecase` で書いたシナリオに足す
+- `e2e`: E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオの選び方、`setup` で事前に実行する操作、E2Eテストで実行する経路の条件。`usecase` で `scenario` を書いたあとに読む
 - `values`: 値の層（`values`、`item`、値の条件、`priority`、`after`、`assume`）。振る舞いの層の分岐のうち、値で決まるものに条件を付ける。`state` と `call` の結果を使い、`usecase` のシナリオを書いたあとに読む
 - `value-types`: 値の層の項目の型（一覧、文字列と `rule`、月と日と時刻と `range`、`bound`、型ごとの観点）。`values` で書いた項目に、型を足す
-- `check`: `check` と `coverage` の出力の読み方、指摘を意図どおりとして残す方法。書き終えて、検査を流すときに読む
+- `check`: `check` と `coverage` の出力の読み方、警告を意図どおりとして残す方法。書き終えて、検査を流すときに読む
 - `marker`: コードとテストのマーカー、`drift` の出力の読み方。コードを書くときに読む

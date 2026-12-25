@@ -194,7 +194,7 @@ type flowFacts struct {
 	left        map[*syntax.State]map[string]bool // moveで出た値
 	bad         map[syntax.Item]map[string]bool
 	// トリガーの始まり（最初のほかのsystemの呼び出しより前）のmoveの、遷移元の食い違い。文ごとに、文から、
-	// その経路を読んだトリガーのラベルへ。状態のグラフで確かめてから報告する（reportStartBads）
+	// その経路を読んだトリガーのラベルへ。状態のグラフで検査してから報告する（reportStartBads）
 	startBad    map[syntax.Item]map[string]map[string]bool
 	cycles      map[*syntax.Process]string
 	skipped     map[syntax.Item]bool
@@ -355,7 +355,7 @@ type flow struct {
 	badKey  string // そのときの、食い違ったstateのキー。状態のグラフが、そのstateを変えたトリガーを探すのに使う
 	tab     *vartab
 	facts   *flowFacts // 分かったことの置き場所。トリガーごとに持ち、あとで統合する
-	origins bool       // stateごとに、始める前の値を持つ。経路ごとに、始める前のデータの条件を出すのに使う
+	origins bool       // stateごとに、事前条件のデータを持つ。経路ごとに、事前条件のデータの条件を出すのに使う
 	label   string     // 読んでいるトリガーの名前
 	ctx     string     // 同じ1件にしたgivenの組み合わせ。報告に付ける
 	written map[*syntax.State]bool
@@ -533,11 +533,11 @@ func (f *flow) key(path []string, fc fctx) (string, *fvar) {
 	return f.register(prefix, st, many)
 }
 
-// 始める前の値を持つキー。originsのときに、stateのキーごとに、もう1つ持つ。
+// 事前条件のデータを持つキー。originsのときに、stateのキーごとに、もう1つ持つ。
 const originPrefix = "\x00"
 
 // 組み合わせにそのstateが入っていなければ、取りうる値の数だけ組み合わせを分ける。
-// originsのときは、分けた時点の値を、始める前の値として、別のキーにも入れる。moveは、こちらを変えない。
+// originsのときは、分けた時点の値を、事前条件のデータとして、別のキーにも入れる。moveは、こちらを変えない。
 func (f *flow) ensure(e env, key string) []env {
 	if _, ok := e.get(key); ok {
 		return []env{e}
@@ -695,7 +695,7 @@ func (f *flow) bad(at syntax.Item, fc fctx, format string, args ...any) {
 	if f.ctx != "" {
 		msg += ". " + f.ctx
 	}
-	// トリガーの始まりの食い違いは、状態のグラフで確かめてから報告する。
+	// トリガーの始まりの食い違いは、状態のグラフで検査してから報告する。
 	if !f.waited && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point")) {
 		if f.facts.startBad[site] == nil {
 			f.facts.startBad[site] = map[string]map[string]bool{}
@@ -957,7 +957,7 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 		plain, branch = f.operation(sys, sys.Operations[c.Target[1]], c, cur, fc)
 	}
 	// キャンセルされうる呼び出しのwhen cancelは、呼び出しを待っている時点の組み合わせから読む。
-	// キャンセルされたあとは、トリガーが終わる。キャンセルされない呼び出しのwhen cancelは、別の検査が指摘する。
+	// キャンセルされたあとは、トリガーが終わる。キャンセルされない呼び出しのwhen cancelは、別の検査が警告する。
 	//
 	// キャンセルは、ほかのトリガー（cancel の文、go push）が起こし、when cancel はそのあとに読む。そのトリガーが
 	// stateを変えていることがあるので、when cancel が移すstateは、どの値でもよいものとして読む。
@@ -1306,9 +1306,9 @@ func (m *Model) notef(at syntax.Item, format string, args ...any) {
 	d.Annotations = directAnnotations(at)
 }
 
-// 指摘が指しているもののブロックに、直接書いてあるアノテーションを返す。入れ子のブロックの中のものは、含めない。
-// アノテーションは、それを囲むブロックのものについての話。指摘が指しているものにブロックが無ければ、何も返さない。
-// 意図どおりとして残す指摘には、理由をアノテーションで書く。検査は、指摘を消さずに、それを添えて報告する。
+// 警告が指しているもののブロックに、直接書いてあるアノテーションを返す。入れ子のブロックの中のものは、含めない。
+// アノテーションは、それを囲むブロックのものについての話。警告が指しているものにブロックが無ければ、何も返さない。
+// 意図どおりとして残す警告には、理由をアノテーションで書く。検査は、警告を消さずに、それを添えて報告する。
 func directAnnotations(at syntax.Item) []*syntax.Annotation {
 	v := reflect.ValueOf(at)
 	for v.Kind() == reflect.Interface || v.Kind() == reflect.Ptr {
@@ -1381,7 +1381,7 @@ func (m *Model) reportFlow() {
 // 入れ子のstateの値は、親の値から出られれば、出られるものとする。
 //
 // leave to は、画面を離れたときの遷移。leave to の先の値へは、入る遷移があるものとする。
-// leave to のほかに出る遷移の無い値は、画面を表示しているあいだは出られないので、そのことを書いて指摘する。
+// leave to のほかに出る遷移の無い値は、画面を表示しているあいだは出られないので、そのことを書いて警告する。
 func (m *Model) reportEdges() {
 	infos := m.stateInfos()
 	for _, st := range m.states {
@@ -1524,7 +1524,7 @@ func (m *Model) changedWhileWaiting(site syntax.Item) bool {
 // そのトリガーを入れた状態のグラフを打ち切らずに作れていれば、グラフが、実際に着いたノードからそのトリガーを読んで
 // 同じ食い違いを見つけたものだけを報告する。グラフは実際より広く読む近似を入れてあるので、グラフが着かない組み合わせは、
 // 実際にも起きない。見つけたときの、トリガーと値を添える。
-// グラフで確かめられないもの（打ち切ったグラフ、どのスライスにも入らないトリガー、スライスの外のstateを読むトリガー、
+// グラフで検査できないもの（打ち切ったグラフ、どのスライスにも入らないトリガー、スライスの外のstateを読むトリガー、
 // 規則で外したentryが読むstateを変えるスライス）は、フロー解析の結果をそのまま報告し、直し方を添える。
 func (m *Model) reportStartBads() {
 	byLabel := map[string]*unit{}
@@ -1574,7 +1574,7 @@ func (m *Model) reportStartBads() {
 	}
 }
 
-// トリガーの始まりを、状態のグラフで確かめられるか。トリガーが入っていて、打ち切らずに作ったグラフがあり、
+// トリガーの始まりを、状態のグラフで検査できるか。トリガーが入っていて、打ち切らずに作ったグラフがあり、
 // トリガーが読むstateが全部そのスライスに入っていて、規則で外したentryが、そのstateを変えないこと。
 func (m *Model) verifiable(u *unit) bool {
 	if u == nil || u.partial {

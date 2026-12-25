@@ -9,10 +9,10 @@ import (
 
 // scenarioのブロックに書いた、setupとmeanwhile。このscenarioの手順の中で、ほかのscenarioを行うことを表す。
 //
-// テストケースの事前条件には、データで用意するものと、操作で作るものがある。
-// 「ほかの人が先に予約した」は、画面を開いたあとに、ほかの人が予約して起きる。始める前のデータでは、用意できない。
-// どちらなのかは、furumospecからは決まらない。書く側が、操作で作るものを、ここに書く。
-// furumoは、指したscenarioが、このscenarioの事前条件を作ることを検査して、手順に行を入れる。
+// テストケースの事前条件には、データで準備するものと、操作で準備するものがある。
+// 「ほかの人が先に予約した」は、画面を開いたあとに、ほかの人が予約して起きる。事前条件のデータでは、準備できない。
+// どちらなのかは、furumospecからは決まらない。書く側が、操作で準備するものを、ここに書く。
+// furumoは、指したscenarioが、このscenarioの事前条件を準備することを検査して、手順に行を入れる。
 
 // setupとmeanwhileが指すscenarioの経路を返す。一意に決まらなければnil。
 func (m *Model) priorSeq(pr *syntax.Prior) *sequence {
@@ -80,7 +80,7 @@ func produced(sq *sequence) map[*syntax.State]string {
 	return out
 }
 
-// 経路の、始める前のデータの条件のうち、指したscenarioが作るものを返す。キーは、stateのキー。
+// 経路の、事前条件のデータの条件のうち、指したscenarioが作るものを返す。キーは、stateのキー。
 func (m *Model) madeBy(pr *syntax.Prior, p keptPath) map[string]bool {
 	out := map[string]bool{}
 	ps := m.priorSeq(pr)
@@ -104,7 +104,7 @@ func (m *Model) madeBy(pr *syntax.Prior, p keptPath) map[string]bool {
 
 // 指したscenarioを、いま見ている範囲の手順に載せるかどうか。
 // 指したscenarioがstateを変えるsystemが、見ている範囲に入っているときだけ、載せる。
-// アプリだけを見るときは、サーバーの状態は、サーバーが返す結果として用意する。ほかの人の操作は、手順に要らない。
+// アプリだけを見るときは、サーバーの状態は、サーバーが返す結果として準備する。ほかの人の操作は、手順に要らない。
 func (m *Model) performs(sq sequence, pr *syntax.Prior) bool {
 	ps := m.priorSeq(pr)
 	if ps == nil || !m.inScope(sq.system) || pr.InE2E && m.scope != nil {
@@ -142,7 +142,7 @@ func (m *Model) checkPriors() {
 	if len(m.diags) > n {
 		return
 	}
-	// E2Eテストで、setupで指したシナリオのテストケースのどれを先に行っても、このシナリオの経路の始める前の値にならない。
+	// E2Eテストで、setupで指したシナリオのテストケースのどれを先に行っても、このシナリオの経路の事前条件のデータにならない。
 	// E2Eテストのテストケースが1つも無い（2026-12-24）。
 	for _, sq := range m.seqs {
 		blocks := []int{0}
@@ -166,7 +166,7 @@ func (m *Model) checkPriors() {
 	}
 }
 
-// setupとmeanwhileが指す名前と、作るものを検査する。
+// setupとmeanwhileが指す名前と、準備するものを検査する。
 func (m *Model) checkPriorNames() {
 	for _, sq := range m.seqs {
 		for _, pr := range sq.scen.Priors {
@@ -192,13 +192,13 @@ func (m *Model) checkPriorNames() {
 				m.errf(pr, "meanwhile %q has no by. the scenario's own actor is in the middle of operating the screen, so write who performs it, as in \"by other %s\"", priorName(pr), orName(sq.usecase.By, "actor"))
 				continue
 			}
-			// 指したscenarioが、このscenarioの事前条件を、1つは作ること。作らないなら、書く意味が無い。
+			// 指したscenarioが、このscenarioの事前条件を、1つは準備すること。準備しないなら、書く意味が無い。
 			// 事前条件は、entityのstateだけ。画面のstateは、手順が起動から導くので、数えない。
 			makes := false
 			for _, p := range sq.all {
 				makes = makes || len(m.madeBy(pr, p)) > 0
 			}
-			// 2つ目からのsetupが要るものを作るsetupも、書く意味がある（コンビニ払いで確定してから、払われた知らせ）。
+			// 2つ目からのsetupが要るものを準備するsetupも、書く意味がある（コンビニ払いで確定してから、払われた知らせ）。
 			if pr.Kind == "setup" && !makes {
 				later := false
 				for _, other := range sq.scen.Priors {

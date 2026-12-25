@@ -29,7 +29,7 @@ func hasPostPair(posts []string, a, b string) bool {
 	return false
 }
 
-// 結果のあとの値は、テスト仕様書の事後条件に、state の文のあとに出る。範囲で用意できない項目（アプリから見たサーバーのカートの数）は出ない。
+// 事後条件の値は、テスト仕様書の事後条件に、state の文のあとに出る。テスト対象で準備できない項目（アプリから見たサーバーのカートの数）は出ない。
 func TestAfterTextsInTestSpec(t *testing.T) {
 	m := loadShopSample(t, nil)
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
@@ -52,7 +52,7 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	}
 }
 
-// 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。範囲の中の system が返す値も出す。
+// 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。テスト対象のsystemが返す値も出す。
 func TestAfterTextsIs(t *testing.T) {
 	m := loadGuideLibrary(t)
 	if posts := postTexts(m); !hasPostPair(posts, "借りている冊数が、借りる冊数だけ増える", "返却までの日数が、会員の種類が学生なら21、一般なら14") {
@@ -60,7 +60,7 @@ func TestAfterTextsIs(t *testing.T) {
 	}
 }
 
-// テストデータの「結果のあと:」の列にも、範囲の中の system が返す値を出す。その値を決める条件が読む項目（会員の種類）も、列に出す。
+// テストデータの「期待値:」の列にも、テスト対象のsystemが返す値を出す。その値を決める条件が読む項目（会員の種類）も、列に出す。
 func TestValueTestsAfterReturned(t *testing.T) {
 	m := loadGuideLibrary(t)
 	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
@@ -100,7 +100,7 @@ func loadGuideLibrary(t *testing.T) *Model {
 	return m
 }
 
-// 呼び出し元の一覧から作る、範囲の中から外への呼び出しは、全部の経路を読んで集めたものと同じ。
+// 呼び出し元の一覧から作る、テスト対象からテスト対象外への呼び出しは、全部の経路を読んで集めたものと同じ。
 func TestOutgoingCallsMatchesScan(t *testing.T) {
 	m := loadShopSample(t, nil)
 	for _, scope := range [][]string{nil, {"アプリ"}, {"サーバー"}} {

@@ -89,7 +89,7 @@ func TestOpenIssuesEmpty(t *testing.T) {
 	}
 }
 
-// e2eの印の無い furumospec で、-system を付けずにテストデータを出すと、出すものが無い理由と、-system を付ける案内を言う。
+// e2eの指定の無い furumospec で、-system を付けずにテストデータを出すと、出すものが無い理由と、-system を付ける案内を言う。
 func TestValueTestsWithoutE2E(t *testing.T) {
 	dir := t.TempDir()
 	src := `shape 中 { }
@@ -130,8 +130,8 @@ values 乙 {
 	}
 }
 
-// -systemを付けずにテスト仕様書を出して、e2eの印が無いとき、仕様書には1文だけを書き、標準エラーに案内を出す。
-// 印があれば、案内を出さない。
+// -systemを付けずにテスト仕様書を出して、e2eの指定が無いとき、仕様書には1文だけを書き、標準エラーに案内を出す。
+// 指定があれば、案内を出さない。
 func TestScenarioTestsWithoutE2E(t *testing.T) {
 	src := `shape 中 { }
 system 呼ぶ側 as 中 { }
@@ -193,7 +193,7 @@ usecase 試す {
 	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644)
 	var o, e bytes.Buffer
 	run([]string{"coverage", dir}, &o, &e)
-	if !strings.Contains(o.String(), "the furumospec has no caller with content, so an e2e test calls the entries in place of the caller") {
+	if !strings.Contains(o.String(), "the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller") {
 		t.Errorf("呼ぶ側の無いときの文が無い:\n%s", o.String())
 	}
 }
@@ -235,7 +235,7 @@ usecase 取り消す {
 	}
 }
 
-// decisionの呼び出しは、シーケンス図とテスト仕様書の手順に出ない（自分のsystemの中の判断で、テストが用意するものではない）。
+// decisionの呼び出しは、シーケンス図とテスト仕様書の手順に出ない（自分のsystemの中の判断で、テストが準備するものではない）。
 func TestDecisionNotInSequences(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(`shape 中 { }

@@ -332,7 +332,7 @@ func check(root string) int {
 			skipped++
 		}
 	}
-	// 省いた検査があれば、最後の行で分かるようにする。指摘の1行だけでは、検査が通ったように見える。
+	// 省いた検査があれば、最後の行で分かるようにする。警告の1行だけでは、検査が通ったように見える。
 	skips := ""
 	if skipped > 0 {
 		skips = fmt.Sprintf(". %d check(s) skipped", skipped)
@@ -349,12 +349,12 @@ func check(root string) int {
 	return 0
 }
 
-// usecaseの起点ごとに、scenarioのカバレッジを出力する。
+// usecaseのトリガーごとに、scenarioのカバレッジを出力する。
 //
 // furumospecを編集する側が読む。usecaseが聞いている分岐の、分岐先のうち、scenarioに到達する経路が無いものを、
 // 分岐を書いた場所と一緒に出す。untestedと書いて、シナリオテストにしないと決めた分岐先は、欠落に数えない。
 // 欠落の無い分岐は、出さない。
-// 経路が複数流れ込むscenarioも出す。用意するものや確かめるものの違う場合を、1つのscenarioにまとめている。
+// 経路が複数流れ込むscenarioも出す。準備するものや検証するものの違う場合を、1つのscenarioにまとめている。
 // 欠落があっても、終了コードは0。欠落は、エラーではない。
 func coverage(root string) int {
 	files, _, code := load(root)
@@ -402,7 +402,7 @@ func coverage(root string) int {
 			}
 		}
 	}
-	// 離れて戻る経路と、cancelの文の経路で、scenarioもuntestedも無いもの。書く側が、scenarioかuntestedを書く。
+	// 別の画面から戻る経路と、cancelの文の経路で、scenarioもuntestedも無いもの。書く側が、scenarioかuntestedを書く。
 	if rs := m.Reminders(); len(rs) > 0 {
 		fmt.Fprintf(stdout, "paths that no scenario covers: %d\n", len(rs))
 		for _, r := range rs {
@@ -420,8 +420,8 @@ func coverage(root string) int {
 	return 0
 }
 
-// E2Eテストで実行するシナリオについての節。エラーにはしない。印を付けたシナリオが通らない呼び出しを知らせる催促。
-// 呼び出しごとに、それを通すシナリオを添える。書く側が、主な流れのほかに、足すかを決める。
+// E2Eテストで実行するシナリオについての節。エラーにはしない。e2eの指定を付けたシナリオが通らない呼び出しを知らせる。
+// 呼び出しごとに、それをカバーするシナリオを添える。書く側が、主な流れのほかに、足すかを決める。
 func printE2E(r *model.E2EReport) {
 	if r == nil {
 		return
@@ -439,24 +439,24 @@ func printE2E(r *model.E2EReport) {
 		if c.More > 0 {
 			more = fmt.Sprintf(" and %d more", c.More)
 		}
-		how := "passed by the trigger of the usecase in"
+		how := "covered by the trigger of the usecase in"
 		if c.InSteps {
-			how = "passed only in the steps before the trigger of the usecase in"
+			how = "covered only in the steps before the trigger of the usecase in"
 		}
 		fmt.Fprintf(stdout, "    %s: %s%s\n", how, strings.Join(names, ", "), more)
 	}
 	if len(r.Marked) == 0 && r.NoCaller {
-		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller with content, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can pass %d call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as the person picks, as in \"scenario name { e2e }\"\n", r.Total)
+		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover %d call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in \"scenario name { e2e }\"\n", r.Total)
 	} else if len(r.Marked) == 0 {
-		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the e2e tests can pass %d call(s) and entry(s). mark the main scenario of each feature, as the person picks, as in \"scenario name { e2e }\". then this section lists the calls that the marked scenarios do not pass\n", r.Total)
+		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the e2e tests can cover %d call(s) and entry(s). mark the main scenario of each feature, as a person decides, as in \"scenario name { e2e }\". then this section lists the calls that the marked scenarios do not cover\n", r.Total)
 	} else {
-		fmt.Fprintf(stdout, "e2e: %d scenario(s) marked e2e. they do not pass %d of the %d call(s) and entry(s). not an error\n", len(r.Marked), len(r.Unpassed)+len(r.Never), r.Total)
+		fmt.Fprintf(stdout, "e2e: %d scenario(s) marked e2e. they do not cover %d of the %d call(s) and entry(s). not an error\n", len(r.Marked), len(r.Unpassed)+len(r.Never), r.Total)
 		for _, c := range r.Unpassed {
 			call(c)
 		}
 	}
 	if len(r.Never) > 0 {
-		fmt.Fprintf(stdout, "calls that no scenario passes in the e2e scenario-test spec: %d\n", len(r.Never))
+		fmt.Fprintf(stdout, "calls that no scenario covers in the e2e scenario-test spec: %d\n", len(r.Never))
 		for _, c := range r.Never {
 			call(c)
 		}

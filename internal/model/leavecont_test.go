@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 離れて戻る経路で、画面を離れるのが、応答を受け取った続きの中（go push を、受け取るブロックに書いた）のもの。
+// 別の画面から戻る経路で、画面を離れるのが、応答を受け取った続きの中（go push を、受け取るブロックに書いた）のもの。
 // 離れた操作は、呼び出しをしたトリガー（開く）。手順は、開いて、応答が届いて詳細の画面へ遷移し、戻る。
 const leaveInContSrc = `actor 人
 shape 端末の中 { }
@@ -285,7 +285,7 @@ func TestReturnByComparesScreen(t *testing.T) {
 }
 
 // 呼び出しに付けた policy の go push（ログインし直す画面へ、など）でも、画面を離れる。経路の検査は、離れる操作に数え、
-// 離れて戻る経路を分ける。離れたときの値に leave to が無い経路（入るへ、で済みかまだのまま離れる）は、分岐に入らず、
+// 別の画面から戻る経路を分ける。離れたときの値に leave to が無い経路（入るへ、で済みかまだのまま離れる）は、分岐に入らず、
 // 分岐のあとのシナリオへ進む。
 const leavePolicySrc = `actor 人
 shape 端末の中 { }
@@ -346,7 +346,7 @@ func TestReturnLeaveByPolicyAndRest(t *testing.T) {
 	}
 }
 
-// case leave rest は、同じ位置の離れて戻る経路の case が取らない、leave to のある値で戻る経路を全部取る。中は untested だけ。
+// case leave rest は、同じ位置の別の画面から戻る経路の case が取らない、leave to のある値で戻る経路を全部取る。中は untested だけ。
 // 一覧の画面を、読み込み中（leave to まだ）か更新中（leave to 済み）のまま、policy の go push で離れて戻る。
 const leaveRestSrc = `actor 人
 shape 端末の中 { }

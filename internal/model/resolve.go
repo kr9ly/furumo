@@ -233,7 +233,7 @@ func (m *Model) resolveBody(items []syntax.Item, sc scope) { m.resolveItems(item
 // inCallは、itemsがcallの{ }の直下であること。policyの名前は、そこにだけ書ける。
 func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 	// describeは、entry、on、doの本体の先頭の階層にだけ書ける。whenやcallのブロックの中には書けない。
-	// invariantも、本体の先頭の階層にだけ書ける。検査は、トリガーが終わった時点で、本体の先頭の階層と、screenの直下のものを確かめる。
+	// invariantも、本体の先頭の階層にだけ書ける。検査は、トリガーが終わった時点で、本体の先頭の階層と、screenの直下のものを検査する。
 	nested := func(body []syntax.Item) {
 		for _, x := range body {
 			switch x := x.(type) {

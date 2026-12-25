@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/model"
 )
 
-// 近い名前だけを勧めることを確かめる。消した項目に、関係の無い項目を勧めない。
+// 近い名前だけを勧めることを検証する。消した項目に、関係の無い項目を勧めない。
 func TestNearest(t *testing.T) {
 	names := []string{
 		"アプリ.完了.閉じる",

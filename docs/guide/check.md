@@ -5,7 +5,7 @@
 `furumo check <furumospecのディレクトリ>` は、furumospecを読み込んで検査する。報告は2種類。
 
 - エラー: 規則に反しているもの。`ファイル:行: 文`。1つでもあれば、終了コードが1になる。エージェントが全部直す。直し方によって利用者に見える動きが変わるときは、直し方を人に選んでもらう
-- 指摘: 規則には反していないが、人が見て判断するもの。`ファイル:行: warning: 文`。良し悪しを、furumoは決めない。エージェントは、直すかそのままにするかを、人に確かめる
+- 警告: 規則には反していないが、人が見て判断するもの。`ファイル:行: warning: 文`。良し悪しを、furumoは決めない。エージェントは、直すかそのままにするかを、人に確認する
 
 furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s), 2 system(s), 3 screen(s), 3 usecase(s)`
 
@@ -17,7 +17,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `call …() does not handle …`、`… the callee does not return this` | `call` の `when result` / `when fail` を、呼び出し先が返すものに合わせる（`furumo guide call`） |
 | `… may be "…" at this point, which is not written as a source value` | `move` の遷移元が合わない。待つ間に、ほかのトリガーが変えた場合を含む。ほかの画面から呼ぶ `entry` も、ほかの利用者の端末から、待つ間にいつでも起きるものとして調べる。待つ前に別の値へ移すか、遷移元に値を足す。結果を受け取ったあとで `entity` の値を見直すなら、`when` を足す。起きない組み合わせなら、理由を `never` に書く（`furumo guide when`） |
 | `this when matches the same combination as the when at line …` | `when` が重なっている。どちらかの条件を狭める |
-| `no when matches this combination: …` | `when` の並びが、全部の組み合わせを受けるようにする。起きないなら `never` と理由 |
+| `no when matches this combination: …` | `when` の並びが、全部の組み合わせを処理するようにする。起きないなら `never` と理由 |
 | `no path matches this case`、`no path reaches scenario …` | `case` の値が、その経路では起きない。`case` の並びを見直す（`furumo guide usecase`） |
 | `… checked … only in a when joined with or`、`… also checked in a when joined with or` | `or` でつないだ `when` は、`case` で分けられない。1つの `state` を見る `when` を入れ子にして書き直す（`furumo guide usecase`） |
 | `… needs command or query after its name` | `entry` と `operation` の名前のあとに、`command`（変える）か `query`（読むだけ）を書く（`furumo guide system`） |
@@ -30,37 +30,37 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `"…" is a decision. a case names its result with the system's name` | `case` に `system名.decision名 is 結果` と書く |
 | `call …() does not handle cancel` | ほかのトリガーの `cancel` で止められうる呼び出しに、`when cancel { … }` を書く（`furumo guide call`） |
 | `usecase … is not in any group` | `group` を1つでも書いたら、全部の `usecase` をどれかの `group` に入れる（`furumo guide usecase`） |
-| `the conditions of … do not cover every value, for example when …` | 値の条件の漏れ。例の値の組を受ける条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |
+| `the conditions of … do not cover every value, for example when …` | 値の条件の漏れ。例の値の組を処理する条件を足す。起きない組なら `assume` に書く（`furumo guide values`） |
 | `an assume with state … must be written at the top level, not inside values …` | `state` を書いた `assume` を、`values` の外（ファイルの直下）に移す。どのブロックの経路でも、その `state` を読めば効く |
 | `write how to round the result of the division: floor(…), ceil(…), or round(…)` | 割り算を `floor(x / y)`、`ceil(…)`、`round(…)` のどれかで書く（`furumo guide value-types`） |
-| `… can be 0 here, and the condition divides by it`、`… can have 0 elements here, …` | 割る項目が0の場合を、`and` の左の条件（`人数 >= 1 and …`）か、別の行き先で書く |
+| `… can be 0 here, and the condition divides by it`、`… can have 0 elements here, …` | 割る項目が0の場合を、`and` の左の条件（`人数 >= 1 and …`）か、別の分岐先で書く |
 | `the condition sums many …, and only counts up to 8 were looked at` | `sum` を含む条件を、9件から先の件数で調べていない。一覧の範囲の上の端を8以下にする（`furumo guide value-types`） |
 | `… has no upper end, and the condition calculates with it` | 和や積を含む条件を、上の端の無い項目のせいで決めきれなかった。名前の出た項目の範囲に、上の端を書く |
 | `the conditions of … and … of … overlap, for example when …` | 値の条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
-| `item … is entered by … and can be …, outside …, but no branch handles it` | 入れる値の範囲の外を受ける分岐を足す。入れる画面が範囲の外を入れさせないなら、`untested under` / `over` に理由を書く |
+| `item … is entered by … and can be …, outside …, but no branch handles it` | 入れる値の範囲外の値を処理する分岐を足す。入れる画面が範囲外の値を入れさせないなら、`untested under` / `over` に理由を書く |
 | `scenario … has no values that reach it: … cannot happen together under …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
-| `after … is …, … can become …, outside …` | 結果のあとの値が範囲を出る。結果に着く条件を狭めるか、範囲の外を受ける分岐を足す |
+| `after … is …, … can become …, outside …` | 事後条件の値が範囲を出る。到達する条件を狭めるか、範囲外の値を処理する分岐を足す |
 | `the examples of values … do not reach a result on any path` | `example` を、どれかの成功の経路の条件を満たす値にする |
-| `… is also written in values …` | 1つの分岐点の行き先を、1つの値のブロックにまとめる |
+| `… is also written in values …` | 1つの分岐点の分岐先を、1つの値のブロックにまとめる |
 | `item … needs an example`、`many … needs an example of its count` | 項目に `example` を書く |
 | `example … of rule … does not satisfy …`、`example not … of rule … satisfies the rule` | `rule` の式か、例の値を直す（`furumo guide value-types`） |
 | `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、E2Eテストのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
 
-よく出る指摘。
+よく出る警告。
 
-| 指摘 | 意味 |
+| 警告 | 意味 |
 |---|---|
 | `"…" has no outgoing transition from "…"` | その値から変わる文が無い。終わりの値なら、そのままでよい |
 | `"…" has no incoming transition into "…"` | その値に入る文が無い。`external` の書き忘れか、使わない値 |
 | `value "…" … has no show` | 画面の値で、見えるものが決まっていない |
 | `this when is unreachable` | 前の文のあとでは、その条件が成り立たない |
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |
-| `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` の起点の操作へ至る手順が見つからない（探し尽くした）。その画面へ遷移する操作か、`case` が求める値に至る操作が無い。テスト仕様書には、起点の操作の1行しか載らない |
-| `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、起点の操作の1行しか載らない |
-| `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | E2Eテストのテストケースの手順を探したが、上限で打ち切ったので、E2Eテストの仕様書に載せていない。E2Eテストとして作れないとは限らない。エージェントは、人に報告する |
+| `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` のユースケースのトリガーへ至る手順が見つからない（探し尽くした）。その画面へ遷移する操作か、`case` が求める値に至る操作が無い。テスト仕様書には、トリガーの1行しか載らない |
+| `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、ユースケースのトリガーの1行しか載らない |
+| `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | E2Eテストのテストケースの手順を探したが、上限で打ち切ったので、E2Eテストの仕様書に載せていない。E2Eテストとして実行不可能とは限らない。エージェントは、人に報告する |
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（E2Eテスト、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
-| `scenario … has N test case(s) that no values reach: …` | 値の層から見て、そのシナリオのテストケースの一部は起きない。並んだ条件が両立しない。テスト仕様書の事前条件に「値の条件からは起きない」と出る。意図どおりでなければ、条件か `case` を直す |
-| `item … of values … and item … of values … have the same name and the same source` | 2つの値のブロックに、同じ名前と出どころの別の項目があり、同じ経路で両方を読む。同じ値なら、トップレベルに1つ書く（`furumo guide values`） |
+| `scenario … has N test case(s) that no values reach: …` | 値の層から見て、そのシナリオのテストケースの一部は起きない。並んだ条件が両立しない。テスト仕様書の事前条件に「実行不可能（…）」と出る。意図どおりでなければ、条件か `case` を直す |
+| `item … of values … and item … of values … have the same name and the same source` | 2つの値のブロックに、同じ名前とデータソースの別の項目があり、同じ経路で両方を読む。同じ値なら、トップレベルに1つ書く（`furumo guide values`） |
 | `… is declared at the top level, but no values block uses it` | どの値のブロックも使わない、トップレベルの宣言 |
 | `rule … says nothing about …` | 2つの条件の関係が書かれていない。片方を満たせばもう片方も満たすなら、`requires` を書く（`furumo guide value-types`） |
 | `could not decide …` | 値の層が、上限で解けなかった。通ったことにはしていない。エージェントは、人に報告する |
@@ -80,9 +80,9 @@ furumoは、`state` の組み合わせをたどって見つけた報告（`invar
 
 経路は、そこへ着く経路の1つ。最後の行で、報告したことが起きる。`while waiting for …, … runs` は、呼び出しを待っているあいだに、別のトリガーが起きたこと。`… returns result … to …` と `… returns fail … to …` は、待っていた呼び出しが、その名前の `result` か `fail` を返して、呼び出したトリガーが続きを読んだこと。エージェントは、この並びをfurumospecと突き合わせて、起きてはいけない並びなら、途中のトリガーの `when` か `move` を直す。
 
-## 指摘を意図どおりとして残す
+## 警告を意図どおりとして残す
 
-指摘をそのままにするかは、人が決める。人がそのままにすると決めたら、エージェントが、指摘が指しているもの（`state` の値、`on`、`entry`、`screen`、`usecase` など）の `{ }` の中に、アノテーションで理由を書く。`furumo check` は、指摘を消さずに、そのアノテーションを指摘の行の下に添えて報告する。
+警告をそのままにするかは、人が決める。人がそのままにすると決めたら、エージェントが、警告が指しているもの（`state` の値、`on`、`entry`、`screen`、`usecase` など）の `{ }` の中に、アノテーションで理由を書く。`furumo check` は、警告を消さずに、そのアノテーションを警告の行の下に添えて報告する。
 
 ```
 server.furumospec:15: warning: "状況" has no outgoing transition from "予約済み"
@@ -90,16 +90,16 @@ server.furumospec:15: warning: "状況" has no outgoing transition from "予約�
 ```
 
 - 添えられるのは、そのブロックに直接書いたもの。入れ子のブロックの中のものは、添えられない。種類（`@note`、`@todo` など）は問わない
-- 指摘の数は減らない。アノテーションの付いていない指摘が、人がまだ判断していないもの
-- 次の指摘には、添えられない。指しているものが、アノテーションを書けるブロックを持たないため
+- 警告の数は減らない。アノテーションの付いていない警告が、人がまだ判断していないもの
+- 次の警告には、添えられない。指しているものが、アノテーションを書けるブロックを持たないため
   - `there are … node(s) with no outgoing edge` と、`there are too many …` のうちグラフの検査を省いたもの。`state` の宣言を指す
   - `move` の文を指すもの（`the source value … cannot occur at this point`）
-- `has no outgoing transition from` のような、値を指す指摘には、その値の `{ }` に書いたものが添えられる
-- `scenario` を指す指摘には、`scenario 名前 { @note "…" }` のように、`scenario` のブロックに書いたものが添えられる
+- `has no outgoing transition from` のような、値を指す警告には、その値の `{ }` に書いたものが添えられる
+- `scenario` を指す警告には、`scenario 名前 { @note "…" }` のように、`scenario` のブロックに書いたものが添えられる
 
 ## `coverage`
 
-`furumo coverage <furumospecのディレクトリ>` は、`usecase` の起点ごとに、分岐の数と、`scenario` に入るもの、`untested` のもの、どちらでもないもの（`neither`）を出す。
+`furumo coverage <furumospecのディレクトリ>` は、`usecase` のトリガーごとに、分岐の数と、`scenario` に入るもの、`untested` のもの、どちらでもないもの（`neither`）を出す。
 
 ```
 usecase 送る / from アプリ.送信.送る
@@ -108,8 +108,8 @@ usecase 送る / from アプリ.送信.送る
 
 - `neither` があると、その分岐を書いた箇所（呼び出しの文か、先頭の `when`）と、`neither` の分岐先の名前が出る。エージェントが `case` と `scenario` を足す。テストしないかは人に決めてもらい、人が決めたら `untested "理由"` を書く
 - `scenario … N path(s) reach it` は、1つの `scenario` に複数の経路が入っていること。分けるかどうかを決める材料
-- `paths that no scenario covers` が出ると、`leave to` を書いた値のまま離れて戻る経路か、`cancel` の文で止められる経路に、`scenario` も `untested` も無い。メッセージに、書く `case` と、書く場所の `from` が出る（`furumo guide paths`）。テストしないかは、人に決めてもらう
-- `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作を起点にした `usecase` を書く
-- 最後の節（`e2e: …`）は、E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオについての催促。エラーではない
-  - 印（`{ e2e }`）を付けたシナリオが通らない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それを起点の操作で通すシナリオが、3つまで添えられる
-  - エージェントは、添えられたシナリオから、足すものを人に確かめて、`{ e2e }` を書く。通さないと決めたものは、そのままでよい。どのシナリオでも通らない呼び出しは、別に並ぶ
+- `paths that no scenario covers` が出ると、`leave to` を書いた値のまま別の画面から戻る経路か、`cancel` の文で止められる経路に、`scenario` も `untested` も無い。メッセージに、書く `case` と、書く場所の `from` が出る（`furumo guide paths`）。テストしないかは、人に決めてもらう
+- `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作をユースケースのトリガーにした `usecase` を書く
+- 最後の節（「E2Eテストのカバレッジ」）は、E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオについての節。エラーではない
+  - `e2e` の指定（`{ e2e }`）を付けたシナリオがカバーしない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それをユースケースのトリガーでカバーするシナリオが、3つまで添えられる
+  - エージェントは、添えられたシナリオから、足すものを人に確認して、`{ e2e }` を書く。カバーしないと決めたものは、そのままでよい。どのシナリオでもカバーされない呼び出しは、別に並ぶ

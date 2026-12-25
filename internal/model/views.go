@@ -41,7 +41,7 @@ func (m *Model) ViewsOf(kind string) []view.Doc {
 }
 
 // NothingReason は、文書に載せるものが無いときの、理由の文（". " で始まる）。理由を言えなければ ""。
-// -system を付けずに出すテストの文書は、e2eの印を付けたシナリオだけを載せる。
+// -system を付けずに出すテストの文書は、e2eの指定を付けたシナリオだけを載せる。
 func (m *Model) NothingReason(kind string) string {
 	if kind == "test-design" && m.scope == nil {
 		return ". the test design spec is made for the tests of one system. pass -system <name>"
@@ -52,7 +52,7 @@ func (m *Model) NothingReason(kind string) string {
 	return ""
 }
 
-// NoE2ENotice は、文書は出せるが、e2eの印が無いので、テストケースを載せないときの案内の文。案内が無ければ ""。
+// NoE2ENotice は、文書は出せるが、e2eの指定が無いので、テストケースを載せないときの案内の文。案内が無ければ ""。
 // 文書の中には、人が読む1文だけを書く（furumoの書き方は書かない）。書き直し方は、この文で書く側に言う。
 func (m *Model) NoE2ENotice(kind string) string {
 	if kind == "scenario-tests" && m.noE2E() {
@@ -61,7 +61,7 @@ func (m *Model) NoE2ENotice(kind string) string {
 	return ""
 }
 
-// -system を付けずに見ていて、シナリオはあるが、e2eの印を付けたものが無い。
+// -system を付けずに見ていて、シナリオはあるが、e2eの指定を付けたものが無い。
 func (m *Model) noE2E() bool {
 	return m.scope == nil && len(m.seqs) > 0 && !m.anyE2E()
 }
@@ -311,7 +311,7 @@ func (m *Model) scenariosDocOf(g *Group) view.Doc {
 		}
 		// 目次は、見出しの全部を、見出しの番号（2.1.3.）で載せる。テスト仕様書の番号と合わなくてよい。
 		// 文書の中で、目次と見出しが合うことを先にする（2026-12-24、ユーザーが決めた）。
-		// 起点を複数持つユースケースは、起点ごとに、もう1階層まとめる。
+		// ユースケースのトリガーを複数持つユースケースは、トリガーごとに、もう1階層まとめる。
 		if !sq.from.HasBlock {
 			d.Blocks[i].Sub = append(d.Blocks[i].Sub, blk)
 			continue
@@ -345,7 +345,7 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 		}
 		return m.partyText(name)
 	}
-	// 始まりの操作に至るまでの手順を、流れの先頭に置く。アプリの起動から、アクターが何をするかを並べる。
+	// ユースケースのトリガーに至るまでの手順を、流れの先頭に置く。アプリの起動から、アクターが何をするかを並べる。
 	// 手順の最後の行は、経路の最初の操作と同じもの。応答を待つ間の操作なら、その言い方に直す。
 	// setupとmeanwhileで指したscenarioは、流れの中の注記にする。中の流れは、そのscenarioの図にある。
 	perform := func(kind string) {
@@ -397,15 +397,15 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 			ev.to = sq.viewer
 		}
 		if ev.kind == "op" {
-			// 起点の操作のあとに挟まる、アクターの操作。手順の行と同じ矢印にする。
+			// ユースケースのトリガーのあとに挟まる、アクターの操作。手順の行と同じ矢印にする。
 			ev.kind = "call"
 		}
 		seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), To: join(ev.to), Label: ev.label, Kind: ev.kind, Fail: ev.fail})
 	}
-	// 参加者の並び順。左から、actor、起点のsystem、起点と同じshapeのsystem、それ以外。
+	// 参加者の並び順。左から、actor、ユースケースのトリガーのsystem、トリガーと同じshapeのsystem、それ以外。
 	// 同じshapeのsystemは、同じ場所で動く。端末の中の保存先は、ネットワーク越しのサーバーより、アプリの近くに置く。
 	// 同じ順位の中では、流れに現れた順。
-	// usecaseの起点がentryなら、それを呼び出す側は、操作をする側。actorと同じく、いちばん左に置く。
+	// usecaseのトリガーがentryなら、それを呼び出す側は、操作をする側。actorと同じく、いちばん左に置く。
 	caller := ""
 	if i := m.startCall(sq, sq.path.trace); i >= 0 {
 		caller = sq.path.trace[i].from

@@ -58,7 +58,7 @@ func caseFork(p *ucPos) ([]*syntax.Case, int) {
 			continue
 		case *syntax.Case:
 			if it.Cond == nil {
-				break // case leave rest は、離れて戻る経路の分岐（returnFork）でだけ読む
+				break // case leave rest は、別の画面から戻る経路の分岐（returnFork）でだけ読む
 			}
 			if len(fork) == 0 || samePath(fork[0].Cond.Path, it.Cond.Path) {
 				fork = append(fork, it)
@@ -72,7 +72,7 @@ func caseFork(p *ucPos) ([]*syntax.Case, int) {
 
 func samePath(a, b []string) bool { return strings.Join(a, ".") == strings.Join(b, ".") }
 
-// 離れて戻る経路のcase（case 画面.state is 値）が、いまの位置に並んでいれば、全部と、その次の位置を返す。
+// 別の画面から戻る経路のcase（case 画面.state is 値）が、いまの位置に並んでいれば、全部と、その次の位置を返す。
 // 戻る先の画面は、1つの経路で1つなので、別々の画面のcaseを兄弟に並べたら、どれか1つの意味で読む。
 // ほかのcaseと違い、対象（画面とstate）が違っても、1つの分岐にまとめる。
 func (m *Model) returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
@@ -97,7 +97,7 @@ func (m *Model) returnFork(p *ucPos, sys *System) ([]*syntax.Case, int) {
 	return fork, i
 }
 
-// usecaseのcaseのうち、離れて戻る経路のcase（case 画面.state is 値）と、その画面。名前の解決の結果で決め、準備で1回作る。
+// usecaseのcaseのうち、別の画面から戻る経路のcase（case 画面.state is 値）と、その画面。名前の解決の結果で決め、準備で1回作る。
 // 「画面.state」の形でも、fromのトリガーから見えるgiven（画面のgiven、トリガーのgiven、entryの引数）に同じ名前が
 // あれば、そのgivenのentityのstateの条件として読む。前は、名前の最初の部分が画面の名前かだけで見分けたので、
 // 画面と同じ名前のgivenの条件を書くと、「画面に、そのstateが無い」のエラーになった。
@@ -191,17 +191,17 @@ type pstate struct {
 	back *Screen
 	// 戻る先の画面のうち、caseに書いた画面（入れ子の画面なら、そのタブ）。戻ったときに表示されている画面を決める
 	backScr *Screen
-	// ここまでに通った、離れて戻る経路の値と、cancelの文で止められた呼び出し。scenarioに到達したら、カバーしたと数える
+	// ここまでに通った、別の画面から戻る経路の値と、cancelの文で止められた呼び出し。scenarioに到達したら、カバーしたと数える
 	leaveRefs []*syntax.Value
 	leaveBys  []string // leaveRefsごとの、離れた操作。systemの直下のトリガーなら、その名前。分からないか、画面のトリガーなら""
-	// go back で戻った画面の値が、離れて戻る経路の分岐に入らない経路（離れたときの値に leave to が無い）。分岐のあとの文へ進む。
+	// go back で戻った画面の値が、別の画面から戻る経路の分岐に入らない経路（離れたときの値に leave to が無い）。分岐のあとの文へ進む。
 	// scenarioに着かずに終わっても、欠落に数えない（戻る経路を分けるための from で、戻っても変わらない経路）
 	returnRest bool
 	cancelRefs []*syntax.Call
-	// 離れて戻る経路で、scenarioに到達したあとに、戻った画面が自分で始める処理を読み始めた位置（traceの長さ）。0なら、読んでいない
+	// 別の画面から戻る経路で、scenarioに到達したあとに、戻った画面が自分で始める処理を読み始めた位置（traceの長さ）。0なら、読んでいない
 	tailAt int
-	// scenarioに到達したあと、起点の操作が終わってから、画面が自分で始める処理（続き）を読み始めた位置。0なら、読んでいない。
-	// 離れて戻る経路の、戻った画面の読み込み直しは、含まない（tailAtだけを立てる）
+	// scenarioに到達したあと、ユースケースのトリガーが終わってから、画面が自分で始める処理（続き）を読み始めた位置。0なら、読んでいない。
+	// 別の画面から戻る経路の、戻った画面の読み込み直しは、含まない（tailAtだけを立てる）
 	contAt int
 }
 
@@ -263,9 +263,9 @@ type walker struct {
 	tailAlts map[*syntax.Scenario]map[string][]keptPath
 	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じ1件かどうかの条件を、furumospecの名前を出さずに書くのに使う
 	givenText map[string]string
-	// 離れて戻る経路と、cancelの文の経路のうち、scenarioかuntestedに到達したもの。
+	// 別の画面から戻る経路と、cancelの文の経路のうち、scenarioかuntestedに到達したもの。
 	leaveHits  map[*syntax.Value]bool
-	leaveByHit map[string]bool // 離れて戻る経路で、離れた操作が、systemの直下のトリガーだったもの
+	leaveByHit map[string]bool // 別の画面から戻る経路で、離れた操作が、systemの直下のトリガーだったもの
 	cancelHits map[*syntax.Call]bool
 	restHits   map[*syntax.Case][]restReturn // case leave rest ごとの、取った戻る先の画面の値（coverage に出す）
 	remote     func(c *syntax.Call, sys *System, st pstate, fc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate))
@@ -354,8 +354,8 @@ func (w *walker) end(st pstate) {
 		return
 	}
 	if p := normPos(st.pos); p != nil && p != deadPos {
-		// 離れて戻る経路のcaseだけを書いた位置で、戻らずに終わった経路（戻る操作が、ある値では何もしない）。
-		// 戻る経路だけを確かめる from なので、欠落に数えない。
+		// 別の画面から戻る経路のcaseだけを書いた位置で、戻らずに終わった経路（戻る操作が、ある値では何もしない）。
+		// 戻る経路だけを検証する from なので、欠落に数えない。
 		for _, sys := range w.f.m.Systems {
 			if rf, _ := w.f.m.returnFork(p, sys); len(rf) > 0 {
 				return
@@ -382,7 +382,7 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 	}
 	fork, next := caseFork(p)
 	if rf, rnext := w.f.m.returnFork(p, w.f.m.Systems[w.curSys]); len(rf) > 0 && wn.Outcome == "" && wn.Cond == nil {
-		// 離れて戻る経路のcase。別々の画面のcaseも、1つの分岐として読む。case leave rest は、どの画面の値も取りうる
+		// 別の画面から戻る経路のcase。別々の画面のcaseも、1つの分岐として読む。case leave rest は、どの画面の値も取りうる
 		fork, next = nil, rnext
 		for _, c := range rf {
 			if c.LeaveRest || strings.Join(c.Cond.Path, ".") == subject {
@@ -436,7 +436,7 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 	if s := scenarioAt(st.pos); s != nil && w.tracing {
 		// scenarioに到達した。シーケンス図には、トリガーの終わりまでを描くので、caseとの照合をやめて、先を読み続ける。
 		// 到達したあとの続きの分岐では、テストケースを分けない。失敗の少ない経路を1つ載せる（keepTrace、pickTail）。
-		// 続きの中の結果（失敗のあとの読み込み直しが、さらに失敗する、など）は、それを起点にしたusecaseで確かめる。
+		// 続きの中の結果（失敗のあとの読み込み直しが、さらに失敗する、など）は、それをトリガーにしたusecaseで検証する。
 		// 分けていた頃は、取り消しの失敗のあとの読み込み直しの結果ごとに、1つのシナリオが28件に分かれた。
 		w.scenHits[s]++
 		w.covered(st, s)
@@ -531,7 +531,7 @@ type traceEvent struct {
 	steady   bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
 	inits    []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
 	always   bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
-	on       *syntax.On    // "op"で、起点の操作のあとに入れた、呼び出しを止める操作。どのシナリオも行わない操作を数えるのに使う
+	on       *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しを止める操作。どのシナリオも行わない操作を数えるのに使う
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう。
@@ -598,7 +598,7 @@ func (c pathCond) sentence() string {
 }
 
 // scenarioに到達した経路1本について、文書に書くもの。
-// originは、stateのキーごとの、始める前の値の集合。この経路を通るのは、始める前の値が、この中にあるとき。
+// originは、stateのキーごとの、事前条件のデータの集合。この経路を通るのは、事前条件のデータが、この中にあるとき。
 // 経路が見ていないstateは、入っていない。
 type keptPath struct {
 	trace  []traceEvent
@@ -627,7 +627,7 @@ func copyStrings(m map[string]string) map[string]string {
 	return out
 }
 
-// 経路の終わりの組み合わせから、stateごとに、始める前の値の集合を作る。
+// 経路の終わりの組み合わせから、stateごとに、事前条件のデータの集合を作る。
 func (w *walker) origins(st pstate) map[string]map[int]bool {
 	out := map[string]map[int]bool{}
 	for _, e := range st.env {
@@ -1091,7 +1091,7 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 		}
 		w.curSys, w.curQuant, w.curAt = fc.sc.sys.Name, "", c
 		if c.Inline && w.tracing {
-			// インラインの処理の結果は、要求の中身や、その場の事情で決まる。テストでは、用意するものにあたる。
+			// インラインの処理の結果は、要求の中身や、その場の事情で決まる。テストでは、準備するものにあたる。
 			// resultが1つだけの処理が、そのresultを返したときは、書かない。
 			others := 0
 			for _, x := range whens {
@@ -1312,7 +1312,7 @@ func (m *Model) checkUsecase(u *syntax.Usecase) {
 		m.errf(u, "usecase %q's by %q is not an actor. the primary actor of a usecase is an actor", u.Name, u.By)
 	}
 	m.checkScenarioNames(u.Items, map[string]*syntax.Scenario{})
-	// 起点を集める。ブロックを持つfromは、1つのusecaseに複数書ける。ブロックを持たないfromは、1つだけ。
+	// ユースケースのトリガーを集める。ブロックを持つfromは、1つのusecaseに複数書ける。ブロックを持たないfromは、1つだけ。
 	var froms []*syntax.From
 	blocks, rest := 0, 0
 	for _, it := range u.Items {
@@ -1330,7 +1330,7 @@ func (m *Model) checkUsecase(u *syntax.Usecase) {
 	case len(froms) == 0:
 		m.errf(u, "usecase %q has no from. write the trigger to start from", u.Name)
 	case blocks == 0 && len(froms) > 1:
-		m.errf(froms[1], "usecase %q has two froms. to write multiple starting points, make a block per starting point with \"from trigger { ... }\"", u.Name)
+		m.errf(froms[1], "usecase %q has two froms. to write multiple triggers, make a block per trigger with \"from trigger { ... }\"", u.Name)
 	case blocks > 0 && (blocks < len(froms) || rest > 0):
 		m.errf(u, "usecase %q mixes a from with a block and a from without one. write every case and scenario inside a from block", u.Name)
 	case blocks == 0:
@@ -1347,13 +1347,13 @@ func (m *Model) checkUsecase(u *syntax.Usecase) {
 	}
 }
 
-// 起点1つについて、caseとscenarioを、トリガーの経路に照合する。itemsは、その起点についてのcaseとscenario。
+// ユースケースのトリガー1つについて、caseとscenarioを、トリガーの経路に照合する。itemsは、そのトリガーについてのcaseとscenario。
 func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.Item) {
 	body, while, sc, ok := m.trigger(from.Path)
 	if !ok {
 		return
 	}
-	// usecaseは、アクターの操作か、ほかのsystemからの呼び出しから始まる。systemが自分で始める処理は、起点に書けない。
+	// usecaseは、アクターの操作か、ほかのsystemからの呼び出しから始まる。systemが自分で始める処理は、トリガーに書けない。
 	// テスト仕様書の手順には、テストをする人の操作を書く。自分で始まる処理は、それを始めさせる操作から書く。
 	if m.isDo(from.Path) {
 		m.errf(from, "from %q is a do, which the system starts by itself. write the actor\x27s on that leads to it. the paths continue into the do", strings.Join(from.Path, "."))
@@ -1452,7 +1452,7 @@ func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.I
 }
 
 // 経路の途中で、screenが表示された。いまの組み合わせに、そのscreenのstateを初期値で足して、条件に合うものを返す。
-// 組み合わせを作り直さない。作り直すと、ここまでに見たデータの条件と、始める前の値が、失われる。
+// 組み合わせを作り直さない。作り直すと、ここまでに見たデータの条件と、事前条件のデータが、失われる。
 func (m *Model) enterScreen(f *flow, cur envSet, sc scope, while syntax.Expr, same map[string]string) envSet {
 	out := envSet{}
 	for _, e := range cur {
@@ -1508,7 +1508,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 	// scenarioに到達したあとも、画面が自分で始める処理まで読む（続き）。遷移した先で読み込んだあとの表示が、
 	// テスト仕様書の期待結果に載る。前は、到達したら終えていたので、期待結果が「読み込み中と表示される」で切れていた（2026-12-24）。
 	// 続きの中の分岐では、テストケースを分けない。失敗の少ない経路を1つ載せる（keepTrace、pickTail）。
-	// 離れて戻る経路は、戻った画面の処理を、上限に関わらず1回読む。
+	// 別の画面から戻る経路は、戻った画面の処理を、上限に関わらず1回読む。
 	if st.back == nil {
 		if depth >= maxDo || st.pos == deadPos {
 			w.end(st)
@@ -1778,10 +1778,10 @@ type sequence struct {
 	path    keptPath
 	all     []keptPath // このscenarioに流れ込む経路の全部。同じ中身のものは、1本にまとめてある
 	paths   int        // このscenarioに流れ込む経路の数
-	system  string     // 起点のトリガーがあるsystem
+	system  string     // ユースケースのトリガーがあるsystem
 	viewer  string     // 表示を見るactor。いなければ""
 	from    *syntax.From
-	trigger string // 起点のトリガーを、文書に出す言い方にしたもの
+	trigger string // ユースケースのトリガーを、文書に出す言い方にしたもの
 }
 
 // usecaseのscenarioを、furumospecに書いた順に、経路と一緒に覚える。
@@ -1910,7 +1910,7 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 	ev := traceEvent{from: fc.sc.sys.Name, kind: "given", label: w.condText(e, fc)}
 	// stateについての条件は、keyを入れる。1つのstateに決まらなければ"*"。
-	// シナリオテスト仕様書は、stateについての条件を、始める前のデータの条件に直して書く。
+	// シナリオテスト仕様書は、stateについての条件を、事前条件のデータの条件に直して書く。
 	ev.key = "*"
 	if a, ok := e.(*syntax.Atom); ok && identity(a, fc.sc) {
 		ev.key, ev.to = "", "same\x00"+pairKey(a)
@@ -2011,7 +2011,7 @@ func (m *Model) remoteText(target []string) string {
 }
 
 // stateについての条件を、値のdescribeから、人が読む文にする。describeの無い値があれば""を返す。
-// 2つ目の戻り値は、describeの無い値。usecaseがその条件を聞いていたときに、指摘する。
+// 2つ目の戻り値は、describeの無い値。usecaseがその条件を聞いていたときに、警告する。
 // manyの値のdescribeは、「出庫済みの商品」のような、名詞の形で書いてある。件数の言い方を足して、文にする。
 func (w *walker) describeCond(a *syntax.Atom, fc fctx) (string, []*syntax.Value) {
 	return w.describeCondJoin(a, fc, "。または、")
@@ -2056,7 +2056,7 @@ func (w *walker) describeCondJoin(a *syntax.Atom, fc fctx, join string) (string,
 }
 
 // doのトリガーから始まるusecaseについて、そのscreenを表示させる、actorのトリガーを探す。
-// 流れの起点を、利用者の操作にするために使う。
+// 流れのトリガーを、利用者の操作にするために使う。
 //
 // 入れ子のscreenは、親のstateが、そのscreenを含む値に遷移したときに表示される。その遷移を起こすトリガーを探す。
 // トップレベルのscreenは、goで表示される。見つからなければ、親のscreenについて、同じことを探す。
@@ -2306,7 +2306,7 @@ func (m *Model) checkFailStates() {
 }
 
 // usecaseの中で、scenarioの名前が重ならないことを検査する。fromとcaseのブロックの中も見る。
-// マーカーの名前は「usecase名.scenario名」なので、重なると、driftが2つを1つの項目として扱い、片方を確かめるテストが無くても報告しない。
+// マーカーの名前は「usecase名.scenario名」なので、重なると、driftが2つを1つの項目として扱い、片方を検証するテストが無くても報告しない。
 func (m *Model) checkScenarioNames(items []syntax.Item, seen map[string]*syntax.Scenario) {
 	for _, it := range items {
 		switch it := it.(type) {
@@ -2342,13 +2342,13 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 		return false
 	}
 	f := w.f
-	// 戻る先の画面を離れて、どの画面へ来たか。go back 画面 なら、行き先を問わない
+	// 戻る先の画面を離れて、どの画面へ来たか。go back 画面 なら、遷移先を問わない
 	var dest *Screen
 	if fc.sc.screen != nil && g.Screen == "" {
 		dest = sys.topOf(fc.sc.screen)
 	}
 	// 離れたときの値に leave to が無い経路（戻っても画面が変わらない）は、分岐に入れず、分岐のあとの文へ進む。
-	// 戻る先の画面と値は追わない（分岐が無いときと同じ）。leave to の催促と、離れて戻る経路の case は、leave to のある
+	// 戻る先の画面と値は追わない（分岐が無いときと同じ）。leave to をE2Eテストのカバレッジが知らせることと、別の画面から戻る経路の case は、leave to のある
 	// 値の経路を分けるためのもの。戻る先の画面を数えずに、この経路を1本置く（近似。戻る先の画面の値が、どれも
 	// leave to を持つときにも置く）。
 	rest := st
@@ -2437,7 +2437,7 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 			}
 		}
 	}
-	// 兄弟に並んだcaseは、戻る先の画面ごとに、どれか1つ。書いていない画面と値の経路は、作らない（欠落は coverage が催促する）。
+	// 兄弟に並んだcaseは、戻る先の画面ごとに、どれか1つ。書いていない画面と値の経路は、作らない（欠落は、E2Eテストのカバレッジが知らせる）。
 	// case leave rest は、兄弟のcaseが取らない、leave to のある値の経路を全部取る（restCases）。
 	var rests []*syntax.Case
 	for _, c := range fork {
@@ -2475,9 +2475,9 @@ type restReturn struct {
 	n   int // 離れる操作の数
 }
 
-// case leave rest が取る経路。leave to のある値のうち、兄弟の離れて戻る経路の case が書いていないもので、その値のまま、
-// 戻る先の画面を、画面destへ go push で離れる操作があるもの（returnLeavers。destがnilなら行き先を問わない）。
-// 兄弟の case が by で離れる操作を決めていても、その画面と値は兄弟が取ったものとする（leave to の催促と同じく、値ごと）。
+// case leave rest が取る経路。leave to のある値のうち、兄弟の別の画面から戻る経路の case が書いていないもので、その値のまま、
+// 戻る先の画面を、画面destへ go push で離れる操作があるもの（returnLeavers。destがnilなら遷移先を問わない）。
+// 兄弟の case が by で離れる操作を決めていても、その画面と値は兄弟が取ったものとする（leave to についてE2Eテストのカバレッジが知らせるのと同じく、値ごと）。
 func (m *Model) restReturns(sys *System, fork []*syntax.Case, dest *Screen) []restReturn {
 	taken := map[string]bool{}
 	for _, c := range fork {

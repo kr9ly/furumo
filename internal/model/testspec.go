@@ -16,8 +16,8 @@ import (
 // 設計に書いた場合が、前提と結果の組として全部並ぶ文書は、これだけ。
 //
 // シーケンス図は、scenarioごとに経路を1本だけ描く。シナリオテスト仕様書は、経路を全部、テストケースにする。
-// 同じscenarioでも、経路が違えば、用意するものと確かめるものが違う。
-// stateも書く。テストでは、前提のデータと、終わったあとのデータにあたるので、外から確かめるものになる。
+// 同じscenarioでも、経路が違えば、準備するものと検証するものが違う。
+// stateも書く。テストでは、前提のデータと、終わったあとのデータにあたるので、外から検証するものになる。
 func (m *Model) testsDoc() view.Doc {
 	d, _, _ := m.testsDocOf(nil)
 	return d
@@ -45,7 +45,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		Purpose: "テストを書く前に、どのテストケースを書くか、テストケースごとの事前条件と期待結果と事後条件を読み取る。設計のレビューでは、設計に書いた場合を、事前条件と期待結果の組として見渡して、考えていなかった場合や、結果が想定と違う場合を見つける",
 	}
 	if m.scope == nil && !m.anyE2E() {
-		// E2Eテストで実行するシナリオは、書く側がe2eの印で選ぶ。印が無ければ、全部を載せることはしない（2026-12-24、ユーザーが決めた）。
+		// E2Eテストで実行するシナリオは、書く側がe2eの指定で選ぶ。指定が無ければ、全部を載せることはしない（2026-12-24、ユーザーが決めた）。
 		d.Intro = append(d.Intro, noE2EText)
 		return d, links, cases
 	}
@@ -58,7 +58,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		}
 		m.deriveE2ESteps(listed)
 	}
-	// 起点ごとに、scenarioをまとめる。
+	// ユースケースのトリガーごとに、scenarioをまとめる。
 	var froms []*syntax.From
 	byFrom := map[*syntax.From][]sequence{}
 	for _, sq := range m.seqs {
@@ -108,7 +108,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 			group[u] = i
 			d.Blocks = append(d.Blocks, view.Block{Title: u.Name})
 		}
-		// 起点を複数持つユースケースは、起点ごとに表を分ける。
+		// トリガーを複数持つユースケースは、トリガーごとに表を分ける。
 		if from.HasBlock {
 			d.Blocks[i].Sub = append(d.Blocks[i].Sub, view.Block{Title: "操作: " + seqs[0].trigger, Sub: tables})
 			continue
@@ -118,7 +118,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 	return d, links, cases
 }
 
-// 起点1つの、untestedの理由。書いた順。起点がブロックでなければ、usecaseの文の全部が、その起点のもの。
+// ユースケースのトリガー1つの、untestedの理由。書いた順。トリガーがブロックでなければ、usecaseの文の全部が、そのトリガーのもの。
 func untestedOf(from *syntax.From, u *syntax.Usecase) []string {
 	items := u.Items
 	if from.HasBlock {
@@ -152,7 +152,7 @@ func externalValue(v *syntax.Value) bool {
 	return false
 }
 
-// 始める前の値の集合が、externalの値だけか。
+// 事前条件のデータの集合が、externalの値だけか。
 func externalOnly(v *fvar, set map[int]bool) bool {
 	if v == nil || v.many || len(set) == 0 {
 		return false
@@ -168,11 +168,11 @@ func externalOnly(v *fvar, set map[int]bool) bool {
 // テスト仕様書の種類の名前と、冒頭の文。見る範囲（SetScope）で決まる。
 //
 // テスト仕様書は、見る範囲によって3種類ある（2026-12-24、ユーザーが決めた）。
-//   - 範囲を渡さない: E2Eテスト。利用者の操作と、範囲の外から呼ばれるentryを起点にする。中身を書いていないsystem
+//   - 範囲を渡さない: E2Eテスト。利用者の操作と、テスト対象外から呼ばれるentryをユースケースのトリガーにする。外部システム
 //     （決済、配送など、自分たちが作らないもの）が返す結果だけを、事前条件に書く。テストケースはまとめない
-//   - 範囲を渡す: そのsystemだけのテスト。範囲の外のsystemが返す結果を、事前条件に書く。範囲の中の分岐ごとに分ける
+//   - 範囲を渡す: そのsystemだけのテスト。テスト対象外のsystemが返す結果を、事前条件に書く。テスト対象の分岐ごとに分ける
 //
-// 冒頭の文は、何を動かし、何を用意するかを書く。用意する相手は、経路の上で、範囲の中から範囲の外へ出る呼び出しの相手。
+// 冒頭の文は、何を動かし、何を用意するかを書く。準備する相手は、経路の上で、テスト対象からテスト対象外へ出る呼び出しの相手。
 func (m *Model) testsKind() (kind, intro string) {
 	var inside []string
 	for _, name := range sortedKeys(m.Systems) {
@@ -187,7 +187,7 @@ func (m *Model) testsKind() (kind, intro string) {
 			continue
 		}
 		for _, p := range sq.all {
-			start := m.startCall(sq, p.trace) // 起点のentryを呼ぶこと。用意するものではない
+			start := m.startCall(sq, p.trace) // ユースケースのトリガーであるentryを呼ぶこと。準備するものではない
 			for i, ev := range p.trace {
 				if i != start && ev.kind == "call" && m.external(ev) && !seen[ev.to] {
 					seen[ev.to] = true
@@ -229,16 +229,16 @@ func targetText(names []string) string {
 // 印のあるシナリオが1つも無いときの、E2Eテストの仕様書の文。
 const noE2EText = "E2Eテストで実行するシナリオは、まだ選ばれていない。"
 
-// テストからだけ立てる。立っていれば、全部のシナリオに、e2eの印があるものとして扱う。
-// E2Eテストの仕様書の中身を見るテストの題材に、1つずつ印を書かずに済ませるため。
+// テストからだけ立てる。立っていれば、全部のシナリオに、e2eの指定があるものとして扱う。
+// E2Eテストの仕様書の中身を見るテストの題材に、1つずつ指定を書かずに済ませるため。
 var e2eAll bool
 
-// E2Eテストの仕様書に載せるシナリオか。E2Eテストでは、e2eの印を付けたものだけ。範囲を渡したときは、全部。
+// E2Eテストの仕様書に載せるシナリオか。E2Eテストでは、e2eの指定を付けたものだけ。範囲を渡したときは、全部。
 func (m *Model) listed(s *syntax.Scenario) bool {
 	return m.scope != nil || s.E2E || e2eAll
 }
 
-// e2eの印を付けたシナリオが、1つでもあるか。
+// e2eの指定を付けたシナリオが、1つでもあるか。
 func (m *Model) anyE2E() bool {
 	if e2eAll {
 		return true
@@ -251,15 +251,15 @@ func (m *Model) anyE2E() bool {
 	return false
 }
 
-// 中身のある system か。画面か、トリガーか、entryを持つ。中身の無い system は、operation だけを書いた、
-// 自分たちが作らない system（決済、配送）か、呼び出す側を名前だけで書いたもの。
+// 外部システムでないsystemか。画面か、トリガーか、entryを持つ。外部システムは、operationだけを書いた、
+// 自分たちが作らないsystem（決済、配送）か、呼び出す側を名前だけで書いたもの。
 func (m *Model) hasContent(sys *System) bool {
 	return sys != nil && (len(sys.Screens) > 0 || len(sys.Triggers) > 0 || len(sys.Entries) > 0)
 }
 
-// 全体で見る（E2E の）テスト仕様書に載せない起点か。中身のある system（画面かトリガーかentryを持つ）から呼ばれる
-// entry を起点にした usecase は、サーバー側のテスト仕様書が持つ。E2E では、呼び出す側の usecase が、その entry を通る。
-// 中身の無い system（配送、決済、定期処理）から呼ばれる entry は、自分たちが作らない system からの出来事なので、載せる。
+// 全体で見る（E2Eの）テスト仕様書に載せないユースケースのトリガーか。外部システムでないsystem（画面かトリガーかentryを持つ）から呼ばれる
+// entryをユースケースのトリガーにしたusecaseは、サーバーのテスト仕様書が持つ。E2Eでは、呼び出す側のusecaseが、そのentryを通る。
+// 外部システム（配送、決済、定期処理）から呼ばれるentryは、自分たちが作らないsystemからの出来事なので、載せる。
 func (m *Model) calledInside(from *syntax.From) bool {
 	if m.scope != nil || len(from.Path) != 2 {
 		return false
@@ -278,7 +278,7 @@ type caseStart struct {
 	row  int
 }
 
-// 起点1つについて、テストケースの表を作る。
+// ユースケースのトリガー1つについて、テストケースの表を作る。
 //
 // ほかのsystemが返す結果は、その呼び出しが起きる操作の行の、事前条件に書く。送信と、相手のstateを変える呼び出しは、事後条件に書く。
 // 前は、「ほかのシステムの呼び出し」の表に、テストケースごとに1行で書いていた。手順を操作ごとの行にしたので、
@@ -299,7 +299,7 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 		for _, c := range m.casesOf(sq) {
 			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells})
 		}
-		// E2Eテストの仕様書には、E2Eテストとして作れないテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
+		// E2Eテストの仕様書には、E2Eテストとして実行不可能なテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
 		// 1から続けて振る。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
 		if m.scope == nil {
 			if len(rows) == 0 {
@@ -336,7 +336,7 @@ type caseOf struct {
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
-// coverage のE2Eテストの節も、これで数える。仕様書に載らない経路で通った呼び出しを、通ったと数えない（2026-12-24）。
+// coverage のE2Eテストの節も、これで数える。仕様書に載らない経路でカバーした呼び出しを、カバーしたと数えない（2026-12-24）。
 func (m *Model) casesOf(sq sequence) []caseOf {
 	rows, _ := m.casesWithPaths(sq)
 	return rows
@@ -354,17 +354,17 @@ func (m *Model) casesWithPaths(sq sequence) ([]caseOf, [][]keptPath) {
 		}
 		key := strings.Join(cells, "\x00") + "\x00" + refCell(conds, strings.Count(cells[0], rowSep)+1)
 		if p.tailAt > 0 {
-			// scenarioに着いたあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、着くまでの経路で
+			// scenarioに到達したあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、到達するまでの経路で
 			// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
-			// 見ている範囲から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
-			// 着くまでの部分を、テストケースにしたときの中身で比べる。
+			// テスト対象から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
+			// 到達するまでの部分を、テストケースにしたときの中身で比べる。
 			head := keptPath{trace: p.trace[:p.tailAt], origin: p.origin, vars: p.vars, setup: p.setup}
 			if hc, hcells := m.testCase(sq, head); hcells != nil {
 				key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
 			}
 		}
 		if i, ok := dup[key]; ok {
-			// 中身が同じテストケースは1つ。着いたあとの続きを1本にするときは、失敗の少ない経路を残す。
+			// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
 			// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24、ユーザーが決めた。docs/views.md）。
 			if betterTrace(p.trace, rows[i].p.trace) {
 				rows[i] = caseOf{p, conds, cells}
@@ -471,7 +471,7 @@ func callAbout(party, op string) string { return "call\x00" + party + "\x00" + o
 // 2つは別々に呼び出しの結果を選ぶので、そのままでは、手順でカートが「買える」だったのに、戻って読み込み直すと
 // 「空」になる、という食い違いが起きる。続きの中の呼び出しの結果が、手順の前の行に出た同じ呼び出しの結果
 // （2回以上出たら最後のもの）と合う候補を選ぶ。合うものが無ければ、いままでどおり、失敗の少ない候補。
-// 起点の操作がほかのsystemを呼び出していれば、選ばない。
+// ユースケースのトリガーがほかのsystemを呼び出していれば、選ばない。
 func (m *Model) pickTail(sq sequence, p keptPath) keptPath {
 	return m.pickTailWith(sq, p, m.stepResultOf(sq))
 }
@@ -481,7 +481,7 @@ func (m *Model) pickTailWith(sq sequence, p keptPath, r stepResult) keptPath {
 	if len(p.alts) < 2 || p.tailAt == 0 {
 		return p
 	}
-	// 起点の操作から続きまでのあいだに、ほかのsystemの呼び出しがあれば、合わせない。
+	// ユースケースのトリガーから続きまでのあいだに、ほかのsystemの呼び出しがあれば、合わせない。
 	// その呼び出しが相手のstateを変えていれば（届け先を足す、など）、手順の前の結果は、もう当てにならない。
 	for _, ev := range p.trace[:p.tailAt] {
 		if ev.kind == "call" && m.Actors[ev.from] == nil && ev.to != ev.from {
@@ -577,7 +577,7 @@ func callText(party, op string, nth int, result string, fail, applied bool) stri
 
 // 送信の事後条件の文。「通知のサービスに「予約を知らせる」を送ってある」。
 // 相手のstateを変える呼び出し（commandText）と、文の形を揃える。
-// 前は期待結果に「…に「…」を送る」と書いた。範囲の外へ送ったことは、操作をした人には、その場で見えない（2026-12-24、ユーザーが決めた）。
+// 前は期待結果に「…に「…」を送る」と書いた。テスト対象外へ送ったことは、操作をした人には、その場で見えない（2026-12-24、ユーザーが決めた）。
 func sendText(party, op string) string { return party + "に「" + op + "」を送ってある" }
 
 // 相手のstateを変える呼び出しの事後条件の文。「決済のサービスの「払われた代金を返金する」を呼び出してある」。
@@ -588,9 +588,9 @@ func commandText(party, op string) string {
 	return party + "の「" + op + "」を呼び出してある"
 }
 
-// 呼び出しが、範囲の外の、相手のstateを変えるものかどうか。テスト仕様書の事後条件に載せるのに使う。
-// operationは、commandと書いたもの。範囲の外の、中身のあるsystemのentry（アプリの側から見たサーバー）は、
-// moveがあるもの（entryWrites）。アプリだけを書いたfurumospecと、サーバーも書いてアプリの側から見た仕様書で、
+// 呼び出しが、テスト対象外の、相手のstateを変えるものかどうか。テスト仕様書の事後条件に載せるのに使う。
+// operationは、commandと書いたもの。テスト対象外の、外部システムでないsystemのentry（アプリの側から見たサーバー）は、
+// moveがあるもの（entryWrites）。アプリだけを書いたfurumospecと、サーバーも書いてアプリのテストの仕様書で、
 // 頼んだことが載ったり載らなかったりしないようにする（2026-12-24、ユーザーが決めた）。
 func (m *Model) commandCall(ev traceEvent) bool {
 	if sys := m.Systems[ev.to]; sys != nil && ev.entry && !m.inScope(ev.to) {
@@ -633,7 +633,7 @@ type testRow struct {
 	state  string    // 事後条件
 }
 
-// 起点1つについて、テストケースを、中身のまま並べる。
+// ユースケースのトリガー1つについて、テストケースを、中身のまま並べる。
 func (m *Model) testRows(seqs []sequence) []testRow {
 	var out []testRow
 	shown := 0
@@ -682,14 +682,14 @@ type preCond struct {
 
 // 経路1本を、テストケース1つにする。返すのは、前提と、手順、期待結果、事後条件の3つの列。
 func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
-	// scenarioに着いたあとの続きは、起点の操作を受けたsystemが、自分で始める処理（遷移した先の読み込み）。
+	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
 	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、
-	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、起点の操作では呼び出さないsystemの仕様書に、
+	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、ユースケースのトリガーでは呼び出さないsystemの仕様書に、
 	// そのシナリオのテストケースが現れる（ログインの画面の操作のテストケースに、ホームの読み込みの結果が並ぶ）。
 	if m.scope != nil && !m.scope[sq.system] && p.contAt > 0 {
 		p = keptPath{trace: p.trace[:p.contAt], origin: p.origin, vars: p.vars, setup: p.setup}
 	}
-	// E2Eテストでは、手順を、このテストケースのサーバーの記録に合わせて導き直す。導けなければ、E2Eテストとして作れない。
+	// E2Eテストでは、手順を、このテストケースのサーバーのデータに合わせて導き直す。導けなければ、E2Eテストとして実行不可能。
 	p, sr, ok := m.casePath(sq, p)
 	if !ok {
 		return nil, nil
@@ -698,8 +698,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	trace := p.trace
 	var pre []preCond
 	var state, action []string
-	// E2Eテストで、起動からの手順があるテストケースでは、始める前の記録（stateの条件）を、手順の1行目に書く。
-	// 記録は、始める前に用意するもの。手順の途中の読み込みが、その記録を読む。
+	// E2Eテストで、起動からの手順があるテストケースでは、事前条件のデータ（stateの条件）を、手順の1行目に書く。
+	// データは、始める前に準備するもの。手順の途中の読み込みが、そのデータを読む。
 	originRow := -1
 	addPre := func(about, text string) {
 		// manyのstateの前提は、複数の文になる。文ごとに、別の前提にする。
@@ -719,7 +719,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	}
 	var expect []string
 	back := m.backLabelOf(sq, sr)
-	// 起点の操作のあとに挟まる操作。beforeは、その操作の前の行の期待結果。
+	// ユースケースのトリガーのあとに挟まる操作。beforeは、その操作の前の行の期待結果。
 	type opRow struct {
 		before []string
 		action string
@@ -729,8 +729,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	// 利用者の操作が無ければ、システムが自分で始める処理を、そのまま書く。
 	var self []string
 	opens := false // 利用者が画面を表示させて、そこでシステムが処理を始める
-	// usecaseの起点がentryなら、経路の最初の呼び出しが、その起点のentryの呼び出し。
-	// 呼び出す側は、見ている範囲に入っていても、このテストケースでは、操作をする側として扱う。
+	// usecaseのトリガーがentryなら、経路の最初の呼び出しが、そのトリガーであるentryの呼び出し。
+	// 呼び出す側は、テスト対象に入っていても、このテストケースでは、操作をする側として扱う。
 	// 手順は、呼び出す側と、entryの文。期待結果は、entryが返す結果。entryが返す結果は、事前条件に書かない。
 	start := m.startCall(sq, trace)
 	for i, ev := range trace {
@@ -752,14 +752,14 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	if len(action) == 0 {
 		action = self
 	}
-	// アプリの起動から、始まりの操作までの手順。導けたときは、画面のstateについての条件を、事前条件に書かない。
+	// アプリの起動から、ユースケースのトリガーまでの手順。導けたときは、画面のstateについての条件を、事前条件に書かない。
 	// 手順が、その状態を作る。
 	derived := false
 	if m.inScope(sq.system) {
 		derived = sr.ok
 	}
 	if !m.inScope(sq.system) {
-		// 見ているsystemが、起点のsystemではない。見ているsystemが、外から最初に呼び出されるところを、操作にする。
+		// 見ているsystemが、ユースケースのトリガーがあるsystemではない。見ているsystemが、外から最初に呼び出されるところを、操作にする。
 		// 呼び出されない経路は、このsystemのテストケースにならない。
 		action, opens = nil, false
 		for _, ev := range trace {
@@ -773,10 +773,10 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 	}
 	e2eFirst := m.scope == nil && derived
-	// stateについての条件は、始める前のデータの条件に直して書く。経路が条件を見た順に、stateごとに1回書く。
+	// stateについての条件は、事前条件のデータの条件に直して書く。経路が条件を見た順に、stateごとに1回書く。
 	written := map[string]bool{}
 	// setupとmeanwhileで指したscenarioが作る条件は、事前条件に書かない。手順の行が、その状態を作る。
-	// 起点のsystemを見ていないときは、手順に行が入らないので、事前条件のままにする。
+	// ユースケースのトリガーがあるsystemを見ていないときは、手順に行が入らないので、事前条件のままにする。
 	made := m.madeKeys(sq, p)
 	if p.setup != nil {
 		// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースが書いた値を、作ったものとする。
@@ -802,8 +802,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
-	// E2Eテストで、起点の操作のあとの続き（戻った画面の読み込み直し）が読む値のうち、起点の経路が書いた値。同じ種類のentityは
-	// 同じ1件とみなすので、続きが読むのは、書いたあとの値。始める前に用意するものではない。
+	// E2Eテストで、ユースケースのトリガーのあとの続き（戻った画面の読み込み直し）が読む値のうち、トリガーの経路が書いた値。同じ種類のentityは
+	// 同じ1件とみなすので、続きが読むのは、書いたあとの値。始める前に準備するものではない。
 	if m.scope == nil && p.tailAt > 0 {
 		ws := m.contWrites(sq, p)
 		for key, set := range p.origin {
@@ -816,11 +816,11 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
-	// E2Eテストで、手順の中で呼び出したentryが、起点の経路が読む値に変えたサーバーの記録。手順が作るので、事前条件に書かない。
+	// E2Eテストで、手順の中で呼び出したentryが、トリガーの経路が読む値に変えたサーバーのデータ。手順が作るので、事前条件に書かない。
 	var writes map[*syntax.State]int
 	if m.scope == nil && derived {
 		writes = m.stepWrites(sq, p, sr)
-		// 手順が書いた値と、起点の経路の始める前の値が合わなければ、E2Eテストとして作れない（2026-12-24）。
+		// 手順が書いた値と、トリガーの経路の事前条件のデータが合わなければ、E2Eテストとして実行不可能（2026-12-24）。
 		// 手順でお気に入りに入れたあとで、入っていない商品を外す経路、など。
 		for key, set := range p.origin {
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
@@ -842,11 +842,11 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			return "", true
 		}
 		if (opens || derived) && v.prefix == "" {
-			// 画面を表示させる操作から始まるテストケース。画面のstateは、表示した時点の値に決まるので、用意するものではない。
+			// 画面を表示させる操作から始まるテストケース。画面のstateは、表示した時点の値に決まるので、準備するものではない。
 			return "", true
 		}
 		if derived && v.prefix != "" && m.ownEntityState(sq.system, v.st) {
-			// 画面を持つsystemのentityのstate（アプリの中のデータ）は、手順が作る。用意するものではない。
+			// 画面を持つsystemのentityのstate（アプリの中のデータ）は、手順が作る。準備するものではない。
 			return "", true
 		}
 		text, ok := originText(key, v, p.origin[key])
@@ -870,7 +870,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 		return "「" + ev.label + "」"
 	}
-	// 見ている範囲の外の呼び出しが返した結果。経路の順。起点の操作の行の、事前条件になる。
+	// テスト対象外の呼び出しが返した結果。経路の順。ユースケースのトリガーの行の、事前条件になる。
 	type returned struct{ call, ret traceEvent }
 	var outs []returned
 	var decided []traceEvent // decisionの結果。経路の順。値の層の条件の文を、事前条件と手順の文の後ろに書く
@@ -880,10 +880,10 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	type openCall struct {
 		ev    traceEvent
 		col   bool
-		start bool // usecaseの起点のentryの呼び出し
+		start bool // usecaseのトリガーであるentryの呼び出し
 	}
 	var stack []openCall
-	// 範囲の外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
+	// テスト対象外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
 	var outward []string
 	for i, ev := range trace {
 		if ev.inner {
@@ -894,7 +894,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			decided = append(decided, ev)
 		case "given":
 			// stateの全部の値を並べた条件（when 注文.出荷依頼 is まだ | 頼んだ）は、どの値でも成り立つ。事前条件ではない。
-			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、始める前の値に直せず、
+			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、事前条件のデータに直せず、
 			// 「まだ出荷を頼めていない注文。または、出荷を頼んだ注文」と、注文がまだ無いテストケースの事前条件に載った（2026-12-24）。
 			if !m.inScope(ev.from) || ev.always {
 				continue
@@ -907,14 +907,14 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				}
 				if ev.key == "*" && m.scope != nil {
 					// 2つ以上のstateを and でつないだ条件。範囲を渡した仕様書では、条件の文のまま書く。
-					// 前は、E2Eテストと同じく空の文にしていた。E2Eテストは、あとで始める前の値をstateごとに書くが、範囲を渡した仕様書は
+					// 前は、E2Eテストと同じく空の文にしていた。E2Eテストは、あとで事前条件のデータをstateごとに書くが、範囲を渡した仕様書は
 					// 書かないので、条件が事前条件から消え、事前条件も手順も同じで、結果だけが違うテストケースが並んだ
-					// （ネットショップのサーバーの側の「在庫があった」と「在庫が無かった」。2026-12-24）。
+					// （ネットショップのサーバーのテストの「在庫があった」と「在庫が無かった」。2026-12-24）。
 				} else if o, ok := origin(ev.key); ok || ev.key == "*" {
 					written[ev.key] = true
 					text, fromOrigin = o, ok
 				} else if moved[ev.key] {
-					// 始める前のデータの条件に直せなかった。経路の途中でstateを変えたあとに見た条件は、そう書く。
+					// 事前条件のデータの条件に直せなかった。経路の途中でstateを変えたあとに見た条件は、そう書く。
 					text = "ここまでの変更のあとで、" + text
 				}
 			}
@@ -922,7 +922,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			if about == "" || about == "*" {
 				about = ev.to
 			}
-			// サーバーの記録は、手順の1行目に書く。externalの値（時間で変わる）だけの条件は、要る行（この行）に書く。
+			// サーバーのデータは、手順の1行目に書く。externalの値（時間で変わる）だけの条件は、要る行（この行）に書く。
 			if fromOrigin && e2eFirst && !externalOnly(p.vars[ev.key], p.origin[ev.key]) {
 				originRow = 0
 			}
@@ -931,7 +931,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		case "call":
 			stack = append(stack, openCall{ev, m.external(ev) && i != start, i == start})
 			// 相手のstateを変える呼び出しは、操作のあとで成り立っていること。事後条件に、経路で起きた順に書く。
-			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確かめるので、期待結果には書かない
+			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確認するので、期待結果には書かない
 			// （2026-12-24、ユーザーが決めた）。結果を用意する事前条件は、いままでどおり書く。
 			if i != start && m.external(ev) && m.commandCall(ev) {
 				outward = uniq(outward, commandText(m.partyText(ev.to), ev.label))
@@ -957,7 +957,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			stack = stack[:at]
 			switch {
 			case c.start && m.inScope(c.ev.to):
-				// 起点のentryが返す結果。確かめるもの。
+				// ユースケースのトリガーであるentryが返す結果。検証するもの。
 				if ev.direct {
 					return nil, nil
 				}
@@ -967,22 +967,22 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 					outs = append(outs, returned{c.ev, ev})
 				}
 			case m.inScope(c.ev.to) && !m.inScope(c.ev.from):
-				// 見ている範囲が、外から呼び出されて、結果を返す。
-				// 呼び出しが届かなかった経路は、見ている範囲のテストケースにならない。
+				// テスト対象が、外から呼び出されて、結果を返す。
+				// 呼び出しが届かなかった経路は、テスト対象のテストケースにならない。
 				// 結果を返したあとで応答が届かなかった経路（maybe appliedのfail）も、ならない。
-				// 見ている範囲から見ると、その結果を返した経路と同じで、そのfailを返してはいない。
+				// テスト対象から見ると、その結果を返した経路と同じで、そのfailを返してはいない。
 				if ev.direct || ev.applied {
 					return nil, nil
 				}
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case ev.direct || ev.applied:
-				// 見ている範囲の中の呼び出しが、届かなかったか、呼び出し先が処理をしたあとに失敗を返した。
+				// テスト対象の中の呼び出しが、届かなかったか、呼び出し先が処理をしたあとに失敗を返した。
 				// データでは起こせないので、前提に書く。
 				addPre(callAbout(m.partyText(c.ev.to), c.ev.label), callText(m.partyText(c.ev.to), c.ev.label, 0, ev.label, true, ev.applied))
 			}
 		case "move":
-			// 見ている範囲の中の処理と、そこから呼び出した、範囲の外の処理が変えたものを、書く。
-			// 範囲の外のentryの中で起きた変更は、書かない。
+			// テスト対象の中の処理と、そこから呼び出した、テスト対象外の処理が変えたものを、書く。
+			// テスト対象外のentryの中で起きた変更は、書かない。
 			own := m.inScope(ev.from) || len(stack) > 0 && stack[len(stack)-1].col && !stack[len(stack)-1].ev.entry
 			if ev.label != "" && own {
 				// 1件のstateを続けて変えたときは、終わったときの値だけを書く。
@@ -1005,7 +1005,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				expect = uniq(expect, back(ev.kind, ev.label))
 			}
 		case "op":
-			// 起点の操作のあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文で止める操作）。行を分ける。
+			// ユースケースのトリガーのあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文で止める操作）。行を分ける。
 			ops = append(ops, opRow{before: expect, action: ev.label})
 			expect = nil
 		}
@@ -1015,7 +1015,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		ops = append(ops, opRow{before: expect})
 		expect = ops[0].before
 	}
-	// 見ている範囲の外の呼び出しが返す結果は、用意するもの。起点の操作の行の、事前条件に書く。
+	// テスト対象外の呼び出しが返す結果は、準備するもの。ユースケースのトリガーの行の、事前条件に書く。
 	// 書くのは、失敗を返す場合と、成功の結果が2つ以上ある呼び出しの場合。手順を導く処理と、同じ決まり。
 	// 同じ呼び出しを繰り返したときは、何回目かを書く。
 	total := map[string]int{}
@@ -1023,7 +1023,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		total[callAbout(m.partyText(o.call.to), o.call.label)]++
 	}
 	nth := map[string]int{}
-	// E2Eテストで、前の行の setup が着いた after が書く項目と、最後に書いた行。値の条件の文に、どの手順のあとの値かを添える
+	// E2Eテストで、前の行のsetupが到達したafterが書く項目と、最後に書いた行。値の条件の文に、どの手順のあとの値かを添える
 	wroteAt := map[int32]int{}
 	var wrote func(k int, s setupCase)
 	wrote = func(k int, s setupCase) {
@@ -1055,7 +1055,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 		return fmt.Sprintf("（手順%dのあと）%s", last+1, t.text)
 	}
-	var valueSteps []string // 値の条件のうち、入れる値を含む文。起点の操作の文の後ろに足す
+	var valueSteps []string // 値の条件のうち、入れる値を含む文。ユースケースのトリガーの文の後ろに足す
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
@@ -1077,7 +1077,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		if total[about] > 1 {
 			k = nth[about]
 		}
-		// 呼び出し先は見ている範囲の外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
+		// 呼び出し先はテスト対象外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
 		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
 	}
 	// decisionの結果は、手順にも矢印にも出さない。その結果になる値の条件を、呼び出しの結果と同じく書く。
@@ -1095,7 +1095,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 	}
 	// assume から来る条件（読んだ state の値のもとで成り立つ、項目の関係）。値の層が文を返す。
-	// E2Eテストで、前の行の setup が書いた state の値から来るものは、書かない（前の行の手順が作る値で、用意するものではない）
+	// E2Eテストで、前の行の setup が書いた state の値から来るものは、書かない（前の行の手順が作る値で、準備するものではない）
 	var setupStates map[*syntax.State]bool
 	for _, s := range p.setup {
 		for st := range s.writes {
@@ -1112,7 +1112,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			addPre(t.text, afterStep(t))
 		}
 	}
-	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する。
+	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に準備する。
 	// 指したscenarioが作る値を事前条件から外すだけでは、指したscenarioが要る値が、どこにも書かれない。
 	// E2Eテストでは、手順の1行目に書く。アプリの中のデータは、手順が作るので書かない。
 	// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
@@ -1162,7 +1162,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				continue
 			}
 			if text, ok := originText(key, v, need[key]); ok && text != "" {
-				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の始める前の値（origin）と同じ。
+				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の事前条件のデータ（origin）と同じ。
 				// 前は、指したシナリオが要るデータにだけ、付けていなかった（「返品していない注文」とだけ出た）
 				if sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] {
 					name := strings.TrimSuffix(v.prefix, ".")
@@ -1176,7 +1176,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
-	// 条件としては見ていないが、始める前の値が決まっているstate。呼び出し先が、遷移元を決めて変えたものなど。
+	// 条件としては見ていないが、事前条件のデータが決まっているstate。呼び出し先が、遷移元を決めて変えたものなど。
 	for _, key := range sortedKeys(p.origin) {
 		if !written[key] && m.scope == nil {
 			if o, ok := origin(key); ok {
@@ -1194,10 +1194,10 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		state = []string{unchangedText}
 	}
 	// アクターの操作ごとに、1行にする。行には、その操作と、次の操作までに見えるものを書く。
-	// 起点の操作より前の行は、手順を導く処理が記録したもの。最後の行は、経路そのもの。
+	// ユースケースのトリガーより前の行は、手順を導く処理が記録したもの。最後の行は、経路そのもの。
 	var actions, expects []string
 	final := strings.Join(action, "。")
-	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、起点の操作の直前に行う。
+	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、ユースケースのトリガーの直前に行う。
 	perform := func(kind string) {
 		// E2Eテストでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
 		if kind == "setup" && p.setup != nil {
@@ -1232,7 +1232,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
 		}
 	} else if m.underived(sq) {
-		// 起動からの手順を導けなかった。黙って起点の操作だけを載せると、実施できない行に見えない。
+		// 起動からの手順を導けなかった。黙ってユースケースのトリガーだけを載せると、実施できない行に見えない。
 		actions, expects = append(actions, underivedText), append(expects, "")
 	}
 	perform("meanwhile")
@@ -1270,7 +1270,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}
 }
 
-// usecaseの起点がentryのとき、経路の中で、その起点のentryを呼び出す出来事の番号を返す。無ければ-1。
+// usecaseのトリガーがentryのとき、経路の中で、そのトリガーであるentryを呼び出す出来事の番号を返す。無ければ-1。
 func (m *Model) startCall(sq sequence, trace []traceEvent) int {
 	path := sq.from.Path
 	if len(path) != 2 || m.Systems[path[0]] == nil || m.Systems[path[0]].Entries[path[1]] == nil {
@@ -1368,7 +1368,7 @@ func cellItems(cell string) string {
 	return strings.Join(out, "\n")
 }
 
-// stateの、始める前の値の集合を、条件の文にする。どの値でもよければ""。文にできなければ、2つ目の戻り値がfalse。
+// stateの、事前条件のデータの集合を、条件の文にする。どの値でもよければ""。文にできなければ、2つ目の戻り値がfalse。
 func originText(key string, v *fvar, set map[int]bool) (string, bool) {
 	names := func(idx []int) (plain []string, texts []string) {
 		for _, i := range idx {
@@ -1478,7 +1478,7 @@ func originText(key string, v *fvar, set map[int]bool) (string, bool) {
 
 // シナリオテスト仕様書で、見ているsystemを決める。名前を渡さなければ、furumospecに中身を書いたsystemの全部。
 //
-// 見ている範囲の中のsystemは、中身をたどる。範囲の外のsystemは、結果を返す相手として扱う。
+// テスト対象のsystemは、中身をたどる。テスト対象外のsystemは、結果を返す相手として扱う。
 // アプリだけをテストする人、サーバーだけをテストする人、E2Eテストをする人が、同じfurumospecから、別の切り口の文書を出せる。
 func (m *Model) SetScope(names []string) error {
 	if len(names) == 0 {
@@ -1497,20 +1497,20 @@ func (m *Model) SetScope(names []string) error {
 					have = append(have, n)
 				}
 			}
-			return fmt.Errorf("system %q has no screen, trigger or entry, so it has no test of its own. its results are prepared in the tests of the systems that call it. a system with content: %s", name, strings.Join(have, ", "))
+			return fmt.Errorf("system %q has no screen, trigger or entry, so it has no test of its own. its results are prepared in the tests of the systems that call it. systems other than external systems: %s", name, strings.Join(have, ", "))
 		}
 		m.scope[name] = true
 	}
 	return nil
 }
 
-// systemが、見ている範囲の中かどうかを返す。actorは、範囲の外。
+// systemが、テスト対象かどうかを返す。actorは、テスト対象外。
 func (m *Model) inScope(name string) bool {
 	return m.Systems[name] != nil && (m.scope == nil || m.scope[name])
 }
 
-// 呼び出しか送信が、見ている範囲の中から、外へ出るものかどうかを返す。呼び出しの表の列になる。
-// 範囲の中のsystemのentryは、中をたどるので、外ではない。operationは、どのsystemのものでも、外。
+// 呼び出しか送信が、テスト対象から、外へ出るものかどうかを返す。呼び出しの表の列になる。
+// テスト対象のsystemのentryは、中をたどるので、外ではない。operationは、どのsystemのものでも、外。
 func (m *Model) external(ev traceEvent) bool {
 	if ev.kind != "call" && ev.kind != "send" || !m.inScope(ev.from) || m.Systems[ev.to] == nil {
 		return false
@@ -1534,7 +1534,7 @@ func (m *Model) ownEntityState(system string, st *syntax.State) bool {
 	return false
 }
 
-// 経路の始める前の値のうち、2つ以上のgivenについての条件があるstate。
+// 経路の事前条件のデータのうち、2つ以上のgivenについての条件があるstate。
 func sameStateGivens(p keptPath) map[*syntax.State]bool {
 	prefixes := map[*syntax.State]map[string]bool{}
 	for key := range p.origin {

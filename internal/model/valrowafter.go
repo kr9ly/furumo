@@ -1,6 +1,6 @@
 package model
 
-// 値の行の、assume で決まる項目と、結果のあとの値。
+// 値の行の、assume で決まる項目と、事後条件の値。
 
 // 行の値の組で、assume が値を1つに決める項目を、assumed に並べる。
 // 経路の条件に出る項目の値を固めたとき、assume でつながった項目が、行の値の組の値のほかに取れなければ、その項目は決まっている
@@ -101,7 +101,7 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 		var v int64
 		switch {
 		case o.arith != nil && o.arith.op == 's':
-			// 一覧の合計の結果のあとの値は、要素の値の組から計算しない
+			// 一覧の合計の事後条件の値は、要素の値の組から計算しない
 			return 0, false
 		case o.arith != nil && o.arith.rounds():
 			in := o.arith.l
@@ -205,7 +205,7 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 			}
 			out = append(out, vAfterVal{item: is.item, v: v})
 			// 条件が、行の値の組では決まらない項目を読むなら（会員の種類で返却までの日数が決まる）、その項目の値を、
-			// 条件を満たす値に決めて行に足す。足さないと、結果のあとの値がどの値から来たかを、表から読めない
+			// 条件を満たす値に決めて行に足す。足さないと、事後条件の値がどの値から来たかを、表から読めない
 			for _, it := range nodeItems(is.f, nil) {
 				if containsInt32(r.reads, it) || containsInt32(r.afterReads, it) {
 					continue

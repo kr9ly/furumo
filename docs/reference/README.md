@@ -2,9 +2,9 @@
 
 furumospecの構文を引くためのページ。構文ごとに、書ける場所と、形と、意味を1行で書く。furumospecがすでにあるリポジトリで、書き足すときと直すときに使う。書き方の例は、リポジトリのfurumospecを見る。
 
-- 作業の順番と、人に確かめることは、`furumo guide` の最初のページにある
+- 作業の順番と、人に確認することは、`furumo guide` の最初のページにある
 - furumospecが1つも無いときは、このページではなく、`furumo guide` の話題のページを読む。各節の見出しの話題が、そのページにあたる
-- エラーと指摘の読み方は `furumo guide check`、マーカーは `furumo guide marker`
+- エラーと警告の読み方は `furumo guide check`、マーカーは `furumo guide marker`
 
 ## 書ける場所
 
@@ -55,7 +55,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `system` | トップレベル | `system 名前 as shape名 { … }` | 1つのシステム。`as` は省けない。同じ名前のブロックを複数のファイルに書くと1つにまとまり、`as` は全部に同じものを書く |
 | `fail` | `system` | `fail 名前 { never "理由" }` | `shape` の `fail` のうち、この `system` では起きないもの。黙って省けない |
 | `never` | `system`の`fail` | `never "理由"` | 上の `fail` が起きない理由 |
-| `entry` | `system` | `entry 名前 query by 発生元 { … }`、`entry 名前 command(引数: entity) by 発生元 idempotent { … }` | 外から呼び出される、自分たちの処理。本体まで書く。名前のすぐあとに `command`（データを変える。`state` として書いていないデータでもよい）か `query`（読むだけ）を必ず書く。`query` には `move`、`command` の呼び出し、`idempotent` を書けない。全部の経路を `result` か `fail` で終える。`by` は `actor` か `system`。引数は呼び出す側が渡す1件で、`given` は呼び出す側が渡さない（`given` の行）。`idempotent` は「2回受けても、1回受けたときに到達できる状態のどれかになる」という主張で、furumoが確かめる |
+| `entry` | `system` | `entry 名前 query by 発生元 { … }`、`entry 名前 command(引数: entity) by 発生元 idempotent { … }` | 外から呼び出される、自分たちの処理。本体まで書く。名前のすぐあとに `command`（データを変える。`state` として書いていないデータでもよい）か `query`（読むだけ）を必ず書く。`query` には `move`、`command` の呼び出し、`idempotent` を書けない。全部の経路を `result` か `fail` で終える。`by` は `actor` か `system`。引数は呼び出す側が渡す1件で、`given` は呼び出す側が渡さない（`given` の行）。`idempotent` は「2回受けても、1回受けたときに到達できる状態のどれかになる」という主張で、furumoが検査する |
 | `operation` | `system` | `operation 名前 command { result … }`、`operation 名前 query(引数: entity) { … }` | 本体を書かない呼び出し先。返しうる `result` と `fail` だけを並べる。名前のすぐあとに `command`（呼び出すと相手の中の何かが変わる）か `query`（読むだけ）を必ず書く。`command` の呼び出しは、テスト仕様書の事後条件に「…の『…』を呼び出してある」と載る。`query` の `result` に `move` は書けない。引数が無ければ `( )` を書かない |
 | `result`、`fail` | `operation`、`decision` | `result 名前`、`result 名前 { move … }`、`fail 名前` | `operation` が返すもの。`{ }` には、その結果のときに呼び出し先で起きる変化を書く。変化が無ければ `{ }` を書かない。`decision` の中では、選ぶ結果の名前だけを書き、`{ }` は書かない |
 | `decision` | `system` | `decision 名前() { describe "…" result … fail … }` | 自分の `system` の中の判断。中に手順を書かず、選ぶ結果の `result` と `fail` だけを並べる（2つ以上）。どの結果になるかは、値の層（`values`）の条件が決める。`( )` は必ず書き、引数は書けない。同じ `system` の `entry`、`process`、画面の `on` と `do` から `call 名前() { when result … }` で呼び、全部の結果を受ける。待つ呼び出しではないので、`when cancel` と `policy` は書けない。手順を書くなら `process` |
@@ -116,30 +116,30 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
 | `group` | トップレベル | `group 名前 { … }` | `usecase` のまとまり。テスト仕様書とシーケンス図を、`group` ごとのファイルに分ける。中には `describe` と `usecase` を書く。1つでも書いたら、全部の `usecase` をどれかの `group` に入れる。同じ名前の `group` は1つにまとまり、`describe` はどれか1つに書く。入れ子にはできない。仕様書の目次の並びは、ファイルの名前の順に読んで、最初に現れた順 |
-| `usecase` | トップレベル、`group` | `usecase 名前 by actor { … }`、`usecase 名前 { … }` | 利用者の目的の単位。`by` の `actor` が、仕様書で `show` を見る人になる。`by` は省いてよい。`actor` は人だけ。サーバーだけを書くときは、呼び出す側（アプリ）を中身の無い `system` として書き、`entry` の `by` に書く |
-| `from` | `usecase` | `from 起点`、`from 起点 { … }` | 起点のトリガー。`actor` の `on` か `entry`。`do` は書けない。1つなら、あとに `case` と `scenario` を並べてよい。複数なら、全部をブロックにする。`from` の中に `from` は書けない |
-| `case` | `usecase`、`e2e` | `case 名前 is 値 { … }`、`case 呼び出し is 結果名 { … }`、`case any 名前 is 値 { }`、`case 前 is 後 { }`、`case 呼び出し is cancel by トリガー { … }`、`case 画面.state is 値 by トリガー { … }`、`case leave rest { untested "…" }` | 経路の分岐で、どの値の場合か。条件は、経路の中の `when` の `state` か、結果を受け取る `call`（`system.名前`、`process` は名前だけ、`decision` は `system.名前`）。`call` の値には、`result` か `fail` の名前を書く。同じ条件の `case` の並びが1つの分岐。`case` に無い分岐先は、どの `scenario` にも入らない。`case 呼び出し is cancel` は、`cancel` の文で止められた経路。`case 画面.state is 値` は、`go back` で戻る操作の `from` に書き、戻る先の画面が離れたときにその値だった経路。止める操作か離れる操作が2つ以上あれば、`by` で1つを決める（`system.画面.トリガー` の形で書く）。`case leave rest` は、同じ位置の離れて戻る経路の `case` が取らない、`leave to` のある値で戻る経路の全部。中には `untested` だけを書く。`leave to` の無い値で戻る経路は、離れて戻る経路の `case` に入らず、あとの文へ進む。`e2e` の中では `case entity名.state is 値`、`case system名.operation is 結果名` と、ブロック無しで書き、E2Eテストの仕様書に残すテストケースの条件になる（始める前の記録の値と、中身の無い `system` が返す結果。全部が成り立つものだけを残す） |
+| `usecase` | トップレベル、`group` | `usecase 名前 by actor { … }`、`usecase 名前 { … }` | 利用者の目的の単位。`by` の `actor` が、仕様書で `show` を見る人になる。`by` は省いてよい。`actor` は人だけ。サーバーだけを書くときは、呼び出す側（アプリ）を外部システムとして書き、`entry` の `by` に書く |
+| `from` | `usecase` | `from トリガー`、`from トリガー { … }` | ユースケースのトリガー。`actor` の `on` か `entry`。`do` は書けない。1つなら、あとに `case` と `scenario` を並べてよい。複数なら、全部をブロックにする。`from` の中に `from` は書けない |
+| `case` | `usecase`、`e2e` | `case 名前 is 値 { … }`、`case 呼び出し is 結果名 { … }`、`case any 名前 is 値 { }`、`case 前 is 後 { }`、`case 呼び出し is cancel by トリガー { … }`、`case 画面.state is 値 by トリガー { … }`、`case leave rest { untested "…" }` | 経路の分岐で、どの値の場合か。条件は、経路の中の `when` の `state` か、結果を受け取る `call`（`system.名前`、`process` は名前だけ、`decision` は `system.名前`）。`call` の値には、`result` か `fail` の名前を書く。同じ条件の `case` の並びが1つの分岐。`case` に無い分岐先は、どの `scenario` にも入らない。`case 呼び出し is cancel` は、`cancel` の文で止められた経路。`case 画面.state is 値` は、`go back` で戻る操作の `from` に書き、戻る先の画面が離れたときにその値だった経路。止める操作か離れる操作が2つ以上あれば、`by` で1つを決める（`system.画面.トリガー` の形で書く）。`case leave rest` は、同じ位置の別の画面から戻る経路の `case` が取らない、`leave to` のある値で戻る経路の全部。中には `untested` だけを書く。`leave to` の無い値で戻る経路は、別の画面から戻る経路の `case` に入らず、あとの文へ進む。`e2e` の中では `case entity名.state is 値`、`case system名.operation is 結果名` と、ブロック無しで書き、E2Eテストの仕様書に残すテストケースの条件になる（事前条件のデータの値と、外部システムが返す結果。全部が成り立つものだけを残す） |
 | `scenario` | `usecase` | `scenario 名前`、`scenario 名前 { … }` | ここまでの場合の名前。テスト1つにあたる。`{ }` には `manual`、`e2e`、`setup`、`meanwhile` と、アノテーションだけを書く。書くものが無ければ `{ }` を書かない |
 | `untested` | `usecase` | `untested "理由"` | ここまでの場合をテストしないと、人が決めたこと |
 | `manual` | `scenario` | `manual "理由"` | 人が手で実施すると決めたテスト。1つまで |
-| `e2e` | `scenario` | `e2e`、`e2e { … }` | E2Eテスト（`-system` なし）で実行するシナリオに選ぶ。`{ }` には `setup` と `case` を書け、どちらもE2Eテストの仕様書にだけ効く。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。印の無いシナリオは、E2Eテストの仕様書に載らない。候補は `furumo coverage` が出す |
+| `e2e` | `scenario` | `e2e`、`e2e { … }` | E2Eテスト（`-system` なし）で実行するシナリオに選ぶ。`{ }` には `setup` と `case` を書け、どちらもE2Eテストの仕様書にだけ効く。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。`e2e` の指定の無いシナリオは、E2Eテストの仕様書に載らない。候補は `furumo coverage` が出す |
 
 ### `values`
 
-値の層。どの値のとき、振る舞いの層のどの分岐に入るかを書く。`furumo` は、分岐点ごとに、行き先の条件の漏れと重なり、例の値、入れる値の範囲の外を調べる。シナリオごとに、通れる値があるか、`after` の値が範囲に収まるかも調べる。`matches` と `text` の比較は、正規表現から自動機械を作って解く。`owner` は、まだ調べない（使うと `check` が指摘で知らせる）。1つの分岐点の行き先は、1つのブロックにだけ書く。ブロックの中の項目はそのブロックだけのもので、2つのブロックが使う項目と `bound` は、トップレベルに書く。書き方は `furumo guide values` と `furumo guide value-types`。
+値の層。どの値のとき、振る舞いの層のどの分岐に入るかを書く。`furumo` は、分岐点ごとに、分岐先の条件の漏れと重なり、例の値、入れる値の範囲外の値を調べる。シナリオごとに、通れる値があるか、`after` の値が範囲に収まるかも調べる。`matches` と `text` の比較は、正規表現から自動機械を作って解く。`owner` は、まだ調べない（使うと `check` が警告で知らせる）。1つの分岐点の分岐先は、1つのブロックにだけ書く。ブロックの中の項目はそのブロックだけのもので、2つのブロックが使う項目と `bound` は、トップレベルに書く。書き方は `furumo guide values` と `furumo guide value-types`。
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
 | `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「値の条件」）、`priority`、`after` を書く |
-| `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない。列挙の値の `{ }` に `describe` を書くと、テスト仕様書の条件の文がそれになる |
+| `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。データソースは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` はデータソースを書かない。列挙の値の `{ }` に `describe` を書くと、テスト仕様書の条件の文がそれになる |
 | `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。持つものは、`item` と同じ書き方か、`system` だけ（その `system` の設定）。比べる式と、項目の範囲の端に書ける。例が無ければ、テストデータは、ほかの項目を境界からの差で書く |
 | `range` | トップレベル、`values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
 | `rule` | トップレベル、`values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
 | `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
-| `example` | `item`、`bound`、`rule` | `example 値`、`example count 数`、`example not 値` | `item` では代表の値（`many` は `example count 数` で件数）。`bound` では境界の値の例。`rule` では満たす値と満たさない値 |
-| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は確かめない。`entity.state is 値` も書ける（経路が読んだ値のもとで効く） |
-| `priority` | `values` | `priority 呼び出し: 行き先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの行き先の条件が重なるときの順。`external` は、相手が順を決めること |
-| `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に着いた直後の値と、結果に付く値 |
+| `example` | `item`、`bound`、`rule` | `example 値`、`example count 数`、`example not 値` | `item` では代表値（`many` は `example count 数` で件数）。`bound` では境界の値の例。`rule` では満たす値と満たさない値 |
+| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は検査しない。`entity.state is 値` も書ける（経路が読んだ値のもとで効く） |
+| `priority` | `values` | `priority 呼び出し: 分岐先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの分岐先の条件が重なるときの順。`external` は、相手が順を決めること |
+| `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に到達した直後の値と、結果に付く値 |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
 | `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点のうち、テストしないもの。整数は `min`、`max`、`under`、`over`。文字列は `min`、`max`（文字の数の端の文字列）、`under`、`over`、`empty`。一覧は `none`、`max`。月は `newyear`、日は `monthend`、`leapday`、`newyear`、時刻は `midnight`、日時は日と時刻の4つ。`under`、`over`、`empty` は入れる値だけ。日付と時刻の観点は、足し引きして比べる項目に付く。ほかの名前はエラー |
 
@@ -148,7 +148,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
 | `setup` | `scenario`、`e2e` | `setup シナリオ名`、`setup usecase名.シナリオ名` | 手順の最初に、そのシナリオを行う。名前だけで書けるのは、その名前の `scenario` が全体で1つのときだけ。別の `usecase` にもあれば、`usecase名.シナリオ名` と書く |
-| `meanwhile` | `scenario` | `meanwhile シナリオ名 by other actor`、`meanwhile usecase名.シナリオ名 by other actor` | 起点の操作の直前に、同じ `actor` の別の人がそのシナリオを行う。`by` は省けない。指し方は `setup` と同じ |
+| `meanwhile` | `scenario` | `meanwhile シナリオ名 by other actor`、`meanwhile usecase名.シナリオ名 by other actor` | ユースケースのトリガーの直前に、同じ `actor` の別の人がそのシナリオを行う。`by` は省けない。指し方は `setup` と同じ |
 
 ## 名前と参照
 
@@ -162,7 +162,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - `entity` の `state` は、`given` か引数の名前から `注文.状況`。値の中の `state` も `注文.発送`。`many` は `注文.明細.状態`
 - ほかの `system` のものは、`system名.名前`。`call 決済.請求する()`、`send 通知.知らせる()`、`given 注文: データベース.注文 "…"`
 - 自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
-- `from` の起点は、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
+- `from` のトリガーは、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
 - 引数は、`given` か引数の名前を `,` で区切って渡す
 - `actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
 - 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
@@ -179,7 +179,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## 値の条件
 
-- 条件の行は `分岐 is 行き先 when 条件`。分岐は `entity.state` か呼び出し（`decision` を含む）で、行き先は値か `result` か `fail` の名前。値で決まらない行き先は `分岐 is 行き先 external "理由"`。`decision` は、全部の結果に条件を書き、`external` は書けない
+- 条件の行は `分岐 is 分岐先 when 条件`。分岐は `entity.state` か呼び出し（`decision` を含む）で、分岐先は値か `result` か `fail` の名前。値で決まらない分岐先は `分岐 is 分岐先 external "理由"`。`decision` は、全部の結果に条件を書き、`external` は書けない
 - 比べる語は `is`、`is not`、`<`、`<=`、`>`、`>=`。両辺は、項目、`bound`、定数と、その計算（次の項）。日付と時刻には、単位を付けた定数だけを足し引きできる（`締め切り - 1 hour`）。単位は `second`、`minute`、`hour`、`day`、`month`。比べる語と `+`、`-`、`*`、`/`、`%` の前後には空白を入れる
 - 整数の項目、一覧の件数、数は、計算できる。和と差（`借りている冊数 + 借りる冊数`）、定数倍（`2 * 回数`）、項目どうしの積（`単価 * 数`）、括弧、端数の扱いを書いた割り算（`floor(x / y)`、`ceil(…)`、`round(…)`。0.5は大きいほうへ）、余り（`x % y`）、一覧の合計（`sum 明細.金額`、`sum 明細.単価 * 明細.数`）。`*`、`/`、`%` が先。割る数は正の数か項目。項目で割る行は、その項目が同じ行の条件のもとで0になりうればエラー。比べる式の両辺と、`after` の `to` に書ける。範囲の端、例、`rule` の引数には書けない
 - `項目 matches "正規表現"`（文字列の全体）、`項目 in 範囲`、`項目 not in 範囲`、`名前(項目, …)`（`rule`）、`not 条件`。一覧は `any 一覧.項目 > …`、`all …`、`count 一覧`
@@ -187,12 +187,12 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## テスト仕様書の種類
 
-- 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文から値の条件の文になる。`furumo views test-data` は、テストケースごとに、テストで使う値の組を並べたテストデータを出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで用意する値が無ければ、何も出さない）
-- `furumo views scenario-tests` は、`-system` が無ければE2Eテスト（中身の無い `system` が返す結果だけを用意し、`e2e` の印を付けたシナリオの経路を全部載せる。中身のある `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（範囲の外が返す結果を用意する）
+- 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文から値の条件の文になる。`furumo views test-data` は、テストケースごとに、テストで使う値の組を並べたテストデータを出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで準備する値が無ければ、何も出さない）
+- `furumo views scenario-tests` は、`-system` が無ければE2Eテスト（外部システムが返す結果だけを準備し、`e2e` の指定を付けたシナリオの経路を全部載せる。外部システムでない `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（テスト対象外の `system` が返す結果を準備する）
 
 ## 文の区切り、コメント、アノテーション
 
 - 文は、改行か `;` で終わる。`}` で終わった文のあとは、区切りが無くてもよい。インデントに意味は無い
 - `//` から行の終わりまでは、コメント。仕様書に残したいことは、アノテーションに書く
-- アノテーションは `@note "…"`、`@ref "…"`、`@todo "…"`、`@exclude "…"` の4つ。囲むブロックのものについての話になる。`@todo` は未決事項の一覧に載る。`scenario` の `{ }` の中に書いたものは、仕様書には載らず、`furumo check` がその `scenario` を指す指摘に添える
+- アノテーションは `@note "…"`、`@ref "…"`、`@todo "…"`、`@exclude "…"` の4つ。囲むブロックのものについての話になる。`@todo` は未決事項の一覧に載る。`scenario` の `{ }` の中に書いたものは、仕様書には載らず、`furumo check` がその `scenario` を指す警告に添える
 - 文字列は `"` で囲む。途中で改行でき、2行目からの行頭の空白は取り除かれる。`"` は `\"` と書く

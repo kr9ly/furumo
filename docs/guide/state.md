@@ -79,7 +79,7 @@ state 状況: 受付 { describe "注文を受け付けた" }
 
 ### `case` に出る値には、`describe` を付ける
 
-`usecase` の `case` の条件に出る値に `describe` が無いと、furumoが指摘する。
+`usecase` の `case` の条件に出る値に `describe` が無いと、furumoが警告する。
 
 ### `many` の値の `describe` は、名詞で書く
 
@@ -156,13 +156,13 @@ when 前の鍵 is not 送られた鍵 {
 external "顧客の窓口の仕組みが、いつでも取り消す。このfurumospecには書かない"
 ```
 
-### 書かないと、到達できない値として指摘される
+### 書かないと、到達できない値として警告される
 
-`external` を書かず、furumospecの中の誰もその値に入れなければ、furumoは、その値を到達できないものとして扱い、「入る遷移が無い」と指摘する。
+`external` を書かず、furumospecの中の誰もその値に入れなければ、furumoは、その値を到達できないものとして扱い、「入る遷移が無い」と警告する。
 
 ### `external` の値には、ほかのどの値からも移りうる
 
-furumoは、`external` を書いた値に、同じ `state` のほかのどの値からも移りうるものとして数える。ほかの値に「出る遷移が無い」の指摘は出なくなり、状態遷移グラフにも、ほかのどの値からその値へのエッジが入る。終わりの値（取り消した、など）からも移るものとして調べるので、その値から移らないなら、`external` の理由と、その値を見る `when` の書き方を見直す。
+furumoは、`external` を書いた値に、同じ `state` のほかのどの値からも移りうるものとして数える。ほかの値に「出る遷移が無い」の警告は出なくなり、状態遷移グラフにも、ほかのどの値からその値へのエッジが入る。終わりの値（取り消した、など）からも移るものとして調べるので、その値から移らないなら、`external` の理由と、その値を見る `when` の書き方を見直す。
 
 ## `invariant`
 
@@ -176,7 +176,7 @@ invariant 注文.状況 is 確定 implies none 注文.明細.状態 is 仮
 
 ## 例の全体
 
-furumoは、「取り消し済み」と「登録済み」から出る遷移が無いという指摘を報告する（どちらも、このfurumospecでは終わりの値のため）。
+furumoは、「取り消し済み」と「登録済み」から出る遷移が無いという警告を報告する（どちらも、このfurumospecでは終わりの値のため）。
 
 ```furumospec
 actor 管理者
@@ -259,7 +259,7 @@ system 倉庫 as 同じプロセスの中 {
 }
 ```
 
-画面を持つ `system` の例。`entity` に `exit keep` か `exit reset` を書く場所を示す。詳しい規則は `furumo guide go` にある。このfurumospecには `state` を動かす処理を書いていないため、furumoは、2つの `entity` のどちらの値からもどちらへも遷移が無いという指摘を、複数報告する。
+画面を持つ `system` の例。`entity` に `exit keep` か `exit reset` を書く場所を示す。詳しい規則は `furumo guide go` にある。このfurumospecには `state` を動かす処理を書いていないため、furumoは、2つの `entity` のどちらの値からもどちらへも遷移が無いという警告を、複数報告する。
 
 ```furumospec
 actor 利用者

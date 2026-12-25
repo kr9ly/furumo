@@ -138,7 +138,7 @@ func TestSetupInE2E(t *testing.T) {
 	}
 }
 
-// setupのシナリオのどのテストケースを先に行っても、このシナリオの経路の始める前の値にならなければ、エラーにする。
+// setupのシナリオのどのテストケースを先に行っても、このシナリオの経路の事前条件のデータにならなければ、エラーにする。
 func TestSetupNoCase(t *testing.T) {
 	cases := `case 注.状況 is 済み {
     case 注.方法 is 現金 {
@@ -157,7 +157,7 @@ func TestSetupNoCase(t *testing.T) {
 }
 
 // stateの全部の値を並べた条件は、事前条件に書かない。経路の途中で作ったstate（払われた注文に入って決まる出荷）を見る
-// 条件は、始める前の値に直せず、注文がまだ無いテストケースに「出荷を頼めていない注文。または、出荷を頼んだ注文」と載っていた。
+// 条件は、事前条件のデータに直せず、注文がまだ無いテストケースに「出荷を頼めていない注文。または、出荷を頼んだ注文」と載っていた。
 func TestAlwaysConditionNotPrecondition(t *testing.T) {
 	src := strings.Replace(setupSrc, "CASES", setupCases, 1)
 	src = strings.Replace(src, " SETUP", "", 1)

@@ -141,7 +141,7 @@ func TestGraphWaitingNodes(t *testing.T) {
 	}
 }
 
-// 同じentityの件の入れ替えをまとめても、検査の結果が変わらないことを確かめる。
+// 同じentityの件の入れ替えをまとめても、検査の結果が変わらないことを検証する。
 // 2件の棚を使うentryが、あいだにほかのsystemを呼び出す。待っているノードは、どちらの件に関連づけたかを持つ。
 func TestGraphSymmetry(t *testing.T) {
 	src := `actor 利用者
@@ -334,7 +334,7 @@ system A as 中 {
 	}
 }
 
-// 同じスライスに、idempotentと書いたentryが2つあれば、1つ目を指摘したあとも、2つ目を調べる。
+// 同じスライスに、idempotentと書いたentryが2つあれば、1つ目を警告したあとも、2つ目を調べる。
 func TestGraphIdempotentEachEntry(t *testing.T) {
 	src := `actor 利用者
 shape 中 { }
@@ -426,7 +426,7 @@ system 端 as 中 { leave { untested "テストの題材" }
 	}
 }
 
-// 会議室の見本のchangeで、自分の予約の画面のスライスが、枠が予約済みの場合（取り消しの成功の経路）を探索することを確かめる。
+// 会議室の見本のchangeで、自分の予約の画面のスライスが、枠が予約済みの場合（取り消しの成功の経路）を探索することを検証する。
 // 枠を予約済みにする予約するentryは、予約の確認の画面から呼ばれ、このスライスの外にある。
 func TestGraphChangeSampleExploresCancel(t *testing.T) {
 	m := loadSample(t, "meeting-room/change/spec", nil)
@@ -720,7 +720,7 @@ system A as 中 { leave { untested "テストの題材" }
 
 // doの条件で読むstateも、経路の結果の覚え書きが読んだキーに入る。条件は、組み合わせに無いstateを初期値で足すので、
 // 読んだキーに入らないと、sがbのノードで、aのノードの結果（sがa）を使ってしまう。
-// テストは確かめのモード（VerifyGraphMemo）で流すので、使い回した結果が違えば、グラフを作るところで止まる。
+// テストは検証のモード（VerifyGraphMemo）で流すので、使い回した結果が違えば、グラフを作るところで止まる。
 func TestGraphMemoReadsDoCondition(t *testing.T) {
 	src := `shape 中 { }
 actor 利用者
@@ -743,7 +743,7 @@ system A as 中 { leave { untested "テストの題材" }
 	}
 }
 
-// 状態のグラフの検査のエラーと指摘に、初期の状態からの経路を添える。対象ごとに、小さい題材で、経路の行を比べる。
+// 状態のグラフの検査のエラーと警告に、初期の状態からの経路を添える。対象ごとに、小さい題材で、経路の行を比べる。
 func TestGraphTrail(t *testing.T) {
 	const head = `actor 利用者
 shape 中 { }
@@ -1112,7 +1112,7 @@ system A as 中 {
 }
 
 // どのトリガーもentityのstateを変えないと、グラフにそのentityの件が現れない。
-// externalの値を、遷移元に着けない値として指摘しない。
+// externalの値を、遷移元に着けない値として警告しない。
 func TestGraphNoInstanceExternal(t *testing.T) {
 	src := `actor 利用者
 shape 中 { }
@@ -1135,7 +1135,7 @@ system サーバー as 中 {
 }
 
 // 2つのentryのgivenは、呼び出しごとに別の1件になりうる。作った鍵とは別の、まだ作っていない鍵を読む経路も探す。
-// 前は、グラフが、作るentryと読むentryのgivenを同じ1件にだけ結びつけ、「駄目」に着けないと指摘した。
+// 前は、グラフが、作るentryと読むentryのgivenを同じ1件にだけ結びつけ、「駄目」に着けないと警告した。
 func TestGraphFreshInstance(t *testing.T) {
 	src := `actor 人
 shape 端末の中 { }

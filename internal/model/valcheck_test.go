@@ -172,7 +172,7 @@ func TestValuesOutsideTooManyBranches(t *testing.T) {
 	}
 }
 
-// 読めない正規表現はエラー、上限に当たった正規表現は指摘。どちらも rule の行に出す。
+// 読めない正規表現はエラー、上限に当たった正規表現は警告。どちらも rule の行に出す。
 func TestValuesRegexReports(t *testing.T) {
 	got := valuesDiags(t, `values V {
   item 名前: text 0..20 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
@@ -254,7 +254,7 @@ func TestValuesTextOverlap(t *testing.T) {
 	}
 }
 
-// 文字列の漏れ。氏名が51文字のとき、どの行き先にも入らない。例の文字列は、読みやすい文字で作る。
+// 文字列の漏れ。氏名が51文字のとき、どの分岐先にも入らない。例の文字列は、読みやすい文字で作る。
 func TestValuesTextGap(t *testing.T) {
 	var got []string
 	for _, d := range build(t, deliverySpec, `values V {
@@ -275,7 +275,7 @@ func TestValuesTextGap(t *testing.T) {
 	}
 }
 
-// requires の無い中身の分からない rule と、同じ項目の正規表現は、指摘する。
+// requires の無い中身の分からない rule と、同じ項目の正規表現は、警告する。
 func TestValuesRequiresNote(t *testing.T) {
 	src := strings.Replace(deliveryValues, "  rule 実在する(値: text) { requires 郵便番号の形(値) }", "  rule 実在する(値: text) { describe \"一覧にある\" }", 1)
 	src = strings.Replace(src, "is 郵便番号が正しくない when not 実在する(郵便番号)", "is 郵便番号が正しくない when not 実在する(郵便番号) or not 郵便番号の形(郵便番号)", 1)
@@ -293,7 +293,7 @@ func TestValuesRequiresNote(t *testing.T) {
 	}
 }
 
-// 文字の数の範囲の外を受ける枝。読み方は int と同じ。
+// 文字の数の範囲外の値を処理する枝。読み方は int と同じ。
 func TestValuesTextOutside(t *testing.T) {
 	cases := []struct{ rows, want string }{
 		{`  入力の検査.届け先を確かめる is 正しい when 氏名 matches "(?s).{2,50}"
@@ -323,7 +323,7 @@ func TestValuesTextOutside(t *testing.T) {
 	}
 }
 
-// rule の例が中身の式と前提に合わなければエラー。text の例が文字の数の範囲の外ならエラー。
+// rule の例が中身の式と前提に合わなければエラー。text の例が文字の数で範囲外ならエラー。
 func TestValuesExamples(t *testing.T) {
 	var got []string
 	for _, d := range build(t, deliverySpec, `values V {
@@ -441,7 +441,7 @@ func TestValuesTwoGivens(t *testing.T) {
 	}
 }
 
-// after の式が、結果に着く経路の条件の中で、項目の範囲を出るか。
+// after の式が、結果に到達する経路の条件の中で、項目の範囲を出るか。
 func TestValuesAfter(t *testing.T) {
 	const head = `  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   商品.在庫 is 無い when 在庫数 is 0
@@ -496,7 +496,7 @@ func TestValuesAfterIs(t *testing.T) {
 	}
 }
 
-// 起点の entry の結果も、値の分岐として読む。一部の経路だけが通れないシナリオは指摘。
+// ユースケースのトリガーの entry の結果も、値の分岐として読む。一部の経路だけが通れないシナリオは警告。
 func TestValuesFromEntryAndPartial(t *testing.T) {
 	const uc = `system アプリ as 中 {
   entry 押す command by 購入者 {
@@ -539,7 +539,7 @@ usecase 押す {
 	}
 }
 
-// 同じ entity の2件の given で読む state の分岐は、条件にせず、指摘で知らせる。
+// 同じ entity の2件の given で読む state の分岐は、条件にせず、警告する。
 func TestValuesSharedState(t *testing.T) {
 	spec := `actor 購入者
 shape 中 { }
@@ -580,7 +580,7 @@ usecase 比べる {
 	}
 }
 
-// サーバーの entry を起点にした経路で、起点の entry の結果の条件も、経路の条件に入る。
+// サーバーの entry をユースケースのトリガーにした経路で、そのentryの結果の条件も、経路の条件に入る。
 func TestValuesFromEntryResult(t *testing.T) {
 	got := pathDiags(t, `values V {
   item 在庫数: int 0.. of サーバー.商品 { example 10 }
@@ -708,14 +708,14 @@ values b {
 			t.Fatalf("diags = %q", got)
 		}
 	}
-	// 同じ名前で同じ出どころの、別の項目を、同じ経路で読む
+	// 同じ名前で同じデータソースの、別の項目を、同じ経路で読む
 	same := `item "在庫数" of values "b" and item "在庫数" of values "a" have the same name and the same source, and are read on the same path from "サーバー.入れる". they are two different items. if they are the same value, declare it once at the top level`
 	if !containsString(got, same) {
 		t.Fatalf("diags = %q", got)
 	}
 }
 
-// 同じ名前の項目の指摘: entity の組は、片方がもう片方に含まれれば同じ出どころとみなす。入れる人の項目とは比べない。
+// 同じ名前の項目の警告: entity の組は、片方がもう片方に含まれれば同じデータソースとみなす。入れる人の項目とは比べない。
 func TestValuesSameNameSource(t *testing.T) {
 	src := func(second string) string {
 		return `values a {

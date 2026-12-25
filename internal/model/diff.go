@@ -68,7 +68,7 @@ func DiffViews(before, after *Model) []view.Doc {
 	return out
 }
 
-// scenarioを、変更の前後で突き合わせるための名前。usecase、起点、scenarioの名前で決める。
+// scenarioを、変更の前後で突き合わせるための名前。usecase、トリガー、scenarioの名前で決める。
 // 名前を変えたscenarioは、無くなって、増えたものとして出る。
 func seqKey(sq sequence) string {
 	return sq.usecase.Name + "\x00" + strings.Join(sq.from.Path, ".") + "\x00" + sq.scen.Name
@@ -166,7 +166,7 @@ func mergeSteps(before, after *view.Sequence) (*view.Sequence, bool) {
 	return out, changed
 }
 
-// この変更でテストするもの。起点ごとに、追加したテストケースと、変更したテストケースを、変更の後の中身で出す。
+// この変更でテストするもの。トリガーごとに、追加したテストケースと、変更したテストケースを、変更の後の中身で出す。
 // 変わっていないテストケースと、削除したテストケースは、出さない。
 //
 // 読む人は、この一覧のテストを実施する。テストを実施する観点の文書で、どのテストを新しく書き、
@@ -178,7 +178,7 @@ func diffTests(before, after *Model, block, changeBlock func(string) *view.Block
 	group := func(m *Model) (keys []string, by map[string][]sequence) {
 		by = map[string][]sequence{}
 		for _, sq := range m.seqs {
-			// 載せるシナリオは、シナリオテスト仕様書と同じ。E2Eテストでは、e2eの印のあるもので、中身のあるsystemから呼ばれるentryの起点を除く。
+			// 載せるシナリオは、シナリオテスト仕様書と同じ。E2Eテストでは、e2eの指定のあるもので、中身のあるsystemから呼ばれるentryのトリガーを除く。
 			if m.calledInside(sq.from) || !m.listed(sq.scen) {
 				continue
 			}
@@ -211,7 +211,7 @@ func diffTests(before, after *Model, block, changeBlock func(string) *view.Block
 		}
 		title := owner.usecaseTitle(seqs[0].usecase)
 		changes, tables := diffTestRows(oldRows, newRows)
-		// どちらの文書も、シナリオテスト仕様書と同じ構成。起点を複数持つusecaseは、起点ごとに分ける。
+		// どちらの文書も、シナリオテスト仕様書と同じ構成。トリガーを複数持つusecaseは、トリガーごとに分ける。
 		if changes != nil {
 			blk := changeBlock(title)
 			if seqs[0].from.HasBlock {
@@ -232,7 +232,7 @@ func diffTests(before, after *Model, block, changeBlock func(string) *view.Block
 	}
 }
 
-// 起点1つについて、この変更でテストするものを、表にする。事前条件と、テストケース。
+// トリガー1つについて、この変更でテストするものを、表にする。事前条件と、テストケース。
 // シナリオテスト仕様書と同じ形。変わったテストケースが無ければ、nilを返す。
 // 1つ目の戻り値は、テストケースの差分の表。2つ目は、実施するテストの表。
 func diffTestRows(oldRows, newRows []testRow) (*view.Table, []view.Block) {

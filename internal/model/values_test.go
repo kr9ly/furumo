@@ -36,7 +36,7 @@ system サーバー as 中 {
 }
 `
 
-// 値の層の指摘とエラーだけを返す。
+// 値の層の警告とエラーだけを返す。
 func valuesDiags(t *testing.T, values string) []string {
 	t.Helper()
 	var out []string
@@ -48,7 +48,7 @@ func valuesDiags(t *testing.T, values string) []string {
 	return out
 }
 
-// 読めるが、まだ検査しない値のブロックは、黙って通さず、指摘で知らせる。
+// 読めるが、まだ検査しない値のブロックは、黙って通さず、警告で知らせる。
 func TestValuesNotCheckedYet(t *testing.T) {
 	got := valuesDiags(t, `values カートの数 {
   item 在庫数: int 0.. of サーバー.商品 { example 10 }
@@ -206,7 +206,7 @@ func TestValuesTopLevelNames(t *testing.T) {
 	}
 }
 
-// ブロックで宣言して使わない rule は、トップレベルの宣言の指摘に入らない。
+// ブロックで宣言して使わない rule は、トップレベルの宣言の警告に入らない。
 func TestValuesUnusedBlockRule(t *testing.T) {
 	got := valuesDiags(t, `values a {
   item 在庫数: int 0..9 of サーバー.商品
@@ -221,7 +221,7 @@ func TestValuesUnusedBlockRule(t *testing.T) {
 	}
 }
 
-// トップレベルの、操作で入れる項目の範囲の外は、どのブロックの分岐が受けてもよい。
+// トップレベルの、操作で入れる項目の範囲外の値は、どのブロックの分岐が処理してもよい。
 func TestValuesTopLevelOutside(t *testing.T) {
 	src := func(rows string) string {
 		return `item 数: int 1..99 by 購入者 { example 3 }

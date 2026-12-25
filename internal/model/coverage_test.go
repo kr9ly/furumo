@@ -76,7 +76,7 @@ usecase 注文の確定 {
 	}
 }
 
-// 1つのfailの名前に、stateを変えずに返す経路と、変えてから返す経路があれば、指摘する。
+// 1つのfailの名前に、stateを変えずに返す経路と、変えてから返す経路があれば、警告する。
 func TestFailWithAndWithoutChange(t *testing.T) {
 	src := `actor 利用者
 shape 外 { }

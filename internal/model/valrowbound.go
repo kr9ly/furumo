@@ -110,7 +110,7 @@ func (d *rowDeriver) solveQuiet(f *fNode) solveResult {
 	return solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
 }
 
-// 操作で入れる整数の項目の、範囲の1つ外の値（under、over）の行。項目の範囲の外の値を受ける分岐があるときだけ、
+// 操作で入れる整数の項目の、範囲の1つ外の値（under、over）の行。項目の範囲外の値を受ける分岐があるときだけ、
 // その値で経路の条件が成り立つテストケースに出る（節の中で最初のテストケースだけ）。untested で外した観点は出さない。
 func (d *rowDeriver) outsideRows(ci int, f *fNode, rows []vValRow) []vValRow {
 	b := d.k.b

@@ -253,7 +253,7 @@ func modelNode(m *vModel) *fNode {
 }
 
 // 行の値は、そのテストケースの経路の条件を満たす。境界の行の1つ外の点は、ほかのテストケースの行に出る。
-// 題材の分岐点で作ったテストケースの組（分岐点ごとに、行き先を分け尽くす）。組ごとに、1つのブロックの分岐点。
+// 題材の分岐点で作ったテストケースの組（分岐点ごとに、分岐先を分け尽くす）。組ごとに、1つのブロックの分岐点。
 func TestValueRowsSatisfyAndNeighbor(t *testing.T) {
 	m := loadShop(t, nil)
 	vl := m.vals
@@ -317,7 +317,7 @@ func TestValueRowsSatisfyAndNeighbor(t *testing.T) {
 				}
 				l := c.atom.l
 				out1 := lit{kind: lDiff, x: l.y, y: l.x, c: -l.c - 1} // x - y = c + 1
-				// 項目の範囲の外の点（カートの数が上限より1大きい）は、どのテストケースにも入らない
+				// 項目の範囲外の点（カートの数が上限より1大きい）は、どのテストケースにも入らない
 				if d.k.solve(d.k.withAssumes(fAndOf(leaf(out1), leaf(eqLit(out1))))).status != solveSat {
 					continue
 				}
@@ -510,7 +510,7 @@ values 届け先 {
 }
 `
 
-// 文字列の項目の行。例を元に、正規表現の自動機械で確かめながら変えた文字列を、入る行き先のテストケースに出す。
+// 文字列の項目の行。例を元に、正規表現の自動機械で確かめながら変えた文字列を、入る分岐先のテストケースに出す。
 func TestValueRowsText(t *testing.T) {
 	m := buildModel(t, rowsDeliverySpec)
 	vl := m.vals
@@ -653,7 +653,7 @@ func TestValueRowsBoundWithoutExample(t *testing.T) {
 	}
 }
 
-// 入れる整数の範囲の1つ外は、受ける分岐があれば、その行き先のテストケースに、無効な値の行として出る。
+// 入れる整数の範囲の1つ外は、処理する分岐があれば、その分岐先のテストケースに、無効な値の行として出る。
 func TestValueRowsOutside(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
   item 在庫数: int 0.. of サーバー.商品 { example 10 }
@@ -804,7 +804,7 @@ func TestValueRowsComboLevelsWithOr(t *testing.T) {
 	}
 }
 
-// 同じ priority の後ろの行き先は、満たせるものを全部、優先の行にする。ほかの候補は、最初に満たせた1つ。
+// 同じ priority の後ろの分岐先は、満たせるものを全部、優先の行にする。ほかの候補は、最初に満たせた1つ。
 func TestPrioRowsSamePriority(t *testing.T) {
 	m := buildModel(t, `actor 購入者
 shape 中 { }

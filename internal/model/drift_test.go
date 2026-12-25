@@ -46,7 +46,7 @@ func driftHashesIn(t *testing.T, dir string, edit func(string) string) map[strin
 	return out
 }
 
-// ハッシュが変わるのは、マーカーのあるコードの見直しが要るときだけであることを確かめる。
+// ハッシュが変わるのは、マーカーのあるコードの見直しが要るときだけであることを検証する。
 func TestDriftHashes(t *testing.T) {
 	base := driftHashes(t, nil)
 	for _, name := range []string{
@@ -86,7 +86,7 @@ func TestDriftHashes(t *testing.T) {
 			[]string{"予約サーバー.予約する", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.社員が会議室を予約する"}},
 		{"showを書き換える", replace(`show "送信中と表示される。予約するボタンは押せない"`, `show "送信中と表示される"`),
 			[]string{"アプリ.予約の確認.表示.送信中", "会議室を予約する.社員が会議室を予約する", "会議室を予約する.先に予約されていて予約できない", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.通信できずに予約できない",
-				// 起点より前の手順で、送信中の表示を見る。
+				// トリガーより前の手順で、送信中の表示を見る。
 				"会議室を予約する.送信中に予約するボタンを押す", "会議室の空きを見る.予約の完了の画面から空きの一覧を開く"}},
 		{"呼び出し先が返すものを足す", replace("fail 通信できない not applied", "fail 通信できない not applied\n  fail 混んでいる not applied"),
 			[]string{"アプリ.空きの一覧.空きを読み込む", "アプリ.予約の確認.予約するを押す",
@@ -154,7 +154,7 @@ func TestDriftManualScenario(t *testing.T) {
 	}
 }
 
-// 変更の前と後で、足された文と消えた文が出ることを確かめる。
+// 変更の前と後で、足された文と消えた文が出ることを検証する。
 func TestDriftLines(t *testing.T) {
 	load := func(edit func(string) string) map[string][]string {
 		paths, _ := filepath.Glob("../../samples/meeting-room/spec/*.furumospec")
@@ -188,8 +188,8 @@ func TestDriftLines(t *testing.T) {
 	}
 }
 
-// scenarioのハッシュに、起点の操作より前の手順が入ることを確かめる。
-// テスト仕様書の1つのテストケースには、起点より前の操作と、そのあとに見えるものが載る。テストは、それも確かめる。
+// scenarioのハッシュに、ユースケースのトリガーより前の手順が入ることを検証する。
+// テスト仕様書の1つのテストケースには、トリガーより前の操作と、そのあとに見えるものが載る。テストは、それも検証する。
 func TestDriftHashesIncludeSteps(t *testing.T) {
 	const dir = "order-payment-app/spec"
 	base := driftHashesIn(t, dir, nil)
@@ -204,8 +204,8 @@ func TestDriftHashesIncludeSteps(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
-	// 支払いの失敗の表示を書き換える。起点の操作のあとに失敗を見るscenarioのほかに、起点より前の手順で見るscenarioも変わる。
-	// 起点の操作が何もしないscenario（失敗のあとに支払うボタンを押す）も、手順で失敗を見るので、変わる。
+	// 支払いの失敗の表示を書き換える。ユースケースのトリガーのあとに失敗を見るscenarioのほかに、トリガーより前の手順で見るscenarioも変わる。
+	// トリガーが何もしないscenario（失敗のあとに支払うボタンを押す）も、手順で失敗を見るので、変わる。
 	got := changed(func(s string) string {
 		return strings.Replace(s, `show "支払いを終えられなかったことと、もう1度試すボタンが表示される。支払うボタンは押せない"`, `show "支払いを終えられなかったと表示される"`, 1)
 	})
@@ -237,7 +237,7 @@ func TestDriftHashesIncludeSteps(t *testing.T) {
 	}
 }
 
-// 画面のprocessの中の、ほかのsystemの呼び出しも、任意のマーカーの項目になることを確かめる。
+// 画面のprocessの中の、ほかのsystemの呼び出しも、任意のマーカーの項目になることを検証する。
 // 結果を受け取るブロックを足すと、その項目のハッシュが変わる。processの呼び出しは、項目にしない。
 func TestDriftScreenCalls(t *testing.T) {
 	const dir = "order-payment-app/spec"

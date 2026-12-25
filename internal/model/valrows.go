@@ -8,18 +8,18 @@ import (
 
 // 値の表の行を導く（views のときだけ）。
 //
-// テスト仕様書の節（起点）1つと、値のブロック1つについて、テストケースごとに、値の組の行を導く。
+// テスト仕様書の節（ユースケースのトリガー）1つと、値のブロック1つについて、テストケースごとに、値の組の行を導く。
 // 1行が、テストを1回行うときの値の組。行は、どの値を、なぜ選んだか（ねらいと、元になった条件）を持つ。
 // 表の形（列の分け方、記号の書き方）は、ここでは決めない。
 //
 // 行の選び方:
-//   - 境界: 経路の条件の、比べる式（x - y <= c）ごとに、等号の点。1つ外の点は、隣の行き先のテストケースの等号の点になる
+//   - 境界: 経路の条件の、比べる式（x - y <= c）ごとに、等号の点。1つ外の点は、隣の分岐先のテストケースの等号の点になる
 //   - 範囲の端: 経路が読む項目の範囲の下端と上端。untested で外した観点は出さない
 //   - 境界と範囲の端は、節の中で、その条件を含む最初のテストケースにだけ出す。すでにある行が満たす点は、行を足さず、その行の元に足す
 //   - 組み合わせ: 境界の行が3つ以上あるテストケースで、境界どうしの組を、決まった手順の貪欲法で覆う（最小の組は求めない）
 //   - 優先順位: fail で終わるテストケースで、後ろで調べる誤りの条件も満たす値。最初に満たせたもの1つ
-//   - 外の要因: external の行を持つ行き先を通るテストケースに1行
-//   - 代表: 行が1つも無いテストケースに1行（例の値に近い値）
+//   - 外の要因: external の行を持つ分岐先を通るテストケースに1行
+//   - 代表値: 行が1つも無いテストケースに1行（例の値に近い値）
 //   - 起きない: 経路の条件が、どの経路でも成り立たないテストケースに1行
 //
 // 値の組は、rank の順（動かしにくい値から）に、例の値に近い値に決める。
@@ -54,7 +54,7 @@ const (
 	citeCombo                     // 組み合わせ。atoms と levels
 	citeText                      // 文字列の項目 item の、作った文字列。end が変え方
 	citeAspect                    // 比べる式 atom の、日付の観点 end。item が動かした項目
-	citeAfterEnd                  // 結果のあとの項目 item の値が、範囲の端 end（min、max）に着く
+	citeAfterEnd                  // 事後条件の項目 item の値が、範囲の端 end（min、max）に着く
 )
 
 // 比べる式 x - y <= c。quant が0以上なら、その一覧のどれかの要素についての式。
@@ -74,7 +74,7 @@ type vCite struct {
 	item  int32  // citeEnd: 項目
 	point int32  // citePrio、citeExt
 	dest  int32
-	// citePrio: このテストケースが誤りの行き先を通った分岐。無ければ own.point が -1
+	// citePrio: このテストケースが誤りの分岐先を通った分岐。無ければ own.point が -1
 	own    pathHit
 	atoms  []vAtom // citeCombo
 	levels []bool  // citeCombo: 等号の点か（偽なら、条件の内側の点）
@@ -101,16 +101,16 @@ type vValRow struct {
 	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
 	rels     []vRel
 	premises []vPremise
-	// 行を導いた経路の番号（vRowCase.paths の番号）。結果のあとの値は、この経路が着いた after から求める
+	// 行を導いた経路の番号（vRowCase.paths の番号）。事後条件の値は、この経路が到達した after から求める
 	at     int
 	afters []vAfterVal
-	// 結果のあとの値を決める条件だけが読む項目（after の is … when の条件）。値は model に足してある
+	// 事後条件の値を決める条件だけが読む項目（after の is … when の条件）。値は model に足してある
 	afterReads []int32
 	// assume で、行の値の組から値が1つに決まる項目（reads に無いもの）。値の表は、節のどれかの行が読む項目だけを出す
 	assumed []int32
 }
 
-// 結果のあとの値。項目 item が、値 v になる（列挙は値の番号）。
+// 事後条件の値。項目 item が、値 v になる（列挙は値の番号）。
 type vAfterVal struct {
 	item int32
 	v    int64
@@ -120,16 +120,16 @@ type vAfterVal struct {
 type vRowCase struct {
 	paths   [][]pathHit // まとめた経路ごとの、このブロックの分岐の並び
 	success bool        // fail を返さずに終わったか
-	// 優先順位の行の候補。後ろで調べる分岐点と、その誤りの行き先（1つずつ）。調べる順。
+	// 優先順位の行の候補。後ろで調べる分岐点と、その誤りの分岐先（1つずつ）。調べる順。
 	// ほかのブロックの分岐点も含む（番号を、ブロックをまたいで比べる）
 	prio []pathHit
-	// prio の先頭の、同じ priority の後ろの行き先の数。これらは、満たせるものを全部、行にする
+	// prio の先頭の、同じ priority の後ろの分岐先の数。これらは、満たせるものを全部、行にする
 	prioSame int
-	// まとめた経路ごとの、このまとまりのブロックの after のうち、経路が着いたもの
+	// まとめた経路ごとの、このまとまりのブロックの after のうち、経路が到達したもの
 	afters [][]afterRef
-	// 誤りで終わるテストケースの、誤りの行き先を通った分岐（このまとまりの、最後のもの）。無ければ point が -1
+	// 誤りで終わるテストケースの、誤りの分岐先を通った分岐（このまとまりの、最後のもの）。無ければ point が -1
 	own pathHit
-	// テストケースが誤りで終わった分岐（全部のまとまりで、最後のもの）の行き先に、値の条件があるか
+	// テストケースが誤りで終わった分岐（全部のまとまりで、最後のもの）の分岐先に、値の条件があるか
 	ownCond bool
 	// まとめた経路ごとの、読んだ state の値（assume に書いた state だけ。valstate.go）
 	pins [][]vPin
@@ -145,12 +145,12 @@ type vRowsOut struct {
 const maxComboRows = 50
 
 // 値の行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
-// hintOnly は、範囲の中に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
+// hintOnly は、テスト対象に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
 func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool) vRowsOut {
 	return deriveValueRowsWith(vl, b, cases, rank, hintOnly, blockConds(vl, b))
 }
 
-// 分岐点ごとの行き先の条件。ブロックごとに1回作り、節ごとの導出で使い回す（読むだけ）。
+// 分岐点ごとの分岐先の条件。ブロックごとに1回作り、節ごとの導出で使い回す（読むだけ）。
 func blockConds(vl *valueLayer, b *vBlock) [][]vDestCond {
 	k := &vChecker{vl: vl, b: b}
 	conds := make([][]vDestCond, len(vl.points))
@@ -253,8 +253,8 @@ func (d *rowDeriver) solve(f *fNode) solveResult {
 	return r
 }
 
-// 分岐1つの条件。priority で先に調べる行き先の条件の否定を足す。値で決まらない分岐は nil。
-// ext は、通った行き先に external の行があるか。
+// 分岐1つの条件。priority で先に調べる分岐先の条件の否定を足す。値で決まらない分岐は nil。
+// ext は、通った分岐先に external の行があるか。
 func (d *rowDeriver) hitCond(h pathHit) (f *fNode, ext bool) {
 	cs := d.conds[h.point]
 	pt := d.k.vl.points[h.point]
@@ -275,7 +275,7 @@ func (d *rowDeriver) hitCond(h pathHit) (f *fNode, ext bool) {
 			continue
 		}
 		g := cs[i].f
-		// priority で前にある行き先の条件を満たさないこと（相手が順を決める priority … external は足さない）
+		// priority で前にある分岐先の条件を満たさないこと（相手が順を決める priority … external は足さない）
 		if n == 1 && pt.prioX == "" {
 			var negs []*fNode
 			for _, p := range pt.prio {
@@ -292,8 +292,8 @@ func (d *rowDeriver) hitCond(h pathHit) (f *fNode, ext bool) {
 		}
 		ors = append(ors, g)
 	}
-	// 全部の行き先を通る分岐（state のどの値でもよい）は、条件にしない。
-	// 2つ以上の行き先を通る分岐には、priority の否定を足さない（上の n == 1）
+	// 全部の分岐先を通る分岐（state のどの値でもよい）は、条件にしない。
+	// 2つ以上の分岐先を通る分岐には、priority の否定を足さない（上の n == 1）
 	if len(ors) == 0 || n == len(cs) {
 		return nil, ext
 	}
@@ -319,9 +319,9 @@ func (d *rowDeriver) pathCond(hits []pathHit) (f *fNode, parts []*fNode, exts []
 	return fAndOf(parts...), parts, exts
 }
 
-// 値の分岐を通らない経路の行。経路が着いた after の式が読む項目があれば（クーポンを外すと、使った回数が1減る）、
-// その項目を、assume とピンのもとで解いた代表の行と、結果のあとの値が範囲の端に着く行（使った回数が1）を出す。
-// 行が無いと、テストで用意する値が、テストデータのどこにも出ない。
+// 値の分岐を通らない経路の行。経路が到達した after の式が読む項目があれば（クーポンを外すと、使った回数が1減る）、
+// その項目を、assume とピンのもとで解いた代表値の行と、事後条件の値が範囲の端に着く行（使った回数が1）を出す。
+// 行が無いと、テストで準備する値が、テストデータのどこにも出ない。
 func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 	b := d.k.b
 	vl := d.k.vl
@@ -391,7 +391,7 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 				}
 				d.seenText[key] = true
 				cite := vCite{kind: citeAfterEnd, item: t.item, end: side.end}
-				// 代表の行と同じ値なら、代表の行に重ねる
+				// 代表値の行と同じ値なら、代表値の行に重ねる
 				if sameOn(rows[first].model, r.model, reads) {
 					rows[first].aim = aimEnd
 					rows[first].cites = append(rows[first].cites, cite)
@@ -621,7 +621,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		}
 		// 文字列の項目
 		rows = d.textRows(ci, f, rows, c.success)
-		// 入れる整数の、範囲の1つ外。範囲の外の値は、成功の行き先の比べる式にも数の上では入るので、失敗で終わるテストケースにだけ出す
+		// 入れる整数の、範囲の1つ外。範囲外の値は、成功の分岐先の比べる式にも数の上では入るので、失敗で終わるテストケースにだけ出す
 		if !c.success {
 			rows = d.outsideRows(ci, f, rows)
 		}
@@ -636,7 +636,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 	return rows
 }
 
-// external の行を持つ行き先ごとに1行。値は、その行き先に値で入る条件を満たさない値（値は正しいが、相手が断る）。
+// external の行を持つ分岐先ごとに1行。値は、その分岐先に値で入る条件を満たさない値（値は正しいが、相手が断る）。
 // 満たさない値が無ければ、ほかの分岐の条件だけ。
 func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []pathHit) []vValRow {
 	for _, h := range exts {
@@ -669,7 +669,7 @@ func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []path
 	return rows
 }
 
-// 優先順位の行。候補を順に、経路の条件と誤りの行き先の条件を合わせて解く。同じ priority の後ろの行き先（先頭の
+// 優先順位の行。候補を順に、経路の条件と誤りの分岐先の条件を合わせて解く。同じ priority の後ろの分岐先（先頭の
 // prioSame 個）は、満たせるものを全部、行にする（priority に並べたどの2つが重なっても、順を確かめる）。
 // それが無ければ、ほかの候補のうち、最初に満たせたもの。
 // テストケースが誤りで終わった分岐に値の条件があるときだけ出す。state の値だけで決まる誤りと、値の誤りの
@@ -958,7 +958,7 @@ func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
 	return -1
 }
 
-// 行に重ねた点の式を、行を導いた式に足す。例の無い境界からの差（boundRels）と結果のあとの値は、この式から求めるので、
+// 行に重ねた点の式を、行を導いた式に足す。例の無い境界からの差（boundRels）と事後条件の値は、この式から求めるので、
 // 足さないと、重ねた点が成り立たない境界の値まで、行の条件に含めてしまう（境界の上限 - 数 = 1 の点を重ねた行が、
 // 「上限が1以上」とだけ書かれる）。
 func (d *rowDeriver) alsoHolds(m *vModel, eq *fNode) {

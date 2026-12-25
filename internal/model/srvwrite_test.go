@@ -71,7 +71,7 @@ usecase 閉じる by 利用者 {
 	}
 }
 
-// 同じ種類のentityの2件について、始める前の値の条件があれば、どのgivenのことかを、givenの説明で書く。
+// 同じ種類のentityの2件について、事前条件のデータの条件があれば、どのgivenのことかを、givenの説明で書く。
 func TestSameEntityGivensNamed(t *testing.T) {
 	src := `actor 利用者
 shape 外 { fail 通信できない not applied }

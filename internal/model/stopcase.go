@@ -8,11 +8,11 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// usecaseの、離れて戻る経路のcase（case 画面.state is 値）と、cancelの文の経路のcase（case 呼び出し is cancel）。
+// usecaseの、別の画面から戻る経路のcase（case 画面.state is 値）と、cancelの文の経路のcase（case 呼び出し is cancel）。
 //
-// 離れて戻る経路は、戻る操作（go back を書いたトリガー）をfromにし、戻る先の画面が、離れたときにどの値だったかで分ける。
-// 手順は、その値のときに go push で離れる操作を、起点の操作の前に入れる。離れる操作が2つ以上あれば、byで1つを決める。
-// cancelの文の経路は、呼び出しを持つトリガーをfromにし、止める操作を、起点の操作のあとに挟む。止める操作が2つ以上あれば、byで決める。
+// 別の画面から戻る経路は、戻る操作（go back を書いたトリガー）をfromにし、戻る先の画面が、離れたときにどの値だったかで分ける。
+// 手順は、その値のときに go push で離れる操作を、ユースケースのトリガーの前に入れる。離れる操作が2つ以上あれば、byで1つを決める。
+// cancelの文の経路は、呼び出しを持つトリガーをfromにし、止める操作を、トリガーのあとに挟む。止める操作が2つ以上あれば、byで決める。
 //
 // どちらも、furumoが自分でテストケースを導かない。書く側が scenario か untested を書く。書いていなければ、coverage が催促する。
 
@@ -38,7 +38,7 @@ func (m *Model) fromTrigger(path []string) (*System, *trigInfo) {
 // cancelの文の経路のcaseで指せる呼び出し。fromのトリガーが持つ呼び出しと、そのあとに経路が続くdoが持つ呼び出し。
 // 普通の結果のcaseと同じく、fromのonのあと、画面が自分で始める処理まで、経路が続く（continueDo）。
 // 続くdoは、ここでは広めに集める。goで行く先の画面と、その画面が初めに表示する入れ子の画面のdo、
-// fromのトリガーがあるトップレベルの画面の中のdo。実際に経路がその呼び出しに着くかは、経路の検査が確かめる。
+// fromのトリガーがあるトップレベルの画面の中のdo。実際に経路がその呼び出しに到達するかは、経路の検査が報告する。
 func (m *Model) stopCalls(sys *System, t *trigInfo) []*syntax.Call {
 	out := append([]*syntax.Call(nil), t.calls...)
 	for _, d := range m.dosAfter(sys, t) {
@@ -143,7 +143,7 @@ func trigPath(sys *System, scr *Screen, name string) string {
 // case の by を、トリガーを画面まで含めて書いたものにする。
 func byPath(c *syntax.Case) string { return strings.Join(c.By, ".") }
 
-// 離れて戻る経路で、画面ownerのstate stがvaluesのどれかのまま、戻る先の画面を、画面toへ go push で離れる操作。
+// 別の画面から戻る経路で、画面ownerのstate stがvaluesのどれかのまま、戻る先の画面を、画面toへ go push で離れる操作。
 // トリガーを画面まで含めて書いたもの（trigPath）の並び。toがnilなら、行き先を問わない（go back 画面 で戻るとき）。
 // 候補は leaversOf と同じ: ownerが表示されているあいだに起こせない画面（隣のタブ）のトリガーと、go push に至る
 // when の条件がその値を外すトリガーは、入れない。前は、戻る先のいちばん外の画面のトリガーを全部数えていて、
@@ -164,7 +164,7 @@ func (m *Model) returnLeavers(sys *System, owner *Screen, st *syntax.State, valu
 	return sortedKeys(seen)
 }
 
-// usecaseの起点1つについて、離れて戻る経路のcaseと、cancelの文の経路のcaseを調べる。
+// usecaseのトリガー1つについて、別の画面から戻る経路のcaseと、cancelの文の経路のcaseを調べる。
 func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 	sys, t := m.fromTrigger(from.Path)
 	if sys == nil || t == nil {
@@ -288,19 +288,19 @@ func (m *Model) checkStopBy(c *syntax.Case, text, by string, names []string, non
 	}
 }
 
-// Reminder は、coverage が催促するもの1つ。離れて戻る経路か、cancelの文の経路で、scenario も untested も無いもの。
+// Reminder は、coverage が催促するもの1つ。別の画面から戻る経路か、cancelの文の経路で、scenario も untested も無いもの。
 type Reminder struct {
 	File string
 	Line int
 	Text string
 }
 
-// 離れて戻る経路と、cancelの文の経路のうち、どのscenarioにもuntestedにも到達しないもの。
+// 別の画面から戻る経路と、cancelの文の経路のうち、どのscenarioにもuntestedにも到達しないもの。
 //
-// 離れて戻る経路は、leave to を書いた値を、離れる操作の種類で分けて数える。戻ってくる go back が無い画面の値は、数えない。
+// 別の画面から戻る経路は、leave to を書いた値を、離れる操作の種類で分けて数える。戻ってくる go back が無い画面の値は、数えない。
 //   - その画面のトリガー（その画面と、外側と内側の画面の on）の go push で離れられる値は、値ごとに1つ
 //   - systemの直下のトリガー（プッシュ通知を開く、など）の go push でしか離れられない値は、値ごとには数えない。
-//     そのトリガーごとに1つ。どれか1つの画面の、どれか1つの値で、そのトリガーで離れて戻る経路を確かめてあれば足りる
+//     そのトリガーごとに1つ。どれか1つの画面の、どれか1つの値で、そのトリガーで別の画面から戻る経路を検証してあれば足りる
 //
 // systemの直下のトリガーは、どの画面のどの値からでも、同じしくみ（leave to の値で戻る）で離れる。値ごとに催促すると、
 // 違いが戻る値だけの scenario か untested が、画面の数だけ並び、本当に範囲の外に置いたものが埋もれる。
@@ -571,7 +571,7 @@ func (m *Model) triggerPos(sys *System, t *trigInfo) (string, int) {
 	return sys.Decl.Pos()
 }
 
-// 離れて戻る経路の、離れた操作。caseのbyか、ほかに候補が無ければ、その1つ。systemの直下のトリガーのときだけ名前を返す。
+// 別の画面から戻る経路の、離れた操作。caseのbyか、ほかに候補が無ければ、その1つ。systemの直下のトリガーのときだけ名前を返す。
 // 画面のトリガーで離れた経路は、値ごとに数えるので、名前は要らない。
 func (m *Model) systemLeaver(sys *System, owner *Screen, st *syntax.State, value string, c *syntax.Case) string {
 	local, global := m.leaversOf(sys, owner, st, value)

@@ -67,7 +67,7 @@ func TestFlowFindings(t *testing.T) {
 
 func TestFlowPasses(t *testing.T) {
 	cases := map[string]string{
-		// トリガーの始まりの食い違いは、状態のグラフで確かめてから報告する。qに1度も着かなければ、報告しない。
+		// トリガーの始まりの食い違いは、状態のグラフで検査してから報告する。qに1度も着かなければ、報告しない。
 		"着かない値は遷移元に書かなくてよい": `system A as 端末の中 { screen S { state s: p | q | r
 			on x by 利用者 { when s is p | q { move s: p to r }
 				when s is r { ignore } } } }`,

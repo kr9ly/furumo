@@ -47,6 +47,6 @@ func (s *Server) Pay(o *Order) Result {
 | `コード:行: not in furumospec: 名前` | furumospecに無い名前。書き間違いなら、`did you mean:` の名前に直す。項目を消したなら、コードを消す |
 
 - `-since <Gitのリビジョン>` か `-before <ディレクトリ>` を付けると、変わった項目に、足された文（`added:`）と消えた文（`removed:`）が付く。消えた項目は `removed from furumospec` になる
-- `scenario` の項目には、起点より前の手順も入る。起動のあとに見えるものを変えると、furumoは多くの `scenario` を報告する
+- `scenario` の項目には、ユースケースのトリガーより前の手順も入る。起動のあとに見えるものを変えると、furumoは多くの `scenario` を報告する
 - 1つの `return` に複数の値のマーカーが並ぶと、furumoは、どれか1つの値を変えただけで報告する。直すところが無ければ、ハッシュを消して `-fill` する
 - アプリだけのリポジトリでは `-system アプリ` で、照合する `system` を絞る。サーバーの項目が `no marker` にならない

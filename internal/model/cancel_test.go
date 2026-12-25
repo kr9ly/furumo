@@ -266,7 +266,7 @@ system A as 端末の中 {
 }
 
 // 外側の値に leave to があれば、離れると外側の値が変わり、中のstateは無くなる。中の値には leave to を求めない。
-// 中の値に書いた leave to は、使われないことを指摘する。
+// 中の値に書いた leave to は、使われないことを警告する。
 func TestLeaveToInsideOuterLeaveTo(t *testing.T) {
 	src := `actor 利用者
 shape 端末の中 { }

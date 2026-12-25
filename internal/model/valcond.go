@@ -10,13 +10,13 @@ import (
 
 // テスト仕様書に添える、値の条件の文。
 //
-// 見ている範囲の外の呼び出しが返す結果の事前条件（「…の呼び出しがエラー…を返す」）を、その結果に入る値の条件の文で置き換える。
-// 置き換えた呼び出しは、成功の結果の条件も事前条件に出す。値の条件は、用意するデータそのものなので、成功の側にも用意が要る。
-// 行き先の条件のいちばん上の and を分けて、1つずつ事前条件にする。操作で入れる値（by）を含む文は、事前条件ではなく、
+// 見ているテスト対象外の呼び出しが返す結果の事前条件（「…の呼び出しがエラー…を返す」）を、その結果に入る値の条件の文で置き換える。
+// 置き換えた呼び出しは、成功の結果の条件も事前条件に出す。値の条件は、準備するデータそのものなので、成功の側にも準備が要る。
+// 分岐先の条件のいちばん上の and を分けて、1つずつ事前条件にする。操作で入れる値（by）を含む文は、事前条件ではなく、
 // 手順の文の後ろに足す（入れる値は、手順の中で決める）。
 //
-// 置き換えないもの: external の行を持つ行き先、範囲の外の system が返す値と environment の値を含む行き先、
-// 範囲の外の system の entity の値を含む行き先。いままでの「呼び出しが…を返す」のまま。
+// 置き換えないもの: external の行を持つ分岐先、テスト対象外の system が返す値と environment の値を含む分岐先、
+// テスト対象外の system の entity の値を含む分岐先。いままでの「呼び出しが…を返す」のまま。
 // 項目は名前で書く（値の表の列の見出しと同じ語）。rule は describe で書く。
 
 // 値の条件の文。step が真なら、手順の文の後ろに足す文。
@@ -52,7 +52,7 @@ func (vl *valueLayer) readsOf(x *vExpr) []int32 {
 	return out
 }
 
-// 呼び出し（範囲の外の system の operation か entry）が、結果 result を返す条件の文。置き換えないなら ok が偽。
+// 呼び出し（テスト対象外の system の operation か entry）が、結果 result を返す条件の文。置き換えないなら ok が偽。
 func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok bool) {
 	vl := m.vals
 	if vl == nil || vl.all == nil {
@@ -93,7 +93,7 @@ func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok
 }
 
 // 条件の並びから、ほかの条件から導けるものを省く（「延滞している冊数が0」があれば「延滞している冊数が1より小さい」は省く）。
-// 導けるかは、A かつ B でない、が成り立たないかを解いて決める。同じ意味の2つは、後ろを省く（前が書いた行き先の条件、
+// 導けるかは、A かつ B でない、が成り立たないかを解いて決める。同じ意味の2つは、後ろを省く（前が書いた分岐先の条件、
 // 後ろが priority の否定）。調べるのは、比べる式と列挙の条件だけ。解けなかったものは、省かない。
 func (vl *valueLayer) withoutImplied(cs []*vExpr) []*vExpr {
 	if len(cs) < 2 {
@@ -149,7 +149,7 @@ func plainCond(x *vExpr) bool {
 	return false
 }
 
-// 行き先 d に入る条件の式。行の式の「または」に、priority で前にある行き先の条件の否定を「かつ」で足す。
+// 分岐先 d に入る条件の式。行の式の「または」に、priority で前にある分岐先の条件の否定を「かつ」で足す。
 // external の行があるか、行が無ければ nil。
 func (m *Model) destExpr(pt *vPoint, d int32) *vExpr {
 	exprOf := func(d int32) (*vExpr, bool) {
@@ -236,7 +236,7 @@ func conjuncts(x *vExpr) []*vExpr {
 	return []*vExpr{x}
 }
 
-// 式の項目が、全部、見ている範囲で用意できる値か。範囲の外の system が返す値、environment、範囲の外の entity の値を含めば偽。
+// 式の項目が、全部、テスト対象の中で準備できる値か。テスト対象外の system が返す値、environment、テスト対象外の entity の値を含めば偽。
 func (m *Model) condInScope(x *vExpr) bool {
 	vl := m.vals
 	ok := true

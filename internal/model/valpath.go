@@ -12,17 +12,17 @@ import (
 
 // 経路から見た値の検査。
 //
-// usecase の検査が作った経路（m.seqs の all）を読み、経路が通った値の層の分岐（state の始める前の値と、呼び出しの結果）を、
-// （分岐点の番号, 行き先の集合）の並びにする。並びの条件の「かつ」が、その経路を通る値の範囲になる。
+// usecase の検査が作った経路（m.seqs の all）を読み、経路が通った値の層の分岐（state の事前条件のデータと、呼び出しの結果）を、
+// （分岐点の番号, 分岐先の集合）の並びにする。並びの条件の「かつ」が、その経路を通る値の範囲になる。
 // 並びは、全部のブロックの分岐を通す。トップレベルの項目を使うブロックの条件は、同じ項目でつながる。
-// 同じ並びの経路は、1回だけ解く（鍵は番号の並び）。手順の探索（起動から起点までの手順）は読まない。
+// 同じ並びの経路は、1回だけ解く（鍵は番号の並び）。手順の探索（起動からユースケースのトリガーまでの手順）は読まない。
 //
 // 調べるもの:
 //   - 通れない経路: シナリオの全部の経路で、条件が成り立たない
 //   - 例の値: ブロックの例の値の組が、どれかの成功の経路（fail を返さない経路）の条件を満たすか
 //   - 同じ entity の given が2つある経路を通る、その entity の項目を使う呼び出しの結果の条件（どちらの1件の値か決まらない）
 
-// 経路が通った分岐。dests は行き先の番号のビット。
+// 経路が通った分岐。dests は分岐先の番号のビット。
 type pathHit struct {
 	point int32
 	dests uint64
@@ -71,10 +71,10 @@ func (m *Model) newPathMaps() *pathMaps {
 }
 
 // 経路1本が通った値の層の分岐（全部のブロック）と、着いた after と、fail を返さずに終わったか。並行でない処理。
-// 分岐の並びは、state の始める前の値（キーの順）のあとに、呼び出しの結果（経路の順）。
+// 分岐の並びは、state の事前条件のデータ（キーの順）のあとに、呼び出しの結果（経路の順）。
 func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []pathHit, reached []afterRef, success bool) {
 	vl := m.vals
-	// state の始める前の値。キーの順に並べる（map の順にしない）
+	// state の事前条件のデータ。キーの順に並べる（map の順にしない）
 	keys := make([]string, 0, len(p.origin))
 	for k := range p.origin {
 		keys = append(keys, k)
@@ -126,7 +126,7 @@ func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []path
 		switch e.kind {
 		case "call":
 			callee := e.callee
-			// 起点の entry の呼び出しは、呼び出し先の名前を持たない。起点の名前で読む（アプリから呼ぶ経路と同じ分岐にする）
+			// ユースケースのトリガーのentryの呼び出しは、呼び出し先の名前を持たない。トリガーの名前で読む（アプリから呼ぶ経路と同じ分岐にする）
 			if callee == "" && fromEntry && ei == 0 && e.to == sq.from.Path[0] {
 				callee = sq.from.Path[1]
 			}
@@ -248,7 +248,7 @@ type twoGivens struct {
 	names []string
 }
 
-// 経路が通るトリガー（起点と、続けて読んだ entry）の given から、同じ entity の given が2つあるものを集める。
+// 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）の given から、同じ entity の given が2つあるものを集める。
 func (m *Model) pathTwoGivens(sq *sequence, p *keptPath) []twoGivens {
 	var triggers [][]string
 	if sq.from != nil {
@@ -389,7 +389,7 @@ func parallelDo(n int, f func(i int)) {
 
 // 経路の解。並びの鍵ごとに1回だけ解いたもの。
 type pathSolved struct {
-	conds   [][]vDestCond // 分岐点ごとの、行き先の条件
+	conds   [][]vDestCond // 分岐点ごとの、分岐先の条件
 	pathRes []int32       // 経路ごとの、鍵の番号
 	keyRes  []solveResult
 	keyNode []*fNode
@@ -509,9 +509,9 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 	return k.out
 }
 
-// 同じ経路で読まれる2つのブロックに、同じ名前で同じ出どころ（sameSource）の、別の項目があれば指摘する。
+// 同じ経路で読まれる2つのブロックに、同じ名前で同じデータソース（sameSource）の、別の項目があれば警告する。
 // 共有するつもりで、トップレベルに書き忘れた形。たまたま同じ名前の別の値もありうるので、エラーにしない。
-// 読まれる項目は、経路の条件の式に出る項目。並びの鍵ごとに1回だけ調べ、組ごとに最初の経路で1回だけ指摘する。
+// 読まれる項目は、経路の条件の式に出る項目。並びの鍵ごとに1回だけ調べ、組ごとに最初の経路で1回だけ警告する。
 func (vl *valueLayer) sameNameItems(ps *pathSolved, paths []valuePath) []vDiag {
 	owner := map[int32]int32{} // ブロックで宣言した項目（一覧の中を除く）から、ブロックの番号
 	for bi, b := range vl.blocks {
@@ -559,7 +559,7 @@ func (vl *valueLayer) sameNameItems(ps *pathSolved, paths []valuePath) []vDiag {
 	return out
 }
 
-// 2つの項目の出どころが同じか。entity の組は、片方がもう片方に含まれれば同じとみなす
+// 2つの項目のデータソースが同じか。entity の組は、片方がもう片方に含まれれば同じとみなす
 // （カートの明細を、片方は of サーバー.カート、もう片方は of サーバー.カート, サーバー.商品 と書いた形も拾う）。
 // 呼び出し、environment、system、by は、同じときだけ。
 func sameSource(a, c *vItem) bool {
@@ -628,7 +628,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			}
 		}
 	}
-	// after: 結果に着く経路の条件の中で、式が項目の範囲を出るか。after ごとに、最初に見つかった1つを報告する
+	// after: 結果に到達する経路の条件の中で、式が項目の範囲を出るか。after ごとに、最初に見つかった1つを報告する
 	afterDone := make([]bool, len(b.afters))
 	type afterKey struct{ key, after int32 }
 	var seen []afterKey
@@ -711,7 +711,7 @@ func nonNil(f *fNode) *fNode {
 	return f
 }
 
-// 分岐の並びの条件の「かつ」。値で決まらない行き先（external）や、行の無い行き先を含む分岐は、条件にしない。
+// 分岐の並びの条件の「かつ」。値で決まらない分岐先（external）や、行の無い分岐先を含む分岐は、条件にしない。
 func (k *vChecker) pathFormula(hits []pathHit, conds [][]vDestCond) *fNode {
 	var parts []*fNode
 	var blocks []int32

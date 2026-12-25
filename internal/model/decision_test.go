@@ -162,7 +162,7 @@ system サーバー as 中 {
 			t.Errorf("%s: 報告がある:\n%s", c.name, all)
 		}
 	}
-	// グラフ: 空いているの結果のあとのmoveで、確定に着く。待つ呼び出しではないので、待っているノードは無い。
+	// グラフ: 空いているの結果のあとのmoveで、確定に到達する。待つ呼び出しではないので、待っているノードは無い。
 	for _, d := range buildAll(t, srv) {
 		if strings.Contains(d.Msg, "become \"確定\"") || strings.Contains(d.Msg, "waiting for the call") {
 			t.Errorf("グラフがdecisionの結果に分かれない: %s", d.Error())

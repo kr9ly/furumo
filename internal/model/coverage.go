@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// usecaseの起点1つについての、scenarioのカバレッジ。
+// usecaseのトリガー1つについての、scenarioのカバレッジ。
 //
 // furumospecを編集する側が読む。人が読む文書には、出さない。欠落は、usecaseを書き足すための情報で、
 // 人が判断する情報ではない。判断が要るものは、これを読んだ側が、人に確認する。
@@ -32,7 +32,7 @@ type CoverageRest struct {
 }
 
 // scenario1つに流れ込む経路の数。同じ中身の経路は、1本に数える。
-// 複数あれば、1つのscenarioが、用意するものや確かめるものの違う場合を、まとめて参照している。
+// 複数あれば、1つのscenarioが、準備するものや確かめるものの違う場合を、まとめて参照している。
 // scenarioを分けるかどうかを、判断する材料になる。
 type CoverageScenario struct {
 	File  string

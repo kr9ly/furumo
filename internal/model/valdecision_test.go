@@ -78,7 +78,7 @@ func TestDecisionValues(t *testing.T) {
 			t.Errorf("%q が出力に無い:\n%s", want, data)
 		}
 	}
-	// テスト仕様書の条件の文。decision は範囲の中の判断なので、environment の値も、値の条件の文にする
+	// テスト仕様書の条件の文。decision はテスト対象の判断なので、environment の値も、値の条件の文にする
 	texts, ok := m.decisionCondTexts("駐車場", "割引を決める", "1時間")
 	var got []string
 	for _, c := range texts {
@@ -108,7 +108,7 @@ func TestDecisionErrors(t *testing.T) {
 	}
 }
 
-// item の出どころに decision を書ける（of system.decision）。
+// item のデータソースに decision を書ける（of system.decision）。
 func TestDecisionItemSource(t *testing.T) {
 	src := decisionSpec + decisionRows + "item 割引の時間: int 0..2 of 駐車場.割引を決める { example 0 }\n"
 	if _, errs := decisionModel(t, src); len(errs) > 0 {
@@ -117,7 +117,7 @@ func TestDecisionItemSource(t *testing.T) {
 }
 
 // テスト仕様書の事前条件は、decision の結果になる値の条件の文。結果だけが違う2つのテストケース（どちらも「精算した」を返す）が、
-// 条件の文で見分けられ、全部の列が同じという指摘が出ない。
+// 条件の文で見分けられ、全部の列が同じという警告が出ない。
 func TestDecisionTestSpec(t *testing.T) {
 	src := strings.Replace(strings.Replace(decisionSpec+decisionRows, "{ result 割引なしで精算した }", "{ result 精算した }", 1), "{ result 割引して精算した }", "{ result 精算した }", 1)
 	m, errs := decisionModel(t, src)

@@ -120,7 +120,7 @@ func TestAssumeStateUnread(t *testing.T) {
 }
 
 // 値の分岐を通らない経路でも、after の式が読む項目があれば、テストデータに行を出す。assume とピンで解き、
-// 結果のあとの値が範囲の端に着く行（使った回数が1）にする。
+// 事後条件の値が範囲の端に着く行（使った回数が1）にする。
 func TestValueRowsAfterOnly(t *testing.T) {
 	f, errs := syntax.Parse("a.furumospec", stateAssumeSpec+"assume 注文.クーポン is 使っている implies 使った回数 >= 1\n")
 	if len(errs) > 0 {

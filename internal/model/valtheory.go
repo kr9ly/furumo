@@ -42,7 +42,7 @@ const (
 	whySteps                // 探索の手数が上限を超えた
 	whyVars                 // 一緒に比べる項目が、DBMの上限を超えた
 	whyCopies               // 一覧の写しが上限を超えた
-	whyBranches             // 条件の枝が上限を超え、全部は調べていない（範囲の外の検査）
+	whyBranches             // 条件の枝が上限を超え、全部は調べていない（範囲外の検査）
 	whyText                 // 文字列の積の自動機械が上限を超えた
 	whyUnbounded            // 上の端の無い項目の計算で、分割が終わらない（tsolver.unb の項目）
 	whyLarge                // 計算の値が、扱える大きさを超えた
@@ -288,7 +288,7 @@ type tsolver struct {
 	why   unknownWhy
 	model *vModel
 	tc    *textCache // 文字列の言語の結果の表。nil なら覚えない
-	// 文字の数を決めた text の項目（範囲の外の検査）。fixItem が -1 なら無し
+	// 文字の数を決めた text の項目（範囲外の検査）。fixItem が -1 なら無し
 	fixItem int32
 	fixLen  int64
 	// 値の組を決める順（項目ごとの順位）。nil なら項目の番号の順。値の表で、動かしにくい値から決めるのに使う

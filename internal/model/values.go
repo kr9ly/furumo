@@ -24,7 +24,7 @@ import (
 type valueLayer struct {
 	*vShared
 	// 名前の解決か、式を葉の木に直す処理で、エラーがあった。漏れ、重なり、経路から見た検査を飛ばす
-	// （書き誤った式を読み飛ばした残りで調べると、偽の指摘が続く）
+	// （書き誤った式を読み飛ばした残りで調べると、偽の警告が続く）
 	broken bool
 	blocks []*vBlock
 	points []*vPoint // 分岐点。全部のブロックを通した番号
@@ -83,7 +83,7 @@ const (
 
 var vKindOf = map[string]vKind{"int": vInt, "text": vText, "month": vMonth, "date": vDate, "time": vTime, "datetime": vDatetime, "enum": vEnum, "many": vMany}
 
-// 出どころの種類。
+// データソースの種類。
 type vSrcKind uint8
 
 const (
@@ -92,7 +92,7 @@ const (
 	srcSystem                 // of system（bound の設定）
 	srcEnv                    // of environment
 	srcBy                     // by 入れる人
-	srcParent                 // many の中の項目。many の出どころを継ぐ
+	srcParent                 // many の中の項目。many のデータソースを継ぐ
 	srcState                  // assume に書いた state の値（valstate.go）。列にも文にも出さない
 	srcAux                    // 計算の項に割り当てた補助の項目（valarith.go）。列にも文にも出さない
 )
@@ -185,9 +185,9 @@ type vPoint struct {
 	state *syntax.State
 	sys   string // state の分岐点の、entity がある system
 	call  [2]string
-	dests []string // 行き先。furumospecに書いた順
+	dests []string // 分岐先。furumospecに書いた順
 	rows  []vRow
-	prio  []int32 // priority の行き先の番号の並び
+	prio  []int32 // priority の分岐先の番号の並び
 	prioX string  // priority … external の理由
 	prioD *syntax.Priority
 	// 自分の system の中の判断（decision）。結果は値で決まると宣言したもの
@@ -229,7 +229,7 @@ type vBlock struct {
 	rowExprs []*vExpr
 }
 
-// after の宣言。結果に着いた直後の値と、結果に付く値。
+// after の宣言。結果に到達した直後の値と、結果に付く値。
 type vAfter struct {
 	decl   *syntax.After
 	call   [2]string
@@ -238,7 +238,7 @@ type vAfter struct {
 	iss    []vAfterIs
 }
 
-// 「項目 to 式」。範囲の外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
+// 「項目 to 式」。範囲外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
 type vAfterTo struct {
 	decl           *syntax.AfterTo
 	item           int32
@@ -246,7 +246,7 @@ type vAfterTo struct {
 	hiEq, hiGt     *fNode
 	loEq, loLt     *fNode
 	hiText, loText string
-	// 式が、項目の範囲の端と同じになる（結果のあとの値が端に着く）。テストデータの、値の分岐の無い経路の行に使う
+	// 式が、項目の範囲の端と同じになる（事後条件の値が端に着く）。テストデータの、値の分岐の無い経路の行に使う
 	atHi, atLo *fNode
 	// 項目で割る割り算の、割る項が0になる式と、その割る項
 	divZero []*fNode
@@ -308,7 +308,7 @@ func (m *Model) resolveValues() {
 	}
 	n1 := m.errCount()
 	if n1 == n0 {
-		// 名前の解決でエラーがあれば、行の無い decision を言わない（書き誤った分岐点や行き先の行を、読み飛ばしたため）
+		// 名前の解決でエラーがあれば、行の無い decision を言わない（書き誤った分岐点や分岐先の行を、読み飛ばしたため）
 		m.checkDecisions()
 	}
 	vl.broken = n1 > n0
@@ -510,7 +510,7 @@ func (r *vResolver) addItem(it *syntax.ValueItem, parent int32) {
 	}
 }
 
-// 型と範囲と出どころを読む。
+// 型と範囲とデータソースを読む。
 func (r *vResolver) resolveItem(i int) {
 	it := &r.b.items[i]
 	t := it.decl.Type
@@ -742,7 +742,7 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 	return &vExpr{kind: exAnd}
 }
 
-// いままでに書いたエラーの数（指摘を除く）。値の層で、書き誤った式の残りを読まないために数える。
+// いままでに書いたエラーの数（警告を除く）。値の層で、書き誤った式の残りを読まないために数える。
 func (m *Model) errCount() int {
 	n := 0
 	for _, d := range m.diags {

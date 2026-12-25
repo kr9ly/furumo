@@ -59,7 +59,7 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		if sq == nil {
 			continue
 		}
-		// テストデータに行の無い節（見ている範囲で用意する値が無い）は、出さない
+		// テストデータに行の無い節（見ている範囲で準備する値が無い）は、出さない
 		ids := map[[2]int]string{}
 		if _, tbl := m.valueTable(s, rw, calls, near, ids); tbl == nil || len(tbl.Rows) == 0 {
 			continue
@@ -167,7 +167,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 	}
 	var list []vPartition
 	seen := map[string]bool{}
-	// 見ている範囲で用意できる項目だけの条件（テストデータの列と同じ線引き）
+	// 見ている範囲で準備できる項目だけの条件（テストデータの列と同じ線引き）
 	inScope := func(p vPartition) bool {
 		for _, r := range p.items {
 			i := r.item

@@ -205,7 +205,7 @@ func TestCheckPasses(t *testing.T) {
 	}
 }
 
-// screenのstateの値に、showも、入れ子のscreenも、入れ子のstateも無ければ、指摘する。
+// screenのstateの値に、showも、入れ子のscreenも、入れ子のstateも無ければ、警告する。
 func TestUnseenValue(t *testing.T) {
 	src := `actor 利用者
 shape 中 { }
@@ -231,11 +231,11 @@ system アプリ as 中 {
 		`a.furumospec:7: warning: value "開いている" of "欄" in screen "一覧" has no show. what is visible during this value is not decided`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("指摘が違う。\n得た: %v\nはず: %v", got, want)
+		t.Errorf("警告が違う。\n得た: %v\nはず: %v", got, want)
 	}
 }
 
-// 入れ子のscreenへのgoは、親のstateのmoveとして数える。入る遷移と出る遷移の指摘が出ず、スライスでは、そのトリガーが親のstateを変える。
+// 入れ子のscreenへのgoは、親のstateのmoveとして数える。入る遷移と出る遷移の警告が出ず、スライスでは、そのトリガーが親のstateを変える。
 func TestGoNestedScreenMovesParent(t *testing.T) {
 	src := `actor 人
 shape 中 { }

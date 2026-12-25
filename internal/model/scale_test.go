@@ -46,7 +46,7 @@ func scaleSource(n int) string {
 	return b.String()
 }
 
-// 互いに依存しない機能を増やしても、検査とグラフの時間が、機能の数に比例して増えることを確かめる。
+// 互いに依存しない機能を増やしても、検査とグラフの時間が、機能の数に比例して増えることを検証する。
 // 機能を4倍にして、時間が10倍を超えたら、どこかが2乗以上の手間になっている。
 func TestScalesLinearly(t *testing.T) {
 	if testing.Short() {

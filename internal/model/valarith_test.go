@@ -264,7 +264,7 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 	})
 }
 
-// after の to に計算を書ける。結果のあとの値が範囲を出る値の組があれば、指摘する。
+// after の to に計算を書ける。事後条件の値が範囲を出る値の組があれば、指摘する。
 func TestAfterArith(t *testing.T) {
 	spec := strings.Replace(stateAssumeSpec, "after サーバー.外す is 外した { 使った回数 to 使った回数 - 1 }",
 		"item 戻す数: int 1..2 by 利用者 { example 1; untested under \"画面\"; untested over \"画面\" }\n  after サーバー.外す is 外した { 使った回数 to 使った回数 - 戻す数 }", 1)
@@ -346,7 +346,7 @@ values V {
 	}
 }
 
-// 0を除く条件を書けば、assume と一覧の要素の割り算も、エラーにならない。after の to の割り算は、着く経路の条件のもとで調べる。
+// 0を除く条件を書けば、assume と一覧の要素の割り算も、エラーにならない。after の to の割り算は、到達する経路の条件のもとで調べる。
 func TestDivisionGuarded(t *testing.T) {
 	head := `actor 購入者
 shape 中 { }

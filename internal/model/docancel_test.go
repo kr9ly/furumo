@@ -62,7 +62,7 @@ func doCancelModel(t *testing.T, usecase string) (*Model, []*syntax.Error) {
 	return m, out
 }
 
-// fromのonから続くdoの呼び出しを、case 呼び出し is cancel で指せる。手順では、止める操作が起点の操作のあとの行に入り、
+// fromのonから続くdoの呼び出しを、case 呼び出し is cancel で指せる。手順では、止める操作がユースケースのトリガーのあとの行に入り、
 // 期待結果に、when cancel の先の値の show が載る。
 func TestCancelCaseInDoAfterFrom(t *testing.T) {
 	m, errs := doCancelModel(t, `    case サーバー.一覧を読む is cancel { scenario 読み込みを止める }`)
@@ -111,8 +111,8 @@ func TestCancelReminderInDoNamesOn(t *testing.T) {
 	}
 }
 
-// 経路が着かない呼び出しを指すと、エラーにする。止めるボタンの経路は、読み込むdoへ続かない。
-// 名前で指せる範囲（fromのトリガーと、続きうるdo）は広めに取るので、着かないことは経路の検査が報告する。
+// 経路が到達しない呼び出しを指すと、エラーにする。止めるボタンの経路は、読み込むdoへ続かない。
+// 名前で指せる範囲（fromのトリガーと、続きうるdo）は広めに取るので、到達しないことは経路の検査が報告する。
 func TestCancelCaseNotReached(t *testing.T) {
 	src := strings.Replace(doCancelSpec, "%USECASE", "", 1) + `usecase 止める by 利用者 {
   from アプリ.一覧.止める {
@@ -134,7 +134,7 @@ func TestCancelCaseNotReached(t *testing.T) {
 	}
 }
 
-// 止める操作は、起点の操作のあとの行に入るので、そのシナリオが行った操作として数える。
+// 止める操作は、ユースケースのトリガーのあとの行に入るので、そのシナリオが行った操作として数える。
 func TestStopOperationCounted(t *testing.T) {
 	m, errs := doCancelModel(t, `    case サーバー.一覧を読む is cancel { scenario 読み込みを止める }`)
 	if len(errs) > 0 {
@@ -155,7 +155,7 @@ func TestStopOperationCounted(t *testing.T) {
 	}
 }
 
-// 離れて戻った画面で始まり直すdoの呼び出しも、戻る操作をfromにして、止める経路を書ける。
+// 別の画面から戻った画面で始まり直すdoの呼び出しも、戻る操作をfromにして、キャンセルする経路を書ける。
 // 手順は、離れる操作、戻る操作、止める操作の順。
 func TestCancelCaseInDoAfterBack(t *testing.T) {
 	src := strings.Replace(doCancelSpec, "%USECASE", "", 1)
@@ -200,8 +200,8 @@ func TestCancelCaseInDoAfterBack(t *testing.T) {
 	}
 }
 
-// 離れて戻るcaseの中に書いた呼び出しの結果のcaseは、戻ったあとの呼び出しだけを指す。
-// 起点の前の手順は、離れたときの値（読み込み中）になるように、応答が届く前に離れる。
+// 別の画面から戻るcaseの中に書いた呼び出しの結果のcaseは、戻ったあとの呼び出しだけを指す。
+// ユースケースのトリガーの前の手順は、離れたときの値（読み込み中）になるように、応答が届く前に離れる。
 func TestReturnCaseWithCallResult(t *testing.T) {
 	src := strings.Replace(doCancelSpec, "%USECASE", "", 1)
 	src = strings.Replace(src, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される" }`, `| 読み込み中 { show "読み込み中と、止めるボタンが表示される"; leave to まだ }`, 1)

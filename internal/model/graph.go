@@ -89,7 +89,7 @@ type graph struct {
 	leafVals []int16
 	leafEnvs []envData
 	batch    int32
-	// 確かめのモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
+	// 検証のモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
 	events    *[]string
 	replaying bool
 	memoFail  string
@@ -1214,7 +1214,7 @@ units:
 				continue
 			}
 			for bi, b := range binds {
-				// このentryは、もう指摘した。調べを打ち切って、次のunitへ進む。
+				// このentryは、もう警告した。調べを打ち切って、次のunitへ進む。
 				if g.idem[entry] != "" {
 					continue units
 				}
@@ -1416,7 +1416,7 @@ func (g *graph) describeAtoms(e env, cond syntax.Expr, fc fctx) string {
 // 待つ間にstateが変わったために、遷移元に合わなくなったmoveを記録する。
 // 結果を受け取る前のmoveは、フロー解析がすでに調べているので、記録しない。
 // 結果を受け取る前（トリガーの始まり）の食い違いは、別に、その時点の組み合わせとトリガーと一緒に記録する。
-// フロー解析が見つけたものを、実際に起きるかどうか確かめるのに使う（reportStartBads）。
+// フロー解析が見つけたものを、実際に起きるかどうか検査するのに使う（reportStartBads）。
 func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 	if g.events != nil {
 		*g.events = append(*g.events, fmt.Sprintf("mismatch %p %v %v %s", site, g.resumed, g.gotNow, msg))
@@ -2287,7 +2287,7 @@ func (m *Model) reportGraphs() {
 			reached[st] |= sum.reached[st]
 			unknown[st] = unknown[st] || g.partial
 		}
-		// 件が1つも現れないスライス（どのトリガーもstateを変えない）では、トリガーが動かない。指摘は書いたものについての事実にならない。
+		// 件が1つも現れないスライス（どのトリガーもstateを変えない）では、トリガーが動かない。警告は書いたものについての事実にならない。
 		appeared := false
 		for _, st := range sl.ordered {
 			appeared = appeared || sum.reached[st] != 0
@@ -2352,7 +2352,7 @@ func (m *Model) reportGraphs() {
 				seen[site][msg] = true
 				if by != "" {
 					// トリガーの始まりのエラー（reportStartBads）と同じ形で、そうなる経路を1つ添える（2026-12-24）。
-					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確かめていた。
+					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確認していた。
 					m.errf(site, "%s. it happens when %s changes the state while waiting for the call to another system", msg, by)
 					m.trail(g.trail(g.badAt[site][msg]))
 					continue
@@ -2362,8 +2362,8 @@ func (m *Model) reportGraphs() {
 			}
 		}
 	}
-	// 到達できない値。入る遷移の無い値は、フロー解析がすでに指摘している。
-	// 親の値に到達できないstateの値も、重ねて指摘しない。
+	// 到達できない値。入る遷移の無い値は、フロー解析がすでに警告している。
+	// 親の値に到達できないstateの値も、重ねて警告しない。
 	for _, st := range m.states {
 		if unknown[st] {
 			continue
@@ -2373,7 +2373,7 @@ func (m *Model) reportGraphs() {
 		}
 		if reached[st] == 0 {
 			// どの値も、どのノードにも無い。どのトリガーもこのentityのstateを変えないと、グラフに件が現れない。
-			// 調べていないので、到達できないとは言えない。値を変えるトリガーが無いことは、フロー解析が値ごとに指摘している。
+			// 調べていないので、到達できないとは言えない。値を変えるトリガーが無いことは、フロー解析が値ごとに警告している。
 			continue
 		}
 		for i, v := range st.Values {

@@ -13,13 +13,13 @@ import (
 // 条件は、経路の途中の when ではなく、テストケースが決まったあとの事実を指す。同じ state を見る when が経路の中に2か所あっても、
 // どちらかを決めずに書ける。条件どうしは「かつ」で、並べる順に意味は無い。furumoは、テストケースを作ったあとで、
 // 全部の条件が成り立つものだけを残す。経路を選び直したり、まとめたりはしない。
-//   - case entity名.state is 値: テストケースの始める前の、その記録の値。setup や、起点より前の手順が書いた記録は、書いた値。
-//     始める前の値が1つに決まらない（どの値でも通る）テストケースでは、取りうる値の全部が、条件の値に入っているときだけ成り立つ
-//   - case system名.operation is 結果: テストケースの中（起点の経路、手順、setup で行ったテストケース）で、中身の無い system の
+//   - case entity名.state is 値: テストケースの事前条件の、そのデータの値。setup や、ユースケースのトリガーより前の手順が書いたデータは、書いた値。
+//     事前条件のデータが1つに決まらない（どの値でも通る）テストケースでは、取りうる値の全部が、条件の値に入っているときだけ成り立つ
+//   - case system名.operation is 結果: テストケースの中（ユースケースのトリガーの経路、手順、setup で行ったテストケース）で、外部システムの
 //     operation が返した結果。成功の結果（事前条件の欄に書かないもの）も指せる
 //
 // 限界: 同じ entity の2件（2つの given）にまたがる記録の条件は、どちらか1件でも合えば合う。同じ operation が、setup の中と
-// 起点の経路の両方で呼ばれて、結果が違うときも、どれか1つでも合えば合う（docs/views.md）。
+// ユースケースのトリガーの経路の両方で呼ばれて、結果が違うときも、どれか1つでも合えば合う（docs/views.md）。
 
 // 条件1つを、何についての条件かに直したもの。
 type e2eCond struct {
@@ -171,8 +171,8 @@ func (c e2eCond) holds(f caseFacts) (holds, about bool) {
 	return false, true
 }
 
-// E2Eテストのテストケース1つの事実を集める。始める前の記録（setup と、起点より前の手順が書いた値を重ねる）と、
-// 中身の無い system の operation が返した結果（起点の経路、手順、setup で行ったテストケース）。
+// E2Eテストのテストケース1つの事実を集める。事前条件のデータ（setup と、ユースケースのトリガーより前の手順が書いた値を重ねる）と、
+// 外部システムの operation が返した結果（ユースケースのトリガーの経路、手順、setup で行ったテストケース）。
 func (m *Model) factsOf(sq sequence, p keptPath, sr stepResult) caseFacts {
 	f := caseFacts{rec: map[*syntax.State]map[int]bool{}, ops: map[string]map[string]bool{}}
 	for st, set := range originByState(p, nil) {
@@ -201,7 +201,7 @@ func (m *Model) factsOf(sq sequence, p keptPath, sr stepResult) caseFacts {
 	return f
 }
 
-// 手順の中で呼んだ entry の経路と、手順が直接受け取った、中身の無い system の結果。
+// 手順の中で呼んだ entry の経路と、手順が直接受け取った、外部システムの結果。
 func (m *Model) stepTraces(sq sequence, p keptPath, sr stepResult) [][]traceEvent {
 	_, e := m.e2eKey(sq, p, sr)
 	if e == nil {
@@ -227,7 +227,7 @@ func (m *Model) stepTraces(sq sequence, p keptPath, sr stepResult) [][]traceEven
 	return out
 }
 
-// 経路の中の、中身の無い system の operation の呼び出しと、返った結果を、ops に足す。
+// 経路の中の、外部システムの operation の呼び出しと、返った結果を、ops に足す。
 func (m *Model) addOps(ops map[string]map[string]bool, trace []traceEvent) {
 	var stack []traceEvent
 	for _, ev := range trace {
@@ -330,9 +330,9 @@ func (m *Model) checkE2EBlock(sq sequence, b int, blk *syntax.E2EBlock) {
 				bad = true
 				name := strings.Join(c.c.Cond.Path, ".")
 				if c.st != nil {
-					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case starts from that data. a condition names the data its test cases start from, or an operation of a system without content that they call", name, sq.scen.Name)
+					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case starts from that data. a condition names the data its test cases start from, or an operation of an external system that they call", name, sq.scen.Name)
 				} else {
-					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case calls it. a condition names the data its test cases start from, or an operation of a system without content that they call", name, sq.scen.Name)
+					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case calls it. a condition names the data its test cases start from, or an operation of an external system that they call", name, sq.scen.Name)
 				}
 			}
 		}

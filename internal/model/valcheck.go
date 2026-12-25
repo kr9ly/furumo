@@ -12,15 +12,15 @@ import (
 
 // 値のブロックの検査（分岐点ごと）。
 //
-// 分岐点ごとに、行き先の条件が重ならないか（重なるなら priority があるか）、
-// どの行き先の条件にも入らない値が無いかを、条件の式を解いて調べる。値の組は並べない。
-// ほかに、例の値が要る項目に例があるか、操作で入れる値の範囲の外を受ける行き先があるか、
+// 分岐点ごとに、分岐先の条件が重ならないか（重なるなら priority があるか）、
+// どの分岐先の条件にも入らない値が無いかを、条件の式を解いて調べる。値の組は並べない。
+// ほかに、例の値が要る項目に例があるか、操作で入れる値の範囲外の値を処理する分岐先があるか、
 // untested の観点の名前が型に合うかを調べる。
 //
 // 式を葉の木に直す処理は、ブロックに書き込む（文字列の番号）ので、並行でない処理で済ませる（compileValues）。
 // 検査はブロックごとに並行に動き、文を配列で返す。報告に書くのは、終わったあとに1か所で行う。
 
-// 行き先ごとの、条件の木。行の無い行き先は nil。external の行だけの行き先は extOnly。
+// 分岐先ごとの、条件の木。行の無い分岐先は nil。external の行だけの分岐先は extOnly。
 type vDestCond struct {
 	f       *fNode
 	ext     bool
@@ -174,7 +174,7 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	if b == vl.top {
 		k.examples()
 		k.aspects()
-		// 範囲の外を受ける行き先は、全部のブロックの分岐から探す
+		// 範囲外の値を処理する分岐先は、全部のブロックの分岐から探す
 		ka := &vChecker{vl: vl, b: vl.all}
 		ka.outsideOf(b.own)
 		return append(k.out, ka.out...)
@@ -240,7 +240,7 @@ func (k *vChecker) notef(at syntax.Item, format string, a ...any) {
 	k.out = append(k.out, vDiag{at: at, msg: fmt.Sprintf(format, a...), note: true})
 }
 
-// 行き先ごとの条件。
+// 分岐先ごとの条件。
 func (k *vChecker) conds(pt *vPoint) []vDestCond {
 	cs := make([]vDestCond, len(pt.dests))
 	var fs [][]*fNode = make([][]*fNode, len(pt.dests))
@@ -307,7 +307,7 @@ func (k *vChecker) withAssumes(f *fNode) *fNode {
 	return fAndOf(parts...)
 }
 
-// 分岐点1つの検査。行の無い行き先、重なり、漏れ。
+// 分岐点1つの検査。行の無い分岐先、重なり、漏れ。
 func (k *vChecker) point(pt *vPoint) {
 	cs := k.conds(pt)
 	var missing []string
@@ -659,13 +659,13 @@ func hasAspect(it *vItem, a string) bool {
 	return false
 }
 
-// 操作で入れる整数の項目について、範囲の1つ外の値を受ける行き先があるか。
-// 受けるとは、項目が範囲の外のときにしか入らない、行き先の条件の枝があること（receives）。
+// 操作で入れる整数の項目について、範囲の1つ外の値を処理する分岐先があるか。
+// 処理するとは、項目が範囲外の値のときにしか入らない、分岐先の条件の枝があること（receives）。
 func (k *vChecker) outside() {
 	k.outsideOf(k.b.own)
 }
 
-// 項目の並び its について、範囲の外を受ける行き先を、k.b の分岐から探す。
+// 項目の並び its について、範囲外の値を処理する分岐先を、k.b の分岐から探す。
 func (k *vChecker) outsideOf(its []int32) {
 	for _, i := range its {
 		it := &k.b.items[i]
@@ -749,9 +749,9 @@ func (k *vChecker) rangeText(it *vItem) string {
 	return s(it.low) + ".." + s(it.high)
 }
 
-// 項目 x を、範囲の端（ref + c）の外（delta）にした値を受ける枝があるか。
-// 枝は、行き先の条件を or で分けたもの（行き先の行どうしと、式の中の or の子）。
-// 受ける枝は、x が範囲の中では入れず、範囲の外の値では入れる枝。範囲の外だと分かって受ける分岐を探す。
+// 項目 x を、範囲の端（ref + c）の外（delta）にした値を処理する枝があるか。
+// 枝は、分岐先の条件を or で分けたもの（分岐先の行どうしと、式の中の or の子）。
+// 処理する枝は、x が範囲の中では入れず、範囲外の値では入れる枝。範囲外だと分かって処理する分岐を探す。
 func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy) {
 	var why unknownWhy
 	var tmp []int32
@@ -913,7 +913,7 @@ func joinAnd(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// 操作で入れる text の項目について、文字の数の範囲の外（下の端の1つ下、上の端の1つ上、空）を受ける枝があるか。
+// 操作で入れる text の項目について、文字の数の範囲外の値（下の端の1つ下、上の端の1つ上、空）を処理する枝があるか。
 // 読み方は int と同じ。範囲の中では入れず、その文字の数でなら入れる枝を探す。
 func (k *vChecker) outsideText(x int32) {
 	it := &k.b.items[x]
@@ -988,7 +988,7 @@ func (k *vChecker) receivesText(x int32, n int64) (bool, unknownWhy) {
 	return false, why
 }
 
-// 中身の分からない rule（中身の式も requires も無いもの）を、正規表現の条件もかかる項目に使っていれば、指摘する。
+// 中身の分からない rule（中身の式も requires も無いもの）を、正規表現の条件もかかる項目に使っていれば、警告する。
 // 前提を書かないと、正規表現に当てはまらないのに rule を満たす値の組を作れてしまう。
 // 前提が無いことが正しい場合もある（「登録済み」と「形が正しい」が独立なとき）ので、エラーにしない。
 func (k *vChecker) requiresNotes() {
@@ -1063,7 +1063,7 @@ type divRow struct {
 }
 
 // 割る項が、行の条件のうち割り算を含まない部分と assume のもとで、0になりうれば、エラー。
-// 0で割った値は無いので、その値の組で、行き先の条件が真か偽かを言えない。並行でない準備（compileValues）から呼ぶ。
+// 0で割った値は無いので、その値の組で、分岐先の条件が真か偽かを言えない。並行でない準備（compileValues）から呼ぶ。
 func (vl *valueLayer) checkDivisors(b *vBlock, rows []divRow) []vDiag {
 	var out []vDiag
 	k := &vChecker{vl: vl, b: b}

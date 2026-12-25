@@ -71,7 +71,7 @@ func stripIn(v reflect.Value) {
 	}
 }
 
-// マーカーが参照できる項目を、名前の順に返す。見ている範囲の外のsystemの項目は、含めない。
+// マーカーが参照できる項目を、名前の順に返す。テスト対象外のsystemの項目は、含めない。
 // BuildForDriftで統合したModelで呼び出す。
 //
 // ハッシュに含めるものは、docs/drift.mdの「ハッシュの対象」にある。
@@ -224,8 +224,8 @@ func (d *drifter) calls(entry string, items []syntax.Item, sc scope, remote ...b
 // 範囲を絞らないときは、全部に求める。絞ったときは、その範囲のテスト仕様書にテストケースが1件以上あるものだけに求める。
 // テスト仕様書に載らないscenarioは、その範囲では、書くテストが無い。決め方は、テスト仕様書を作る処理と同じものを使う。
 //
-// e2eの印は、照合に効かない。ハッシュにも入れない（2026-12-24、ユーザーが決めた）。ハッシュは範囲に依らないので、
-// E2Eテストのコードも、アプリの側のテストのコードも、同じマーカーで照合できる。
+// e2eの指定は、照合に効かない。ハッシュにも入れない（2026-12-24、ユーザーが決めた）。ハッシュは範囲に依らないので、
+// E2Eテストのコードも、アプリのテストのコードも、同じマーカーで照合できる。
 func (d *drifter) touches(sq sequence) bool {
 	if d.m.scope == nil {
 		return true
@@ -250,7 +250,7 @@ func (d *drifter) scenario(sq sequence) {
 			if name, ok := plain[key]; ok {
 				key = name
 			}
-			// commandのoperationの呼び出しは、テスト仕様書の事後条件に「…を呼び出してある」と載る。テストが確かめるものが
+			// commandのoperationの呼び出しは、テスト仕様書の事後条件に「…を呼び出してある」と載る。テストが検証するものが
 			// 変わるので、commandかどうかもハッシュに入れる。commandでない呼び出しの行は、前と同じ形のまま。
 			// entryの呼び出しは、範囲によって載り方が変わるので入れない（ハッシュは範囲に依らない）。entryのmoveの有無は、
 			// entryの項目のハッシュが変わる
@@ -272,8 +272,8 @@ func (d *drifter) scenario(sq sequence) {
 	d.add(sq.usecase.Name+"."+sq.scen.Name, sq.scen, !sq.scen.Manual, content, append(steps, traceLines(sq.all)...))
 }
 
-// scenarioの手順のうち、起点の操作より前の行を、1つを1行にして返す。
-// テスト仕様書の1つのテストケースには、起点より前の操作と、そのあとに見えるものも載る。テストは、それも確かめる。
+// scenarioの手順のうち、ユースケースのトリガーより前の行を、1つを1行にして返す。
+// テスト仕様書の1つのテストケースには、トリガーより前の操作と、そのあとに見えるものも載る。テストは、それも検証する。
 // 載るものが変われば、そのscenarioのハッシュが変わるように、内容に入れる。
 // 操作は名前で書く。BuildForDriftがdescribeを取り除いているので、説明を書き換えただけでは変わらない。
 func (d *drifter) stepLines(sq sequence) []string {
@@ -308,7 +308,7 @@ func (d *drifter) stepLines(sq sequence) []string {
 		}
 	}
 	prior("meanwhile")
-	// 起点の操作のgo backが戻る先は、手順の重なりで決まる。テスト仕様書の期待結果に、画面の名前で載る。
+	// ユースケースのトリガーのgo backが戻る先は、手順の重なりで決まる。テスト仕様書の期待結果に、画面の名前で載る。
 	if d.m.inScope(sq.system) {
 		back := d.m.backLabel(sq)
 		for _, ev := range sq.path.trace {

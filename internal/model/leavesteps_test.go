@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 離れて戻る経路の題材。タブ（入れ子の画面）と、値の中のstateと、どの画面からでも離れるsystemの直下の操作がある。
+// 別の画面から戻る経路の題材。タブ（入れ子の画面）と、値の中のstateと、どの画面からでも離れるsystemの直下の操作がある。
 const leaveTabSpec = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
@@ -104,7 +104,7 @@ func leaveTabModel(t *testing.T, usecase string) (*Model, []*syntax.Error) {
 	return Build([]*syntax.File{f})
 }
 
-// 離れて戻る経路の、起動からの手順。応答を待っているあいだに離れる手順、タブを切り替える手順、
+// 別の画面から戻る経路の、起動からの手順。応答を待っているあいだに離れる手順、タブを切り替える手順、
 // systemの直下の操作で離れる手順、値の中のstateの値で離れる手順を、導ける。
 func TestReturnStepsDerived(t *testing.T) {
 	m, diags := leaveTabModel(t, `usecase 戻る by 人 {
@@ -148,7 +148,7 @@ func TestReturnStepsDerived(t *testing.T) {
 }
 
 // 画面のトリガーで離れられる値は、値ごとに催促する。systemの直下のトリガーでしか離れられない値は、
-// そのトリガーごとに1つだけ催促し、どれか1つの値で確かめてあれば、ほかの値は催促しない。
+// そのトリガーごとに1つだけ催促し、どれか1つの値で検証してあれば、ほかの値は催促しない。
 func TestLeaveRemindersBySystemTrigger(t *testing.T) {
 	texts := func(m *Model) string {
 		var out []string
@@ -232,8 +232,8 @@ func TestCancelShow(t *testing.T) {
 	}
 }
 
-// 1つの from に、別々の画面の、離れて戻る case を並べると、どれか1つの意味で読む。
-// 書いていない画面と値の経路は作らず、戻る操作が何もしない経路も、欠落として指摘しない。
+// 1つの from に、別々の画面の、別の画面から戻る case を並べると、どれか1つの意味で読む。
+// 書いていない画面と値の経路は作らず、戻る操作が何もしない経路も、欠落として警告しない。
 func TestReturnCasesAreAlternatives(t *testing.T) {
 	m, diags := leaveTabModel(t, `usecase 戻る by 人 {
   from アプリ.お知らせ.戻る {

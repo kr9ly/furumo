@@ -98,7 +98,7 @@ func testsText(t *testing.T, m *Model) string {
 	return ""
 }
 
-// 印が1つも無ければ、E2Eテストの仕様書は、冒頭の文のあとに、選ばれていないことだけを書く。範囲を渡せば、全部が載る。
+// `e2e`の指定が1つも無ければ、E2Eテストの仕様書は、冒頭の文のあとに、選ばれていないことだけを書く。範囲を渡せば、全部が載る。
 func TestE2ENoMark(t *testing.T) {
 	m := buildE2E(t, strings.Replace(e2eSrc, " MARK", "", 1))
 	doc := testsText(t, m)
@@ -122,14 +122,14 @@ func TestE2ENoMark(t *testing.T) {
 	}
 }
 
-// E2Eテストでは、手順の中の読み込みの結果を、テストケースのサーバーの記録から決める。
+// E2Eテストでは、手順の中の読み込みの結果を、テストケースのサーバーのデータから決める。
 // 取り消された注文では、取り消すボタンが出ないので、「取り消してあった」の経路は、E2Eテストのテストケースにならない。
-// アプリの側のテストでは、サーバーの結果を用意するので、両方の経路が載る。
+// アプリのテストでは、サーバーの結果を用意するので、両方の経路が載る。
 func TestE2EStepsFollowRecords(t *testing.T) {
 	m := buildE2E(t, strings.Replace(e2eSrc, " MARK", " { e2e }", 1))
 	doc := testsText(t, m)
 	for _, want := range []string{
-		// サーバーの記録は、手順の1行目の事前条件。読み込みの結果は、用意するものとして書かない。
+		// サーバーのデータは、手順の1行目の事前条件。読み込みの結果は、準備するものとして書かない。
 		"| 1 | 注文を取り消す | 支払いを待っている注文 | 1. 起動する | 1. 画面「注文」へ遷移する<br>2. 読み込み中と表示される<br>3. 取り消すボタンが表示される |  |\n|  |  |  | 2. 取り消すボタンを押す | 1. 取り消している途中と表示される<br>2. 取り消されたと表示される | 取り消された注文 |",
 	} {
 		if !strings.Contains(doc, want) {
@@ -150,7 +150,7 @@ func TestE2EStepsFollowRecords(t *testing.T) {
 	}
 }
 
-// coverageの節。印を付けたシナリオが通らない呼び出しと、それを起点の操作で通すシナリオ（失敗を含まないものが先）。
+// coverageの節。`e2e`の指定をしたシナリオがカバーされていない呼び出しと、それをユースケースのトリガーでカバーするシナリオ（失敗を含まないものが先）。
 func TestE2EReport(t *testing.T) {
 	src := strings.Replace(e2eSrc, " MARK", "", 1)
 	src = strings.Replace(src, "scenario 待っている注文を見る", "scenario 待っている注文を見る { e2e }", 1)
@@ -172,7 +172,7 @@ func TestE2EReport(t *testing.T) {
 	}
 }
 
-// 印を付けたが、どの経路もE2Eテストとして作れないシナリオは、報告の Empty に入る。
+// `e2e`の指定をしたが、どの経路もE2Eテストとして実行不可能なシナリオは、報告の Empty に入る。
 func TestE2EEmpty(t *testing.T) {
 	src := strings.Replace(e2eSrc, " MARK", "", 1)
 	src = strings.Replace(src, "scenario 通信できずに取り消せない", "scenario 通信できずに取り消せない { e2e }", 1)
@@ -220,8 +220,8 @@ func TestE2ESyntax(t *testing.T) {
 	}
 }
 
-// 中身のあるsystemから呼ばれるentryを起点にしたusecaseのscenarioに、e2eを書いたら、エラー。E2Eテストには載らない。
-// 中身の無いsystemを、範囲に渡したら、エラー。
+// 外部システムでないsystemから呼ばれるentryをユースケースのトリガーにしたusecaseのscenarioに、e2eを書いたら、エラー。E2Eテストには載らない。
+// 外部システムを、範囲に渡したら、エラー。
 func TestE2EMarkOnCalledEntry(t *testing.T) {
 	src := strings.Replace(e2eSrc, " MARK", "", 1) + `
 usecase サーバーで取り消す {
@@ -249,7 +249,7 @@ usecase サーバーで取り消す {
 	}
 }
 
-// E2Eテストの仕様書で、E2Eテストとして作れないシナリオを外したあとの番号は、1から続けて振る。untestedは、E2Eテストの目次に並べない。
+// E2Eテストの仕様書で、E2Eテストとして実行不可能なシナリオを外したあとの番号は、1から続けて振る。untestedは、E2Eテストの目次に並べない。
 func TestE2ENumbering(t *testing.T) {
 	src := strings.Replace(e2eSrc, "case サーバー.取り消す is 取り消した | 取り消してあった { scenario 注文を取り消す MARK }",
 		"case サーバー.取り消す is 取り消した { scenario 注文を取り消す { e2e } }\n    case サーバー.取り消す is 取り消してあった { scenario 取り消してあった { e2e } }", 1)
@@ -278,7 +278,7 @@ func TestE2ENoMerge(t *testing.T) {
       when 注文.方法 is コンビニ { move 注文.状況: 支払い待ち to 取り消し済み }
       result 取り消した
     }`, 1)
-	// 取り消したあとに、注文を読み込み直す。読み込みの呼び出しが、起点の操作の経路に入る。
+	// 取り消したあとに、注文を読み込み直す。読み込みの呼び出しが、ユースケースのトリガーの経路に入る。
 	src = strings.Replace(src, "when result 取り消した { move 表示: 取り消し中 to 済み }", `when result 取り消した {
             move 表示: 取り消し中 to 読み込み中
             call サーバー.読む() {

@@ -1,6 +1,6 @@
 # usecase: シナリオとテスト仕様書
 
-このページは、`usecase` でシナリオをくくる書き方と、`usecase` がテスト仕様書にどう対応するかの規則を、1つずつ並べる。離れて戻る経路と、止める経路の書き方は `furumo guide paths` にある。
+このページは、`usecase` でシナリオをくくる書き方と、`usecase` がテスト仕様書にどう対応するかの規則を、1つずつ並べる。別の画面から戻る経路と、キャンセルする経路の書き方は `furumo guide paths` にある。
 
 ## `usecase` と `from`
 
@@ -16,17 +16,17 @@ usecase 送る by 利用者 {
 
 `usecase 名前 by actor` と書くと、その `actor` が、テスト仕様書で `show` を見る人になる。
 
-### 起点を `from` に書く
+### ユースケースのトリガーを `from` に書く
 
-エージェントは、`usecase` の起点を `from` に書く。書けるのは `actor` の `on` と `entry`。`do` は書けない。`on` のあとに続く `do`（遷移した先の画面と、初めに選ばれているタブの `do` を含む）まで、経路は続く。
+エージェントは、`usecase` のトリガーを `from` に書く。書けるのは `actor` の `on` と `entry`。`do` は書けない。`on` のあとに続く `do`（遷移した先の画面と、初めに選ばれているタブの `do` を含む）まで、経路は続く。
 
 ```furumospec excerpt
 from アプリ.送信.送る {
 ```
 
-### 起点が複数あればブロックにする
+### ユースケースのトリガーが複数あればブロックにする
 
-起点を複数書くときは、`from トリガー { … }` と全部をブロックにする。起点が1つなら、`from` のあとに `case` と `scenario` を並べてよい。2つの書き方は混ぜない。
+ユースケースのトリガーを複数書くときは、`from トリガー { … }` と全部をブロックにする。トリガーが1つなら、`from` のあとに `case` と `scenario` を並べてよい。2つの書き方は混ぜない。
 
 ```furumospec excerpt
 from アプリ.完了.閉じる
@@ -39,7 +39,7 @@ scenario 完了の画面を閉じる
 
 ### アプリの操作と、それを受ける `entry` の両方に `usecase` を書く
 
-エージェントは、アプリの操作の `usecase` と、それを受けるサーバーの `entry` を `from` にした `usecase` を、両方書く。サーバーの中の分岐（注文の状況、決済の結果）は、サーバーの `usecase` で確かめる。
+エージェントは、アプリの操作の `usecase` と、それを受けるサーバーの `entry` を `from` にした `usecase` を、両方書く。サーバーの中の分岐（注文の状況、決済の結果）は、サーバーの `usecase` で検証する。
 
 ```furumospec excerpt
 from サーバー.送る {
@@ -104,7 +104,7 @@ case 表示 is 送信中 { scenario 送信中に送るボタンを押しても�
 
 ### 書かなかった条件は、経路を絞らない
 
-書かなかった条件は、経路を絞らない。furumoは、起点のトリガーを起こせる状態へ至る操作を、テスト仕様書の手順として起動から導く。
+書かなかった条件は、経路を絞らない。furumoは、ユースケースのトリガーを起こせる状態へ至る操作を、テスト仕様書の手順として起動から導く。
 
 ### `many` と `given` の条件を書く
 
@@ -126,7 +126,7 @@ case サーバー.送る is 送れた { scenario もう1度試して送る }
 
 ### テストしないと人が決めた場合は `untested` に書く
 
-`untested "理由"` は、人がシナリオテストにしないと決めた場合に書く。エージェントは、テストしないことを自分で決めず、人に確かめる。理由は必ず書く。
+`untested "理由"` は、人がシナリオテストにしないと決めた場合に書く。エージェントは、テストしないことを自分で決めず、人に確認する。理由は必ず書く。
 
 ```furumospec excerpt
 case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押せない。もう1度試すボタンのテストで確かめる" }
@@ -134,23 +134,23 @@ case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押�
 
 ### 人が手で実施すると決めたテストは `manual` に書く
 
-`scenario 名前 { manual "理由" }` は、人が手で実施すると決めたテスト。エージェントは、人に確かめてから書く。furumoは、このテストのマーカーを求めない。
+`scenario 名前 { manual "理由" }` は、人が手で実施すると決めたテスト。エージェントは、人に確認してから書く。furumoは、このテストのマーカーを求めない。
 
 ```furumospec excerpt
 case サーバー.送る is 受付済みだった { scenario もう1度試すと受付済みだった { manual "二重送信の確認を人が行うため" } }
 ```
 
-### E2Eテストに載せる印を `scenario` に書く
+### E2Eテストに載せる `e2e` の指定を `scenario` に書く
 
-`scenario 名前 { e2e }` は、E2Eテストの仕様書に載せるシナリオの印。選び方と、通す経路の絞り方は `furumo guide e2e` にある。
+`scenario 名前 { e2e }` は、E2Eテストの仕様書に載せるシナリオの `e2e` の指定。選び方と、実行する経路の絞り方は `furumo guide e2e` にある。
 
 ```furumospec excerpt
 case サーバー.送る is 送れた | 受付済みだった { scenario 利用者が送る { e2e } }
 ```
 
-### `scenario` の指摘に理由を添える
+### `scenario` の警告に理由を添える
 
-`scenario` の `{ }` に `@note "…"` を書くと、`furumo check` が、同じテストケースについて報告する指摘に、その文を添える。
+`scenario` の `{ }` に `@note "…"` を書くと、`furumo check` が、同じテストケースについて報告する警告に、その文を添える。
 
 ```furumospec excerpt
 case サーバー.送る is 通信できない { scenario 通信できずに送れない { @note "通信環境を再現できないため、手元では確かめにくい" } }
@@ -164,7 +164,7 @@ case サーバー.送る is 通信できない { scenario 通信できずに送�
 
 ### `group` で `usecase` をまとめ、仕様書をファイルに分ける
 
-`group` が無いと、`usecase` が多いテスト仕様書とシーケンス図は、1つの大きいファイルになり、人が読まなくなる。`group 名前 { describe "…" usecase … }` で `usecase` を囲むと、仕様書が `group` ごとのファイルに分かれる。分ける単位は、機能のまとまり（カート、返品など）で、人が1回のレビューで読む範囲にする。迷ったら、エージェントは分け方を人に確かめる。ファイルの分け方とは別に決めてよい。
+`group` が無いと、`usecase` が多いテスト仕様書とシーケンス図は、1つの大きいファイルになり、人が読まなくなる。`group 名前 { describe "…" usecase … }` で `usecase` を囲むと、仕様書が `group` ごとのファイルに分かれる。分ける単位は、機能のまとまり（カート、返品など）で、人が1回のレビューで読む範囲にする。迷ったら、エージェントは分け方を人に確認する。ファイルの分け方とは別に決めてよい。
 
 ```furumospec excerpt
 group 送信 {
@@ -178,9 +178,9 @@ group 送信 {
 
 エージェントは、`group` を書いたら、`furumo views scenario-tests` と `furumo views sequences` に `-out <ディレクトリ>` を付けて実行する。
 
-## 確かめること
+## 確認すること
 
-エージェントは、`furumo coverage` で `neither` が0、`paths that no scenario covers` と `operations that no scenario performs` が出ないことを確かめる。前者には、離れて戻る経路と止める経路についての報告も含まれる（`furumo guide paths`）。そのあと `furumo views scenario-tests` の手順を読み、そのとおりに実施できるかを確かめる。テスト仕様書が作りたいものと合っているかは、人に確かめる。
+エージェントは、`furumo coverage` で `neither` が0、`paths that no scenario covers` と `operations that no scenario performs` が出ないことを確認する。前者には、別の画面から戻る経路とキャンセルする経路についての報告も含まれる（`furumo guide paths`）。そのあと `furumo views scenario-tests` の手順を読み、そのとおりに実施できるかを確認する。テスト仕様書が作りたいものと合っているかは、人に確認する。
 
 ## 例の全体
 
@@ -263,7 +263,7 @@ group 送信 {
 }
 ```
 
-サーバー側の `entry` だけを起点にした `usecase` と、`many` の条件の例。
+サーバー側の `entry` だけをユースケースのトリガーにした `usecase` と、`many` の条件の例。
 
 ```furumospec
 actor 利用者

@@ -101,7 +101,7 @@ usecase 注文の確定 {
 	}
 }
 
-// 出力する文書に、furumospecの構文のキーワードが現れないことを確かめる。
+// 出力する文書に、furumospecの構文のキーワードが現れないことを検証する。
 // 文書を読む人は、furumospecの書き方を知らない。一般的な技術用語に言い換えて書く。
 func TestViewsHaveNoKeywords(t *testing.T) {
 	keyword := regexp.MustCompile(`\b(screen|entry|operation|state|scenario|usecase|untested|manual|actor|system|shape|invariant|never|external|move|call|send|fail|result|go|when|given|policy|process|idempotent|many|entity|describe)\b`)
@@ -176,7 +176,7 @@ usecase 注文の確定 {
 		notes = append(notes, d.Error())
 	}
 	all := strings.Join(notes, "\n")
-	// describeの無い値が条件に出ると、指摘する。describeのある値は、指摘しない。
+	// describeの無い値が条件に出ると、警告する。describeのある値は、警告しない。
 	if want := `a.furumospec:5: warning: value "確定" appears in a condition of a usecase's case. it has no describe, so the state's name appears as is in the document generated from the furumospec`; !strings.Contains(all, want) {
 		t.Errorf("%q が報告されない。報告:\n%s", want, all)
 	}
@@ -203,7 +203,7 @@ usecase 注文の確定 {
 	}
 }
 
-// 画面が自分で始める処理から始まるusecaseでは、その画面を表示させた利用者の操作を、流れの起点にする。
+// 画面が自分で始める処理から始まるusecaseでは、その画面を表示させた利用者の操作を、流れのユースケースのトリガーにする。
 func TestScenarioOrigin(t *testing.T) {
 	src := `actor 利用者
 shape 端末の中 { }
@@ -264,7 +264,7 @@ func plain(md string) string {
 	return regexp.MustCompile(`(?s)\n## 目次\n\n.*?\n\n## `).ReplaceAllString(md, "\n## ")
 }
 
-// シーケンス図の参加者は、起点のsystemと同じshapeのsystemを、ほかのsystemより左に並べる。流れに現れる順には依らない。
+// シーケンス図の参加者は、ユースケースのトリガーのsystemと同じshapeのsystemを、ほかのsystemより左に並べる。流れに現れる順には依らない。
 func TestParticipantOrder(t *testing.T) {
 	src := `actor 利用者
 shape 端末の中 { }
@@ -357,7 +357,7 @@ usecase 一覧の更新 {
 	}
 }
 
-// 1つのusecaseに、起点を複数書ける。主役のactorを、byで書ける。
+// 1つのusecaseに、ユースケースのトリガーを複数書ける。主役のactorを、byで書ける。
 func TestUsecaseWithSeveralFroms(t *testing.T) {
 	const decl = `actor 利用者
 shape 端末の中 { }
@@ -398,7 +398,7 @@ system A as 端末の中 { leave { untested "テストの題材" }
 			continue
 		}
 		_, data, _ := view.Render(d, view.Options{Table: "md", Graph: "text", Seq: "steps"})
-		// usecase、起点の操作、scenarioの3階層になる。目次にも、全部の階層が載る。
+		// usecase、ユースケースのトリガー、scenarioの3階層になる。目次にも、全部の階層が載る。
 		for _, want := range []string{
 			"- [1. 一覧を見る](#1-一覧を見る)\n  - [1.1. 操作: 進む](#11-操作-進む)\n    - [1.1.1. 一覧を開く](#111-一覧を開く)\n  - [1.2. 操作: 起動](#12-操作-起動)\n    - [1.2.1. アプリを開く](#121-アプリを開く)\n",
 			"## 1. 一覧を見る\n\nアクター: 利用者\n\n### 1.1. 操作: 進む\n\n#### 1.1.1. 一覧を開く\n",
@@ -431,7 +431,7 @@ system A as 端末の中 { leave { untested "テストの題材" }
 	}
 }
 
-// actorの操作の結果として見えるものを、流れに書く。入れ子のscreenの表示と、ignore。何も無ければ指摘する。
+// actorの操作の結果として見えるものを、流れに書く。入れ子のscreenの表示と、ignore。何も無ければ警告する。
 func TestScenarioShowsSomething(t *testing.T) {
 	const src = `actor 利用者
 shape 端末の中 { }

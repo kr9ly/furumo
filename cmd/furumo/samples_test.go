@@ -89,7 +89,7 @@ func TestSamples(t *testing.T) {
 		}
 		before.SetScope(nil)
 		compareDir(t, filepath.Join(dir, "docs"), want)
-		// 変更の例（change/spec）がある見本だけ、変更点の仕様書も確かめる。
+		// 変更の例（change/spec）がある見本だけ、変更点の仕様書も検証する。
 		if _, err := os.Stat(filepath.Join(dir, "change", "spec")); err != nil {
 			continue
 		}
@@ -107,7 +107,7 @@ func scoped(id string) bool {
 	return id == "scenario-tests" || id == "test-data" || id == "test-design"
 }
 
-// compareDir は、dirの下に置いたファイルが、wantと同じであることを確かめる。wantのキーは、dirからのパス。
+// compareDir は、dirの下に置いたファイルが、wantと同じであることを検証する。wantのキーは、dirからのパス。
 // 置いていないファイルも、wantに無いファイルも、失敗にする。
 func compareDir(t *testing.T, dir string, want map[string][]byte) {
 	t.Helper()
@@ -160,12 +160,12 @@ func TestSampleMarkers(t *testing.T) {
 	}
 }
 
-// coverageの最後の節に、E2Eテストで実行するシナリオについての報告が出る。見本は、主な流れに印を付けてあり、それで全部のつながりを通る。
+// coverageの最後の節に、E2Eテストで実行するシナリオについての報告が出る。見本は、主な流れにe2eの指定を付けてあり、それで全部のつながりをカバーする。
 func TestSampleE2ECoverage(t *testing.T) {
 	for dir, want := range map[string]string{
-		"../../samples/meeting-room/spec":      "e2e: 3 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). not an error\n",
-		"../../samples/order-payment/spec":     "e2e: 2 scenario(s) marked e2e. they do not pass 0 of the 4 call(s) and entry(s). not an error\n",
-		"../../samples/order-payment-app/spec": "e2e: 1 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). not an error\n",
+		"../../samples/meeting-room/spec":      "e2e: 3 scenario(s) marked e2e. they do not cover 0 of the 2 call(s) and entry(s). not an error\n",
+		"../../samples/order-payment/spec":     "e2e: 2 scenario(s) marked e2e. they do not cover 0 of the 4 call(s) and entry(s). not an error\n",
+		"../../samples/order-payment-app/spec": "e2e: 1 scenario(s) marked e2e. they do not cover 0 of the 2 call(s) and entry(s). not an error\n",
 	} {
 		var so, se bytes.Buffer
 		if code := run([]string{"coverage", dir}, &so, &se); code != 0 {
@@ -177,10 +177,10 @@ func TestSampleE2ECoverage(t *testing.T) {
 	}
 }
 
-// ネットショップの見本の coverage のE2Eテストの節は、印の無いシナリオのE2Eテストの手順も求める（通っていない呼び出しを、通す
-// シナリオの名前と一緒に出すため）。そのうち、E2Eテストの読み方では作れないテストケース（注文の取り消しを、発送したあとの
+// ネットショップの見本の coverage のE2Eテストの節は、e2eの指定の無いシナリオのE2Eテストの手順も求める（カバーされていない呼び出しを、カバー
+// するシナリオの名前と一緒に出すため）。そのうち、E2Eテストとして実行不可能なテストケース（注文の取り消しを、発送したあとの
 // 記録で行う、など）は、探す前の判定が外す。確かめのモードは、判定したテストケースを上限まで探し、見つからないことを
-// 確かめる（見つかれば panic）。ここでは、coverage の経路で、その確かめが働くことを見る。
+// 検査する（見つかれば panic）。ここでは、coverage の経路で、その検査が働くことを見る。
 func TestShopCoverageE2ECannot(t *testing.T) {
 	var so, se bytes.Buffer
 	if code := run([]string{"check", "../../samples/shop/spec"}, &so, &se); code != 0 {
