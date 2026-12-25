@@ -447,7 +447,7 @@ func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []path
 // 優先順位の行。候補を順に、経路の条件と誤りの行き先の条件を合わせて解き、最初に満たせたもの。
 func (d *rowDeriver) prioRow(ci int, c vRowCase, f *fNode) (vValRow, bool) {
 	for at, h := range c.prio {
-		if d.k.vl.points[h.point].block != d.blockIdx() {
+		if d.k.vl.groupOf[d.k.vl.points[h.point].block] != d.k.b.gid {
 			continue
 		}
 		cs := d.conds[h.point]
@@ -813,12 +813,4 @@ func refText(b *vBlock, r vref) string {
 		return "count " + it.name
 	}
 	return it.name // 一覧の中の項目の名前は、一覧の名前を含む（明細.数）
-}
-
-// このブロックの番号。
-func (d *rowDeriver) blockIdx() int32 {
-	if len(d.k.b.points) > 0 {
-		return d.k.vl.points[d.k.b.points[0]].block
-	}
-	return -1
 }

@@ -1,6 +1,11 @@
 package model
 
-import "sort"
+import (
+	"sort"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // ブロックが使う項目、rule、range を集める（vBlock の use、useRules、useRanges）。
 // 使うのは、ブロックで宣言したものと、条件の行、assume、after、rule の中身、range の端、項目の範囲の端に出るもの。
@@ -162,10 +167,15 @@ func (u *useWalk) expr(x *vExpr) {
 	}
 	u.expr(x.a)
 	u.expr(x.b)
-	u.operand(x.l)
-	u.operand(x.r)
+	// 項は、式の種類ごとに使う欄だけを読む（使わない欄の番号は0のまま）
 	switch x.kind {
+	case exCompare:
+		u.operand(x.l)
+		u.operand(x.r)
+	case exEnum, exMatches:
+		u.operand(x.l)
 	case exIn:
+		u.operand(x.l)
 		u.addRange(x.rng)
 	case exRule:
 		u.addRule(x.rule)
@@ -180,12 +190,20 @@ func (u *useWalk) touches(x *vExpr) bool {
 	if x == nil {
 		return false
 	}
-	if u.item[x.l.item] || u.item[x.r.item] {
-		return true
-	}
-	for _, a := range x.args {
-		if u.item[a.item] {
+	switch x.kind {
+	case exCompare:
+		if u.item[x.l.item] || u.item[x.r.item] {
 			return true
+		}
+	case exEnum, exMatches, exIn:
+		if u.item[x.l.item] {
+			return true
+		}
+	case exRule:
+		for _, a := range x.args {
+			if u.item[a.item] {
+				return true
+			}
 		}
 	}
 	return u.touches(x.a) || u.touches(x.b)
@@ -198,4 +216,113 @@ func sortedIDs(on map[int32]bool) []int32 {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
+}
+
+// 全部のブロックを合わせたもの（vl.all）を作る。使う項目、分岐点、assume を合わせる。
+// トップレベルの assume は、使うブロックごとに葉の木に直してあるので、元の式が同じものは1つにする。
+func (vl *valueLayer) joinBlocks() {
+	all := &vBlock{vShared: vl.vShared, decl: &syntax.Values{}}
+	seen := map[*vExpr]bool{}
+	items := map[int32]bool{}
+	for _, b := range vl.blocks {
+		all.points = append(all.points, b.points...)
+		for _, i := range b.use {
+			items[i] = true
+		}
+		for i, f := range b.assumeF {
+			if i < len(b.assumes) {
+				if seen[b.assumes[i]] {
+					continue
+				}
+				seen[b.assumes[i]] = true
+			}
+			all.assumeF = append(all.assumeF, f)
+		}
+	}
+	all.use = sortedIDs(items)
+	vl.all = all
+	vl.groupBlocks()
+}
+
+// ブロックを、使う項目でつながったまとまりにする（vl.groups）。2つ以上のブロックのまとまりは、合わせたものを作る。
+func (vl *valueLayer) groupBlocks() {
+	n := len(vl.blocks)
+	par := make([]int32, n)
+	for i := range par {
+		par[i] = int32(i)
+	}
+	var find func(int32) int32
+	find = func(x int32) int32 {
+		if par[x] != x {
+			par[x] = find(par[x])
+		}
+		return par[x]
+	}
+	first := map[int32]int32{} // 項目から、最初に使ったブロック
+	for bi, b := range vl.blocks {
+		for _, i := range b.use {
+			if fb, ok := first[i]; ok {
+				if ra, rb := find(fb), find(int32(bi)); ra != rb {
+					par[rb] = ra
+				}
+			} else {
+				first[i] = int32(bi)
+			}
+		}
+	}
+	vl.groupOf = make([]int32, n)
+	vl.groups = nil
+	members := map[int32][]int32{}
+	var roots []int32
+	for bi := range vl.blocks {
+		r := find(int32(bi))
+		if members[r] == nil {
+			roots = append(roots, r)
+		}
+		members[r] = append(members[r], int32(bi))
+	}
+	for gi, r := range roots {
+		ms := members[r]
+		for _, bi := range ms {
+			vl.groupOf[bi] = int32(gi)
+			vl.blocks[bi].gid = int32(gi)
+		}
+		if len(ms) == 1 {
+			vl.groups = append(vl.groups, vl.blocks[ms[0]])
+			continue
+		}
+		g := &vBlock{vShared: vl.vShared, gid: int32(gi)}
+		var names []string
+		seen := map[*vExpr]bool{}
+		items, rules, ranges := map[int32]bool{}, map[int32]bool{}, map[int32]bool{}
+		for _, bi := range ms {
+			b := vl.blocks[bi]
+			names = append(names, b.decl.Name)
+			g.own = append(g.own, b.own...)
+			g.points = append(g.points, b.points...)
+			g.rowF = append(g.rowF, b.rowF...)
+			for _, i := range b.use {
+				items[i] = true
+			}
+			for _, i := range b.useRules {
+				rules[i] = true
+			}
+			for _, i := range b.useRanges {
+				ranges[i] = true
+			}
+			for i, f := range b.assumeF {
+				if i < len(b.assumes) {
+					if seen[b.assumes[i]] {
+						continue
+					}
+					seen[b.assumes[i]] = true
+				}
+				g.assumeF = append(g.assumeF, f)
+			}
+		}
+		g.use, g.useRules, g.useRanges = sortedIDs(items), sortedIDs(rules), sortedIDs(ranges)
+		// 文に出す名前は、まとまりのブロックの名前を並べたもの
+		g.decl = &syntax.Values{Name: strings.Join(names, ", ")}
+		vl.groups = append(vl.groups, g)
+	}
 }

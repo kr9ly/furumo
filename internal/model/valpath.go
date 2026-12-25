@@ -13,7 +13,8 @@ import (
 // 経路から見た値の検査。
 //
 // usecase の検査が作った経路（m.seqs の all）を読み、経路が通った値の層の分岐（state の始める前の値と、呼び出しの結果）を、
-// ブロックごとに（分岐点の番号, 行き先の集合）の並びにする。並びの条件の「かつ」が、その経路を通る値の範囲になる。
+// （分岐点の番号, 行き先の集合）の並びにする。並びの条件の「かつ」が、その経路を通る値の範囲になる。
+// 並びは、全部のブロックの分岐を通す。トップレベルの項目を使うブロックの条件は、同じ項目でつながる。
 // 同じ並びの経路は、1回だけ解く（鍵は番号の並び）。手順の探索（起動から起点までの手順）は読まない。
 //
 // 調べるもの:
@@ -27,13 +28,14 @@ type pathHit struct {
 	dests uint64
 }
 
-// ブロックごとの、経路の並び。
-type blockPath struct {
+// 値の層の経路1本。分岐は、全部のブロックのもの。
+type valuePath struct {
 	hits    []pathHit
-	afters  []int32 // 経路が着いた after（ブロックの afters の番号）
+	afters  []afterRef // 経路が着いた after
 	success bool
 	seq     int // m.seqs の番号
 	from    string
+	blocks  []int32 // 分岐か after のある、値のブロックの番号
 }
 
 // 経路から分岐を読むための表。値のブロックの分岐点と after を、名前から引く。
@@ -158,22 +160,22 @@ func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []path
 	return hits, reached, success
 }
 
-// 分岐の並びのうち、1つのブロックのもの。
-func blockHits(vl *valueLayer, hits []pathHit, bi int) []pathHit {
+// 分岐の並びのうち、1つのまとまり（vl.groups）のもの。
+func groupHits(vl *valueLayer, hits []pathHit, gi int) []pathHit {
 	var bh []pathHit
 	for _, h := range hits {
-		if vl.points[h.point].block == int32(bi) {
+		if vl.groupOf[vl.points[h.point].block] == int32(gi) {
 			bh = append(bh, h)
 		}
 	}
 	return bh
 }
 
-// 経路を、ブロックごとの分岐の並びにする。並行でない処理。
-func (m *Model) valuePaths() [][]blockPath {
+// 経路を、全部のブロックの分岐の並びにする。並行でない処理。
+func (m *Model) valuePaths() []valuePath {
 	vl := m.vals
 	pm := m.newPathMaps()
-	out := make([][]blockPath, len(vl.blocks))
+	var out []valuePath
 	defer func() {
 		for i, pi := range pm.sharedPts {
 			pt := vl.points[pi]
@@ -188,27 +190,42 @@ func (m *Model) valuePaths() [][]blockPath {
 		}
 		for pi := range paths {
 			hits, reached, success := m.pathHitsOf(pm, sq, &paths[pi])
+			if len(hits) == 0 && len(reached) == 0 {
+				continue
+			}
 			from := ""
 			if sq.from != nil {
 				from = strings.Join(sq.from.Path, ".")
 			}
-			// ブロックごとに分ける
-			for bi := range vl.blocks {
-				bh := blockHits(vl, hits, bi)
-				var ba []int32
-				for _, ar := range reached {
-					if ar.block == int32(bi) && !containsInt32(ba, ar.idx) {
-						ba = append(ba, ar.idx)
-					}
+			vp := valuePath{hits: hits, success: success, seq: si, from: from}
+			for _, ar := range reached {
+				if !containsAfter(vp.afters, ar) {
+					vp.afters = append(vp.afters, ar)
 				}
-				if len(bh) == 0 && len(ba) == 0 {
-					continue
-				}
-				out[bi] = append(out[bi], blockPath{hits: bh, afters: ba, success: success, seq: si, from: from})
 			}
+			for _, h := range hits {
+				if bi := vl.points[h.point].block; !containsInt32(vp.blocks, bi) {
+					vp.blocks = append(vp.blocks, bi)
+				}
+			}
+			for _, ar := range vp.afters {
+				if !containsInt32(vp.blocks, ar.block) {
+					vp.blocks = append(vp.blocks, ar.block)
+				}
+			}
+			out = append(out, vp)
 		}
 	}
 	return out
+}
+
+func containsAfter(list []afterRef, x afterRef) bool {
+	for _, y := range list {
+		if y == x {
+			return true
+		}
+	}
+	return false
 }
 
 // 経路が、同じ entity の given を2つ持つときの、その entity と given の名前。entity ごとに1つ。
@@ -264,11 +281,15 @@ func (m *Model) pathTwoGivens(sq *sequence, p *keptPath) []twoGivens {
 	return out
 }
 
-// 経路から見た検査。usecase の検査のあとに、並行でない処理から呼ぶ。検査はブロックごとに並行に動かす。
+// 経路から見た検査。usecase の検査のあとに、並行でない処理から呼ぶ。
+// 経路の条件は、経路が通る全部のブロックの分岐の「かつ」で解く（トップレベルの項目で、ブロックの条件がつながる）。
+// 並びの鍵ごとの解は、鍵を分けて並行に求める。通れないシナリオは、全部の解を読んで、並行でない処理で決める。
+// 例の値、after、同じ entity の given が2つある経路は、ブロックごとに並行に調べる。
 func (m *Model) checkValuePaths() {
 	if m.vals == nil || len(m.vals.blocks) == 0 {
 		return
 	}
+	vl := m.vals
 	paths := m.valuePaths()
 	// 同じ entity の given が2つある経路（呼び出しの結果の条件のエラー）は、並行の前に集める
 	twoBy := make([][]twoGivens, len(m.seqs))
@@ -297,48 +318,77 @@ func (m *Model) checkValuePaths() {
 		}
 		return out
 	}
-	blocks := m.vals.blocks
+	ps := vl.solvePaths(paths)
+	k := &vChecker{vl: vl, b: vl.all}
+	for _, d := range ps.scenarios(k, paths, m.seqs) {
+		m.reportValue(d)
+	}
+	for _, d := range vl.sameNameItems(ps, paths) {
+		m.reportValue(d)
+	}
+	blocks := vl.blocks
+	idxs := make([][]int, len(blocks)) // ブロックごとの、そのブロックを通る経路の番号
+	for i, p := range paths {
+		for _, bi := range p.blocks {
+			idxs[bi] = append(idxs[bi], i)
+		}
+	}
 	results := make([][]vDiag, len(blocks))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range jobs {
-				results[j] = checkBlockPaths(m.vals, blocks[j], paths[j], m.seqs, twoBy, entOf)
-			}
-		}()
-	}
-	for j := range blocks {
-		jobs <- j
-	}
-	close(jobs)
-	wg.Wait()
+	parallelDo(len(blocks), func(j int) {
+		results[j] = checkBlockPaths(vl, blocks[j], ps, paths, idxs[j], twoBy, entOf)
+	})
 	for _, ds := range results {
 		for _, d := range ds {
-			if d.note {
-				m.notef(d.at, "%s", d.msg)
-			} else {
-				m.errf(d.at, "%s", d.msg)
-			}
+			m.reportValue(d)
 		}
 	}
 }
 
-// 1つのブロックの、経路から見た検査。読むだけ。
-func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequence, twoBy [][]twoGivens, entOf func(*vItem, *vBlock) []*syntax.Entity) []vDiag {
-	k := &vChecker{vl: vl, b: b}
-	// 分岐点ごとの、行き先の条件（何度も使うので先に作る）
-	conds := make([][]vDestCond, len(vl.points))
-	for _, pi := range b.points {
-		conds[pi] = k.conds(vl.points[pi])
+// 位置と文を、報告に書く。並行でない処理から呼ぶ。
+func (m *Model) reportValue(d vDiag) {
+	if d.note {
+		m.notef(d.at, "%s", d.msg)
+	} else {
+		m.errf(d.at, "%s", d.msg)
 	}
-	// 分岐の並びの鍵ごとに、1回だけ解く
+}
+
+// n 個の仕事を、GOMAXPROCS 個のゴルーチンで並行に行う。f は、結果を i 番目の要素に書くだけにする。
+func parallelDo(n int, f func(i int)) {
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for w := 0; w < runtime.GOMAXPROCS(0); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				f(j)
+			}
+		}()
+	}
+	for j := 0; j < n; j++ {
+		jobs <- j
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+// 経路の解。並びの鍵ごとに1回だけ解いたもの。
+type pathSolved struct {
+	conds   [][]vDestCond // 分岐点ごとの、行き先の条件
+	pathRes []int32       // 経路ごとの、鍵の番号
+	keyRes  []solveResult
+	keyNode []*fNode
+}
+
+// 並びの鍵を集め、鍵ごとに並行に解く。
+func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
+	k := &vChecker{vl: vl, b: vl.all}
+	ps := &pathSolved{conds: make([][]vDestCond, len(vl.points)), pathRes: make([]int32, len(paths))}
+	for pi := range vl.points {
+		ps.conds[pi] = k.conds(vl.points[pi])
+	}
 	tab := &setTable{}
-	var keyRes []solveResult
-	var keyNode []*fNode
-	pathRes := make([]int32, len(paths))
 	for i, p := range paths {
 		key := make([]uint64, 0, 2*len(p.hits))
 		hs := append([]pathHit(nil), p.hits...)
@@ -352,26 +402,49 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 			key = append(key, uint64(h.point), h.dests)
 		}
 		if id, ok := tab.find(key); ok {
-			pathRes[i] = id
+			ps.pathRes[i] = id
 			continue
 		}
-		f := k.pathFormula(p.hits, conds)
-		id := int32(len(keyRes))
+		id := int32(len(ps.keyNode))
 		tab.insert(key, id)
-		keyNode = append(keyNode, f)
-		if f == nil {
-			keyRes = append(keyRes, solveResult{status: solveSat})
-		} else {
-			keyRes = append(keyRes, k.solve(k.withAssumes(f)))
-		}
-		pathRes[i] = id
+		ps.keyNode = append(ps.keyNode, k.pathFormula(p.hits, ps.conds))
+		ps.pathRes[i] = id
 	}
-	// 通れないシナリオ: シナリオの、このブロックの分岐を通る経路が、全部成り立たない
+	ps.keyRes = make([]solveResult, len(ps.keyNode))
+	// 鍵を、ゴルーチンの数より少し多い組に分けて解く。組ごとに検査の作業領域（文字列の言語の表）を使い回す
+	const chunk = 16
+	parallelDo((len(ps.keyNode)+chunk-1)/chunk, func(c int) {
+		kc := &vChecker{vl: vl, b: vl.all}
+		for i := c * chunk; i < len(ps.keyNode) && i < (c+1)*chunk; i++ {
+			if f := ps.keyNode[i]; f == nil {
+				ps.keyRes[i] = solveResult{status: solveSat}
+			} else {
+				ps.keyRes[i] = kc.solve(kc.withAssumes(f))
+			}
+		}
+	})
+	return ps
+}
+
+// 分岐が出る値のブロックの名前（文に出すもの）。「values "a"」「values "a" and "b"」。
+func (k *vChecker) blocksText(hits []pathHit) string {
+	var names []string
+	for _, h := range hits {
+		n := fmt.Sprintf("%q", k.vl.blocks[k.vl.points[h.point].block].decl.Name)
+		if !containsString(names, n) {
+			names = append(names, n)
+		}
+	}
+	return "values " + joinAnd(names)
+}
+
+// 通れないシナリオ: シナリオの、値の層の分岐を通る経路が、全部成り立たない。
+func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence) []vDiag {
 	type scenState struct {
-		any, sat, unknown bool
-		first             int
-		unsat             int // 成り立たない経路の数
-		firstUnsat        int
+		sat, unknown bool
+		first        int
+		unsat        int // 成り立たない経路の数
+		firstUnsat   int
 	}
 	scen := map[int]*scenState{}
 	var order []int
@@ -382,8 +455,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 			scen[p.seq] = st
 			order = append(order, p.seq)
 		}
-		st.any = true
-		switch keyRes[pathRes[i]].status {
+		switch ps.keyRes[ps.pathRes[i]].status {
 		case solveSat:
 			st.sat = true
 		case solveUnknown:
@@ -397,26 +469,104 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 	}
 	for _, si := range order {
 		st := scen[si]
+		sq := &seqs[si]
 		if st.sat {
 			if st.unsat > 0 {
 				// 振る舞いの層は値を知らないので、値から見て起きない経路を作ることがある
-				sq := &seqs[si]
-				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s cannot happen together under values %q", sq.scen.Name, st.unsat, k.hitsText(k.conflictHits(paths[st.firstUnsat].hits, conds)), b.decl.Name)
+				ch := k.conflictHits(paths[st.firstUnsat].hits, ps.conds)
+				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s cannot happen together under %s", sq.scen.Name, st.unsat, k.hitsText(ch), k.blocksText(ch))
 			}
 			continue
 		}
-		sq := &seqs[si]
-		p := paths[st.first]
 		if st.unknown {
-			k.notef(sq.scen, "could not decide whether values reach scenario %q: %s", sq.scen.Name, k.whyText(keyRes[pathRes[st.first]].why))
+			k.notef(sq.scen, "could not decide whether values reach scenario %q: %s", sq.scen.Name, k.whyText(ps.keyRes[ps.pathRes[st.first]].why))
 			continue
 		}
-		k.errf(sq.scen, "scenario %q has no values that reach it: %s cannot happen together under values %q", sq.scen.Name, k.hitsText(k.conflictHits(p.hits, conds)), b.decl.Name)
+		ch := k.conflictHits(paths[st.first].hits, ps.conds)
+		k.errf(sq.scen, "scenario %q has no values that reach it: %s cannot happen together under %s", sq.scen.Name, k.hitsText(ch), k.blocksText(ch))
 	}
+	return k.out
+}
+
+// 同じ経路で読まれる2つのブロックに、同じ名前で同じ出どころの、別の項目があれば指摘する。
+// 共有するつもりで、トップレベルに書き忘れた形。たまたま同じ名前の別の値もありうるので、エラーにしない。
+// 読まれる項目は、経路の条件の式に出る項目。並びの鍵ごとに1回だけ調べ、組ごとに最初の経路で1回だけ指摘する。
+func (vl *valueLayer) sameNameItems(ps *pathSolved, paths []valuePath) []vDiag {
+	owner := map[int32]int32{} // ブロックで宣言した項目（一覧の中を除く）から、ブロックの番号
+	for bi, b := range vl.blocks {
+		for _, i := range b.own {
+			if vl.items[i].parent < 0 {
+				owner[i] = int32(bi)
+			}
+		}
+	}
+	if len(owner) == 0 {
+		return nil
+	}
+	var out []vDiag
+	done := map[[2]int32]bool{}
+	keyDone := make([]bool, len(ps.keyNode))
+	for i, p := range paths {
+		key := ps.pathRes[i]
+		if keyDone[key] || ps.keyNode[key] == nil || len(p.blocks) < 2 {
+			continue
+		}
+		keyDone[key] = true
+		its := nodeItems(ps.keyNode[key], nil)
+		sort.Slice(its, func(a, c int) bool { return its[a] < its[c] })
+		for x := 0; x < len(its); x++ {
+			bx, ok := owner[its[x]]
+			if !ok {
+				continue
+			}
+			for y := x + 1; y < len(its); y++ {
+				by, ok := owner[its[y]]
+				if !ok || bx == by || its[x] == its[y] {
+					continue
+				}
+				a, c := &vl.items[its[x]], &vl.items[its[y]]
+				pair := [2]int32{its[x], its[y]}
+				if done[pair] || a.name != c.name || !sameSource(a, c) {
+					continue
+				}
+				done[pair] = true
+				// 後に書いたブロックの項目の位置に、そのブロックを先に書く
+				out = append(out, vDiag{at: c.decl, note: true, msg: fmt.Sprintf("item %q of values %q and item %q of values %q have the same name and the same source, and are read on the same path from %q. they are two different items. if they are the same value, declare it once at the top level", c.name, vl.blocks[by].decl.Name, a.name, vl.blocks[bx].decl.Name, p.from)})
+			}
+		}
+	}
+	return out
+}
+
+// 2つの項目の出どころが同じか（of の並びは、順に依らない）。
+func sameSource(a, c *vItem) bool {
+	if a.src != c.src || a.srcBy != c.srcBy || len(a.srcRefs) != len(c.srcRefs) {
+		return false
+	}
+	for _, r := range a.srcRefs {
+		found := false
+		for _, q := range c.srcRefs {
+			found = found || r == q
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// 1つのブロックの、経路から見た検査（例の値、after、同じ entity の given が2つある経路）。読むだけ。
+// idxs は、このブロックを通る経路の番号。経路の条件は、全部のブロックの分岐の「かつ」（ps）。
+func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePath, idxs []int, twoBy [][]twoGivens, entOf func(*vItem, *vBlock) []*syntax.Entity) []vDiag {
+	// 解くときの assume は、全部のブロックのもの（経路の条件に、ほかのブロックの項目が出る）
+	k := &vChecker{vl: vl, b: b, asm: vl.all}
+	conds := ps.conds
+	keyRes, keyNode, pathRes := ps.keyRes, ps.keyNode, ps.pathRes
 	// 例の値: どれかの成功の経路の条件を満たすか（1本でもあればよい）
 	if ex := k.exampleNode(); ex != nil {
 		ok, unknown, first := false, false, -1
-		for i, p := range paths {
+		for _, i := range idxs {
+			p := &paths[i]
 			if !p.success || keyRes[pathRes[i]].status != solveSat {
 				continue
 			}
@@ -445,9 +595,17 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 	afterDone := make([]bool, len(b.afters))
 	type afterKey struct{ key, after int32 }
 	var seen []afterKey
-	for i, p := range paths {
-		for _, ai := range p.afters {
-			if afterDone[ai] || keyRes[pathRes[i]].status != solveSat {
+	bi := int32(-1)
+	for i, x := range vl.blocks {
+		if x == b {
+			bi = int32(i)
+		}
+	}
+	for _, i := range idxs {
+		p := &paths[i]
+		for _, ar := range p.afters {
+			ai := ar.idx
+			if ar.block != bi || afterDone[ai] || keyRes[pathRes[i]].status != solveSat {
 				continue
 			}
 			ak := afterKey{pathRes[i], ai}
@@ -467,16 +625,17 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, paths []blockPath, seqs []sequen
 		}
 	}
 	// 同じ entity の given が2つある経路を通る、その entity の項目を使う呼び出しの結果の条件
-	reported := make([]bool, len(vl.points))
+	reported := map[int32]bool{}
 	var tmp []int32
-	for _, p := range paths {
+	for _, i := range idxs {
+		p := &paths[i]
 		tg := twoBy[p.seq]
 		if len(tg) == 0 {
 			continue
 		}
 		for _, h := range p.hits {
 			pt := vl.points[h.point]
-			if pt.state != nil || reported[h.point] {
+			if pt.block != bi || pt.state != nil || reported[h.point] {
 				continue
 			}
 			for _, r := range pt.rows {

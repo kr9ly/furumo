@@ -49,7 +49,7 @@ func rowsText(m *Model, secs []vSectionRows) []string {
 	var out []string
 	for _, s := range secs {
 		for bi, bo := range s.blocks {
-			b := m.vals.blocks[bi]
+			b := m.vals.groups[bi]
 			k := &vChecker{vl: m.vals, b: b}
 			for _, r := range bo.rows {
 				c := s.cases[r.tcase]
@@ -141,7 +141,7 @@ func TestValueRowKeysStable(t *testing.T) {
 			for bi, bo := range s.blocks {
 				for _, r := range bo.rows {
 					for _, k := range r.keys {
-						out[sec][m.vals.blocks[bi].decl.Name+"|"+s.cases[r.tcase].scen.Name+"|"+k] = true
+						out[sec][m.vals.groups[bi].decl.Name+"|"+s.cases[r.tcase].scen.Name+"|"+k] = true
 					}
 				}
 			}
@@ -685,4 +685,41 @@ func loadShop(t *testing.T, edit func(name, src string) string) *Model {
 		return loadRowsShop(t, nil)
 	}
 	return loadRowsShop(t, func(src string) string { return edit("values-cart.furumospec", src) })
+}
+
+// トップレベルの項目でつながった2つのブロックの分岐は、テストケースごとに1つの値の組で解く。
+func TestValueRowsAcrossBlocks(t *testing.T) {
+	m := buildModel(t, valuesShop+valuesUsecase, `item 在庫数: int 0.. of サーバー.商品 { example 10 }
+values a {
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}
+values b {
+  データベース.在庫と数を比べる is 足りる when 在庫数 <= 5
+  データベース.在庫と数を比べる is 在庫が足りない when 在庫数 >= 6
+}`)
+	if len(m.vals.groups) != 1 || m.vals.groups[0].decl.Name != "a, b" {
+		t.Fatalf("groups = %d", len(m.vals.groups))
+	}
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	lines := rowsText(m, m.valueRows(nil))
+	n := 0
+	for _, l := range lines {
+		// 入れる（有る、足りる）の行の在庫数は、1から5
+		if strings.Contains(l, "|a, b|") && strings.Contains(l, "|3-") {
+			n++
+			ok := false
+			for v := 1; v <= 5; v++ {
+				ok = ok || strings.Contains(l, fmt.Sprintf("\"在庫数\" is %d", v))
+			}
+			if !ok {
+				t.Errorf("在庫数が1から5でない: %s", l)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatalf("行が無い: %q", lines)
+	}
 }

@@ -11,8 +11,9 @@ import (
 
 // 値の表の行を、テスト仕様書の節（起点）ごとに導く。見る範囲（SetScope）は、テスト仕様書と同じ。
 //
-// 経路を読む処理と、テストケースの番号を振る処理は、並行でない。値の行を導く処理は、ブロックごとに並行に動き、
-// 結果を配列で返す（Modelに書かない）。
+// 経路を読む処理と、テストケースの番号を振る処理は、並行でない。値の行を導く処理は、(節, まとまり) ごとに並行に動き、
+// 結果を配列で返す（Modelに書かない）。まとまりは、使う項目（トップレベルの項目）でつながったブロックを合わせたもの（vl.groups）。
+// つながったブロックの分岐は、テストケースごとに1つの値の組で解く。
 
 // テストケース1つ。番号は、テスト仕様書の番号と同じ振り方。
 type vTestCase struct {
@@ -24,7 +25,7 @@ type vTestCase struct {
 type vSectionRows struct {
 	from   *syntax.From
 	cases  []vTestCase
-	blocks []vRowsOut // ブロックごと。行の tcase は cases の番号
+	blocks []vRowsOut // まとまり（vl.groups）ごと。行の tcase は cases の番号
 }
 
 // 節ごとの値の行。g が nil なら、全部の usecase。
@@ -69,8 +70,8 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	var secs []vSectionRows
 	var jobs []job
 	for _, from := range froms {
-		sec := vSectionRows{from: from, blocks: make([]vRowsOut, len(vl.blocks))}
-		perBlock := make([][]vRowCase, len(vl.blocks))
+		sec := vSectionRows{from: from, blocks: make([]vRowsOut, len(vl.groups))}
+		perBlock := make([][]vRowCase, len(vl.groups))
 		var all []sectionPath // 節の全部の経路（優先順位の候補を探す）
 		type caseIn struct {
 			paths []keptPath
@@ -111,22 +112,22 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		errDests := sectionErrDests(all)
 		for ci, in := range ins {
 			prio := m.prioCandidates(pm, all, ci, in.hits[0], in.paths[0].trace, errDests)
-			for bi := range vl.blocks {
+			for bi := range vl.groups {
 				rc := vRowCase{success: in.succ}
 				for _, h := range in.hits {
-					rc.paths = append(rc.paths, blockHits(vl, h, bi))
+					rc.paths = append(rc.paths, groupHits(vl, h, bi))
 				}
 				rc.prio = prio
 				perBlock[bi] = append(perBlock[bi], rc)
 			}
 		}
-		for bi := range vl.blocks {
+		for bi := range vl.groups {
 			jobs = append(jobs, job{len(secs), bi, perBlock[bi]})
 		}
 		secs = append(secs, sec)
 	}
-	conds := make([][][]vDestCond, len(vl.blocks))
-	for bi, b := range vl.blocks {
+	conds := make([][][]vDestCond, len(vl.groups))
+	for bi, b := range vl.groups {
 		conds[bi] = blockConds(vl, b)
 	}
 	outs := make([]vRowsOut, len(jobs))
@@ -139,7 +140,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			j := jobs[i]
-			outs[i] = deriveValueRowsWith(vl, vl.blocks[j.block], j.cases, rank[j.block], hint[j.block], conds[j.block])
+			outs[i] = deriveValueRowsWith(vl, vl.groups[j.block], j.cases, rank[j.block], hint[j.block], conds[j.block])
 		}(i)
 	}
 	wg.Wait()
@@ -319,17 +320,17 @@ func commonPrefix(a, b []traceEvent) int {
 	return n
 }
 
-// 項目ごとの、値を決める順位と、ブロックが手がかりの行だけになるか。
+// 項目ごとの、値を決める順位と、まとまり（vl.groups）が手がかりの行だけになるか。
 // 順位: 実施する環境、例のある境界、範囲の中の entity の値、範囲の外の値（呼び出しの結果を含む）、操作で入れる値、例の無い境界。
 // 動かしにくい値から決めるので、境界の点で動くのは、操作で入れる値になる。
 // 手がかりの行だけになるのは、範囲の中の entity の値も、範囲の外から入れる値も無いブロック。
 // 順位は項目だけで決まるので、値の層の全体で1つの表にし、どのブロックも同じ表を使う。
 func (m *Model) valueRanks() ([][]int32, []bool) {
 	vl := m.vals
-	ranks := make([][]int32, len(vl.blocks))
-	hint := make([]bool, len(vl.blocks))
+	ranks := make([][]int32, len(vl.groups))
+	hint := make([]bool, len(vl.groups))
 	r := make([]int32, len(vl.items))
-	for bi, b := range vl.blocks {
+	for bi, b := range vl.groups {
 		inside := false
 		for _, i := range b.use {
 			it := &b.items[i]

@@ -157,7 +157,10 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	if b == vl.top {
 		k.examples()
 		k.aspects()
-		return k.out
+		// 範囲の外を受ける行き先は、全部のブロックの分岐から探す
+		ka := &vChecker{vl: vl, b: vl.all}
+		ka.outsideOf(b.own)
+		return append(k.out, ka.out...)
 	}
 	for _, pi := range b.points {
 		k.point(vl.points[pi])
@@ -175,6 +178,7 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 type vChecker struct {
 	vl  *valueLayer
 	b   *vBlock
+	asm *vBlock // assume を読むブロック。nil なら b。経路の条件を解くときは、全部のブロック（vl.all）
 	out []vDiag
 	tc  textCache // 文字列の言語の結果。このブロックの検査の中だけで使う
 	// 項目ごとの、その項目が出る条件の行（分岐点の順、行の順）。rowsOf が最初に使うときに作る。
@@ -245,26 +249,28 @@ func (k *vChecker) conds(pt *vPoint) []vDestCond {
 
 // 式に、項目がつながる assume を足す。
 func (k *vChecker) withAssumes(f *fNode) *fNode {
-	if len(k.b.assumeF) == 0 {
+	ab := k.b
+	if k.asm != nil {
+		ab = k.asm
+	}
+	if len(ab.assumeF) == 0 {
 		return f
 	}
-	have := map[int32]bool{}
+	// 式に出る項目は数個から十数個なので、小さい並びを線形に探す
 	var tmp []int32
-	for _, it := range nodeItems(f, tmp) {
-		have[it] = true
-	}
-	used := make([]bool, len(k.b.assumeF))
+	have := nodeItems(f, nil)
+	used := make([]bool, len(ab.assumeF))
 	parts := []*fNode{f}
 	for changed := true; changed; {
 		changed = false
-		for i, a := range k.b.assumeF {
+		for i, a := range ab.assumeF {
 			if used[i] {
 				continue
 			}
 			its := nodeItems(a, tmp[:0])
 			hit := false
 			for _, it := range its {
-				if have[it] {
+				if containsInt32(have, it) {
 					hit = true
 					break
 				}
@@ -274,7 +280,9 @@ func (k *vChecker) withAssumes(f *fNode) *fNode {
 			}
 			used[i], changed = true, true
 			for _, it := range its {
-				have[it] = true
+				if !containsInt32(have, it) {
+					have = append(have, it)
+				}
 			}
 			parts = append(parts, a)
 		}
@@ -608,7 +616,12 @@ func hasAspect(it *vItem, a string) bool {
 // 操作で入れる整数の項目について、範囲の1つ外の値を受ける行き先があるか。
 // 受けるとは、項目が範囲の外のときにしか入らない、行き先の条件の枝があること（receives）。
 func (k *vChecker) outside() {
-	for _, i := range k.b.own {
+	k.outsideOf(k.b.own)
+}
+
+// 項目の並び its について、範囲の外を受ける行き先を、k.b の分岐から探す。
+func (k *vChecker) outsideOf(its []int32) {
+	for _, i := range its {
 		it := &k.b.items[i]
 		if it.src == srcBy && it.kind == vText && it.decl != nil {
 			k.outsideText(int32(i))

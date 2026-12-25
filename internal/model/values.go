@@ -26,7 +26,13 @@ type valueLayer struct {
 	blocks []*vBlock
 	points []*vPoint // 分岐点。全部のブロックを通した番号
 	// トップレベルの宣言。条件の行と分岐点は持たない。検査では、宣言した項目と rule を1回だけ調べる
-	top      *vBlock
+	top *vBlock
+	// 全部のブロックを合わせたもの。経路の条件（ブロックをまたぐ）を解くときに、assume をここから読む
+	all *vBlock
+	// ブロックのまとまり。使う項目（トップレベルの項目）でつながったブロックを合わせたもの。値の行は、まとまりごとに導く。
+	// ほかとつながらないブロックは、そのブロック自身。groupOf は、ブロックの番号ごとのまとまりの番号
+	groups   []*vBlock
+	groupOf  []int32
 	topDecls []syntax.Item
 }
 
@@ -171,6 +177,7 @@ type vRow struct {
 type vBlock struct {
 	*vShared
 	decl *syntax.Values
+	gid  int32   // まとまりの番号（vl.groups）
 	own  []int32 // このブロックで宣言した項目（一覧の中の項目を含む）
 	// このブロックで宣言した rule と range
 	ownRules  []int32
@@ -261,6 +268,7 @@ func (m *Model) resolveValues() {
 	}
 	m.collectValueUses()
 	m.compileValues()
+	vl.joinBlocks()
 	m.checkValueBlocks()
 	// まだ検査しない構文を使うブロックに、その構文の名前を並べて知らせる。黙って通すと、検査されたと読み違えるため。
 	for _, b := range m.vals.blocks {

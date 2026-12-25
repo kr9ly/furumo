@@ -672,3 +672,41 @@ func TestTextAlphabetPerGroup(t *testing.T) {
 		t.Errorf("同じ項目の2つの正規表現で、記号が上限を超えない")
 	}
 }
+
+// トップレベルの項目を2つのブロックが使うと、経路の条件は、2つのブロックの分岐を合わせて解く。
+func TestValuesPathsAcrossBlocks(t *testing.T) {
+	got := pathDiags(t, `item 在庫数: int 0.. of サーバー.商品 { example 10 }
+values a {
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}
+values b {
+  データベース.在庫と数を比べる is 足りる when 在庫数 <= 0
+  データベース.在庫と数を比べる is 在庫が足りない when 在庫数 >= 1
+}`)
+	want := `scenario "入れる" has no values that reach it: "商品.在庫" is 有る and "データベース.在庫と数を比べる" returns 足りる cannot happen together under values "a" and "b"`
+	if !containsString(got, want) {
+		t.Fatalf("diags = %q", got)
+	}
+	// ブロックの中の、同じ名前の別の項目なら、つながらない
+	got = pathDiags(t, `values a {
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}
+values b {
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  データベース.在庫と数を比べる is 足りる when 在庫数 <= 0
+  データベース.在庫と数を比べる is 在庫が足りない when 在庫数 >= 1
+}`)
+	for _, g := range got {
+		if strings.Contains(g, "no values that reach it") {
+			t.Fatalf("diags = %q", got)
+		}
+	}
+	// 同じ名前で同じ出どころの、別の項目を、同じ経路で読む
+	same := `item "在庫数" of values "b" and item "在庫数" of values "a" have the same name and the same source, and are read on the same path from "サーバー.入れる". they are two different items. if they are the same value, declare it once at the top level`
+	if !containsString(got, same) {
+		t.Fatalf("diags = %q", got)
+	}
+}

@@ -218,3 +218,38 @@ func TestValuesUnusedBlockRule(t *testing.T) {
 		}
 	}
 }
+
+// トップレベルの、操作で入れる項目の範囲の外は、どのブロックの分岐が受けてもよい。
+func TestValuesTopLevelOutside(t *testing.T) {
+	src := func(rows string) string {
+		return `item 数: int 1..99 by 購入者 { example 3 }
+values a {
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}
+values b {
+` + rows + `
+}`
+	}
+	want := `item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch receives it`
+	got := valuesDiags(t, src(`  データベース.在庫と数を比べる is 足りる when 数 <= 5
+  データベース.在庫と数を比べる is 在庫が足りない when 数 > 5`))
+	if !containsString(got, want) && !func() bool {
+		for _, g := range got {
+			if strings.HasPrefix(g, want) {
+				return true
+			}
+		}
+		return false
+	}() {
+		t.Fatalf("diags = %q", got)
+	}
+	got = valuesDiags(t, src(`  データベース.在庫と数を比べる is 足りる when 数 >= 1 and 数 <= 99
+  データベース.在庫と数を比べる is 在庫が足りない when 数 < 1 or 数 > 99`))
+	for _, g := range got {
+		if strings.Contains(g, "no branch receives it") {
+			t.Fatalf("diags = %q", got)
+		}
+	}
+}

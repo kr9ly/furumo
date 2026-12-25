@@ -69,18 +69,26 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		return true, nil, nil
 	}
 	// 項目どうしの is でまとまりを作る
-	var items []int32
-	// 値の層の全体の項目の数に比例しないよう、出てきた項目だけを map で持つ
-	parent := map[int32]int32{}
-	find := func(x int32) int32 {
-		for parent[x] != x {
-			x = parent[x]
+	// 出てきた項目だけを、小さい並びで持つ（式に出る文字列の項目は数個なので、線形に探す）。
+	// par は、items の位置での union-find の親
+	var items, par []int32
+	loc := func(x int32) int32 {
+		for i, y := range items {
+			if y == x {
+				return int32(i)
+			}
 		}
-		return x
+		return -1
+	}
+	find := func(i int32) int32 {
+		for par[i] != i {
+			i = par[i]
+		}
+		return i
 	}
 	add := func(x int32) {
-		if _, ok := parent[x]; !ok {
-			parent[x] = x
+		if loc(x) < 0 {
+			par = append(par, int32(len(items)))
 			items = append(items, x)
 		}
 	}
@@ -103,9 +111,9 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 			add(k.a)
 			add(k.b)
 			if o.pos {
-				ra, rc := find(k.a), find(k.b)
+				ra, rc := find(loc(k.a)), find(loc(k.b))
 				if ra != rc {
-					parent[ra] = rc
+					par[ra] = rc
 				}
 			} else {
 				neqs = append(neqs, neq{k.a, k.b})
@@ -115,11 +123,16 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 	if len(items) == 0 {
 		return true, nil, nil
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i] < items[j] })
+	order := make([]int32, len(items))
+	for i := range order {
+		order[i] = int32(i)
+	}
+	sort.Slice(order, func(i, j int) bool { return items[order[i]] < items[order[j]] })
 	var classes []textClass
-	classOf := map[int32]int{}
-	for _, it := range items {
-		r := find(it)
+	classOf := make([]int, len(items)) // items の位置ごとの、まとまりの番号 + 1
+	for _, li := range order {
+		it := items[li]
+		r := find(li)
 		ci := classOf[r] - 1
 		if ci < 0 {
 			ci = len(classes)
@@ -170,7 +183,7 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		default:
 			continue
 		}
-		c := &classes[classOf[find(k.a)]-1]
+		c := &classes[classOf[find(loc(k.a))]-1]
 		if o.pos {
 			c.pos = append(c.pos, id)
 		} else {
@@ -195,7 +208,7 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 	// is not: まとまりに、違う文字列を割り当てられるか
 	adj := make([][]int, len(classes))
 	for _, n := range neqs {
-		a, c := classOf[find(n.a)]-1, classOf[find(n.c)]-1
+		a, c := classOf[find(loc(n.a))]-1, classOf[find(loc(n.c))]-1
 		if a == c {
 			return false, nil, nil
 		}
