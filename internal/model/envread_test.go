@@ -136,6 +136,6 @@ var allowedEnvAccess = map[string]string{
 	"graph.parents vartab.ids":      "入れ子のstateの、親の番号を引く",
 	"graph.initialNamed vartab.ids": "番号の無いstateの、親の番号を引く",
 	"graph.toMemo envData.v":        "結果を、開始の組み合わせとの差分にする",
-	"graph.fromMemo envData.v":      "差分を当てる。値が変わったstateの入れ子のstateを消す",
+	"graph.fromMemoIn envData.v":    "差分を当てる。値が変わったstateの入れ子のstateを消す",
 	"graph.verifyMemo envData.v":    "確かめのモードで、開始の組み合わせの違いを報告する",
 }

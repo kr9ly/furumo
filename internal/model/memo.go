@@ -335,7 +335,26 @@ func (g *graph) toMemo(start env, r gresult) memoRes {
 }
 
 func (g *graph) fromMemo(start env, m memoRes) gresult {
-	nv := make([]int16, len(start.v), len(start.v)+len(m.idx))
+	return g.fromMemoIn(start, m, false)
+}
+
+// scratchなら、組み合わせを作業用の領域（leafVals、leafEnvs）に作る。次にapplyLeafを呼ぶまでしか使えない。
+func (g *graph) fromMemoIn(start env, m memoRes, scratch bool) gresult {
+	var nv []int16
+	need := len(start.v)
+	for _, i := range m.idx {
+		need = max(need, int(i)+1)
+	}
+	if scratch {
+		if cap(g.leafVals)-len(g.leafVals) < need {
+			g.leafVals = make([]int16, 0, max(1<<14, need))
+		}
+		at := len(g.leafVals)
+		g.leafVals = g.leafVals[:at+need]
+		nv = g.leafVals[at : at+len(start.v) : at+need]
+	} else {
+		nv = make([]int16, len(start.v), need)
+	}
 	copy(nv, start.v)
 	if len(m.cascade) > 0 {
 	keys:
@@ -365,15 +384,38 @@ func (g *graph) fromMemo(start env, m memoRes) gresult {
 	for len(nv) > 0 && nv[len(nv)-1] == unset {
 		nv = nv[:len(nv)-1]
 	}
-	return gresult{env: &envData{tab: start.tab, v: nv}, wait: m.wait, name: m.name, got: m.got, pend: m.pend, cancel: m.cancel, batch: m.batch}
+	var e env
+	if scratch {
+		if len(g.leafEnvs) == cap(g.leafEnvs) {
+			g.leafEnvs = make([]envData, 0, 1024)
+		}
+		g.leafEnvs = append(g.leafEnvs, envData{tab: start.tab, v: nv})
+		e = &g.leafEnvs[len(g.leafEnvs)-1]
+	} else {
+		e = &envData{tab: start.tab, v: nv}
+	}
+	return gresult{env: e, wait: m.wait, name: m.name, got: m.got, pend: m.pend, cancel: m.cancel, batch: m.batch}
 }
 
 // 葉の結果を、組み合わせに当てる。batchの中は、組み合わせを文字列にしたもので並べる（実行したときと同じ）。
-func (g *graph) applyLeaf(start env, leaf *memoLeaf) []gresult {
-	out := make([]gresult, len(leaf.res))
+//
+// scratchなら、結果の並びと組み合わせを、作業用の領域に作る。結果は、次にapplyLeafを呼ぶまでに使い終える
+// （展開の中で、行き先のノードを登録するときに写す。internは並びを写し、ほかは読むか、写しを作る）。
+// 冪等性の検査は、結果を次の実行の開始の組み合わせにするので、使わない。
+func (g *graph) applyLeaf(start env, leaf *memoLeaf, scratch bool) []gresult {
+	var out []gresult
+	if scratch {
+		g.leafVals, g.leafEnvs = g.leafVals[:0], g.leafEnvs[:0]
+		if cap(g.leafOut) < len(leaf.res) {
+			g.leafOut = make([]gresult, len(leaf.res))
+		}
+		out = g.leafOut[:len(leaf.res)]
+	} else {
+		out = make([]gresult, len(leaf.res))
+	}
 	inOrder := true
 	for i, m := range leaf.res {
-		out[i] = g.fromMemo(start, m)
+		out[i] = g.fromMemoIn(start, m, scratch)
 		if i > 0 && m.batch <= leaf.res[i-1].batch {
 			inOrder = false
 		}
@@ -416,7 +458,7 @@ func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() strin
 	}
 	root := g.memo[prefix]
 	if leaf := memoLookup(root, e); leaf != nil {
-		res := g.applyLeaf(e, leaf)
+		res := g.applyLeaf(e, leaf, prefix.kind != 'i')
 		if len(leaf.bads) > 0 {
 			if k := whole(); !g.wholeSeen[k] {
 				g.wholeSeen[k] = true

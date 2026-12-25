@@ -83,6 +83,10 @@ type graph struct {
 	memo     map[memoPrefix]*memoNode
 	vparents []varParent
 	vunres   []int // 親の番号がまだ無い、vparentsの番号
+	// applyLeafの作業用の領域
+	leafOut  []gresult
+	leafVals []int16
+	leafEnvs []envData
 	batch    int32
 	// 確かめのモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
 	events    *[]string
