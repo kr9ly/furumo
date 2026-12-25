@@ -196,3 +196,41 @@ func dumpText(b *vBlock, n *fNode) string {
 	}
 	return "?"
 }
+
+// is not でつながった項目が9個。言語の文字列が足りるなら成り立ち、8個しかなければ成り立たない。
+func TestTextManyInequalities(t *testing.T) {
+	for _, c := range []struct {
+		pat  string
+		want solveStatus
+	}{{`[a-z]`, solveSat}, {`[a-h]`, solveUnsat}, {`[a-h]+`, solveSat}} {
+		lit0 := func(s string) *vOperand { return &vOperand{item: -1, lit: s} }
+		b := &vBlock{}
+		for i := 0; i < 9; i++ {
+			b.items = append(b.items, vItem{name: string(rune('p' + i)), kind: vText, low: lit0("0"), high: lit0("3"), parent: -1})
+		}
+		id := b.intern(c.pat)
+		b.markPattern(id, nil, nil)
+		b.prepareSolve()
+		b.buildRegexes()
+		var ks []*fNode
+		for i := int32(0); i < 9; i++ {
+			ks = append(ks, leaf(lit{kind: lOpaque, key: opaqueKey{kind: 1, a: i, b: id}, pos: true}))
+			for j := i + 1; j < 9; j++ {
+				ks = append(ks, leaf(lit{kind: lOpaque, key: opaqueKey{kind: 2, a: i, b: j}, pos: false}))
+			}
+		}
+		res := solveFormula(b, fAndOf(ks...))
+		if res.status != c.want {
+			t.Fatalf("%s: status %d (why %d), want %d", c.pat, res.status, res.why, c.want)
+		}
+		if res.status == solveSat {
+			seen := map[string]bool{}
+			for _, x := range res.model.texts {
+				if seen[x.s] {
+					t.Fatalf("%s: %q is used twice", c.pat, x.s)
+				}
+				seen[x.s] = true
+			}
+		}
+	}
+}

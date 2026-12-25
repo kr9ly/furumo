@@ -38,8 +38,14 @@ type vAlpha struct {
 	lo  []rune  // 区間の始まり。昇順。区間 i は [lo[i], lo[i+1]-1]（最後は unicode.MaxRune まで）
 	sym []int32 // 区間ごとの記号の番号
 	n   int     // 記号の数
-	rep []rune  // 記号ごとの代表の文字（いちばん小さい文字）
+	rep []rune  // 記号ごとの代表の文字（読みやすい文字を先に選ぶ）
+	// 記号ごとの文字の並び（代表の文字が先頭）。最大 maxSymChars。more は、ほかにも文字があること
+	chars [][]rune
+	more  []bool
 }
+
+// 記号ごとに覚える文字の数の上限。
+const maxSymChars = 64
 
 // 文字の記号の番号。
 func (a *vAlpha) symOf(r rune) int32 {
@@ -329,7 +335,36 @@ func buildAlphabet(classes [][]rune) (*vAlpha, bool) {
 			}
 		}
 	}
+	a.fillChars()
 	return a, true
+}
+
+// 記号ごとの文字の並びを作る。代表の文字を先にし、残りは区間の順。
+func (a *vAlpha) fillChars() {
+	a.chars = make([][]rune, a.n)
+	a.more = make([]bool, a.n)
+	for sym := range a.chars {
+		a.chars[sym] = []rune{a.rep[sym]}
+	}
+	for i, lo := range a.lo {
+		sym := a.sym[i]
+		hi := rune(unicode.MaxRune)
+		if i+1 < len(a.lo) {
+			hi = a.lo[i+1] - 1
+		}
+		for r := lo; r <= hi; r++ {
+			if r >= 0xD800 && r <= 0xDFFF {
+				continue
+			}
+			if len(a.chars[sym]) >= maxSymChars {
+				a.more[sym] = true
+				break
+			}
+			if r != a.rep[sym] {
+				a.chars[sym] = append(a.chars[sym], r)
+			}
+		}
+	}
 }
 
 // 代表の文字の候補。前の組ほど先に選ぶ。

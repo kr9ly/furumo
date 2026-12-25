@@ -294,6 +294,9 @@ type tsolver struct {
 	why   unknownWhy
 	model *vModel
 	tc    *textCache // 文字列の言語の結果の表。nil なら覚えない
+	// 文字の数を決めた text の項目（範囲の外の検査）。fixItem が -1 なら無し
+	fixItem int32
+	fixLen  int64
 }
 
 // 式が成り立つ値があるかを調べる。b.prepareSolve を済ませてから呼ぶ。ブロックを読むだけ。
@@ -307,11 +310,16 @@ func solveFormulaLimit(b *vBlock, f *fNode, limit int) solveResult {
 
 // tc は、文字列の言語の結果の表。ブロックの検査ごとに1つ作って渡す（並行の処理どうしで共有しない）。
 func solveFormulaWith(b *vBlock, f *fNode, limit int, tc *textCache) solveResult {
+	return solveFormulaFix(b, f, limit, tc, -1, 0)
+}
+
+// text の項目 fix の文字の数を n に決めて解く（項目の範囲の代わりに使う）。
+func solveFormulaFix(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64) solveResult {
 	if f.op == fFalse {
 		return solveResult{status: solveUnsat}
 	}
 	groups := b.components(f)
-	s := &tsolver{b: b, limit: limit, tc: tc}
+	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n}
 	model := &vModel{}
 	unknown := false
 	for _, g := range groups {

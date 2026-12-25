@@ -59,7 +59,7 @@ func (m *Model) compileValues() {
 			b.assumeF = append(b.assumeF, c.node(a))
 		}
 		flush(b.decl)
-		for _, d := range b.buildRegexes() {
+		for _, d := range append(b.buildRegexes(), b.checkRuleExamples()...) {
 			if d.note {
 				m.notef(d.at, "%s", d.msg)
 			} else {
@@ -109,6 +109,7 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	k.examples()
 	k.aspects()
 	k.outside()
+	k.requiresNotes()
 	return k.out
 }
 
@@ -401,6 +402,12 @@ func (k *vChecker) examples() {
 		case it.kind == vInt && it.high == nil:
 			need = "has no upper bound"
 		}
+		if it.kind == vText && p.texHas[i] {
+			n := int64(len([]rune(p.tex[i])))
+			if n < p.tlo[i] || (p.thiHas[i] && n > p.thi[i]) {
+				k.errf(it.decl, "the example of %q is %q, which is %d characters long, outside %s", it.name, p.tex[i], n, k.rangeText(it))
+			}
+		}
 		if need != "" && !p.exHas[i] && it.kind != vText {
 			k.errf(it.decl, "item %q %s, so it needs an example. write example %s is <value>", it.name, need, it.name)
 		}
@@ -516,6 +523,10 @@ func hasAspect(it *vItem, a string) bool {
 func (k *vChecker) outside() {
 	for i := range k.b.items {
 		it := &k.b.items[i]
+		if it.src == srcBy && it.kind == vText && it.decl != nil {
+			k.outsideText(int32(i))
+			continue
+		}
 		if it.src != srcBy || it.kind != vInt || it.decl == nil {
 			continue
 		}
@@ -727,7 +738,7 @@ func substItem(n *fNode, x int32, ref vref, c int64) *fNode {
 
 // まだ検査しない構文の名前。書いた順でなく、決まった順に並べる。
 func (b *vBlock) uncheckedSyntax() []string {
-	var after, owner, matches, text, timeRange bool
+	var after, owner, timeRange bool
 	for _, d := range b.decl.Items {
 		switch d.(type) {
 		case *syntax.After:
@@ -735,37 +746,6 @@ func (b *vBlock) uncheckedSyntax() []string {
 		case *syntax.Owner:
 			owner = true
 		}
-	}
-	var visit func(n *fNode)
-	visit = func(n *fNode) {
-		if n == nil {
-			return
-		}
-		switch n.op {
-		case fAnd, fOr:
-			for _, k := range n.kids {
-				visit(k)
-			}
-		case fLit:
-			switch n.lit.kind {
-			case lOpaque:
-				switch n.lit.key.kind {
-				case 1:
-					matches = true
-				case 2, 3:
-					text = true
-				}
-				visit(n.lit.req)
-			case lQuant:
-				visit(n.lit.q)
-			}
-		}
-	}
-	for _, f := range b.assumeF {
-		visit(f)
-	}
-	for _, f := range b.rowF {
-		visit(f)
 	}
 	for _, rg := range b.ranges {
 		for _, o := range []vOperand{rg.low, rg.high} {
@@ -781,7 +761,7 @@ func (b *vBlock) uncheckedSyntax() []string {
 	for _, x := range []struct {
 		on   bool
 		name string
-	}{{after, "after"}, {owner, "owner"}, {matches, "matches"}, {text, "comparisons of text items"}, {timeRange, "ranges of time"}} {
+	}{{after, "after"}, {owner, "owner"}, {timeRange, "ranges of time"}} {
 		if x.on {
 			out = append(out, x.name)
 		}
@@ -802,4 +782,149 @@ func joinAnd(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// 操作で入れる text の項目について、文字の数の範囲の外（下の端の1つ下、上の端の1つ上、空）を受ける枝があるか。
+// 読み方は int と同じ。範囲の中では入れず、その文字の数でなら入れる枝を探す。
+func (k *vChecker) outsideText(x int32) {
+	it := &k.b.items[x]
+	p := k.b.prep
+	lo := p.tlo[x]
+	type side struct {
+		aspect string
+		n      int64
+		text   string
+	}
+	var sides []side
+	if lo >= 2 {
+		sides = append(sides, side{"empty", 0, "empty"})
+	}
+	if lo >= 1 {
+		sides = append(sides, side{"under", lo - 1, fmt.Sprintf("%d characters long", lo-1)})
+	}
+	if p.thiHas[x] {
+		sides = append(sides, side{"over", p.thi[x] + 1, fmt.Sprintf("%d characters long", p.thi[x]+1)})
+	}
+	var bad, aspects []string
+	for _, sd := range sides {
+		if hasAspect(it, sd.aspect) {
+			continue
+		}
+		got, why := k.receivesText(x, sd.n)
+		if why != whyNone {
+			k.notef(it.decl, "could not decide whether a branch receives %q %s, outside %s: %s", it.name, sd.text, k.rangeText(it), k.whyText(why))
+			continue
+		}
+		if !got {
+			bad, aspects = append(bad, sd.text), append(aspects, sd.aspect)
+		}
+	}
+	if len(bad) > 0 {
+		k.errf(it.decl, "item %q is entered by %q and can be %s, outside %s, but no branch receives it. add a branch that receives it, or write untested %s with a reason", it.name, it.srcBy, strings.Join(bad, " or "), k.rangeText(it), strings.Join(aspects, " / "))
+	}
+}
+
+// 文字列の項目 x を、文字の数 n にしたときにだけ入れる枝があるか。
+func (k *vChecker) receivesText(x int32, n int64) (bool, unknownWhy) {
+	var why unknownWhy
+	var tmp []int32
+	for _, pi := range k.b.points {
+		pt := k.vl.points[pi]
+		for _, r := range pt.rows {
+			if r.f == nil || !containsInt32(nodeItems(r.f, tmp[:0]), x) {
+				continue
+			}
+			bs, all := branches(r.f)
+			if !all {
+				why = whyBranches
+			}
+			for _, br := range bs {
+				if !containsInt32(nodeItems(br, tmp[:0]), x) {
+					continue
+				}
+				in := k.solve(br)
+				if in.status == solveUnknown {
+					why = in.why
+					continue
+				}
+				if in.status == solveSat {
+					continue
+				}
+				out := solveFormulaFix(k.b, br, maxSolveSteps, &k.tc, x, n)
+				switch out.status {
+				case solveSat:
+					return true, whyNone
+				case solveUnknown:
+					why = out.why
+				}
+			}
+		}
+	}
+	return false, why
+}
+
+// 中身の分からない rule（中身の式も requires も無いもの）を、正規表現の条件もかかる項目に使っていれば、指摘する。
+// 前提を書かないと、正規表現に当てはまらないのに rule を満たす値の組を作れてしまう。
+// 前提が無いことが正しい場合もある（「登録済み」と「形が正しい」が独立なとき）ので、エラーにしない。
+func (k *vChecker) requiresNotes() {
+	b := k.b
+	ruleItems := make([][]int32, len(b.rules)) // rule ごとの、渡された項目
+	pats := make([][]int32, len(b.items))      // 項目ごとの、正規表現の文字列の番号
+	var visit func(n *fNode)
+	visit = func(n *fNode) {
+		if n == nil {
+			return
+		}
+		switch n.op {
+		case fAnd, fOr:
+			for _, kd := range n.kids {
+				visit(kd)
+			}
+		case fLit:
+			l := n.lit
+			switch l.kind {
+			case lOpaque:
+				switch l.key.kind {
+				case 0:
+					for _, a := range []int32{l.key.b, l.key.c, l.key.d} {
+						if a >= 0 && !containsInt32(ruleItems[l.key.a], a) {
+							ruleItems[l.key.a] = append(ruleItems[l.key.a], a)
+						}
+					}
+				case 1:
+					if !containsInt32(pats[l.key.a], l.key.b) {
+						pats[l.key.a] = append(pats[l.key.a], l.key.b)
+					}
+				}
+				visit(l.req)
+			case lQuant:
+				visit(l.q)
+			}
+		}
+	}
+	for _, f := range b.rowF {
+		visit(f)
+	}
+	for _, f := range b.assumeF {
+		visit(f)
+	}
+	for ri, rl := range b.rules {
+		if rl.body != nil || len(rl.req) > 0 {
+			continue
+		}
+		done := false
+		for _, it := range ruleItems[ri] {
+			for _, pi := range pats[it] {
+				if done || b.rx[pi] == nil {
+					continue
+				}
+				done = true
+				if q := b.strRule[pi]; q != nil {
+					k.notef(rl.decl, "rule %q says nothing about %q, so a value can satisfy %q without matching %q. if one implies the other, write requires", rl.decl.Name, q.decl.Name, rl.decl.Name, b.strs[pi])
+				} else {
+					k.notef(rl.decl, "rule %q says nothing about %q matching %q, so a value can satisfy %q without matching it. if one implies the other, write requires", rl.decl.Name, b.items[it].name, b.strs[pi], rl.decl.Name)
+				}
+			}
+		}
+	}
 }

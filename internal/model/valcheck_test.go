@@ -121,12 +121,12 @@ func TestValuesUnchecked(t *testing.T) {
 		`  item 名前: text 0..20 by 購入者
   rule 形(v: text) { v matches "[a-z]+" }
   商品.在庫 is 無い when 形(名前)
-  商品.在庫 is 有る when not 形(名前)`: `values "V" uses matches, which is read but not checked yet`,
+  商品.在庫 is 有る when not 形(名前)`: ``,
 		`  item 名前: text 0..20 by 購入者
   item 確認: text 0..20 by 購入者
   owner サーバー.商品: データベース.確かめる
   商品.在庫 is 無い when 名前 is 確認
-  商品.在庫 is 有る when 名前 is not 確認`: `values "V" uses owner and comparisons of text items, which are read but not checked yet`,
+  商品.在庫 is 有る when 名前 is not 確認`: `values "V" uses owner, which is read but not checked yet`,
 		`  item 数: int 0..9 of サーバー.商品
   商品.在庫 is 無い when 数 is 0
   商品.在庫 is 有る when 数 >= 1`: ``,
@@ -273,5 +273,89 @@ func TestValuesTextGap(t *testing.T) {
 	want := `the conditions of "入力の検査.届け先を確かめる" do not cover every value, for example when "氏名" is "`
 	if len(got) != 1 || !strings.HasPrefix(got[0], want) || !strings.Contains(got[0], `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`) {
 		t.Fatalf("diags = %q", got)
+	}
+}
+
+// requires の無い中身の分からない rule と、同じ項目の正規表現は、指摘する。
+func TestValuesRequiresNote(t *testing.T) {
+	src := strings.Replace(deliveryValues, "  rule 実在する(値: text) { requires 郵便番号の形(値) }", "  rule 実在する(値: text) { describe \"一覧にある\" }", 1)
+	src = strings.Replace(src, "is 郵便番号が正しくない when not 実在する(郵便番号)", "is 郵便番号が正しくない when not 実在する(郵便番号) or not 郵便番号の形(郵便番号)", 1)
+	src = strings.Replace(src, "is 正しい when 実在する(郵便番号)", "is 正しい when 郵便番号の形(郵便番号) and 実在する(郵便番号)", 1)
+	src = strings.Replace(src, "PRIORITY", "  priority 入力の検査.届け先を確かめる: 郵便番号が正しくない, 氏名が正しくない, 電話番号が正しくない", 1)
+	var got []string
+	for _, d := range build(t, deliverySpec, src) {
+		if strings.HasPrefix(d.Path, "b.") {
+			got = append(got, d.Msg)
+		}
+	}
+	want := `rule "実在する" says nothing about "郵便番号の形", so a value can satisfy "実在する" without matching "[0-9]{3}-?[0-9]{4}". if one implies the other, write requires`
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("diags = %q", got)
+	}
+}
+
+// 文字の数の範囲の外を受ける枝。読み方は int と同じ。
+func TestValuesTextOutside(t *testing.T) {
+	cases := []struct{ rows, want string }{
+		{`  入力の検査.届け先を確かめる is 正しい when 氏名 matches "(?s).{2,50}"
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 氏名 matches "(?s).{2,50}"`, ``},
+		{`  入力の検査.届け先を確かめる is 正しい when 氏名 matches "[a-z]+"
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 氏名 matches "[a-z]+"`,
+			`item "氏名" is entered by "購入者" and can be empty or 1 characters long or 51 characters long, outside 2..50, but no branch receives it. add a branch that receives it, or write untested empty / under / over with a reason`},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, d := range build(t, deliverySpec, `values V {
+  item 氏名: text 2..50 by 購入者
+  example 氏名 is "山田"
+`+c.rows+`
+  入力の検査.届け先を確かめる is 郵便番号が正しくない external "x"
+  入力の検査.届け先を確かめる is 電話番号が正しくない external "x"
+}`) {
+			if strings.HasPrefix(d.Path, "b.") {
+				got = append(got, d.Msg)
+			}
+		}
+		if c.want == "" && len(got) == 0 {
+			continue
+		}
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("diags = %q, want %q", got, c.want)
+		}
+	}
+}
+
+// rule の例が中身の式と前提に合わなければエラー。text の例が文字の数の範囲の外ならエラー。
+func TestValuesExamples(t *testing.T) {
+	var got []string
+	for _, d := range build(t, deliverySpec, `values V {
+  item 名前: text 0..5 by 購入者 { untested over "x" }
+  example 名前 is "abcdefg"
+  rule 形(v: text) { v matches "[0-9]{3}"; example "123"; example "12a"; example not "456" }
+  rule 一覧にある(v: text) { requires 形(v); example "999"; example "abc" }
+  rule 小さい(n: int) { n <= 3; example 2; example 5 }
+  入力の検査.届け先を確かめる is 正しい when 形(名前) and 一覧にある(名前)
+  入力の検査.届け先を確かめる is 氏名が正しくない when not (形(名前) and 一覧にある(名前))
+  入力の検査.届け先を確かめる is 郵便番号が正しくない external "x"
+  入力の検査.届け先を確かめる is 電話番号が正しくない external "x"
+}`) {
+		if strings.HasPrefix(d.Path, "b.") {
+			got = append(got, d.Msg)
+		}
+	}
+	want := []string{
+		`the example of "名前" is "abcdefg", which is 7 characters long, outside 0..5`,
+		`example "12a" of rule "形" does not satisfy the rule`,
+		`example not "456" of rule "形" satisfies the rule`,
+		`example "abc" of rule "一覧にある" does not satisfy what it requires (形)`,
+		`example 5 of rule "小さい" does not satisfy the rule`,
+	}
+	for _, w := range want {
+		if !containsString(got, w) {
+			t.Errorf("missing %q in %q", w, got)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("diags = %q", got)
 	}
 }

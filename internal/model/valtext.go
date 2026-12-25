@@ -24,7 +24,8 @@ const maxTextSamples = 8
 type textLang struct {
 	nonempty bool
 	unknown  bool
-	samples  []string // 短い順。最大 maxTextSamples
+	samples  []string // 短い順。最大 maxTextSamples（多く求めたときはその数）
+	complete bool     // 言語の文字列を全部並べた（samples が言語の全部）
 }
 
 // 結果の表。鍵は番号の並び。ブロックの検査ごとに1つ作り、並行の処理どうしで共有しない。
@@ -135,6 +136,15 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		c := &classes[ci]
 		c.items = append(c.items, it)
 		p := b.prep
+		if it == s.fixItem {
+			if s.fixLen > c.lo {
+				c.lo = s.fixLen
+			}
+			if c.hi < 0 || s.fixLen < c.hi {
+				c.hi = s.fixLen
+			}
+			continue
+		}
 		if p != nil && int(it) < len(p.tlo) {
 			if p.tlo[it] > c.lo {
 				c.lo = p.tlo[it]
@@ -199,13 +209,45 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 	chosen := make([]string, len(classes))
 	cands := make([][]string, len(classes))
 	for i := range classes {
-		cands[i] = s.textCandidates(&classes[i])
+		c := &classes[i]
+		// is not の相手の数より多い文字列があれば、必ず割り当てられる。覚えた数で足りなければ、求め直す
+		if need := len(adj[i]) + 1; need > len(c.lang.samples) && !c.lang.complete {
+			c.lang = s.b.productLanguageN(c.pos, c.neg, c.lo, c.hi, need)
+			if c.lang.unknown {
+				s.why = whyText
+				return false, nil, nil
+			}
+		}
+		cands[i] = s.textCandidates(c)
+	}
+	// 全部が互いに is not でつながったまとまりの組は、文字列との組み合わせ（二部グラフのマッチング）で割り当てる。
+	// 後戻りで探すと、文字列が足りないときに、組の数の階乗の手数がかかるため
+	fixed := make([]bool, len(classes))
+	for _, comp := range textComponents(adj) {
+		if len(comp) < 2 || !isClique(adj, comp) {
+			continue
+		}
+		ok := matchDistinct(comp, cands, chosen)
+		if !ok {
+			for _, i := range comp {
+				if !classes[i].lang.complete && len(cands[i]) < len(comp) {
+					s.why = whyText
+				}
+			}
+			return false, nil, nil
+		}
+		for _, i := range comp {
+			fixed[i] = true
+		}
 	}
 	steps := 0
 	var assign func(i int) bool
 	assign = func(i int) bool {
 		if i == len(classes) {
 			return true
+		}
+		if fixed[i] {
+			return assign(i + 1)
 		}
 		for _, cand := range cands[i] {
 			steps++
@@ -230,7 +272,14 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		return false
 	}
 	if !assign(0) {
-		if steps > 10000 {
+		// 文字列を並べ切っていないまとまりがあれば、割り当てられないとは言えない
+		incomplete := false
+		for i := range classes {
+			if len(adj[i]) > 0 && !classes[i].lang.complete && len(classes[i].lang.samples) <= len(adj[i]) {
+				incomplete = true
+			}
+		}
+		if steps > 10000 || incomplete {
 			s.why = whyText
 		}
 		return false, nil, nil
@@ -324,6 +373,11 @@ func uniqInt32(a []int32) []int32 {
 
 // 真の自動機械と、偽の自動機械（補）の積の言語。文字の数は lo から hi（hi が負なら上の端が無い）。
 func (b *vBlock) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
+	return b.productLanguageN(pos, neg, lo, hi, maxTextSamples)
+}
+
+// want 個まで文字列を作る。
+func (b *vBlock) productLanguageN(pos, neg []int32, lo, hi int64, want int) *textLang {
 	var dfas []*vDFA
 	var isNeg []bool
 	for _, id := range pos {
@@ -439,7 +493,8 @@ func (b *vBlock) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
 	}
 	has := func(r int64, p int32) bool { return back[r][p/64]&(1<<uint(p%64)) != 0 }
 	lang := &textLang{}
-	for L := lo; L <= hiEff && len(lang.samples) < maxTextSamples; L++ {
+	truncated := false
+	for L := lo; L <= hiEff && len(lang.samples) < want; L++ {
 		if !has(L, 0) {
 			continue
 		}
@@ -450,12 +505,19 @@ func (b *vBlock) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
 		dfs = func(p int32, depth int64) bool {
 			if depth == L {
 				lang.samples = append(lang.samples, string(buf))
-				return len(lang.samples) >= maxTextSamples
+				return len(lang.samples) >= want
 			}
 			for sym := 0; sym < k; sym++ {
 				q := next[int(p)*k+sym]
-				if has(L-depth-1, q) {
-					buf[depth] = b.alpha.rep[sym]
+				if !has(L-depth-1, q) {
+					continue
+				}
+				// 同じ記号の、違う文字でも、違う文字列になる
+				if b.alpha.more[sym] {
+					truncated = true
+				}
+				for _, r := range b.alpha.chars[sym] {
+					buf[depth] = r
 					if dfs(q, depth+1) {
 						return true
 					}
@@ -465,12 +527,87 @@ func (b *vBlock) productLanguage(pos, neg []int32, lo, hi int64) *textLang {
 		}
 		dfs(0, 0)
 	}
+	// 上の端まで調べ、求めた数に届かなければ、言語の全部を並べた
+	lang.complete = len(lang.samples) < want && hi >= 0 && hiEff >= hi && !truncated
 	return lang
 }
 
 func equalInt32(a, b []int32) bool {
 	for i := range a {
 		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// つながった組（隣の並びから）。
+func textComponents(adj [][]int) [][]int {
+	seen := make([]bool, len(adj))
+	var out [][]int
+	for i := range adj {
+		if seen[i] {
+			continue
+		}
+		var comp []int
+		stack := []int{i}
+		seen[i] = true
+		for len(stack) > 0 {
+			x := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			comp = append(comp, x)
+			for _, y := range adj[x] {
+				if !seen[y] {
+					seen[y] = true
+					stack = append(stack, y)
+				}
+			}
+		}
+		out = append(out, comp)
+	}
+	return out
+}
+
+// 組の全部が、互いに隣か。
+func isClique(adj [][]int, comp []int) bool {
+	// 同じ組の is not が重なって書かれることがあるので、違う相手の数で数える
+	mark := make([]int, len(adj))
+	for k, i := range comp {
+		n := 0
+		for _, j := range adj[i] {
+			if mark[j] != k+1 {
+				mark[j] = k + 1
+				n++
+			}
+		}
+		if n != len(comp)-1 {
+			return false
+		}
+	}
+	return true
+}
+
+// 組のまとまりに、互いに違う文字列を割り当てる（増加道で、最大のマッチングを作る）。
+func matchDistinct(comp []int, cands [][]string, chosen []string) bool {
+	owner := map[string]int{} // 文字列から、割り当てたまとまり
+	var try func(i int, seen map[string]bool) bool
+	try = func(i int, seen map[string]bool) bool {
+		for _, c := range cands[i] {
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			j, used := owner[c]
+			if !used || try(j, seen) {
+				owner[c] = i
+				chosen[i] = c
+				return true
+			}
+		}
+		return false
+	}
+	for _, i := range comp {
+		if !try(i, map[string]bool{}) {
 			return false
 		}
 	}
