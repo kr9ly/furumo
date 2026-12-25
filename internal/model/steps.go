@@ -739,11 +739,11 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 	}
 }
 
-// トリガーの本体を、いまの状態から実行して、進んだ先の状態を全部返す。nameは、トリガーの名前。
+// トリガーの本体を、いまの状態から実行して、進んだ先の状態を全部返す。nameは、トリガーの名前。scは、トリガーを書いた画面か system。
 // 終わった状態と、応答を待つ状態で止まった状態の、両方を返す。
 func (sp *stepper) fire(name string, body []syntax.Item, st stepState, sc scope) []stepState {
 	var out []stepState
-	sp.acting = name
+	sp.acting = trigPath(sp.sys, sc.screen, name)
 	sp.sink = func(s stepState) { out = append(out, s) }
 	sp.run(statements(body), 0, st.clone(), sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
 	return out
@@ -1246,7 +1246,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		}
 	}
 	// 離れて戻る経路の case に by が無いとき、離れる操作は、経路の検査（checkStopCases）が by を求めないことから、
-	// 戻る先の画面を、起点の画面へ go push で離れる操作の1つ（leavingTriggers。go back 画面 で戻るなら、行き先を問わない）。
+	// 戻る先の画面を、起点の画面へ go push で離れる操作の1つ（returnLeavers。go back 画面 で戻るなら、行き先を問わない）。
 	// 手順も、その操作で離れたものだけを受ける。受けないと、起点の画面へ直接離れない操作（policyの中の go push で
 	// ほかの画面へ離れる、など）を経由した手順を選び、経路の検査が見ている離れ方と食い違う。
 	if ret != nil && ret.by == "" && sp.returning {
@@ -1254,7 +1254,8 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		if deep {
 			to = nil
 		}
-		if names := m.leavingTriggers(sys, sys.topOf(sys.Screens[ret.screen]), to); len(names) == 1 {
+		owner := sys.Screens[ret.screen]
+		if names := m.returnLeavers(sys, owner, owner.States[ret.state], ret.values, to); len(names) == 1 {
 			r := *ret
 			r.by = names[0]
 			ret = &r
@@ -1703,7 +1704,7 @@ func (m *Model) stepGoalOf(sq sequence, sys *System) stepGoal {
 type returnNeed struct {
 	screen, state string
 	values        []string
-	by            string // 離れる操作の名前。caseにbyが無ければ""（stepsTo が、離れる操作が1つなら、その名前にする）
+	by            string // 離れる操作。画面まで含めて書いたもの（trigPath）。caseにbyが無ければ""（stepsTo が、離れる操作が1つなら、それにする）
 }
 
 // 画面fが、離れて戻る経路の離れた操作で離れたか。byが無ければ（離れる操作を決めていなければ）、どれでもよい。
@@ -1730,7 +1731,7 @@ func returnNeedOf(sys *System, items []syntax.Item, scen *syntax.Scenario) *retu
 			if a := it.Cond; r.screen == "" && a != nil && len(a.Path) == 2 && !it.Cancel && sys.Screens[a.Path[0]] != nil {
 				r.screen, r.state, r.values = a.Path[0], a.Path[1], a.Values
 				if len(it.By) > 0 {
-					r.by = it.By[len(it.By)-1]
+					r.by = byPath(it)
 				}
 			}
 			return r

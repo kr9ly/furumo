@@ -131,23 +131,37 @@ func (m *Model) dosAfter(sys *System, t *trigInfo) []*trigInfo {
 	return out
 }
 
-// 戻る先の画面を、離れる操作。fromの画面へ go push で行くトリガーの名前。
-// toがnilなら、行き先を問わない。
-func (m *Model) leavingTriggers(sys *System, below, to *Screen) []string {
-	var out []string
-	for _, t := range m.triggerInfos(sys) {
-		if t.top != below && t.top != nil {
-			continue
-		}
-		for _, g := range t.gos {
-			if g.Mode == "push" && m.leavesTop(sys, t.top, g) && (to == nil || sys.topOf(sys.Screens[g.Screen]) == to) {
-				out = append(out, t.name)
-				break
+// トリガーを、画面まで含めて書いたもの。by に書く形（system.画面.トリガー、systemの直下なら system.トリガー）。
+// 名前の最後の部分だけでは、入れ子の画面（タブ）どうしの、同じ名前のトリガー（最初に読み込む、など）を区別できない。
+func trigPath(sys *System, scr *Screen, name string) string {
+	if scr == nil || scr.Def == nil {
+		return sys.Name + "." + name
+	}
+	return sys.Name + "." + scr.Def.Name + "." + name
+}
+
+// case の by を、トリガーを画面まで含めて書いたものにする。
+func byPath(c *syntax.Case) string { return strings.Join(c.By, ".") }
+
+// 離れて戻る経路で、画面ownerのstate stがvaluesのどれかのまま、戻る先の画面を、画面toへ go push で離れる操作。
+// トリガーを画面まで含めて書いたもの（trigPath）の並び。toがnilなら、行き先を問わない（go back 画面 で戻るとき）。
+// 候補は leaversOf と同じ: ownerが表示されているあいだに起こせない画面（隣のタブ）のトリガーと、go push に至る
+// when の条件がその値を外すトリガーは、入れない。前は、戻る先のいちばん外の画面のトリガーを全部数えていて、
+// ホームの画面では、ほかのタブの操作まで14個並んだ。
+func (m *Model) returnLeavers(sys *System, owner *Screen, st *syntax.State, values []string, to *Screen) []string {
+	seen := map[string]bool{}
+	for _, v := range values {
+		local, global := m.leaversOf(sys, owner, st, v)
+		for _, t := range append(local, global...) {
+			for _, g := range t.gos {
+				if g.Mode == "push" && m.leavesTop(sys, t.top, g) && (to == nil || sys.topOf(sys.Screens[g.Screen]) == to) {
+					seen[trigPath(sys, t.screen, t.name)] = true
+					break
+				}
 			}
 		}
 	}
-	sort.Strings(out)
-	return out
+	return sortedKeys(seen)
 }
 
 // usecaseの起点1つについて、離れて戻る経路のcaseと、cancelの文の経路のcaseを調べる。
@@ -168,10 +182,7 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 				continue
 			}
 			text := "case " + strings.Join(c.Cond.Path, ".") + " is " + strings.Join(c.Cond.Values, " | ")
-			by := ""
-			if len(c.By) > 0 {
-				by = c.By[len(c.By)-1]
-			}
+			by := byPath(c)
 			switch {
 			case c.Cancel:
 				target := strings.Join(c.Cond.Path, ".")
@@ -183,7 +194,7 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 					}
 					called = true
 					for _, cc := range m.cancels[call] {
-						names[cc.trigger] = true
+						names[trigPath(sys, cc.screen, cc.trigger)] = true
 					}
 				}
 				m.checkStopBy(c, text, by, sortedKeys(names), func() string {
@@ -205,13 +216,14 @@ func (m *Model) checkStopCases(from *syntax.From, items []syntax.Item) {
 					m.errf(c, "%q is written under %q, which has no go back. write it under the from of a trigger that goes back to screen %q", text, strings.Join(from.Path, "."), below.Def.Name)
 					continue
 				}
-				names := m.leavingTriggers(sys, below, t.top)
+				to := t.top
 				for _, g := range t.backs {
 					if g.Screen != "" && sys.Screens[g.Screen] != nil && sys.topOf(sys.Screens[g.Screen]) == below {
 						// go back 画面 で戻る: 戻る先の画面を離れる操作は、fromの画面へ直接行くものに限らない。
-						names = m.leavingTriggers(sys, below, nil)
+						to = nil
 					}
 				}
+				names := m.returnLeavers(sys, owner, owner.States[c.Cond.Path[1]], c.Cond.Values, to)
 				m.checkStopBy(c, text, by, names, func() string {
 					return fmt.Sprintf("%q: no go push leaves screen %q for screen %q", text, below.Def.Name, t.top.Def.Name)
 				}, func(list string) string {
@@ -525,10 +537,10 @@ func (m *Model) triggerPos(sys *System, t *trigInfo) (string, int) {
 func (m *Model) systemLeaver(sys *System, owner *Screen, st *syntax.State, value string, c *syntax.Case) string {
 	local, global := m.leaversOf(sys, owner, st, value)
 	if len(c.By) > 0 {
-		by := c.By[len(c.By)-1]
+		by := byPath(c)
 		for _, t := range global {
-			if t.name == by {
-				return by
+			if trigPath(sys, nil, t.name) == by {
+				return t.name
 			}
 		}
 		return ""

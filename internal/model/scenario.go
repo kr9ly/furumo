@@ -2239,16 +2239,14 @@ type cancelTrig struct {
 }
 
 func (m *Model) cancelTrigger(sys *System, c *syntax.Call, cs *syntax.Case) *cancelTrig {
-	names := map[string]bool{}
-	screens := map[string]*Screen{} // 止めるトリガーのある画面。名前が同じ別の画面のトリガーと取り違えないため
+	names := map[string]bool{} // 止めるトリガーを、画面まで含めて書いたもの（trigPath）
 	for _, cc := range m.cancels[c] {
-		names[cc.trigger] = true
-		screens[cc.trigger] = cc.screen
+		names[trigPath(sys, cc.screen, cc.trigger)] = true
 	}
 	want := ""
 	switch {
 	case len(cs.By) > 0:
-		want = cs.By[len(cs.By)-1]
+		want = byPath(cs)
 		if !names[want] {
 			return nil
 		}
@@ -2260,7 +2258,7 @@ func (m *Model) cancelTrigger(sys *System, c *syntax.Call, cs *syntax.Case) *can
 		return nil
 	}
 	for _, t := range m.triggerInfos(sys) {
-		if t.name != want || t.screen != screens[want] {
+		if trigPath(sys, t.screen, t.name) != want {
 			continue
 		}
 		if t.screen != nil {

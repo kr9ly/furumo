@@ -170,11 +170,11 @@ func TestStopReminders(t *testing.T) {
 func TestStopCaseErrors(t *testing.T) {
 	cases := []struct{ name, extra, usecase, want string }{
 		{"離れる操作が2つ", `on カートのアイコンを押す by 購入者 { go push カート }`, stopUsecase,
-			`"case 商品一覧.表示 is 読み込み中" needs "by <trigger>". "カートのアイコンを押す" and "カートを開く" all leave screen "商品一覧" for screen "カート"`},
+			`"case 商品一覧.表示 is 読み込み中" needs "by <trigger>". "アプリ.商品一覧.カートのアイコンを押す" and "アプリ.商品一覧.カートを開く" all leave screen "商品一覧" for screen "カート"`},
 		{"byで決める", `on カートのアイコンを押す by 購入者 { go push カート }`,
-			strings.NewReplacer("case 商品一覧.表示 is 読み込み中 {", "case 商品一覧.表示 is 読み込み中 by アプリ.商品一覧.カートを開く {", "case 商品一覧.表示 is 一覧 {", "case 商品一覧.表示 is 一覧 by アプリ.商品一覧.カートを開く {").Replace(stopUsecase), "needs \"by <trigger>\". \"カートのアイコンを押す\" and \"カートを開く\" all leave screen \"商品一覧\" for screen \"カート\""},
+			strings.NewReplacer("case 商品一覧.表示 is 読み込み中 {", "case 商品一覧.表示 is 読み込み中 by アプリ.商品一覧.カートを開く {", "case 商品一覧.表示 is 一覧 {", "case 商品一覧.表示 is 一覧 by アプリ.商品一覧.カートを開く {").Replace(stopUsecase), "needs \"by <trigger>\""},
 		{"止める操作が2つ", `on 並べ替えるを押す by 購入者 { cancel 下までスクロールする }`, stopUsecase,
-			`"case サーバー.続きを読む is cancel" needs "by <trigger>". "並べ替えるを押す" and "検索するを押す" all cancel the call`},
+			`"case サーバー.続きを読む is cancel" needs "by <trigger>". "アプリ.商品一覧.並べ替えるを押す" and "アプリ.商品一覧.検索するを押す" all cancel the call`},
 		{"go back の無い from", "", `usecase 見る by 購入者 { from アプリ.商品一覧.カートを開く { case 商品一覧.表示 is 一覧 { scenario x } } }`,
 			`"case 商品一覧.表示 is 一覧" is written under "アプリ.商品一覧.カートを開く", which has no go back`},
 	}

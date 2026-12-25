@@ -191,3 +191,95 @@ func TestReturnStepsRelaunchDropsStack(t *testing.T) {
 		t.Errorf("起動し直したあとに、前の重なりの画面へ戻った:\n%s", doc)
 	}
 }
+
+// 離れる操作の候補は、戻る先の画面で、離れたときに表示されている画面のトリガーだけ（隣のタブのトリガーは入れない）。
+// by は、画面まで含めて比べる。探すのタブとカートのタブに、同じ名前の do（最初に読み込む）がある。
+// 題材は、離れる操作だけを見るもので、ほかの検査のエラー（応答を待つあいだの遷移元）は、見ない。
+const leaveTabsSrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 切れた }
+system サーバー as 遠い {
+  entity 記録 { }
+  entry 読む query() by アプリ {
+    given r: 記録 "読む記録"
+    result 読めた
+  }
+}
+system アプリ as 端末の中 {
+  on 起動する by 人 { describe "アプリを起動する"; go replace ホーム }
+  screen ホーム {
+    describe "ホームの画面"
+    state タブ: 探す { screen 探す } | カート { screen カート }
+    on 探すのタブを押す by 人 { describe "探すのタブを押す"; go 探す }
+    on カートのタブを押す by 人 { describe "カートのタブを押す"; go カート }
+  }
+  screen 探す {
+    describe "探すのタブ"
+    state 表示: まだ { show "まだ" } | 読み込み中 { show "読み込み中"; leave to まだ } | 済み { show "一覧" }
+    do 最初に読み込む while 表示 is まだ {
+      describe "一覧を読み込む"
+      move 表示: まだ to 読み込み中
+      call サーバー.読む() {
+        when result 読めた { move 表示: 読み込み中 to 済み }
+        when fail 切れた { go push 入り直す }
+      }
+    }
+  }
+  screen カート {
+    describe "カートのタブ"
+    state 表示: まだ { show "まだ" } | 読み込み中 { show "読み込み中"; leave to まだ } | 済み { show "中身" }
+    do 最初に読み込む while 表示 is まだ {
+      describe "中身を読み込む"
+      move 表示: まだ to 読み込み中
+      call サーバー.読む() {
+        when result 読めた { move 表示: 読み込み中 to 済み }
+        when fail 切れた { go push 入り直す }
+      }
+    }
+  }
+  screen 入り直す {
+    describe "入り直す画面"
+    on 入り直す by 人 { describe "入り直す"; go back }
+  }
+}
+usecase 入り直す by 人 {
+  from アプリ.入り直す.入り直す {
+    case カート.表示 is 読み込み中 CARTBY { scenario カートを読み込み中に入り直す }
+    case 探す.表示 is 読み込み中 { scenario 探すを読み込み中に入り直す }
+  }
+}
+`
+
+func TestReturnByComparesScreen(t *testing.T) {
+	build := func(by string) (string, string) {
+		f, errs := syntax.Parse("a.furumospec", strings.Replace(leaveTabsSrc, " CARTBY", by, 1))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		m, diags := Build([]*syntax.File{f})
+		var msgs []string
+		for _, d := range diags {
+			msgs = append(msgs, d.Error())
+		}
+		if err := m.SetScope([]string{"アプリ"}); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(msgs, "\n"), renderDoc(m, "scenario-tests")
+	}
+	// by が無くても、どちらの case も、離れる操作は1つ（そのタブの do）
+	msgs, doc := build("")
+	if strings.Contains(msgs, "needs \"by <trigger>\"") {
+		t.Errorf("隣のタブの操作を、離れる操作に数えた:\n%s", msgs)
+	}
+	if !strings.Contains(doc, "| 2. カートのタブを押す |") {
+		t.Errorf("カートのタブで離れる手順が無い:\n%s", doc)
+	}
+	// 同じ名前でも、別のタブの do は、候補ではない
+	msgs, _ = build(" by アプリ.探す.最初に読み込む")
+	if want := "\"case カート.表示 is 読み込み中\": \"アプリ.探す.最初に読み込む\" is not one of \"アプリ.カート.最初に読み込む\""; !strings.Contains(msgs, want) {
+		t.Errorf("%q が報告されない:\n%s", want, msgs)
+	}
+	if msgs, doc := build(" by アプリ.カート.最初に読み込む"); strings.Contains(msgs, "is not one of") || !strings.Contains(doc, "| 2. カートのタブを押す |") {
+		t.Errorf("画面まで含めた by が通らない:\n%s\n%s", msgs, doc)
+	}
+}
