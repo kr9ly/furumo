@@ -873,7 +873,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	// テスト対象外の呼び出しが返した結果。経路の順。ユースケースのトリガーの行の、事前条件になる。
 	type returned struct{ call, ret traceEvent }
 	var outs []returned
-	var decided []traceEvent // decisionの結果。経路の順。値の層の条件の文を、事前条件と手順の文の後ろに書く
+	var decided []traceEvent // decisionの結果。経路の順。テスト条件の文を、事前条件と手順の文の後ろに書く
 	moved := map[string]bool{}
 	last := map[string]int{} // stateごとに、最後の変更を書いた位置
 	// 結果を待っている呼び出し。外側から順。colは、呼び出しの表の列になる呼び出し。
@@ -1059,7 +1059,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
-		// 値の層に条件があれば、結果の代わりに、その結果に入るテスト条件を書く（成功の結果も）
+		// values のブロックに条件があれば、結果の代わりに、その結果に入るテスト条件を書く（成功の結果も）
 		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
 			for _, t := range texts {
 				if t.step {

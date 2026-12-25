@@ -58,7 +58,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `entry` | `system` | `entry 名前 query by 発生元 { … }`、`entry 名前 command(引数: entity) by 発生元 idempotent { … }` | 外から呼び出される、自分たちの処理。本体まで書く。名前のすぐあとに `command`（データを変える。`state` として書いていないデータでもよい）か `query`（読むだけ）を必ず書く。`query` には `move`、`command` の呼び出し、`idempotent` を書けない。全部の経路を `result` か `fail` で終える。`by` は `actor` か `system`。引数は呼び出す側が渡す1件で、`given` は呼び出す側が渡さない（`given` の行）。`idempotent` は「2回受けても、1回受けたときに到達できる状態のどれかになる」という主張で、furumoが検査する |
 | `operation` | `system` | `operation 名前 command { result … }`、`operation 名前 query(引数: entity) { … }` | 本体を書かない呼び出し先。返しうる `result` と `fail` だけを並べる。名前のすぐあとに `command`（呼び出すと相手の中の何かが変わる）か `query`（読むだけ）を必ず書く。`command` の呼び出しは、テスト仕様書の事後条件に「…の『…』を呼び出してある」と載る。`query` の `result` に `move` は書けない。引数が無ければ `( )` を書かない |
 | `result`、`fail` | `operation`、`decision` | `result 名前`、`result 名前 { move … }`、`fail 名前` | `operation` が返すもの。`{ }` には、その結果のときに呼び出し先で起きる変化を書く。変化が無ければ `{ }` を書かない。`decision` の中では、選ぶ結果の名前だけを書き、`{ }` は書かない |
-| `decision` | `system` | `decision 名前() { describe "…" result … fail … }` | 自分の `system` の中の判断。中に手順を書かず、選ぶ結果の `result` と `fail` だけを並べる（2つ以上）。どの結果になるかは、値の層（`values`）の条件が決める。`( )` は必ず書き、引数は書けない。同じ `system` の `entry`、`process`、画面の `on` と `do` から `call 名前() { when result … }` で呼び、全部の結果を受ける。待つ呼び出しではないので、`when cancel` と `policy` は書けない。手順を書くなら `process` |
+| `decision` | `system` | `decision 名前() { describe "…" result … fail … }` | 自分の `system` の中の判断。中に手順を書かず、選ぶ結果の `result` と `fail` だけを並べる（2つ以上）。どの結果になるかは、`values` のブロックの条件が決める。`( )` は必ず書き、引数は書けない。同じ `system` の `entry`、`process`、画面の `on` と `do` から `call 名前() { when result … }` で呼び、全部の結果を受ける。待つ呼び出しではないので、`when cancel` と `policy` は書けない。手順を書くなら `process` |
 
 ### `state`
 
@@ -126,11 +126,11 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ### `values`
 
-値の層。どの値のとき、振る舞いの層のどの分岐に入るかを書く。`furumo` は、分岐点ごとに、分岐先の条件の漏れと重なり、例の値、入れる値の範囲外の値を調べる。シナリオごとに、通れる値があるか、`after` の値が範囲に収まるかも調べる。`matches` と `text` の比較は、正規表現から自動機械を作って解く。`owner` は、まだ調べない（使うと `check` が警告で知らせる）。1つの分岐点の分岐先は、1つのブロックにだけ書く。ブロックの中の項目はそのブロックだけのもので、2つのブロックが使う項目と `bound` は、トップレベルに書く。書き方は `furumo guide values` と `furumo guide value-types`。
+`values` のブロック。どの値のとき、どの分岐（`when` の分岐と、呼び出しの結果の分岐）に入るかを書く。`furumo` は、分岐点ごとに、分岐先の条件の漏れと重なり、例の値、入れる値の範囲外の値を調べる。シナリオごとに、通れる値があるか、`after` の値が範囲に収まるかも調べる。`matches` と `text` の比較は、正規表現から自動機械を作って解く。`owner` は、まだ調べない（使うと `check` が警告で知らせる）。1つの分岐点の分岐先は、1つのブロックにだけ書く。ブロックの中の項目はそのブロックだけのもので、2つのブロックが使う項目と `bound` は、トップレベルに書く。書き方は `furumo guide values` と `furumo guide value-types`。
 
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
-| `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「テスト条件」）、`priority`、`after` を書く |
+| `values` | トップレベル | `values 名前 { … }` | テスト条件を書くブロック。中に、`describe`、`item`、`bound`、`range`、`rule`、`assume`、条件の行（下の「テスト条件」）、`priority`、`after` を書く |
 | `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。データソースは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` はデータソースを書かない。列挙の値の `{ }` に `describe` を書くと、テスト仕様書の条件の文がそれになる |
 | `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。持つものは、`item` と同じ書き方か、`system` だけ（その `system` の設定）。比べる式と、項目の範囲の端に書ける。例が無ければ、テストデータは、ほかの項目を境界からの差で書く |
 | `range` | トップレベル、`values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
@@ -187,7 +187,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## テスト仕様書の種類
 
-- 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文からテスト条件の文になる。`furumo views test-data` は、テストケースごとに、テストで使う値の組を並べたテストデータを出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで準備する値が無ければ、何も出さない）
+- テスト条件を書いた分岐は、テスト仕様書の事前条件が、呼び出しの結果の文からテスト条件の文になる。`furumo views test-data` は、テストケースごとに、テストで使う値の組を並べたテストデータを出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで準備する値が無ければ、何も出さない）
 - `furumo views scenario-tests` は、`-system` が無ければE2Eテスト（外部システムが返す結果だけを準備し、`e2e` の指定を付けたシナリオの経路を全部載せる。外部システムでない `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（テスト対象外の `system` が返す結果を準備する）
 
 ## 文の区切り、コメント、アノテーション
