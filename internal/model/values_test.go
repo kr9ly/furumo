@@ -265,6 +265,7 @@ func TestValuesOneErrorPerMistake(t *testing.T) {
 		{"  商品.在庫 is 無い when 在庫数 is 0 and 種類 is 取り寄せ\n  商品.在庫 is 有る when 在庫数 >= 1\n", `"取り寄せ" is not a value of "種類"`},
 		{"  商品.在庫 is 無い when 少ない(在庫数, 在庫数) and 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `rule "少ない" takes 1 parameter(s)`},
 		{"  商品.在庫 is 無い when 種類 > ふつう and 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `"種類" is an enumeration without order`},
+		{"  商品.在庫 is 無い when 少ない(種類) and 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `rule "少ない" takes an int as "v", but "種類" is an enumeration`},
 		{"  assume 在庫x >= 0\n  商品.在庫 is 無い when 在庫数 is 0\n  商品.在庫 is 有る when 在庫数 >= 1\n", `item "在庫x" is not declared`},
 	} {
 		got := valuesDiags(t, head+c.rows+"}")

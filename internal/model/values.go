@@ -723,6 +723,19 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 		}
 		if id >= 0 && len(r.b.rules[id].decl.Params) != len(x.args) {
 			r.errf(at, "rule %q takes %d parameter(s), but %d are passed", e.Name, len(r.b.rules[id].decl.Params), len(x.args))
+			return x
+		}
+		if id >= 0 {
+			// 引数の型。違う型の項目を渡すと、rule の中身の誤りのように読めるエラーになるので、ここで言う
+			for i, p := range r.b.rules[id].decl.Params {
+				pk, pu := vKindOf[p.Type.Kind], p.Type.Unit
+				a := x.args[i]
+				if it := r.itemOf(a); it != nil && !a.count && (it.kind != pk || it.unit != pu) {
+					r.errf(at, "rule %q takes %s as %q, but %q is %s", e.Name, kindName(pk, pu), p.Name, it.name, kindName(it.kind, it.unit))
+				} else if a.str != nil && pk != vText {
+					r.errf(at, "rule %q takes %s as %q, but %q is a string", e.Name, kindName(pk, pu), p.Name, *a.str)
+				}
+			}
 		}
 		return x
 	}
