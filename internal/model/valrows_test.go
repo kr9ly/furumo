@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -476,5 +477,224 @@ func TestValueRowsTime(t *testing.T) {
 			}
 		}
 		fmt.Printf("scope %v: %d sections, %d rows, total %v, of which grouping test cases %v\n", sc, len(secs), rows, el, base)
+	}
+}
+
+const rowsDeliverySpec = `actor 購入者
+shape 中 { }
+system 入力の検査 as 中 {
+  operation 届け先を確かめる query { result 正しい; fail 郵便番号が正しくない; fail 氏名が正しくない }
+}
+values 届け先 {
+  item 郵便番号: text 0..20 by 購入者
+  item 氏名: text 0..200 by 購入者
+  example 郵便番号 is "100-0001"
+  example 氏名 is "山田花子"
+  rule 郵便番号の形(値: text) {
+    describe "3桁の数字、ハイフン（省いてよい）、4桁の数字"
+    値 matches "[0-9]{3}-?[0-9]{4}"
+  }
+  rule 実在する(値: text) {
+    describe "日本郵便の郵便番号の一覧にある"
+    requires 郵便番号の形(値)
+    example "100-0001"
+    example "1000001"
+    example not "999-9999"
+  }
+  rule 氏名の形(値: text) {
+    describe "1文字から50文字。改行を含まない"
+    値 matches ".{1,50}"
+  }
+  入力の検査.届け先を確かめる is 正しい when 実在する(郵便番号) and 氏名の形(氏名)
+  入力の検査.届け先を確かめる is 郵便番号が正しくない when not 実在する(郵便番号)
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 氏名の形(氏名)
+  priority 入力の検査.届け先を確かめる: 郵便番号が正しくない, 氏名が正しくない
+}
+`
+
+// 文字列の項目の行。例を元に、正規表現の自動機械で確かめながら変えた文字列を、入る行き先のテストケースに出す。
+func TestValueRowsText(t *testing.T) {
+	m := buildModel(t, rowsDeliverySpec)
+	vl := m.vals
+	b := vl.blocks[0]
+	var pt int32 = -1
+	for i, p := range vl.points {
+		if p.label == "入力の検査.届け先を確かめる" {
+			pt = int32(i)
+		}
+	}
+	if pt < 0 {
+		t.Fatal("分岐点が無い")
+	}
+	var cases []vRowCase
+	for d := range vl.points[pt].dests {
+		cases = append(cases, vRowCase{paths: [][]pathHit{{{point: pt, dests: 1 << uint(d)}}}, success: d == 0})
+	}
+	out := deriveValueRows(vl, b, cases, nil, false)
+	var got []string
+	for _, r := range out.rows {
+		var vs []string
+		for _, x := range r.model.texts {
+			vs = append(vs, fmt.Sprintf("%s=%q", b.items[x.item].name, x.s))
+		}
+		got = append(got, fmt.Sprintf("%s %s %s", vl.points[pt].dests[r.tcase], strings.Join(r.keys, ";"), strings.Join(vs, " ")))
+	}
+	text := strings.Join(got, "\n")
+	t.Log("\n" + text)
+	for _, w := range []string{
+		`正しい 範囲の端|氏名 len min /.{1,50}/ 郵便番号="100-0001" 氏名="山"`,
+		`郵便番号が正しくない 無効な値|郵便番号 empty 郵便番号=""`,
+		`郵便番号が正しくない 無効な値|郵便番号 example not 実在する 郵便番号="999-9999"`,
+		`氏名が正しくない 無効な値|氏名 one less /.{1,50}/ 郵便番号="100-0001" 氏名=""`,
+		`正しい 範囲の端|郵便番号 len min /[0-9]{3}-?[0-9]{4}/ 氏名="山田花子" 郵便番号="1000001"`,
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("行 %q が無い", w)
+		}
+	}
+	// 当てはまる文字列と当てはまらない文字列が、Goの regexp でも同じ
+	for _, r := range out.rows {
+		for _, x := range r.model.texts {
+			if b.items[x.item].name != "氏名" {
+				continue
+			}
+			ok := regexp.MustCompile(`^(?:.{1,50})$`).MatchString(x.s)
+			if ok != (vl.points[pt].dests[r.tcase] != "氏名が正しくない") {
+				t.Errorf("氏名 %q の行き先 %s が、Goの regexp と合わない", x.s, vl.points[pt].dests[r.tcase])
+			}
+		}
+	}
+}
+
+// 日付の足し引きを含む比べる式には、月末、うるう日、年またぎ、0時またぎの行が付く。足し引きの無い比較には付かない。
+func TestValueRowsDateAspects(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item 届いた日: date of サーバー.商品
+  item 申し込んだ日: date by 購入者
+  item 開始: datetime minute of サーバー.商品
+  item 申し込んだ日時: datetime minute by 購入者
+  item 有効期限: month by 購入者
+  item 注文した月: month of environment
+  example 届いた日 is 2027-01-15
+  example 申し込んだ日 is 2027-01-20
+  example 開始 is 2027-01-20T10:00
+  example 申し込んだ日時 is 2027-01-18T09:00
+  example 有効期限 is 2028-01
+  example 注文した月 is 2027-01
+  データベース.在庫と数を比べる is 足りる when 申し込んだ日 <= 届いた日 + 30 day and 申し込んだ日時 <= 開始 - 24 hour and 有効期限 >= 注文した月
+  データベース.在庫と数を比べる is 在庫が足りない when 申し込んだ日 > 届いた日 + 30 day or 申し込んだ日時 > 開始 - 24 hour or 有効期限 < 注文した月
+}`)
+	vl := m.vals
+	b := vl.blocks[0]
+	var pt int32 = -1
+	for i, p := range vl.points {
+		if p.label == "データベース.在庫と数を比べる" {
+			pt = int32(i)
+		}
+	}
+	out := deriveValueRows(vl, b, []vRowCase{{paths: [][]pathHit{{{point: pt, dests: 1}}}, success: true}}, nil, false)
+	k := &vChecker{vl: vl, b: b}
+	var got []string
+	for _, r := range out.rows {
+		if r.aim == aimAspect {
+			got = append(got, strings.Join(r.keys, ";")+" "+k.modelText(r.model))
+		}
+	}
+	text := strings.Join(got, "\n")
+	for _, w := range []string{
+		`monthend "届いた日" is 2027-01-31 and "申し込んだ日" is 2027-03-02`,
+		`leapday "届いた日" is 2028-02-28 and "申し込んだ日" is 2028-03-29`,
+		`newyear "届いた日" is 2027-12-31 and "申し込んだ日" is 2028-01-30`,
+		`midnight "届いた日" is 2027-01-15 and "申し込んだ日" is 2027-01-20 and "開始" is 2027-01-19T23:59 and "申し込んだ日時" is 2027-01-18T23:59`,
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("観点の行 %q が無い:\n%s", w, text)
+		}
+	}
+	if strings.Contains(text, "観点|有効期限") || strings.Contains(text, "注文した月 - 有効期限") {
+		t.Errorf("足し引きの無い比較に、観点の行が付いた:\n%s", text)
+	}
+}
+
+// 例の無い境界は、境界との差が決まっている項目を差で書き、ほかの項目には、行が成り立つ境界の条件を添える。
+func TestValueRowsBoundWithoutExample(t *testing.T) {
+	m := loadShop(t, func(name, src string) string {
+		if name != "values-cart.furumospec" {
+			return src
+		}
+		return strings.Replace(src, "    example 99\n", "", 1)
+	})
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range m.valueRows(nil) {
+		if strings.Join(s.from.Path, ".") != "サーバー.カートに入れる" {
+			continue
+		}
+		b := s.blocks[0]
+		blk := m.vals.blocks[0]
+		for _, r := range b.rows {
+			var parts []string
+			for _, rl := range r.rels {
+				parts = append(parts, fmt.Sprintf("%s=%s%+d", blk.items[rl.item].name, blk.items[rl.bound].name, rl.c))
+			}
+			for _, p := range r.premises {
+				if p.x.item >= 0 {
+					parts = append(parts, fmt.Sprintf("%s<=%d", blk.items[p.x.item].name, p.c))
+				} else {
+					parts = append(parts, fmt.Sprintf("%s>=%d", blk.items[p.y.item].name, -p.c))
+				}
+			}
+			got = append(got, s.cases[r.tcase].num+" "+r.aim.String()+" "+strings.Join(parts, " "))
+		}
+	}
+	text := strings.Join(got, "\n")
+	for _, w := range []string{
+		"3 境界 カートの数=カートの上限+0",
+		"4 境界 カートの数=カートの上限-1 カートの上限>=1 カートの上限<=10",
+		"5 境界 カートの上限>=11",
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("行 %q が無い:\n%s", w, text)
+		}
+	}
+}
+
+// 入れる整数の範囲の1つ外は、受ける分岐があれば、その行き先のテストケースに、無効な値の行として出る。
+func TestValueRowsOutside(t *testing.T) {
+	m := buildModel(t, valuesShop, `values V {
+  item 在庫数: int 0.. of サーバー.商品
+  item 新しい数: int 1..99 by 購入者 { untested over "欄が99まで" }
+  example 在庫数 is 10
+  example 新しい数 is 3
+  データベース.在庫と数を比べる is 足りる when 新しい数 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when 新しい数 > 在庫数 or 新しい数 < 1
+}`)
+	vl := m.vals
+	b := vl.blocks[0]
+	var pt int32 = -1
+	for i, p := range vl.points {
+		if p.label == "データベース.在庫と数を比べる" {
+			pt = int32(i)
+		}
+	}
+	cases := []vRowCase{
+		{paths: [][]pathHit{{{point: pt, dests: 1}}}, success: true},
+		{paths: [][]pathHit{{{point: pt, dests: 2}}}},
+	}
+	out := deriveValueRows(vl, b, cases, nil, false)
+	k := &vChecker{vl: vl, b: b}
+	found := false
+	for _, r := range out.rows {
+		if r.aim == aimInvalid {
+			if r.tcase != 1 || !strings.Contains(k.modelText(r.model), `"新しい数" is 0`) || strings.Join(r.keys, ";") != "無効な値|新しい数 under" {
+				t.Errorf("無効な値の行: %d %v %s", r.tcase, r.keys, k.modelText(r.model))
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Error("無効な値の行が無い")
 	}
 }

@@ -47,11 +47,13 @@ func (a vAim) String() string { return aimWords[a] }
 type vCiteKind uint8
 
 const (
-	citeAtom  vCiteKind = iota // 比べる式の等号の点
-	citeEnd                    // 項目の範囲の端
-	citePrio                   // 後ろで調べる誤りの条件
-	citeExt                    // external の行
-	citeCombo                  // 組み合わせ。atoms と levels
+	citeAtom   vCiteKind = iota // 比べる式の等号の点
+	citeEnd                     // 項目の範囲の端
+	citePrio                    // 後ろで調べる誤りの条件
+	citeExt                     // external の行
+	citeCombo                   // 組み合わせ。atoms と levels
+	citeText                    // 文字列の項目 item の、作った文字列。end が変え方
+	citeAspect                  // 比べる式 atom の、日付の観点 end。item が動かした項目
 )
 
 // 比べる式 x - y <= c。quant が0以上なら、その一覧のどれかの要素についての式。
@@ -85,6 +87,9 @@ type vValRow struct {
 	sub  int // テストケースの中の順。0から（記号の英小文字）。節の全部のブロックを通して振る
 	// 優先順位の行の、候補の番号。ブロックをまたいで、いちばん前の候補の行だけを残すのに使う
 	prioAt int
+	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
+	rels     []vRel
+	premises []vPremise
 }
 
 // テストケース1つの入力。
@@ -108,7 +113,7 @@ const maxComboRows = 50
 // 値の行を導く。ブロックを読むだけ。並行に呼んでよい（tc はブロックごとに1つ）。
 // hintOnly は、範囲の中に値の項目が無い仕様書（手がかりの行だけ。経路ごとに1行）。
 func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool) vRowsOut {
-	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}}
+	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}}
 	// 例のある境界は、その値に固めて解く（境界は、テストする環境で決まっていて、動かせない）
 	var fixed []*fNode
 	for i := range b.items {
@@ -135,6 +140,7 @@ func deriveValueRows(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, 
 		} else {
 			rows = d.caseRows(ci, c)
 		}
+		d.boundRels(rows)
 		for i := range rows {
 			rows[i].keys = d.rowKeys(&rows[i])
 		}
@@ -154,12 +160,15 @@ type vAtomKey struct {
 }
 
 type rowDeriver struct {
-	k       *vChecker
-	conds   [][]vDestCond
-	rank    []int32
-	seen    map[vAtomKey]bool // 節の中で、行を出した点
-	fixed   *fNode            // 例のある境界を、その値に固める条件
-	unknown bool
+	k          *vChecker
+	conds      [][]vDestCond
+	rank       []int32
+	seen       map[vAtomKey]bool   // 節の中で、行を出した点
+	seenText   map[vTextKey]bool   // 節の中で、行を出した文字列の変え方
+	seenAspect map[vAspectKey]bool // 節の中で、行を出した日付の観点
+	fixed      *fNode              // 例のある境界を、その値に固める条件
+	formulas   map[*vModel]*fNode  // 値の組と、それを解いた式（例の無い境界との関係を調べる）
+	unknown    bool
 }
 
 func (d *rowDeriver) solve(f *fNode) solveResult {
@@ -170,6 +179,9 @@ func (d *rowDeriver) solve(f *fNode) solveResult {
 	r := solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
 	if r.status == solveUnknown {
 		d.unknown = true
+	}
+	if r.model != nil {
+		d.formulas[r.model] = f
 	}
 	return r
 }
@@ -352,6 +364,16 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 			}
 			d.seen[key] = true
 			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.readsOf(f), cites: []vCite{e}})
+		}
+		// 日付の観点
+		for _, a := range atoms {
+			rows = d.dateRows(ci, f, a, rows)
+		}
+		// 文字列の項目
+		rows = d.textRows(ci, f, rows, c.success)
+		// 入れる整数の、範囲の1つ外。範囲の外の値は、成功の行き先の比べる式にも数の上では入るので、失敗で終わるテストケースにだけ出す
+		if !c.success {
+			rows = d.outsideRows(ci, f, rows)
 		}
 		// 組み合わせ（成功の経路だけ）
 		if c.success {
@@ -713,6 +735,9 @@ func (d *rowDeriver) rowKeys(r *vValRow) []string {
 			aim = aimBound
 		case citeEnd:
 			aim = aimEnd
+			if c.end == "under" || c.end == "over" {
+				aim = aimInvalid
+			}
 		}
 		out = append(out, aim.String()+"|"+d.citeText(c))
 	}
@@ -733,6 +758,10 @@ func (d *rowDeriver) citeText(c vCite) string {
 			dest = pt.dests[c.dest]
 		}
 		return pt.label + " is " + dest
+	case citeText:
+		return b.items[c.item].name + " " + c.end
+	case citeAspect:
+		return atomText(b, c.atom) + " " + c.end
 	case citeCombo:
 		var ps []string
 		for i, a := range c.atoms {
