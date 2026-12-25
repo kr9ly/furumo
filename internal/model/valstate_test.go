@@ -117,3 +117,23 @@ func TestAssumeStateUnread(t *testing.T) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }
+
+// 値の分岐を通らない経路でも、after の式が読む項目があれば、値の一覧に行を出す。assume とピンで解き、
+// 結果のあとの値が範囲の端に着く行（使った回数が1）にする。
+func TestValueRowsAfterOnly(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", stateAssumeSpec+"assume 注文.クーポン is 使っている implies 使った回数 >= 1\n")
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "| 1 | 1-a | 結果のあとの使った回数が0 | 1 | 0 |"; !strings.Contains(string(data), want) {
+		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+}

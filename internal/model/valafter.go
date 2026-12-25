@@ -34,11 +34,13 @@ func (c *compiler) compileAfters() {
 				return o
 			}
 			if it.high != nil {
+				t.atHi = c.compare("is", t.val, *it.high, "")
 				t.hiEq = c.compare("is", t.val, step(*it.high, 1), "")
 				t.hiGt = c.compare(">", t.val, *it.high, "")
 				t.hiText = endPlus(b, it, *it.high, 1)
 			}
 			if it.low != nil {
+				t.atLo = c.compare("is", t.val, *it.low, "")
 				t.loEq = c.compare("is", t.val, step(*it.low, -1), "")
 				t.loLt = c.compare("<", t.val, *it.low, "")
 				t.loText = endPlus(b, it, *it.low, -1)

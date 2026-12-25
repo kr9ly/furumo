@@ -47,13 +47,14 @@ func (a vAim) String() string { return aimWords[a] }
 type vCiteKind uint8
 
 const (
-	citeAtom   vCiteKind = iota // 比べる式の等号の点
-	citeEnd                     // 項目の範囲の端
-	citePrio                    // 後ろで調べる誤りの条件
-	citeExt                     // external の行
-	citeCombo                   // 組み合わせ。atoms と levels
-	citeText                    // 文字列の項目 item の、作った文字列。end が変え方
-	citeAspect                  // 比べる式 atom の、日付の観点 end。item が動かした項目
+	citeAtom     vCiteKind = iota // 比べる式の等号の点
+	citeEnd                       // 項目の範囲の端
+	citePrio                      // 後ろで調べる誤りの条件
+	citeExt                       // external の行
+	citeCombo                     // 組み合わせ。atoms と levels
+	citeText                      // 文字列の項目 item の、作った文字列。end が変え方
+	citeAspect                    // 比べる式 atom の、日付の観点 end。item が動かした項目
+	citeAfterEnd                  // 結果のあとの項目 item の値が、範囲の端 end（min、max）に着く
 )
 
 // 比べる式 x - y <= c。quant が0以上なら、その一覧のどれかの要素についての式。
@@ -308,6 +309,103 @@ func (d *rowDeriver) pathCond(hits []pathHit) (f *fNode, parts []*fNode, exts []
 	return fAndOf(parts...), parts, exts
 }
 
+// 値の分岐を通らない経路の行。経路が着いた after の式が読む項目があれば（クーポンを外すと、使った回数が1減る）、
+// その項目を、assume とピンのもとで解いた代表の行と、結果のあとの値が範囲の端に着く行（使った回数が1）を出す。
+// 行が無いと、テストで用意する値が、値の一覧のどこにも出ない。
+func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
+	b := d.k.b
+	vl := d.k.vl
+	var rows []vValRow
+	for pi, ars := range c.afters {
+		if len(ars) == 0 {
+			continue
+		}
+		var items []int32
+		var tos []vAfterTo
+		for _, ar := range ars {
+			a := vl.blocks[ar.block].afters[ar.idx]
+			for _, t := range a.tos {
+				walkOperands(vl, &vExpr{kind: exCompare, l: t.val, r: vOperand{item: -1}}, func(o vOperand) {
+					if o.item >= 0 && !containsInt32(items, o.item) {
+						items = append(items, o.item)
+					}
+				})
+				tos = append(tos, t)
+			}
+			for _, is := range a.iss {
+				if is.f != nil {
+					for _, it := range nodeItems(is.f, nil) {
+						if !containsInt32(items, it) {
+							items = append(items, it)
+						}
+					}
+				}
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		// 項目を式に出す（いつも成り立つ葉）。assume は、式に出る項目から足される
+		var parts []*fNode
+		for _, it := range items {
+			if b.items[it].kind == vInt || b.items[it].kind == vMonth || b.items[it].kind == vDate || b.items[it].kind == vTime || b.items[it].kind == vDatetime {
+				parts = append(parts, leaf(lit{kind: lDiff, x: vref{item: it}, y: zeroRef, c: dMax}))
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		g := d.withPins(fAndOf(parts...), c, pi)
+		reads := d.readsOf(fAndOf(parts...))
+		base := d.solve(g)
+		if base.status != solveSat {
+			continue
+		}
+		first := len(rows)
+		rows = append(rows, vValRow{tcase: ci, path: -1, at: pi, aim: aimRep, model: base.model, reads: reads, afterReads: reads})
+		for _, t := range tos {
+			for _, side := range []struct {
+				end string
+				f   *fNode
+			}{{"min", t.atLo}, {"max", t.atHi}} {
+				if side.f == nil {
+					continue
+				}
+				key := vTextKey{t.item, "after " + side.end}
+				if d.seenText[key] {
+					continue
+				}
+				r := d.solve(fAndOf(g, side.f))
+				if r.status != solveSat {
+					continue
+				}
+				d.seenText[key] = true
+				cite := vCite{kind: citeAfterEnd, item: t.item, end: side.end}
+				// 代表の行と同じ値なら、代表の行に重ねる
+				if sameOn(rows[first].model, r.model, reads) {
+					rows[first].aim = aimEnd
+					rows[first].cites = append(rows[first].cites, cite)
+					continue
+				}
+				rows = append(rows, vValRow{tcase: ci, path: -1, at: pi, aim: aimEnd, model: r.model, reads: reads, afterReads: reads, cites: []vCite{cite}})
+			}
+		}
+	}
+	return rows
+}
+
+// 2つの値の組が、項目 items の整数の値で同じか。
+func sameOn(a, b *vModel, items []int32) bool {
+	for _, it := range items {
+		x, okx := modelInt(a, vref{item: it})
+		y, oky := modelInt(b, vref{item: it})
+		if okx != oky || x != y {
+			return false
+		}
+	}
+	return true
+}
+
 // 経路の条件に、経路が読んだ state の値の葉を足す（assume に書いた state だけ）。条件が無ければ足さない
 // （state の値だけでは、値の行の元にならない）。
 func (d *rowDeriver) withPins(f *fNode, c vRowCase, pi int) *fNode {
@@ -389,6 +487,9 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 		if r, ok := d.prioRow(ci, c, firstF); ok {
 			rows = append(rows, r)
 		}
+	}
+	if len(rows) == 0 && firstF == nil && !anyCond {
+		rows = d.afterOnlyRows(ci, c)
 	}
 	if len(rows) == 0 && firstF != nil {
 		if r := d.solve(firstF); r.status == solveSat {
@@ -872,6 +973,8 @@ func (d *rowDeriver) citeText(c vCite) string {
 		return pt.label + " is " + dest
 	case citeText:
 		return b.items[c.item].name + " " + c.end
+	case citeAfterEnd:
+		return "after " + b.items[c.item].name + " " + c.end
 	case citeAspect:
 		return atomText(b, c.atom) + " " + c.end
 	case citeCombo:

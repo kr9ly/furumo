@@ -190,6 +190,32 @@ func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 			})
 		}
 	}
+	// 範囲の中の system の呼び出しの after が読み書きする項目も、範囲のテストが値を決める（用意して、結果のあとの値を確かめる）
+	for _, bl := range vl.blocks {
+		for _, a := range bl.afters {
+			// 範囲の外へ呼ぶ呼び出しの after は、呼び出し先の分岐が決める値なので、入れない（アプリの側に、サーバーの値を出さない）
+			if !m.inScope(a.call[0]) {
+				continue
+			}
+			add := func(i int32) {
+				if i < 0 || int(i) >= len(vl.items) {
+					return
+				}
+				if p := vl.items[i].parent; p >= 0 {
+					i = p
+				}
+				out[i] = true
+			}
+			for _, t := range a.tos {
+				add(t.item)
+				walkOperands(vl, &vExpr{kind: exCompare, l: t.val, r: vOperand{item: -1}}, func(o vOperand) { add(o.item) })
+			}
+			for _, is := range a.iss {
+				add(is.item)
+				walkOperands(vl, is.expr, func(o vOperand) { add(o.item) })
+			}
+		}
+	}
 	// 範囲の端に書いた項目と境界（新しい数の上の端のカートの上限）も、その項目と一緒に決める
 	for i := range vl.items {
 		it := &vl.items[i]

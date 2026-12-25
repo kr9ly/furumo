@@ -132,6 +132,8 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 			add(rw.hitSentence(c.point, c.dest))
 		case citeText:
 			add(rw.textSentence(r, c))
+		case citeAfterEnd:
+			add(rw.afterEndSentence(c))
 		}
 	}
 	for i, p := range r.premises {
@@ -457,6 +459,23 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 		}
 	}
 	return ls + "が、" + pred
+}
+
+// 結果のあとの値が、範囲の端に着く文（「結果のあとの使った回数が0」「結果のあとの使った回数が、使える回数と同じ」）。
+func (rw *rowWriter) afterEndSentence(c vCite) string {
+	it := &rw.vl.items[c.item]
+	end := it.low
+	if c.end == "max" {
+		end = it.high
+	}
+	if end == nil {
+		return ""
+	}
+	subj := "結果のあとの" + it.name
+	if end.item >= 0 {
+		return subj + "が、" + rw.w.operand(*end, it, false) + "と同じ"
+	}
+	return subj + "が" + rw.w.operand(*end, it, false)
 }
 
 // 単位の付いた項の和（項目の単位で）。
