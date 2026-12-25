@@ -60,34 +60,30 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		if sq == nil {
 			continue
 		}
-		// テストデータに行の無い節（見ている範囲で準備する値が無い）は、出さない
+		// テストデータに行の無い節（見ている範囲で準備する値が無い）は、出さない。値の探索が上限で止まった節は、消さずに言う
 		ids := map[[2]int]string{}
-		if _, tbl := m.valueTable(s, rw, calls, near, ids); tbl == nil || len(tbl.Rows) == 0 {
-			continue
+		unsolved := s.unsolvedNums()
+		_, tbl := m.valueTable(s, rw, calls, near, ids)
+		var parts []vPartition
+		var order []int32
+		if tbl != nil && len(tbl.Rows) > 0 {
+			parts, order = m.equivPartitions(s, calls, near)
 		}
-		parts, order := m.equivPartitions(s, calls, near)
+		var blocks []view.Block
 		if len(parts) == 0 {
-			continue
+			if len(unsolved) == 0 {
+				continue
+			}
+			blocks = append(blocks, view.Block{Text: []string{unsolvedText(unsolved, false)}})
 		}
 		total += len(parts)
-		var blocks []view.Block
-		if pre := m.designPreconds(s, parts); len(pre) > 0 {
-			blocks = append(blocks, view.Block{Text: []string{"事前条件: " + strings.Join(pre, "。")}})
-		}
-		blocks = append(blocks, view.Block{Title: "同値分割", Table: partitionTable(parts)})
-		if ext := m.externalNotes(s, order, parts); len(ext) > 0 {
-			blocks = append(blocks, view.Block{Text: ext})
-		}
-		if bt := m.boundaryTable(s, parts, rw, ids); len(bt.Rows) > 0 {
-			blocks = append(blocks, view.Block{Title: "境界値分析", Table: bt})
-			if in := insideValues(s, ids); len(in) > 0 {
-				blocks = append(blocks, view.Block{Text: in})
+		if len(parts) > 0 {
+			if pre := m.designPreconds(s, parts); len(pre) > 0 {
+				blocks = append(blocks, view.Block{Text: []string{"事前条件: " + strings.Join(pre, "。")}})
 			}
-		}
-		if dt, notes := m.decisionTable(s, parts, order); dt != nil {
-			blocks = append(blocks, view.Block{Title: "デシジョンテーブル", Table: dt})
-			if len(notes) > 0 {
-				blocks = append(blocks, view.Block{Text: notes})
+			blocks = m.designBlocks(blocks, s, parts, order, rw, ids)
+			if t := unsolvedText(unsolved, true); t != "" {
+				blocks = append(blocks, view.Block{Text: []string{t}})
 			}
 		}
 		u := sq.usecase
@@ -1149,4 +1145,25 @@ func (m *Model) simpleHolds(x *vExpr, md *vModel) (holds, ok bool) {
 		return in != x.not, true
 	}
 	return false, false
+}
+
+// 同値パーティションのある節の、表と文。
+func (m *Model) designBlocks(blocks []view.Block, s vSectionRows, parts []vPartition, order []int32, rw *rowWriter, ids map[[2]int]string) []view.Block {
+	blocks = append(blocks, view.Block{Title: "同値分割", Table: partitionTable(parts)})
+	if ext := m.externalNotes(s, order, parts); len(ext) > 0 {
+		blocks = append(blocks, view.Block{Text: ext})
+	}
+	if bt := m.boundaryTable(s, parts, rw, ids); len(bt.Rows) > 0 {
+		blocks = append(blocks, view.Block{Title: "境界値分析", Table: bt})
+		if in := insideValues(s, ids); len(in) > 0 {
+			blocks = append(blocks, view.Block{Text: in})
+		}
+	}
+	if dt, notes := m.decisionTable(s, parts, order); dt != nil {
+		blocks = append(blocks, view.Block{Title: "デシジョンテーブル", Table: dt})
+		if len(notes) > 0 {
+			blocks = append(blocks, view.Block{Text: notes})
+		}
+	}
+	return blocks
 }

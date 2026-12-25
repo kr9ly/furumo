@@ -48,11 +48,24 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	rows := 0
 	group := map[*syntax.Usecase]int{}
 	for _, sec := range m.valueTestSections(g) {
-		rows += len(sec.data.Rows)
+		var blocks []view.Block
+		if sec.items != nil && len(sec.items.Rows) > 0 {
+			blocks = append(blocks, view.Block{Title: "データ項目", Table: sec.items})
+		}
+		// 値の探索が上限で止まったテストケースは、節を消さずに言う。行があれば表の下に、無ければ表の代わりに
+		t := unsolvedText(sec.unsolved, sec.data != nil)
+		if sec.data != nil {
+			rows += len(sec.data.Rows)
+			blocks = append(blocks, view.Block{Title: "テストデータ", Table: sec.data})
+			if t != "" {
+				blocks = append(blocks, view.Block{Text: []string{t}})
+			}
+		} else {
+			blocks = append(blocks, view.Block{Title: "テストデータ", Text: []string{t}})
+		}
 		for _, sc := range sec.scens {
 			links[sc] = true
 		}
-		blocks := []view.Block{{Title: "データ項目", Table: sec.items}, {Title: "テストデータ", Table: sec.data}}
 		i, ok := group[sec.usecase]
 		if !ok {
 			i = len(d.Blocks)
@@ -76,6 +89,7 @@ type valueTestSection struct {
 	hasBlock    bool
 	items, data *view.Table
 	scens       []*syntax.Scenario
+	unsolved    []string // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
 }
 
 // group の usecase だけの、テストデータの節。g が nil なら、全部の usecase。行の無い節は入れない。
@@ -100,10 +114,14 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 			continue
 		}
 		items, tbl := m.valueTable(s, rw, calls, near, nil)
-		if tbl == nil || len(tbl.Rows) == 0 {
+		unsolved := s.unsolvedNums()
+		if (tbl == nil || len(tbl.Rows) == 0) && len(unsolved) == 0 {
 			continue
 		}
-		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl}
+		if tbl != nil && len(tbl.Rows) == 0 {
+			tbl = nil
+		}
+		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, unsolved: unsolved}
 		for _, c := range s.cases {
 			sec.scens = append(sec.scens, c.scen)
 		}
@@ -608,4 +626,35 @@ func relText(vl *valueLayer, rels []vRel, c int32) string {
 		return name
 	}
 	return ""
+}
+
+// 値の探索が上限で止まったテストケースの文。導けた行があれば、行が欠けているかもしれないことを言う。無ければ ""。
+func unsolvedText(nums []string, rows bool) string {
+	if len(nums) == 0 {
+		return ""
+	}
+	if !rows {
+		return "値の探索が上限で止まり、テストデータを導けなかった。テストケース: " + strings.Join(nums, "、")
+	}
+	return "値の探索が上限で止まったテストケースがあり、その行が欠けているかもしれない。テストケース: " + strings.Join(nums, "、")
+}
+
+// 節の、値の探索が上限で止まったテストケースの番号。テストケースの順。
+func (s *vSectionRows) unsolvedNums() []string {
+	seen := map[int]bool{}
+	var idx []int
+	for _, b := range s.blocks {
+		for _, ci := range b.unsolved {
+			if !seen[ci] {
+				seen[ci] = true
+				idx = append(idx, ci)
+			}
+		}
+	}
+	sort.Ints(idx)
+	var out []string
+	for _, ci := range idx {
+		out = append(out, s.cases[ci].num)
+	}
+	return out
 }

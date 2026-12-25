@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 func findValueCoverage(t *testing.T, list []ValueCoverage, usecase, from string) ValueCoverage {
@@ -70,8 +71,9 @@ func TestValueCoverageNoExact(t *testing.T) {
 	}
 }
 
-// 上限で解けなかったテストケースは、行が1つも無くても、節ごと落とさずに報告する。
-func TestValueCoverageUnsolved(t *testing.T) {
+// 比べる項目が上限より多く、どのテストケースも値を導けない題材。
+func unsolvedModel(t *testing.T) *Model {
+	t.Helper()
 	var items, assumes strings.Builder
 	for i := 0; i <= maxDBMVars; i++ {
 		fmt.Fprintf(&items, "  item x%d: int 0..100000 by 利用者 { example %d; untested under \"画面\"; untested over \"画面\" }\n", i, i)
@@ -86,6 +88,12 @@ func TestValueCoverageUnsolved(t *testing.T) {
 		t.Fatal(perrs[0])
 	}
 	m, _ := Build([]*syntax.File{f})
+	return m
+}
+
+// 上限で解けなかったテストケースは、行が1つも無くても、節ごと落とさずに報告する。
+func TestValueCoverageUnsolved(t *testing.T) {
+	m := unsolvedModel(t)
 	c := findValueCoverage(t, m.ValueCoverage(), "割り勘", "サーバー.割る")
 	var got []string
 	for _, g := range c.Gaps {
@@ -95,5 +103,26 @@ func TestValueCoverageUnsolved(t *testing.T) {
 	}
 	if strings.Join(got, "; ") != "割り勘できる 1; 上限を超えると割り勘できない 2" {
 		t.Errorf("解けなかったテストケース: %v", got)
+	}
+}
+
+// テストデータとテスト設計仕様書も、値を導けなかった節を消さずに、1文で言う。
+func TestUnsolvedSectionsInDocs(t *testing.T) {
+	m := unsolvedModel(t)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	want := "値の探索が上限で止まり、テストデータを導けなかった。テストケース: 1、2"
+	for _, d := range []view.Doc{m.valueTestsDoc(), m.testDesignDoc()} {
+		_, data, err := view.Render(d, view.Options{Table: "md", Graph: "text", Seq: "steps"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s に %q が無い:\n%s", d.ID, want, data)
+		}
+	}
+	if got := unsolvedText([]string{"3"}, true); got != "値の探索が上限で止まったテストケースがあり、その行が欠けているかもしれない。テストケース: 3" {
+		t.Errorf("行のある節の文: %s", got)
 	}
 }
