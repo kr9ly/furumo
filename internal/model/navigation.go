@@ -10,6 +10,7 @@ import "github.com/kr9ly/furumo/internal/syntax"
 // goの遷移先になっているscreenを返す。入れ子のscreenも含む。
 func (m *Model) goTargets() map[*Screen]bool {
 	if m.goTo == nil {
+		m.mustNotPrepare(preparedFlows, "goTargets")
 		m.goTo = map[*Screen]bool{}
 		for nav := range m.flow.navs {
 			if nav.stmt.To == "screen" {
@@ -25,6 +26,7 @@ func (m *Model) goTargets() map[*Screen]bool {
 // トップレベルのscreenごとに、アクティブになりうるscreenを返す。そのscreen自身と、中にあるgoの遷移先。
 func (m *Model) navTargets() map[*Screen][]navTarget {
 	if m.navTo == nil {
+		m.mustNotPrepare(preparedFlows, "navTargets")
 		m.navTo = map[*Screen][]navTarget{}
 		for _, sname := range sortedKeys(m.Systems) {
 			sys := m.Systems[sname]

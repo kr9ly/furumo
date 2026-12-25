@@ -467,7 +467,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope) {
 			axes = append(axes, axis{path: path, values: []string{"same instance", "different instance"}, points: 2, outer: -1, pair: strings.Split(path, "=")})
 			continue
 		}
-		st, many := m.stateQuiet(a.Path, sc)
+		st, many, _ := m.stateQuiet(a.Path, sc)
 		if st == nil {
 			return
 		}
@@ -649,17 +649,6 @@ func eval(e syntax.Expr, axes []axis, point []int) bool {
 		}
 	}
 	return false
-}
-
-// エラーを報告せずに、stateを解決する。解決できない名前は、名前の解決がすでに報告している。
-func (m *Model) stateQuiet(path []string, sc scope) (*syntax.State, bool) {
-	if m.frozen {
-		return m.state(&syntax.Node{}, path, sc)
-	}
-	n := len(m.diags)
-	st, many := m.state(&syntax.Node{}, path, sc)
-	m.diags = m.diags[:n]
-	return st, many
 }
 
 // screenのstateの値に、見えるものが書いてあるかを調べる。

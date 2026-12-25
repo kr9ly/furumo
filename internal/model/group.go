@@ -203,6 +203,7 @@ func (m *Model) entryMoves(e *syntax.Entry) bool {
 	if v, ok := m.entryWrite[e]; ok {
 		return v
 	}
+	m.mustNotPrepare(preparedFlows, "entryMoves")
 	byEntry := map[*syntax.Entry]*unit{}
 	for _, u := range m.units {
 		if x, ok := u.at.(*syntax.Entry); ok {

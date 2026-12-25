@@ -153,6 +153,7 @@ func (m *Model) stateInfos() map[*syntax.State]stateInfo {
 	if m.infos != nil {
 		return m.infos
 	}
+	m.mustNotPrepare(preparedDecls, "stateInfos")
 	m.infos = map[*syntax.State]stateInfo{}
 	var walk func(e *syntax.Entity, many string, items []syntax.Item)
 	walk = func(e *syntax.Entity, many string, items []syntax.Item) {
@@ -188,6 +189,7 @@ func (m *Model) topStates(sys *System) map[*Screen][]*syntax.State {
 		m.tops = map[*System]map[*Screen][]*syntax.State{}
 	}
 	if m.tops[sys] == nil {
+		m.mustNotPrepare(preparedDecls, "topStates")
 		out := map[*Screen][]*syntax.State{}
 		for _, name := range sortedKeys(sys.Screens) {
 			scr := sys.Screens[name]
@@ -1729,12 +1731,6 @@ func (m *Model) buildGraphs() {
 	}
 	m.graphs = map[*slice]*graph{}
 	sls := m.slices()
-	m.stateLabels()
-	m.stateInfos()
-	m.navTargets()
-	for _, sys := range m.Systems {
-		m.topStates(sys)
-	}
 	m.called, m.byEntry = map[*syntax.Entry]bool{}, map[*syntax.Entry]*unit{}
 	// どれかのスライスで、呼び出し元と一緒に読まれるentry。そのスライスでは、中の呼び出しを待ちながら読み、
 	// ほかの処理の割り込みを探索する。
@@ -1764,7 +1760,6 @@ func (m *Model) buildGraphs() {
 	built := make([]*graph, len(sls))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
-	m.frozen = true
 	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
 		wg.Add(1)
 		go func() {
@@ -1779,7 +1774,6 @@ func (m *Model) buildGraphs() {
 	}
 	close(jobs)
 	wg.Wait()
-	m.frozen = false
 	for j, sl := range sls {
 		m.graphs[sl] = built[j]
 	}
@@ -1791,7 +1785,7 @@ func (m *Model) fillGivens(items []syntax.Item, sc scope) {
 		switch it := it.(type) {
 		case *syntax.Given:
 			if sc.givens[it.Name] == nil {
-				if e := m.entityQuiet(it.Type, sc); e != nil {
+				if e, _ := m.entityQuiet(it.Type, sc); e != nil {
 					sc.givens[it.Name] = e
 				}
 			}

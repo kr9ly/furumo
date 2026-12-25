@@ -98,6 +98,7 @@ func (m *Model) slices() []*slice {
 	if m.sliceCache != nil {
 		return m.sliceCache
 	}
+	m.mustNotPrepare(preparedFlows, "slices")
 	idx := make(map[*syntax.State]int, len(m.states))
 	for i, st := range m.states {
 		idx[st] = i
@@ -285,6 +286,9 @@ func (m *Model) slices() []*slice {
 		m.sliceCache = append(m.sliceCache, sl)
 	}
 	m.dropUnobserved(m.sliceCache, callers)
+	if m.sliceCache == nil {
+		m.sliceCache = []*slice{} // スライスが1つも無いことも、作ったものとして覚える
+	}
 	return m.sliceCache
 }
 
@@ -573,6 +577,7 @@ func (m *Model) stateLabels() (map[*syntax.State]string, map[*syntax.State]strin
 	if m.labels != nil {
 		return m.labels, m.labelTops
 	}
+	m.mustNotPrepare(preparedDecls, "stateLabels")
 	labels := map[*syntax.State]string{}
 	screens := map[*syntax.State]string{}
 	m.labels, m.labelTops = labels, screens
@@ -663,6 +668,7 @@ func (m *Model) screenStateKeys() map[*syntax.State]string {
 	if m.screenKeys != nil {
 		return m.screenKeys
 	}
+	m.mustNotPrepare(preparedDecls, "screenStateKeys")
 	labels, _ := m.stateLabels()
 	count := map[string]int{}
 	for _, sys := range m.Systems {

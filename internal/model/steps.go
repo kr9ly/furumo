@@ -1226,10 +1226,6 @@ func (m *Model) checkSteps() {
 // 探索が遅延で作る表（triggerInfos、screenOfState）は、並列に読むので、先に作っておく。
 // 同じscenarioのシーケンスが2つあれば、m.seqsで先にあるほうで求める（直列に求めていた頃と同じ）。
 func (m *Model) deriveAllSteps() {
-	for _, name := range sortedKeys(m.Systems) {
-		m.triggerInfos(m.Systems[name])
-	}
-	m.screenOfState(nil, nil)
 	if m.steps == nil {
 		m.steps = map[*syntax.Scenario]stepResult{}
 	}

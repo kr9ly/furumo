@@ -49,6 +49,7 @@ func (m *Model) triggerInfos(sys *System) []*trigInfo {
 	if out, ok := m.trigInfos[sys]; ok {
 		return out
 	}
+	m.mustNotPrepare(preparedDecls, "triggerInfos")
 	out := m.collectTriggerInfos(sys)
 	m.trigInfos[sys] = out
 	return out

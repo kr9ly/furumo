@@ -85,7 +85,7 @@ func (m *Model) collectGivens(items []syntax.Item, sc scope, seen map[*syntax.Pr
 		switch it := it.(type) {
 		case *syntax.Given:
 			if out[it.Name] == nil {
-				if e := m.entityQuiet(it.Type, sc); e != nil {
+				if e, _ := m.entityQuiet(it.Type, sc); e != nil {
 					out[it.Name] = e
 				}
 			}

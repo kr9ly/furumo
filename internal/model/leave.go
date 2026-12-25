@@ -175,6 +175,7 @@ func before(a, b *syntax.Go) bool {
 // screenを持つsystemを返す。
 func (m *Model) systemOf(scr *Screen) *System {
 	if m.scrSys == nil {
+		m.mustNotPrepare(preparedDecls, "systemOf")
 		m.scrSys = map[*Screen]*System{}
 		for _, sys := range m.Systems {
 			for _, s := range sys.Screens {
@@ -190,7 +191,8 @@ func (m *Model) pushIn(sys *System, t syntax.Item) *syntax.Go {
 	if m.sysPush == nil {
 		m.sysPush = map[syntax.Item]*syntax.Go{}
 	}
-	if g, ok := m.sysPush[t]; ok {
+	if g, ok := m.sysPush[t]; ok || m.prepared >= preparedFlows {
+		// 準備で、全部のsystemの直下のトリガーについて作ってある。無いものは、systemの直下のトリガーではない
 		return g
 	}
 	for _, ti := range m.triggerInfos(sys) {
@@ -211,6 +213,7 @@ func (m *Model) pushIn(sys *System, t syntax.Item) *syntax.Go {
 // stateを持つscreenを返す。
 func (m *Model) screenOfState(sys *System, st *syntax.State) *Screen {
 	if m.stScr == nil {
+		m.mustNotPrepare(preparedDecls, "screenOfState")
 		m.stScr = map[*syntax.State]*Screen{}
 		for _, sys := range m.Systems {
 			for _, scr := range sys.Screens {
@@ -234,6 +237,7 @@ func (m *Model) returnable(sys *System, top *Screen) bool {
 	if r, ok := m.backTo[top]; ok {
 		return r
 	}
+	m.mustNotPrepare(preparedFlows, "returnable")
 	infos := m.triggerInfos(sys)
 	byTop := map[*Screen][]*trigInfo{}
 	for _, t := range infos {

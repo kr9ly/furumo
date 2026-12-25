@@ -47,8 +47,8 @@ type Model struct {
 	entryPathCache map[string][]entryPath
 	e2eSteps       map[string]stepResult
 	setupCache     map[*syntax.Scenario][]setupCase // setupで指されたシナリオの、通しのテストケース
-	// グラフを並列に作っている間はtrue。その間は、Modelに書き込まない。報告も追加しない。
-	frozen bool
+	// 1回だけ作る覚え書きを、どこまで作ったか（prepare.go）。作ったあとに、同じ覚え書きを作ろうとしたらpanicする
+	prepared prepareLevel
 	// 件の入れ替えをまとめない。テストで、まとめた場合と結果を比べるのに使う。
 	noPerms   bool
 	graphs    map[*slice]*graph
@@ -190,10 +190,12 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		}
 		m.resolveSystem(sys)
 	}
+	m.prepareDecls()
 	m.collectCancels()
 	m.checkBacks()
 	m.checkLeaveTos()
 	m.runFlows()
+	m.prepareFlows()
 	m.checkExits()
 	m.checkEntryEffects()
 	m.reportFlow()
@@ -204,7 +206,6 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkApplied()
 	m.checkFailStates()
 	m.checkUnseen()
-	m.screenStateKeys()
 	for _, u := range m.Usecases {
 		m.resolveUsecase(u)
 		m.checkUsecase(u)
@@ -227,12 +228,31 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	return m.diags
 }
 
+// errfとnotefは、diagsに書き足す。並行に動く処理（フロー解析、グラフ、手順の探索）からは呼ばない。
+// それらの処理が使う解決の関数は、…Quietの形で、エラーを返す。
 func (m *Model) errf(at syntax.Item, format string, args ...any) {
-	if m.frozen {
-		return
-	}
 	path, line := at.Pos()
 	m.diags = append(m.diags, &syntax.Error{Path: path, Line: line, Msg: fmt.Sprintf(format, args...)})
+}
+
+// 名前の解決のエラー。報告するかどうかは、呼び出し元が決める。
+type resolveErr struct {
+	at  syntax.Item
+	msg string
+}
+
+func (e *resolveErr) Error() string { return e.msg }
+
+func resolveErrf(at syntax.Item, format string, args ...any) error {
+	return &resolveErr{at: at, msg: fmt.Sprintf(format, args...)}
+}
+
+// 名前の解決のエラーを、diagsに書き足す。
+func (m *Model) report(errs ...error) {
+	for _, err := range errs {
+		re := err.(*resolveErr)
+		m.errf(re.at, "%s", re.msg)
+	}
 }
 
 func (m *Model) dup(at syntax.Item, kind, name string, first syntax.Item) {

@@ -672,7 +672,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				w.givenText[fc.norm(it.Name)] = it.Text
 			}
 			if fc.sc.givens[it.Name] == nil {
-				if e := f.m.entityQuiet(it.Type, fc.sc); e != nil {
+				if e, _ := f.m.entityQuiet(it.Type, fc.sc); e != nil {
 					fc.sc.givens[it.Name] = e
 				}
 			}
@@ -1081,7 +1081,7 @@ func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, s
 	if len(path) == 2 {
 		if e := sys.Entries[last]; e != nil {
 			for _, p := range e.Params {
-				if ent := m.entityQuiet(p.Type, sc); ent != nil {
+				if ent, _ := m.entityQuiet(p.Type, sc); ent != nil {
 					sc.givens[p.Name] = ent
 				}
 			}
@@ -1089,7 +1089,7 @@ func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, s
 		}
 		t = sys.Triggers[last]
 	} else if scr := sys.Screens[path[len(path)-2]]; scr != nil {
-		sc = m.screenScopeQuiet(sys, scr)
+		sc, _ = m.screenScopeQuiet(sys, scr)
 		t = scr.Triggers[last]
 	}
 	switch t := t.(type) {
@@ -1342,7 +1342,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 			if st.backScr != nil && !related(sys, scr, st.backScr) {
 				continue
 			}
-			ssc := m.screenScopeQuiet(sys, scr)
+			ssc, _ := m.screenScopeQuiet(sys, scr)
 			for _, name := range sortedKeys(scr.Triggers) {
 				if do, ok := scr.Triggers[name].(*syntax.Do); ok && do.While != nil {
 					if env := w.f.filter(st.env, do.While, fctx{sc: ssc, alias: map[string]string{}, same: fc.same}); len(env) > 0 {
@@ -1358,7 +1358,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 		if g.To == "screen" && sys.Screens[g.Screen] != nil {
 			for _, name := range initialScreens(sys, g.Screen) {
 				scr := sys.Screens[name]
-				sc := m.screenScopeQuiet(sys, scr)
+				sc, _ := m.screenScopeQuiet(sys, scr)
 				for _, tn := range sortedKeys(scr.Triggers) {
 					if do, ok := scr.Triggers[tn].(*syntax.Do); ok && m.startsOnOpen(sc, do.While) {
 						nexts = append(nexts, next{do, sc, m.enterScreen(w.f, st.env, sc, do.While, fc.same)})
@@ -1381,7 +1381,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 			if scr == nil {
 				continue
 			}
-			sc := m.screenScopeQuiet(sys, scr)
+			sc, _ := m.screenScopeQuiet(sys, scr)
 			for _, tn := range sortedKeys(scr.Triggers) {
 				if do, ok := scr.Triggers[tn].(*syntax.Do); ok && m.startsOnOpen(sc, do.While) {
 					nexts = append(nexts, next{do, sc, m.enterScreen(w.f, st.env, sc, do.While, fc.same)})
@@ -2220,7 +2220,7 @@ func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
 		s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op"})
 		tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
 		if t.screen != nil {
-			tsc = m.screenScopeQuiet(sys, t.screen)
+			tsc, _ = m.screenScopeQuiet(sys, t.screen)
 		}
 		tfc := fctx{sc: tsc, alias: map[string]string{}, same: fc.same}
 		w.walk(statements(on.Body), 0, s, tfc, nil, func(s2 pstate) {

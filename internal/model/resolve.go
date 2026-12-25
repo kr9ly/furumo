@@ -63,18 +63,28 @@ func (m *Model) resolveSystem(sys *System) {
 // screenの中から参照できる名前を作る。
 // 親のscreenのgivenと引数は、入れ子のscreenからも参照できる。遠い親から順に追加する。
 func (m *Model) screenScope(sys *System, scr *Screen) scope {
+	sc, errs := m.screenScopeQuiet(sys, scr)
+	m.report(errs...)
+	return sc
+}
+
+// screenScopeと同じ名前を作る。エラーは報告せずに返す。並行に動く処理からも呼べる。
+func (m *Model) screenScopeQuiet(sys *System, scr *Screen) (scope, []error) {
 	sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}}
+	var errs []error
 	chain := sys.chain(scr)
 	for i := len(chain) - 1; i >= 0; i-- {
-		m.addParams(chain[i].Def, chain[i].Def.Params, sc)
+		errs = append(errs, m.paramsQuiet(chain[i].Def, chain[i].Def.Params, sc)...)
 		for _, g := range chain[i].Givens {
 			if i > 0 && sc.givens[g.Name] != nil {
 				continue // 親の側のエラーは、親のscreenで報告する
 			}
-			m.addGiven(g, sc)
+			if err := m.givenQuiet(g, sc); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return sc
+	return sc, errs
 }
 
 func (m *Model) resolveTriggers(triggers map[string]syntax.Item, sc scope) {
@@ -150,43 +160,72 @@ func (m *Model) checkBy(at syntax.Item, by string) {
 }
 
 func (m *Model) addParams(at syntax.Item, params []syntax.Param, sc scope) {
+	m.report(m.paramsQuiet(at, params, sc)...)
+}
+
+func (m *Model) paramsQuiet(at syntax.Item, params []syntax.Param, sc scope) []error {
+	var errs []error
 	for _, p := range params {
-		if e := m.entity(at, p.Type, sc); e != nil {
+		e, err := m.entityAt(at, p.Type, sc)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if e != nil {
 			sc.givens[p.Name] = e
 		}
 	}
+	return errs
 }
 
 func (m *Model) addGiven(g *syntax.Given, sc scope) {
-	if sc.givens[g.Name] != nil {
-		m.errf(g, "\"%s\" is duplicate. give given and parameter names different names", g.Name)
-		return
+	if err := m.givenQuiet(g, sc); err != nil {
+		m.report(err)
 	}
-	if e := m.entity(g, g.Type, sc); e != nil {
+}
+
+func (m *Model) givenQuiet(g *syntax.Given, sc scope) error {
+	if sc.givens[g.Name] != nil {
+		return resolveErrf(g, "\"%s\" is duplicate. give given and parameter names different names", g.Name)
+	}
+	e, err := m.entityAt(g, g.Type, sc)
+	if e != nil {
 		sc.givens[g.Name] = e
 	}
+	return err
 }
 
 // 「entity」か「system.entity」を解決する。
 func (m *Model) entity(at syntax.Item, typ []string, sc scope) *syntax.Entity {
+	e, err := m.entityAt(at, typ, sc)
+	if err != nil {
+		m.report(err)
+	}
+	return e
+}
+
+// エラーを報告せずに、entityを解決する。解決できない名前は、名前の解決がすでに報告している。並行に動く処理からも呼べる。
+func (m *Model) entityQuiet(typ []string, sc scope) (*syntax.Entity, error) {
+	return m.entityAt(&syntax.Node{}, typ, sc)
+}
+
+// entityを解決する。エラーは、atの位置のものとして返す。
+func (m *Model) entityAt(at syntax.Item, typ []string, sc scope) (*syntax.Entity, error) {
 	sys, name := sc.sys, typ[0]
 	switch len(typ) {
 	case 1:
 	case 2:
 		if sys = m.Systems[typ[0]]; sys == nil {
-			m.errf(at, "system \"%s\" does not exist", typ[0])
-			return nil
+			return nil, resolveErrf(at, "system \"%s\" does not exist", typ[0])
 		}
 		name = typ[1]
 	default:
-		m.errf(at, "an entity is referred to as \"name\" or \"system.name\". \"%s\" is too long", strings.Join(typ, "."))
-		return nil
+		return nil, resolveErrf(at, "an entity is referred to as \"name\" or \"system.name\". \"%s\" is too long", strings.Join(typ, "."))
 	}
 	e := sys.Entities[name]
 	if e == nil {
-		m.errf(at, "entity \"%s\" does not exist in system \"%s\"", name, sys.Name)
+		return nil, resolveErrf(at, "entity \"%s\" does not exist in system \"%s\"", name, sys.Name)
 	}
-	return e
+	return e, nil
 }
 
 func (m *Model) resolveBody(items []syntax.Item, sc scope) { m.resolveItems(items, sc, false) }
@@ -458,23 +497,34 @@ func (m *Model) checkValueNames(at syntax.Item, st *syntax.State, names []string
 // 親から、入れ子のscreenのstateは参照できない。entityのstateは
 // 「given.state」か「given.many.state」で参照する。2つ目の戻り値は、manyのstateかどうか。
 func (m *Model) state(at syntax.Item, path []string, sc scope) (*syntax.State, bool) {
+	st, many, err := m.stateAt(at, path, sc)
+	if err != nil {
+		m.report(err)
+	}
+	return st, many
+}
+
+// エラーを報告せずに、stateを解決する。解決できない名前は、名前の解決がすでに報告している。並行に動く処理からも呼べる。
+func (m *Model) stateQuiet(path []string, sc scope) (*syntax.State, bool, error) {
+	return m.stateAt(&syntax.Node{}, path, sc)
+}
+
+// stateを解決する。エラーは、atの位置のものとして返す。
+func (m *Model) stateAt(at syntax.Item, path []string, sc scope) (*syntax.State, bool, error) {
 	if len(path) == 1 {
 		if sc.screen == nil {
-			m.errf(at, "state \"%s\" cannot be referred to here. outside a screen, refer to it as \"given name.state name\"", path[0])
-			return nil, false
+			return nil, false, resolveErrf(at, "state \"%s\" cannot be referred to here. outside a screen, refer to it as \"given name.state name\"", path[0])
 		}
 		for _, scr := range sc.sys.chain(sc.screen) {
 			if st := scr.States[path[0]]; st != nil {
-				return st, false
+				return st, false, nil
 			}
 		}
-		m.errf(at, "state \"%s\" does not exist in screen \"%s\" or any parent screen", path[0], sc.screen.Def.Name)
-		return nil, false
+		return nil, false, resolveErrf(at, "state \"%s\" does not exist in screen \"%s\" or any parent screen", path[0], sc.screen.Def.Name)
 	}
 	e := sc.givens[path[0]]
 	if e == nil {
-		m.errf(at, "\"%s\" is not a given or a parameter", path[0])
-		return nil, false
+		return nil, false, resolveErrf(at, "\"%s\" is not a given or a parameter", path[0])
 	}
 	items, many := e.Items, false
 	if len(path) == 3 {
@@ -485,19 +535,16 @@ func (m *Model) state(at syntax.Item, path []string, sc scope) (*syntax.State, b
 			}
 		}
 		if !many {
-			m.errf(at, "many \"%s\" does not exist in entity \"%s\"", path[1], e.Name)
-			return nil, false
+			return nil, false, resolveErrf(at, "many \"%s\" does not exist in entity \"%s\"", path[1], e.Name)
 		}
 	} else if len(path) > 3 {
-		m.errf(at, "a state is referred to as \"given.state\" or \"given.many.state\". \"%s\" is too long", strings.Join(path, "."))
-		return nil, false
+		return nil, false, resolveErrf(at, "a state is referred to as \"given.state\" or \"given.many.state\". \"%s\" is too long", strings.Join(path, "."))
 	}
 	name := path[len(path)-1]
 	if st := findState(items, name); st != nil {
-		return st, many
+		return st, many, nil
 	}
-	m.errf(at, "state \"%s\" does not exist in \"%s\"", name, strings.Join(path[:len(path)-1], "."))
-	return nil, false
+	return nil, false, resolveErrf(at, "state \"%s\" does not exist in \"%s\"", name, strings.Join(path[:len(path)-1], "."))
 }
 
 // fromが参照するトリガーを検査する。caseの条件は、経路を探索する検査で検査する。

@@ -399,11 +399,9 @@ func (m *Model) flowUnit(at syntax.Item, label string, body []syntax.Item, while
 // 登録したトリガーのフロー解析を、並列に行う。トリガーどうしは独立なので、結果をトリガーごとに集めて、
 // furumospecに書いた順に統合する。並列数を変えても、結果は変わらない。
 func (m *Model) runFlows() {
-	m.stateInfos() // フロー解析が並列に読むので、先に作っておく
 	results := make([]*flowFacts, len(m.units))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
-	m.frozen = true
 	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
 		wg.Add(1)
 		go func() {
@@ -418,7 +416,6 @@ func (m *Model) runFlows() {
 	}
 	close(jobs)
 	wg.Wait()
-	m.frozen = false
 	for _, facts := range results {
 		m.flow.merge(facts)
 	}
@@ -498,7 +495,7 @@ func (f *flow) stateKey(st *syntax.State) string {
 
 // stateを参照するパスを、組み合わせのキーにする。解決できないパスは、名前の解決が報告している。
 func (f *flow) key(path []string, fc fctx) (string, *fvar) {
-	st, many := f.m.stateQuiet(path, fc.sc)
+	st, many, _ := f.m.stateQuiet(path, fc.sc)
 	if st == nil {
 		return "", nil
 	}
@@ -826,7 +823,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		switch it := stmts[i].(type) {
 		case *syntax.Given:
 			if fc.sc.givens[it.Name] == nil {
-				if e := f.m.entityQuiet(it.Type, fc.sc); e != nil {
+				if e, _ := f.m.entityQuiet(it.Type, fc.sc); e != nil {
 					fc.sc.givens[it.Name] = e
 				}
 			}
@@ -987,7 +984,7 @@ func (f *flow) goStmt(g *syntax.Go, cur envSet, fc fctx) envSet {
 	// 見えない（ほかのトップレベルのscreenの中の、入れ子のscreenへ行く）なら、画面遷移として読む。
 	nested := false
 	for _, mv := range f.m.goMoves[g] {
-		if st, _ := f.m.stateQuiet(mv.Target, fc.sc); st != f.m.goMove[mv] {
+		if st, _, _ := f.m.stateQuiet(mv.Target, fc.sc); st != f.m.goMove[mv] {
 			break
 		}
 		cur = f.move(cur, mv, fc)
@@ -1090,7 +1087,7 @@ func (f *flow) operation(sys *System, op *syntax.Operation, c *syntax.Call, cur 
 func (f *flow) opInfo(sys *System, op *syntax.Operation, c *syntax.Call, fc fctx) (fctx, map[string]*syntax.Outcome, []*syntax.Outcome, map[string]bool) {
 	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}}, alias: map[string]string{}, site: c, same: fc.same}
 	for i, p := range op.Params {
-		if e := f.m.entityQuiet(p.Type, octx.sc); e != nil {
+		if e, _ := f.m.entityQuiet(p.Type, octx.sc); e != nil {
 			octx.sc.givens[p.Name] = e
 		}
 		if i < len(c.Args) {
@@ -1194,12 +1191,12 @@ func (f *flow) process(p *syntax.Process, def *Screen, args []string, cur envSet
 func (f *flow) processCtx(p *syntax.Process, def *Screen, args []string, fc fctx) fctx {
 	psc := scope{sys: fc.sc.sys, givens: map[string]*syntax.Entity{}, inProcess: true}
 	if def != nil {
-		psc = f.m.screenScopeQuiet(fc.sc.sys, def)
+		psc, _ = f.m.screenScopeQuiet(fc.sc.sys, def)
 		psc.inProcess = true
 	}
 	pfc := fctx{sc: psc, alias: map[string]string{}, site: fc.site, same: fc.same}
 	for i, prm := range p.Params {
-		if e := f.m.entityQuiet(prm.Type, psc); e != nil {
+		if e, _ := f.m.entityQuiet(prm.Type, psc); e != nil {
 			psc.givens[prm.Name] = e
 		}
 		if i < len(args) {
@@ -1274,31 +1271,8 @@ func describeValue(name string, v *fvar, cur int) string {
 	return "\"" + name + "\" has \"" + strings.Join(present, "\" and \"") + "\""
 }
 
-func (m *Model) entityQuiet(typ []string, sc scope) *syntax.Entity {
-	if m.frozen {
-		return m.entity(&syntax.Node{}, typ, sc)
-	}
-	n := len(m.diags)
-	e := m.entity(&syntax.Node{}, typ, sc)
-	m.diags = m.diags[:n]
-	return e
-}
-
-func (m *Model) screenScopeQuiet(sys *System, scr *Screen) scope {
-	if m.frozen {
-		return m.screenScope(sys, scr)
-	}
-	n := len(m.diags)
-	sc := m.screenScope(sys, scr)
-	m.diags = m.diags[:n]
-	return sc
-}
-
 func (m *Model) notef(at syntax.Item, format string, args ...any) {
 	m.errf(at, format, args...)
-	if m.frozen {
-		return
-	}
 	d := m.diags[len(m.diags)-1]
 	d.Note = true
 	d.Annotations = directAnnotations(at)
