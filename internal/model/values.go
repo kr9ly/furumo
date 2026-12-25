@@ -10,16 +10,41 @@ import (
 
 // 値の層（values のブロック）。
 //
-// 名前の解決のときに、ブロックごとに、項目、rule、range、分岐点に番号（int32）を振り、
+// 名前の解決のときに、値の層の全体で、項目、rule、range、分岐点に番号（int32）を振り、
 // 条件の式を、番号で項目を指す木（vExpr）に直す。あとの検査は、名前ではなく番号で読む。
 // 名前から番号を引く map は、解決のあいだだけ使う。
+//
+// item、bound、rule、range、assume は、トップレベルにも書ける。トップレベルの宣言は、どのブロックからも名前で使える。
+// ブロックの中の宣言は、そのブロックだけで使える。項目の番号は、トップレベルとブロックの中を通して1つ。
+// ブロックは、自分で宣言した項目（own）と、条件で使う項目（use。トップレベルの項目を含む）の番号の並びを持つ。
 //
 // 解決は、並行でない処理（build）の中で、1回だけ行う。並行の処理は、解決した結果を読むだけにする。
 
 // 値の層の全体。Model が1つ持つ。
 type valueLayer struct {
+	*vShared
 	blocks []*vBlock
 	points []*vPoint // 分岐点。全部のブロックを通した番号
+	// トップレベルの宣言。条件の行と分岐点は持たない。検査では、宣言した項目と rule を1回だけ調べる
+	top      *vBlock
+	topDecls []syntax.Item
+}
+
+// 値の層の全体で1つ持つもの。どのブロックも、同じものを指す。
+type vShared struct {
+	items  []vItem
+	rules  []*vRule
+	ranges []*vRange
+	// 正規表現と文字列の定数に振った番号（intern）。中身の分からない条件の鍵に使う
+	strs []string
+	prep *vPrep // 解くための覚え書き（prepareSolve）
+	// 文字列の番号ごとの、種類（正規表現か定数か）と、正規表現を最初に書いた位置と rule
+	strKind []uint8
+	strAt   []syntax.Item
+	strRule []*vRule
+	rx      []*vRegex // 文字列の番号ごとの正規表現。作れなかったものと、正規表現でないものは nil
+	alpha   *vAlpha
+	cx      []*vDFA // 文字列の番号ごとの、文字列の定数の自動機械
 }
 
 // 項目の型の種類。
@@ -109,7 +134,7 @@ type vExpr struct {
 
 type vRule struct {
 	decl   *syntax.Rule
-	params []vItem // 引数。番号は、ブロックの項目の番号のあとに続ける（ruleごとに別の範囲）
+	params []vItem // 引数。番号は、-2 から負の向きに振る（ruleごとに別の範囲）
 	body   *vExpr
 	req    []*vExpr // requires
 }
@@ -143,24 +168,18 @@ type vRow struct {
 }
 
 type vBlock struct {
-	decl    *syntax.Values
-	items   []vItem
-	rules   []*vRule
-	ranges  []*vRange
-	points  []int32
+	*vShared
+	decl *syntax.Values
+	own  []int32 // このブロックで宣言した項目（一覧の中の項目を含む）
+	// 条件で使う項目（own と、使うトップレベルの項目）、rule、range。番号の順
+	use       []int32
+	useRules  []int32
+	useRanges []int32
+	points    []int32
+	// assume。トップレベルの assume のうち、使う項目に関わるものを含む
 	assumes []*vExpr
-	// 正規表現と文字列の定数に振った番号（intern）。中身の分からない条件の鍵に使う
-	strs    []string
-	prep    *vPrep   // 解くための覚え書き（prepareSolve）
 	assumeF []*fNode // assume を葉の木に直したもの
 	rowF    []*fNode // 条件の行を葉の木に直したもの（全部の分岐点）
-	// 文字列の番号ごとの、種類（正規表現か定数か）と、正規表現を最初に書いた位置と rule
-	strKind []uint8
-	strAt   []syntax.Item
-	strRule []*vRule
-	rx      []*vRegex // 文字列の番号ごとの正規表現。作れなかったものと、正規表現でないものは nil
-	alpha   *vAlpha
-	cx      []*vDFA // 文字列の番号ごとの、文字列の定数の自動機械
 	afters  []*vAfter
 	// 条件の行の式（名前の解決のあと）。range を使う項目を探すのに使う
 	rowExprs []*vExpr
@@ -208,16 +227,35 @@ func (m *Model) addValues(v *syntax.Values) {
 	m.vals.blocks = append(m.vals.blocks, &vBlock{decl: v})
 }
 
-// 名前の解決と番号づけ。
+// トップレベルの item、bound、rule、range、assume を集める。
+func (m *Model) addTopValue(it syntax.Item) {
+	if m.vals == nil {
+		m.vals = &valueLayer{}
+	}
+	m.vals.topDecls = append(m.vals.topDecls, it)
+}
+
+// 名前の解決と番号づけ。トップレベルを先に解決し、ブロックはトップレベルの名前も引く。
 func (m *Model) resolveValues() {
 	if m.vals == nil {
 		return
 	}
+	vl := m.vals
+	vl.vShared = &vShared{}
+	vl.top = &vBlock{vShared: vl.vShared, decl: &syntax.Values{Items: vl.topDecls}}
 	seen := map[string]int32{}
-	for bi, b := range m.vals.blocks {
-		r := &vResolver{m: m, b: b, bi: int32(bi), names: map[string]int32{}, rules: map[string]int32{}, ranges: map[string]int32{}, seen: seen}
+	newResolver := func(b *vBlock, bi int32) *vResolver {
+		return &vResolver{m: m, b: b, bi: bi, names: map[string]int32{}, rules: map[string]int32{}, ranges: map[string]int32{}, seen: seen}
+	}
+	top := newResolver(vl.top, -1)
+	top.resolve()
+	for bi, b := range vl.blocks {
+		b.vShared = vl.vShared
+		r := newResolver(b, int32(bi))
+		r.top = top
 		r.resolve()
 	}
+	m.collectValueUses()
 	m.compileValues()
 	m.checkValueBlocks()
 	// まだ検査しない構文を使うブロックに、その構文の名前を並べて知らせる。黙って通すと、検査されたと読み違えるため。
@@ -235,7 +273,8 @@ func (m *Model) resolveValues() {
 type vResolver struct {
 	m      *Model
 	b      *vBlock
-	bi     int32
+	bi     int32            // ブロックの番号。トップレベルは -1
+	top    *vResolver       // トップレベルの名前。トップレベルを解決しているときは nil
 	names  map[string]int32 // 項目と bound の名前から番号。many の中の項目は「一覧.項目」
 	rules  map[string]int32
 	ranges map[string]int32
@@ -248,25 +287,77 @@ func (r *vResolver) errf(at syntax.Item, format string, args ...any) {
 	r.m.errf(at, format, args...)
 }
 
+// エラーの文に出す、名前を探した場所。
+func (r *vResolver) where() string {
+	if r.top == nil {
+		return "at the top level"
+	}
+	return fmt.Sprintf("in values %q", r.b.decl.Name)
+}
+
+// ブロックの中の名前が、トップレベルの名前と重なれば、エラーにして真を返す。
+func (r *vResolver) topHas(at syntax.Item, what string, name string, names func(*vResolver) map[string]int32) bool {
+	if r.top == nil {
+		return false
+	}
+	if _, ok := names(r.top)[name]; ok {
+		r.errf(at, "%s %q is declared at the top level. a name at the top level cannot be declared again in values %q", what, name, r.b.decl.Name)
+		return true
+	}
+	return false
+}
+
+// 名前を、ブロックの中、トップレベルの順に引く。
+func (r *vResolver) lookup(name string, names func(*vResolver) map[string]int32) (int32, bool) {
+	if id, ok := names(r)[name]; ok {
+		return id, true
+	}
+	if r.top != nil {
+		id, ok := names(r.top)[name]
+		return id, ok
+	}
+	return 0, false
+}
+
+// 近い名前を探す候補。ブロックの中とトップレベルの名前。
+func (r *vResolver) known(names func(*vResolver) map[string]int32) []string {
+	out := sortedKeys(names(r))
+	if r.top != nil {
+		out = append(out, sortedKeys(names(r.top))...)
+	}
+	return out
+}
+
+func itemNames(r *vResolver) map[string]int32  { return r.names }
+func ruleNames(r *vResolver) map[string]int32  { return r.rules }
+func rangeNames(r *vResolver) map[string]int32 { return r.ranges }
+
 func (r *vResolver) resolve() {
 	b := r.b
 	// 宣言を先に集める。条件の行は、あとに書いた項目も使える
 	var rows []*syntax.ValueRow
 	var prios []*syntax.Priority
+	firstItem, firstRule, firstRange := len(b.items), len(b.rules), len(b.ranges)
 	for _, it := range b.decl.Items {
 		switch it := it.(type) {
 		case *syntax.ValueItem:
 			r.addItem(it, -1)
 		case *syntax.Rule:
 			if _, ok := r.rules[it.Name]; ok {
-				r.errf(it, "rule %q is declared twice in values %q", it.Name, b.decl.Name)
+				r.errf(it, "rule %q is declared twice %s", it.Name, r.where())
+				continue
+			}
+			if r.topHas(it, "rule", it.Name, ruleNames) {
 				continue
 			}
 			r.rules[it.Name] = int32(len(b.rules))
 			b.rules = append(b.rules, &vRule{decl: it})
 		case *syntax.ValueRange:
 			if _, ok := r.ranges[it.Name]; ok {
-				r.errf(it, "range %q is declared twice in values %q", it.Name, b.decl.Name)
+				r.errf(it, "range %q is declared twice %s", it.Name, r.where())
+				continue
+			}
+			if r.topHas(it, "range", it.Name, rangeNames) {
 				continue
 			}
 			r.ranges[it.Name] = int32(len(b.ranges))
@@ -277,14 +368,15 @@ func (r *vResolver) resolve() {
 			prios = append(prios, it)
 		}
 	}
-	for i := range b.items {
+	for i := firstItem; i < len(b.items); i++ {
+		b.own = append(b.own, int32(i))
 		r.resolveItem(i)
 	}
-	for _, rg := range b.ranges {
+	for _, rg := range b.ranges[firstRange:] {
 		rg.low = r.operand(rg.decl, rg.decl.Low)
 		rg.high = r.operand(rg.decl, rg.decl.High)
 	}
-	for _, rl := range b.rules {
+	for _, rl := range b.rules[firstRule:] {
 		r.resolveRule(rl)
 	}
 	for _, row := range rows {
@@ -295,8 +387,6 @@ func (r *vResolver) resolve() {
 	}
 	for _, it := range b.decl.Items {
 		switch it := it.(type) {
-		case *syntax.ValueExample:
-			r.operand(it, it.Target)
 		case *syntax.Assume:
 			b.assumes = append(b.assumes, r.expr(it, it.Expr))
 		case *syntax.After:
@@ -313,7 +403,10 @@ func (r *vResolver) addItem(it *syntax.ValueItem, parent int32) {
 		name = r.b.items[parent].name + "." + it.Name
 	}
 	if _, ok := r.names[name]; ok {
-		r.errf(it, "item %q is declared twice in values %q", it.Name, r.b.decl.Name)
+		r.errf(it, "item %q is declared twice %s", it.Name, r.where())
+		return
+	}
+	if parent < 0 && r.topHas(it, "item", name, itemNames) {
 		return
 	}
 	id := int32(len(r.b.items))
@@ -332,6 +425,10 @@ func (r *vResolver) addItem(it *syntax.ValueItem, parent int32) {
 			r.addItem(in, id)
 		case *syntax.UntestedAspect:
 			r.b.items[id].untested = append(r.b.items[id].untested, in)
+		case *syntax.ValueExample:
+			if in.Count && r.b.items[id].decl.Type.Kind != "many" {
+				r.errf(in, "example count is written for a many. %q is not a many", name)
+			}
 		}
 	}
 }
@@ -459,9 +556,9 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			return out
 		}
 	}
-	id, ok := r.names[name]
+	id, ok := r.lookup(name, itemNames)
 	if !ok {
-		r.errf(at, "item %q is not declared in values %q%s", name, r.b.decl.Name, nearName(name, sortedKeys(r.names)))
+		r.errf(at, "item %q is not declared %s%s", name, r.whereLooked(), nearName(name, r.known(itemNames)))
 		return out
 	}
 	if o.Count && r.b.items[id].decl.Type.Kind != "many" {
@@ -503,16 +600,16 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 	case *syntax.Matches:
 		return &vExpr{kind: exMatches, l: r.operand(at, e.Item), pattern: e.Pattern}
 	case *syntax.InRange:
-		id, ok := r.ranges[e.Range]
+		id, ok := r.lookup(e.Range, rangeNames)
 		if !ok {
-			r.errf(at, "range %q is not declared in values %q%s", e.Range, r.b.decl.Name, nearName(e.Range, sortedKeys(r.ranges)))
+			r.errf(at, "range %q is not declared %s%s", e.Range, r.whereLooked(), nearName(e.Range, r.known(rangeNames)))
 			id = -1
 		}
 		return &vExpr{kind: exIn, l: r.operand(at, e.Item), rng: id, not: e.Not}
 	case *syntax.RuleCall:
-		id, ok := r.rules[e.Name]
+		id, ok := r.lookup(e.Name, ruleNames)
 		if !ok {
-			r.errf(at, "rule %q is not declared in values %q%s", e.Name, r.b.decl.Name, nearName(e.Name, sortedKeys(r.rules)))
+			r.errf(at, "rule %q is not declared %s%s", e.Name, r.whereLooked(), nearName(e.Name, r.known(ruleNames)))
 			id = -1
 		}
 		x := &vExpr{kind: exRule, rule: id}
@@ -525,6 +622,14 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 		return x
 	}
 	return &vExpr{kind: exAnd}
+}
+
+// 名前が見つからないときの、探した場所。
+func (r *vResolver) whereLooked() string {
+	if r.top == nil {
+		return "at the top level"
+	}
+	return fmt.Sprintf("in values %q or at the top level", r.b.decl.Name)
 }
 
 func (r *vResolver) itemOf(o vOperand) *vItem {

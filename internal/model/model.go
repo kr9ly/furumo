@@ -181,6 +181,8 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 				m.addGroup(it)
 			case *syntax.Values:
 				m.addValues(it)
+			case *syntax.ValueItem, *syntax.Rule, *syntax.ValueRange, *syntax.Assume:
+				m.addTopValue(it)
 			}
 		}
 	}

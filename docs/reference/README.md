@@ -129,13 +129,13 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | 構文 | 書ける場所 | 形 | 意味と決まり |
 |---|---|---|---|
 | `values` | トップレベル | `values 名前 { … }` | 値の層のブロック。中に、項目、条件の行（下の「値の条件」）、ほかの宣言を書く。振る舞いの層には何も足さない |
-| `item` | `values`、`item` | `item 名前: 型 of 持つもの, …`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない |
-| `bound` | `values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。比べる式と、項目の範囲の端に書ける |
-| `range` | `values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
-| `rule` | `values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
+| `item` | トップレベル、`values`、`item` | `item 名前: 型 of 持つもの, … { example 値 }`、`item 名前: 型 by 入れる人` | 項目。型は `int 下..上`、`int 下..`、`text 下..上`（文字の数）、`month`、`date`、`time minute`、`datetime second`、列挙 `値 \| 値`、順序のある列挙 `値 < 値`、一覧 `many 下..上 { item … }`。出どころは、`of` に `system.entity`（複数なら組の値）、呼び出し、`environment`、`by` に入れる人。`many` の中の `item` は出どころを書かない |
+| `bound` | トップレベル、`values` | `bound 名前: 型 of 持つもの { example 値 }` | 値の分からない境界。比べる式と、項目の範囲の端に書ける |
+| `range` | トップレベル、`values` | `range 名前: 下 .. 上`、`range 名前: 下 ..< 上` | 範囲。`..` は両端を含み、`..<` は上の端を含まない |
+| `rule` | トップレベル、`values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件 |
 | `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
-| `example` | `values`、`rule`、`bound` | `example 項目 is 値`、`example count 一覧 is 数`、`example 値`、`example not 値` | `values` では代表の値。`rule` では満たす値と満たさない値。`bound` では境界の値の例 |
-| `assume` | `values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は確かめない |
+| `example` | `item`、`bound`、`rule` | `example 値`、`example count 数`、`example not 値` | `item` では代表の値（`many` は `example count 数` で件数）。`bound` では境界の値の例。`rule` では満たす値と満たさない値 |
+| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は確かめない |
 | `priority` | `values` | `priority 呼び出し: 行き先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの行き先の条件が重なるときの順。`external` は、相手が順を決めること |
 | `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に着いた直後の値と、結果に付く値 |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
@@ -165,7 +165,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - `actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
 - 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
 - キーワードと同じ名前は、バッククォートで囲めば使える（`` `item` ``）。囲みは名前に含まれない。仕様書とエラーの文には、名前だけが出る。マーカーは、囲んでも囲まなくても合う
-- `values` のブロックの中でだけ、次の語も名前に使えない（ブロックの外では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
+- `values` のブロックの中と、トップレベルの `item`、`bound`、`range`、`rule`、`assume` の中でだけ、次の語も名前に使えない（ほかの場所では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 
 ## 条件の式
 

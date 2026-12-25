@@ -23,9 +23,9 @@ type vPremise = lit
 func (d *rowDeriver) boundRels(rows []vValRow) {
 	b := d.k.b
 	var bounds []int32
-	for i := range b.items {
+	for _, i := range b.use {
 		if b.items[i].bound && !b.prep.exHas[i] {
-			bounds = append(bounds, int32(i))
+			bounds = append(bounds, i)
 		}
 	}
 	if len(bounds) == 0 {

@@ -3,7 +3,6 @@ package model
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -76,7 +75,7 @@ type solveResult struct {
 	model  *vModel
 }
 
-// 項目ごとの、解くための覚え書き。ブロックごとに、並行でない準備で作る（prepareSolve）。
+// 項目ごとの、解くための覚え書き。値の層の全体で1つ、並行でない準備で作る（prepareSolve）。
 type vPrep struct {
 	ranges   [][]lit // 項目の範囲。一覧の項目なら件数の範囲（0以上を含む）
 	links    [][]int32
@@ -93,7 +92,7 @@ type vPrep struct {
 	rangeErr []string
 }
 
-// 解くための覚え書きを作る。ブロックに書き込むので、並行でない処理から呼ぶ。
+// 解くための覚え書きを作る。値の層の全体の項目について、1回だけ作る。書き込むので、並行でない処理から呼ぶ。
 // 項目の範囲の型の誤りと、例の値の誤りを、位置と文の組で返す。
 func (b *vBlock) prepareSolve() []vDiag {
 	n := len(b.items)
@@ -157,30 +156,14 @@ func (b *vBlock) prepareSolve() []vDiag {
 			}
 		}
 	}
-	if b.decl == nil {
-		return diags
-	}
-	// 例の値
-	for _, d := range b.decl.Items {
-		ex, ok := d.(*syntax.ValueExample)
-		if !ok || ex.Target == nil || len(ex.Values) != 1 {
-			continue
-		}
-		id := b.itemIndex(strings.Join(ex.Target.Path, "."))
-		if id < 0 {
-			continue
-		}
-		if msg := b.setExample(id, ex.Target.Count, ex.Values[0]); msg != "" {
-			diags = append(diags, vDiag{at: ex, msg: msg})
-		}
-	}
+	// 例の値。項目の { } の中に書く
 	for i := range b.items {
 		if b.items[i].decl == nil {
 			continue
 		}
 		for _, d := range b.items[i].decl.Items {
-			if ex, ok := d.(*syntax.ValueExample); ok && ex.Target == nil && len(ex.Values) == 1 {
-				if msg := b.setExample(int32(i), false, ex.Values[0]); msg != "" {
+			if ex, ok := d.(*syntax.ValueExample); ok && len(ex.Values) == 1 {
+				if msg := b.setExample(int32(i), ex.Count, ex.Values[0]); msg != "" {
 					diags = append(diags, vDiag{at: ex, msg: msg})
 				}
 			}
@@ -194,15 +177,6 @@ type vDiag struct {
 	at   syntax.Item
 	msg  string
 	note bool
-}
-
-func (b *vBlock) itemIndex(name string) int32 {
-	for i := range b.items {
-		if b.items[i].name == name {
-			return int32(i)
-		}
-	}
-	return -1
 }
 
 func (b *vBlock) setExample(id int32, count bool, v *syntax.Operand) string {
@@ -224,7 +198,7 @@ func (b *vBlock) setExample(id int32, count bool, v *syntax.Operand) string {
 		}
 		return ""
 	case vMany:
-		return ""
+		return fmt.Sprintf("the example of many %q is the number of its elements. write example count <number>", it.name)
 	case vEnum:
 		if len(v.Path) != 1 {
 			return fmt.Sprintf("the example of %q is one of its values", it.name)

@@ -89,11 +89,13 @@ type Requires struct {
 	Call *RuleCall `json:"call"`
 }
 
-// example。values の中は「example 対象 is 値」（Targetがある）。rule の中は「example 値」「example not 値」
-// 「example (値, 値)」（Targetがnil）。
+// example。item と bound の { } の中は「example 値」と、many の「example count 数」（Countが真）。
+// rule の中は「example 値」「example not 値」「example (値, 値)」。
+// Targetは、値のブロックの直下に書いた、やめた形「example 対象 is 値」を読んだときだけある（エラーを返す）。
 type ValueExample struct {
 	Node
 	Target *Operand   `json:"target,omitempty"`
+	Count  bool       `json:"count,omitempty"`
 	Not    bool       `json:"not,omitempty"`
 	Values []*Operand `json:"values"`
 }
@@ -219,6 +221,10 @@ type Term struct {
 
 // 値の層のブロックの種類。
 var valuesCtxs = map[ctx]bool{ctxValues: true, ctxItem: true, ctxRule: true, ctxBoundBlock: true, ctxEnumValue: true}
+
+// トップレベルの文の先頭に書いたとき、値の層の宣言として読む語。どの値のブロックからも名前で使える。
+// example は宣言ではないが、トップレベルに書いたときに、書く場所を知らせるために読む。
+var topValueDecls = set("item", "bound", "range", "rule", "assume", "example")
 
 // 型の名前と、時刻の単位。キーワードではなく、型を書く位置でだけ意味を持つ。
 var valueTypes = set("int", "text", "month", "date", "time", "datetime", "many")
@@ -601,7 +607,8 @@ func (p *parser) ruleCall() (*RuleCall, error) {
 	return call, nil
 }
 
-// example。values の中は「example 対象 is 値」。rule の中は「example 値」「example not 値」「example (値, 値)」。
+// example。item と bound の中は「example 値」（many は「example count 数」）。rule の中は「example 値」「example not 値」「example (値, 値)」。
+// 値のブロックの直下とトップレベルには書けない。やめた形「example 対象 is 値」には、書く場所を言うエラーを返す。
 func (p *parser) valueExample(c ctx, n Node) (Item, error) {
 	ex := &ValueExample{Node: n}
 	if c == ctxRule {
@@ -628,11 +635,16 @@ func (p *parser) valueExample(c ctx, n Node) (Item, error) {
 		ex.Values = []*Operand{v}
 		return ex, err
 	}
-	if c == ctxBoundBlock {
+	if c == ctxBoundBlock || c == ctxItem {
+		if c == ctxItem && p.atKw("count") {
+			p.pos++
+			ex.Count = true
+		}
 		v, err := p.operand()
 		ex.Values = []*Operand{v}
 		return ex, err
 	}
+	at := p.peek()
 	target, err := p.operand()
 	if err != nil {
 		return nil, err
@@ -641,8 +653,25 @@ func (p *parser) valueExample(c ctx, n Node) (Item, error) {
 		return nil, err
 	}
 	v, err := p.operand()
-	ex.Target, ex.Values = target, []*Operand{v}
-	return ex, err
+	if err != nil {
+		return nil, err
+	}
+	name, val := strings.Join(target.Path, "."), operandText(v)
+	if target.Count {
+		return nil, p.errAt(at, "an example is written inside the { } of its item. write example count %s in the { } of many %q", val, name)
+	}
+	return nil, p.errAt(at, "an example is written inside the { } of its item. write example %s in the { } of item %q", val, name)
+}
+
+// エラーの文に出す、項の書いたとおりの形。
+func operandText(o *Operand) string {
+	switch {
+	case o.Str != nil:
+		return strconv.Quote(*o.Str)
+	case len(o.Path) > 0:
+		return strings.Join(o.Path, ".")
+	}
+	return o.Lit
 }
 
 // after の { } の中。「項目 to 式」と「項目 is 定数 when 条件」と、アノテーション。

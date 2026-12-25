@@ -13,11 +13,11 @@ var textConsts = []string{"a", "ab", "", "dd"}
 
 func textBlock(t *testing.T) *vBlock {
 	lit := func(s string) *vOperand { return &vOperand{item: -1, lit: s} }
-	b := &vBlock{items: []vItem{
+	b := testBlock([]vItem{
 		{name: "t", kind: vText, low: lit("0"), high: lit("2"), parent: -1},
 		{name: "u", kind: vText, low: lit("0"), high: lit("2"), parent: -1},
 		{name: "w", kind: vText, low: lit("0"), high: lit("2"), parent: -1},
-	}}
+	})
 	for _, p := range textPats {
 		b.markPattern(b.intern(p), nil, nil)
 	}
@@ -204,10 +204,11 @@ func TestTextManyInequalities(t *testing.T) {
 		want solveStatus
 	}{{`[a-z]`, solveSat}, {`[a-h]`, solveUnsat}, {`[a-h]+`, solveSat}} {
 		lit0 := func(s string) *vOperand { return &vOperand{item: -1, lit: s} }
-		b := &vBlock{}
+		var items []vItem
 		for i := 0; i < 9; i++ {
-			b.items = append(b.items, vItem{name: string(rune('p' + i)), kind: vText, low: lit0("0"), high: lit0("3"), parent: -1})
+			items = append(items, vItem{name: string(rune('p' + i)), kind: vText, low: lit0("0"), high: lit0("3"), parent: -1})
 		}
+		b := testBlock(items)
 		id := b.intern(c.pat)
 		b.markPattern(id, nil, nil)
 		b.prepareSolve()

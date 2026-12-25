@@ -53,7 +53,8 @@ func (p *parser) recover(err error) {
 		p.pos++
 		next := p.peek()
 		// 値の層のブロックの中では、行がキーワードで始まらない（条件の行）。行の先頭の識別子でも止まる。
-		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && (isKeyword(next) || p.rows > 0))) {
+		// トップレベルでは、値の層の宣言の語（item など）でも止まる。
+		if depth == 0 && next.NL && (next.Kind == TokAnnot || (next.Kind == TokIdent && (isKeyword(next) || p.rows > 0 || p.nest == 0 && !next.Quoted && topValueDecls[next.Text]))) {
 			return
 		}
 	}
@@ -96,7 +97,7 @@ var ctxName = map[ctx]string{
 
 // ブロックの種類ごとの、書けるキーワード。アノテーションはどこにでも書ける。
 var allowed = map[ctx]map[string]bool{
-	ctxTop:        set("actor", "shape", "system", "usecase", "group", "values"),
+	ctxTop:        set("actor", "shape", "system", "usecase", "group", "values", "item", "bound", "range", "rule", "assume"),
 	ctxShape:      set("fail"),
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
@@ -112,8 +113,8 @@ var allowed = map[ctx]map[string]bool{
 	ctxScenario:   set("manual", "setup", "meanwhile", "e2e"),
 	ctxGroup:      set("describe", "usecase"),
 	ctxE2E:        set("setup", "case"),
-	ctxValues:     set("describe", "item", "bound", "range", "rule", "example", "assume", "priority", "after", "owner"),
-	ctxItem:       set("describe", "item", "untested"),
+	ctxValues:     set("describe", "item", "bound", "range", "rule", "assume", "priority", "after", "owner"),
+	ctxItem:       set("describe", "item", "untested", "example"),
 	ctxRule:       set("describe", "requires", "example"),
 	ctxBoundBlock: set("describe", "example"),
 	ctxRange:      set("describe"),
@@ -167,6 +168,7 @@ type parser struct {
 	pos  int
 	errs []*Error
 	rows int // 値の層の、条件の行を書けるブロックの深さ
+	nest int // いま読んでいるブロックの深さ。トップレベルは0
 }
 
 func (p *parser) peek() Token { return p.toks[p.pos] }
@@ -281,6 +283,8 @@ func (p *parser) block(c ctx) ([]Item, error) {
 	if err := p.punct("{"); err != nil {
 		return nil, err
 	}
+	p.nest++
+	defer func() { p.nest-- }()
 	items := []Item{}
 	for !p.at(TokPunct, "}") {
 		if p.at(TokEOF, "") {
@@ -310,6 +314,11 @@ func (p *parser) item(c ctx) (Item, error) {
 	case t.Kind == TokIdent && !t.Quoted && allowed[c][t.Text]:
 		p.pos++
 		it, err = p.keyword(c, t)
+	case t.Kind == TokIdent && !t.Quoted && t.Text == "example" && (c == ctxValues || c == ctxTop):
+		// 例は項目の { } の中に書く。ブロックの直下とトップレベルの形には、書く場所を言うエラーを返す
+		p.pos++
+		_, err = p.valueExample(c, Node{Kind: t.Text, Line: t.Line, Path: p.path})
+		return nil, err
 	case p.atValuesRow(c):
 		it, err = p.valuesRow(c)
 	case isKeyword(t):
@@ -345,6 +354,12 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 	cx := c // case の中では、c が別のものを指す
 	n := Node{Kind: t.Text, Line: t.Line, Path: p.path}
 	if t.Text == "values" || valuesCtxs[c] {
+		return p.valuesKeyword(c, t, n)
+	}
+	if c == ctxTop && topValueDecls[t.Text] {
+		// トップレベルの値の層の宣言。中は、値のブロックの中と同じ決まりで読む（値の層の語は名前にできない）
+		p.rows++
+		defer func() { p.rows-- }()
 		return p.valuesKeyword(c, t, n)
 	}
 	switch t.Text {

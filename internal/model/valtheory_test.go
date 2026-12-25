@@ -77,7 +77,7 @@ func modelText(b *vBlock, m *vModel) string {
 func TestSolveSmall(t *testing.T) {
 	const items = `item a: int 0..10 by 購入者
 item b: int 0..10 by 購入者
-item n: int 0.. by 購入者
+item n: int 0.. by 購入者 { example 10 }
 item 上限: int 0.. of サーバー.商品
 bound 境界: int of サーバー
 item k: int 0..境界 by 購入者
@@ -87,16 +87,13 @@ item t: text 0..20 by 購入者
 item m1: month by 購入者
 item m2: month of environment
 item 明細: many 0.. of サーバー.カート {
-  item 数: int 1..99
-  item 在庫: int 0..
+  example count 2
+  item 数: int 1..99 { example 3 }
+  item 在庫: int 0.. { example 10 }
 }
 rule 形(v: text) { describe "形" }
 rule 実在(v: text) { requires 形(v) }
 rule 小さい(v: int) { v <= 3 }
-example n is 10
-example 明細.数 is 3
-example 明細.在庫 is 10
-example count 明細 is 2
 `
 	cases := []struct {
 		name, assumes string
@@ -240,9 +237,19 @@ const (
 	eT
 )
 
+// 項目だけを持つブロック。全部の項目を、ブロックで宣言して使う。
+func testBlock(items []vItem) *vBlock {
+	b := &vBlock{vShared: &vShared{items: items}}
+	for i := range items {
+		b.own = append(b.own, int32(i))
+	}
+	b.use = b.own
+	return b
+}
+
 func enumBlock() *vBlock {
 	lit := func(s string) *vOperand { return &vOperand{item: -1, lit: s} }
-	b := &vBlock{items: []vItem{
+	b := testBlock([]vItem{
 		{name: "a", kind: vInt, low: lit("0"), high: lit("3"), parent: -1},
 		{name: "b", kind: vInt, low: lit("0"), high: lit("3"), parent: -1},
 		{name: "e", kind: vEnum, enum: []string{"甲", "乙", "丙"}, parent: -1},
@@ -250,7 +257,7 @@ func enumBlock() *vBlock {
 		{name: "L", kind: vMany, low: lit("0"), high: lit("2"), parent: -1},
 		{name: "L.x", kind: vInt, low: lit("0"), high: lit("2"), parent: eL},
 		{name: "t", kind: vText, parent: -1},
-	}}
+	})
 	b.prepareSolve()
 	return b
 }

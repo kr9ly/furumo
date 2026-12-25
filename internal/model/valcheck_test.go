@@ -5,11 +5,10 @@ import (
 	"testing"
 )
 
-const valItems = `  item 在庫数: int 0.. of サーバー.商品
+const valItems = `  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   item カートの数: int 0..99 of サーバー.カート, サーバー.商品
   item 新しい数: int 1..99 by 購入者 { untested under "欄が1から"; untested over "欄が99まで" }
   item 変える商品: カートに有る | カートに無い of サーバー.カート, サーバー.商品
-  example 在庫数 is 10
 `
 
 // 値のブロックの検査の文。
@@ -55,13 +54,12 @@ func TestValuesCheck(t *testing.T) {
   item 月: month of environment
   item 明細: many 0.. of サーバー.カート`,
 			[]string{
-				`item "数" has no upper bound, so it needs an example. write example 数 is <value>`,
-				`item "月" comes from environment, so it needs an example. write example 月 is <value>`,
-				`many "明細" has no upper bound, so it needs an example of its count. write example count 明細 is <number>`,
+				`item "数" has no upper bound, so it needs an example. write example <value> in its { }`,
+				`item "月" comes from environment, so it needs an example. write example <value> in its { }`,
+				`many "明細" has no upper bound, so it needs an example of its count. write example count <number> in its { }`,
 				`many "明細" has no upper bound, so its aspect max has no value. write an upper bound, or write untested max with a reason`,
 			}},
-		{"範囲の外の例", `  item 数: int 1..9 of サーバー.商品
-  example 数 is 10`,
+		{"範囲の外の例", `  item 数: int 1..9 of サーバー.商品 { example 10 }`,
 			[]string{`the example of "数" is 10, outside its range`}},
 		{"観点の名前", `  item 数: int 1..9 of サーバー.商品 { untested empty "x"; untested under "y" }`,
 			[]string{`"empty" is not an aspect of 数. write one of: min, max, under, over`, `under is an aspect of an item entered by an actor. "数" is not entered with by`}},
@@ -217,12 +215,9 @@ system サーバー as 中 {
 `
 
 const deliveryValues = `values 届け先の入力 {
-  item 郵便番号: text 0..20 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
-  item 氏名: text 0..200 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
-  item 電話番号: text 0..30 by 購入者 { untested empty "x"; untested under "x"; untested over "x" }
-  example 郵便番号 is "100-0001"
-  example 氏名 is "山田花子"
-  example 電話番号 is "0312345678"
+  item 郵便番号: text 0..20 by 購入者 { untested empty "x"; untested under "x"; untested over "x"; example "100-0001" }
+  item 氏名: text 0..200 by 購入者 { untested empty "x"; untested under "x"; untested over "x"; example "山田花子" }
+  item 電話番号: text 0..30 by 購入者 { untested empty "x"; untested under "x"; untested over "x"; example "0312345678" }
   rule 郵便番号の形(値: text) { 値 matches "[0-9]{3}-?[0-9]{4}" }
   rule 実在する(値: text) { requires 郵便番号の形(値) }
   rule 氏名の形(値: text) { 値 matches ".{1,50}" }
@@ -306,8 +301,7 @@ func TestValuesTextOutside(t *testing.T) {
 	for _, c := range cases {
 		var got []string
 		for _, d := range build(t, deliverySpec, `values V {
-  item 氏名: text 2..50 by 購入者
-  example 氏名 is "山田"
+  item 氏名: text 2..50 by 購入者 { example "山田" }
 `+c.rows+`
   入力の検査.届け先を確かめる is 郵便番号が正しくない external "x"
   入力の検査.届け先を確かめる is 電話番号が正しくない external "x"
@@ -329,8 +323,7 @@ func TestValuesTextOutside(t *testing.T) {
 func TestValuesExamples(t *testing.T) {
 	var got []string
 	for _, d := range build(t, deliverySpec, `values V {
-  item 名前: text 0..5 by 購入者 { untested over "x" }
-  example 名前 is "abcdefg"
+  item 名前: text 0..5 by 購入者 { untested over "x"; example "abcdefg" }
   rule 形(v: text) { v matches "[0-9]{3}"; example "123"; example "12a"; example not "456" }
   rule 一覧にある(v: text) { requires 形(v); example "999"; example "abc" }
   rule 小さい(n: int) { n <= 3; example 2; example 5 }
@@ -386,8 +379,8 @@ func pathDiags(t *testing.T, values string) []string {
 
 // 経路の条件が成り立たないシナリオはエラー。例の値が、どの成功の経路にも入らなければエラー。
 func TestValuesPaths(t *testing.T) {
-	const items = `  item 在庫数: int 0.. of サーバー.商品
-  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+	const items = `  item 在庫数: int 0.. of サーバー.商品 { example 在庫数の例 }
+  item カートの数: int 0..99 of サーバー.カート, サーバー.商品 { example 1 }
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
 `
@@ -395,24 +388,22 @@ func TestValuesPaths(t *testing.T) {
 		name, rows string
 		want       []string
 	}{
-		{"通れる", `  example 在庫数 is 10
-  example カートの数 is 1
-  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+		{"通れる", `  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
   データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数`, nil},
-		{"通れない", `  example 在庫数 is 10
-  example カートの数 is 1
-  データベース.在庫と数を比べる is 足りる when 在庫数 <= 0
+		{"通れない", `  データベース.在庫と数を比べる is 足りる when 在庫数 <= 0
   データベース.在庫と数を比べる is 在庫が足りない when 在庫数 >= 1`,
 			[]string{`scenario "入れる" has no values that reach it: "商品.在庫" is 有る and "データベース.在庫と数を比べる" returns 足りる cannot happen together under values "V"`}},
-		{"例の値", `  example 在庫数 is 0
-  example カートの数 is 1
-  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+		{"例の値", `  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
   データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数`,
 			[]string{`the examples of values "V" do not reach a result on any path. on the path from "サーバー.入れる", with the examples, "商品.在庫" is 有る cannot happen. change an example`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := pathDiags(t, "values V {\n"+items+c.rows+"\n}")
+			ex := "10"
+			if c.name == "例の値" {
+				ex = "0"
+			}
+			got := pathDiags(t, "values V {\n"+strings.Replace(items, "在庫数の例", ex, 1)+c.rows+"\n}")
 			if len(got) != len(c.want) {
 				t.Fatalf("diags = %q", got)
 			}
@@ -431,10 +422,8 @@ func TestValuesTwoGivens(t *testing.T) {
     given 前の商品: 商品 "前に入れた商品"`, 1)
 	var got []string
 	for _, d := range build(t, spec+valuesUsecase, `values V {
-  item 在庫数: int 0.. of サーバー.商品
-  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
-  example 在庫数 is 10
-  example カートの数 is 1
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  item カートの数: int 0..99 of サーバー.カート, サーバー.商品 { example 1 }
   データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
   データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
 }`) {
@@ -450,23 +439,21 @@ func TestValuesTwoGivens(t *testing.T) {
 
 // after の式が、結果に着く経路の条件の中で、項目の範囲を出るか。
 func TestValuesAfter(t *testing.T) {
-	const head = `  item 在庫数: int 0.. of サーバー.商品
-  example 在庫数 is 10
-  example カートの数 is 1
+	const head = `  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
   データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
   データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
 `
 	cases := []struct{ name, items, want string }{
-		{"定数の上限", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+		{"定数の上限", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品 { example 1 }
   after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`,
 			`after "サーバー.入れる" is "入れた", "カートの数" can become 100, outside 0..99, when "在庫数" is 100 and "カートの数" is 99. add a branch that receives it, or narrow the condition that leads to "入れた"`},
 		{"名前を付けた上限", `  bound カートの上限: int of サーバー { example 99 }
-  item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品
+  item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品 { example 1 }
   after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`,
 			`after "サーバー.入れる" is "入れた", "カートの数" can become "カートの上限" + 1, outside 0..カートの上限, when "在庫数" is 10 and "カートの上限" is 9 and "カートの数" is 9.`},
-		{"範囲に収まる", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+		{"範囲に収まる", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品 { example 1 }
   assume 在庫数 <= 99
   after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`, ``},
 	}
@@ -489,9 +476,8 @@ func TestValuesAfter(t *testing.T) {
 // 結果に付く値の、条件の重なりと漏れ。
 func TestValuesAfterIs(t *testing.T) {
 	got := pathDiags(t, `values V {
-  item 在庫数: int 0..100 of サーバー.商品
+  item 在庫数: int 0..100 of サーバー.商品 { example 10 }
   item 送料: int 0..1000 of サーバー.入れる
-  example 在庫数 is 10
   after サーバー.入れる is 入れた {
     送料 is 0 when 在庫数 >= 50
     送料 is 500 when 在庫数 >= 10 and 在庫数 <= 60
@@ -534,8 +520,7 @@ usecase 押す {
 		return out
 	}
 	got := diags(`values V {
-  item 在庫数: int 0.. of サーバー.商品
-  example 在庫数 is 10
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
   サーバー.入れる is 入れた when 在庫数 >= 1
@@ -577,8 +562,7 @@ usecase 比べる {
 `
 	var got []string
 	for _, d := range build(t, spec, `values V {
-  item 在庫数: int 0.. of サーバー.商品
-  example 在庫数 is 10
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
 }`) {
@@ -595,8 +579,7 @@ usecase 比べる {
 // サーバーの entry を起点にした経路で、起点の entry の結果の条件も、経路の条件に入る。
 func TestValuesFromEntryResult(t *testing.T) {
 	got := pathDiags(t, `values V {
-  item 在庫数: int 0.. of サーバー.商品
-  example 在庫数 is 10
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
   サーバー.入れる is 入れた when 在庫数 is 0
@@ -612,8 +595,7 @@ func TestValuesFromEntryResult(t *testing.T) {
 // range: 両端が定数の時刻の範囲が日をまたげばエラー。境界の range は「下 <= 上」を仮定に足す。
 func TestValuesRanges(t *testing.T) {
 	got := valuesDiags(t, `values V {
-  item 時刻: time minute of environment
-  example 時刻 is 12:00
+  item 時刻: time minute of environment { example 12:00 }
   bound 開店: time minute of サーバー
   bound 閉店: time minute of サーバー
   range 深夜営業: 22:00 ..< 02:00
@@ -626,8 +608,7 @@ func TestValuesRanges(t *testing.T) {
 		t.Fatalf("diags = %q", got)
 	}
 	// 漏れは、閉店が開店より前のときだけ起きる。range を書けば、開店 < 閉店 を仮定に足すので、漏れは無い
-	rows := `  item 時刻: time minute of environment
-  example 時刻 is 12:00
+	rows := `  item 時刻: time minute of environment { example 12:00 }
   bound 開店: time minute of サーバー
   bound 閉店: time minute of サーバー
   商品.在庫 is 有る when 時刻 >= 開店
@@ -644,11 +625,8 @@ func TestValuesRanges(t *testing.T) {
 // 一覧の条件（any、all、count）も、経路の条件として解く。
 func TestValuesPathMany(t *testing.T) {
 	got := pathDiags(t, `values V {
-  item 在庫数: int 0.. of サーバー.商品
-  item 明細: many 0..3 of サーバー.カート { item 数: int 1..9 }
-  example 在庫数 is 10
-  example 明細.数 is 1
-  example count 明細 is 1
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  item 明細: many 0..3 of サーバー.カート { item 数: int 1..9 { example 1 }; example count 1 }
   商品.在庫 is 無い when count 明細 is 0
   商品.在庫 is 有る when count 明細 >= 1
   データベース.在庫と数を比べる is 足りる when count 明細 is 0 and all 明細.数 <= 在庫数

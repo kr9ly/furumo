@@ -45,12 +45,14 @@ func TestValuesItems(t *testing.T) {
 			`{"kind":"range","line":2,"name":"営業時間","low":{"path":["開店"]},"high":{"path":["閉店"]},"exclusive":true}`},
 		{`range 全日: 00:00 .. 23:59`,
 			`{"kind":"range","line":2,"name":"全日","low":{"lit":"00:00"},"high":{"lit":"23:59"}}`},
-		{`example 締め切り is 2027-01-31T23:59:30`,
-			`{"kind":"example","line":2,"target":{"path":["締め切り"]},"values":[{"lit":"2027-01-31T23:59:30"}]}`},
-		{`example count 明細 is 2`,
-			`{"kind":"example","line":2,"target":{"path":["明細"],"count":true},"values":[{"lit":"2"}]}`},
-		{`example 郵便番号 is "100-0001"`,
-			`{"kind":"example","line":2,"target":{"path":["郵便番号"]},"values":[{"str":"100-0001"}]}`},
+		{`item 締め切り: datetime second of environment { example 2027-01-31T23:59:30 }`,
+			`{"kind":"item","line":2,"name":"締め切り","type":{"kind":"datetime","unit":"second"},"of":[["environment"]],"items":[{"kind":"example","line":2,"values":[{"lit":"2027-01-31T23:59:30"}]}]}`},
+		{`item 明細: many 0.. of s.カート { item 数: int 1..9 { example 3 }; example count 2 }`,
+			`{"kind":"item","line":2,"name":"明細","type":{"kind":"many","low":{"lit":"0"},"ranged":true},"of":[["s","カート"]],"items":[{"kind":"item","line":2,"name":"数","type":{"kind":"int","low":{"lit":"1"},"high":{"lit":"9"},"ranged":true},"items":[{"kind":"example","line":2,"values":[{"lit":"3"}]}]},{"kind":"example","line":2,"count":true,"values":[{"lit":"2"}]}]}`},
+		{`item 郵便番号: text by 人 { example "100-0001" }`,
+			`{"kind":"item","line":2,"name":"郵便番号","type":{"kind":"text"},"by":"人","items":[{"kind":"example","line":2,"values":[{"str":"100-0001"}]}]}`},
+		{`item 変える: 有る | 無い of s.カート { example 有る }`,
+			`{"kind":"item","line":2,"name":"変える","type":{"kind":"enum","enum":[{"name":"有る","line":2},{"name":"無い","line":2}]},"of":[["s","カート"]],"items":[{"kind":"example","line":2,"values":[{"path":["有る"]}]}]}`},
 		{`priority 決済.代金を押さえる: external "相手が決める"`,
 			`{"kind":"priority","line":2,"call":["決済","代金を押さえる"],"external":"相手が決める"}`},
 		{`priority データベース.確かめる: カートに無い, 在庫が足りない`,
@@ -135,6 +137,9 @@ func TestValuesErrors(t *testing.T) {
 		`priority d.x カートに無い`:                                   `expected ":"`,
 		`d.x is a when 在庫数 + 合計 > 0`:                            `only a constant can be added or subtracted`,
 		"d.x is a when 在庫数 > 0\n  bad\n d.x is b when 在庫数 is 0": `a row is written as`,
+		`example 在庫数 is 10`:                                     `an example is written inside the { } of its item. write example 10 in the { } of item "在庫数"`,
+		`example count 明細 is 2`:                                 `write example count 2 in the { } of many "明細"`,
+		`example 郵便番号 is "1-2"`:                                 `write example "1-2" in the { } of item "郵便番号"`,
 	}
 	for src, want := range cases {
 		_, errs := Parse("v.furumospec", "values v {\n"+src+"\n}\n")
@@ -184,6 +189,73 @@ func TestKeywordNameError(t *testing.T) {
 		_, errs := Parse("e.furumospec", src)
 		if len(errs) == 0 || !strings.Contains(errs[0].Msg, want) {
 			t.Errorf("%s\n got  %v\n want %s", src, errs, want)
+		}
+	}
+}
+
+// item、bound、range、rule、assume を、トップレベルにも書ける。
+func TestTopLevelValues(t *testing.T) {
+	src := "item 在庫数: int 0.. of サーバー.商品 { describe \"在庫\"; example 10 }\n" +
+		"bound 上限: int of サーバー { example 99 }\n" +
+		"range 営業時間: 09:00 ..< 18:00\n" +
+		"rule 形(値: text) { 値 matches \"[0-9]+\" }\n" +
+		"assume count 明細 is 0 implies 在庫数 is 0\n" +
+		"values v {\n  d.x is a when 在庫数 >= 上限\n}\n"
+	f, errs := Parse("t.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	var kinds []string
+	for _, it := range f.Items {
+		b, _ := json.Marshal(it)
+		var k struct{ Kind string }
+		json.Unmarshal(b, &k)
+		kinds = append(kinds, k.Kind)
+	}
+	if got := strings.Join(kinds, " "); got != "item bound range rule assume values" {
+		t.Errorf("got %s", got)
+	}
+	// 値の層の語は、トップレベルの宣言の中でも、囲まなければ名前にできない
+	if _, errs := Parse("t.furumospec", "item in: int 0.. by 人\n"); len(errs) == 0 || !strings.Contains(errs[0].Msg, "is a keyword inside values") {
+		t.Errorf("got %v", errs)
+	}
+	// ブロックの外の example は、書く場所を言う
+	if _, errs := Parse("t.furumospec", "example 在庫数 is 10\n"); len(errs) == 0 || !strings.Contains(errs[0].Msg, "inside the { } of its item") {
+		t.Errorf("got %v", errs)
+	}
+	// トップレベルの誤りのあと、次の行の宣言から読み直す
+	f, errs = Parse("t.furumospec", "actor 1 2\nitem 在庫数: int 0.. of サーバー.商品\n")
+	if len(errs) != 1 || len(f.Items) != 1 {
+		t.Errorf("got %d error(s), %d item(s): %v", len(errs), len(f.Items), errs)
+	}
+}
+
+// 宣言として読む語（item、bound、range、rule、assume、example）は、値のブロックの外では、これまでどおり名前に使える。
+// トップレベルの文は、これまでもキーワードで始まり、名前で始まる文はエラーだった。
+// そのため、宣言として読むのはトップレベルの文の先頭だけにすれば、これまで読めたfurumospecの読み方は変わらない。
+func TestTopLevelValueWordsAsNames(t *testing.T) {
+	src := "actor K\nshape K { fail K }\nsystem K as K {\n" +
+		"  entity K { state K: K | 二 }\n" +
+		"  operation K { result K }\n" +
+		"  entry K query by K {\n" +
+		"    given K: K \"説明\"\n" +
+		"    when K.K is K { result K }\n" +
+		"    when K.K is 二 { result 二 }\n" +
+		"  }\n}\n" +
+		"usecase K {\n  from K.K\n  case K.K is K { scenario K }\n}\n" +
+		""
+	parse := func(name string) string {
+		f, errs := Parse("n.furumospec", strings.ReplaceAll(src, "K", name))
+		if len(errs) > 0 {
+			t.Fatalf("%s: %v", name, errs[0])
+		}
+		b, _ := json.Marshal(f)
+		return strings.ReplaceAll(string(b), "\""+name+"\"", "\"N\"")
+	}
+	want := parse("ほか")
+	for _, w := range []string{"item", "bound", "range", "rule", "assume", "example"} {
+		if got := parse(w); got != want {
+			t.Errorf("%s: 構文木が変わる\n got  %s\n want %s", w, got, want)
 		}
 	}
 }

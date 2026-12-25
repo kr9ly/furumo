@@ -600,9 +600,9 @@ func (k *vChecker) exampleNode() *fNode {
 	b := k.b
 	p := b.prep
 	var parts []*fNode
-	for i := range b.items {
+	for _, i := range b.use {
 		it := &b.items[i]
-		ref := vref{item: int32(i)}
+		ref := vref{item: i}
 		eq := func(r vref, v int64) *fNode {
 			return fAndOf(leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
 		}
@@ -641,11 +641,15 @@ func (k *vChecker) exampleNode() *fNode {
 	return fAndOf(parts...)
 }
 
-// 例の値を書いた最初の行。無ければブロック。
+// ブロックで宣言した項目に書いた、最初の例の行。無ければブロック。
 func (k *vChecker) firstExample() syntax.Item {
-	for _, d := range k.b.decl.Items {
-		if ex, ok := d.(*syntax.ValueExample); ok && ex.Target != nil {
-			return ex
+	for _, i := range k.b.own {
+		if d := k.b.items[i].decl; d != nil {
+			for _, x := range d.Items {
+				if ex, ok := x.(*syntax.ValueExample); ok {
+					return ex
+				}
+			}
 		}
 	}
 	return k.b.decl

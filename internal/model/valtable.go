@@ -330,7 +330,7 @@ func (m *Model) valueRanks() ([][]int32, []bool) {
 	for bi, b := range vl.blocks {
 		r := make([]int32, len(b.items))
 		inside := false
-		for i := range b.items {
+		for _, i := range b.use {
 			it := &b.items[i]
 			root := it
 			if it.parent >= 0 {

@@ -6,29 +6,27 @@ values 注文の確定 {
 
   item 明細: many 0.. of サーバー.カート, サーバー.商品 {
     describe "カートの明細"
-    item 数: int 1..99
-    item 在庫数: int 0..
+    example count 2
+    item 数: int 1..99 { example 3 }
+    item 在庫数: int 0.. { example 10 }
     untested max "カートに入れられる商品の種類の上限は、要件に無い"
   }
   item 合計金額: int 0.. of サーバー.カート {
     describe "カートの商品の合計金額"
+    example 5000
   }
   item 使える額: int 0.. of 決済.代金を押さえる {
     describe "カードで使える額"
+    example 100000
   }
   item 有効期限: month by 購入者 {
     describe "カードの有効期限"
+    example 2028-01
   }
   item 注文した月: month of environment {
     describe "注文した月"
+    example 2027-01
   }
-  example count 明細 is 2
-  example 明細.数 is 3
-  example 明細.在庫数 is 10
-  example 合計金額 is 5000
-  example 使える額 is 100000
-  example 有効期限 is 2028-01
-  example 注文した月 is 2027-01
 
   assume count 明細 is 0 implies 合計金額 is 0
 

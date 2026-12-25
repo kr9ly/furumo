@@ -176,14 +176,14 @@ func TestValueRowKeysStable(t *testing.T) {
 	}
 	base := keys(nil)
 	// 使われない項目を足す: どの鍵も変わらない
-	added := keys(replace("values-cart.furumospec", "  example 在庫数 is 10", "  item 備考の数: int 0..5 of サーバー.カート\n  example 在庫数 is 10"))
+	added := keys(replace("values-cart.furumospec", "  item 変える商品:", "  item 備考の数: int 0..5 of サーバー.カート\n  item 変える商品:"))
 	for sec := range base {
 		if d := diff(base[sec], added[sec]); len(d) > 0 {
 			t.Errorf("項目を足すと、%s の鍵が変わった: %v", sec, d)
 		}
 	}
 	// ほかのブロックの例を変える: カートの数のブロックの鍵は変わらない
-	other := keys(replace("values-cart.furumospec", "example 新しい数 is 3", "example 新しい数 is 5"))
+	other := keys(replace("values-cart.furumospec", "example 3 }", "example 5 }"))
 	for sec := range base {
 		for _, k := range diff(base[sec], other[sec]) {
 			if strings.Contains(k, "カートの数|") {
@@ -349,18 +349,12 @@ func buildModel(t *testing.T, srcs ...string) *Model {
 // 境界の点が3つ以上ある成功の経路では、境界どうしの組を、組み合わせの行で覆う。
 func TestValueRowsCombos(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
-  item a: int 0..9 by 購入者 { untested under "欄"; untested over "欄" }
-  item b: int 0..9 by 購入者 { untested under "欄"; untested over "欄" }
-  item c: int 0..9 by 購入者 { untested under "欄"; untested over "欄" }
-  item x: int 0..9 of サーバー.商品
-  item y: int 0..9 of サーバー.商品
-  item z: int 0..9 of サーバー.商品
-  example a is 1
-  example b is 1
-  example c is 1
-  example x is 5
-  example y is 5
-  example z is 5
+  item a: int 0..9 by 購入者 { untested under "欄"; untested over "欄"; example 1 }
+  item b: int 0..9 by 購入者 { untested under "欄"; untested over "欄"; example 1 }
+  item c: int 0..9 by 購入者 { untested under "欄"; untested over "欄"; example 1 }
+  item x: int 0..9 of サーバー.商品 { example 5 }
+  item y: int 0..9 of サーバー.商品 { example 5 }
+  item z: int 0..9 of サーバー.商品 { example 5 }
   データベース.在庫と数を比べる is 足りる when a <= x and b <= y and c <= z
   データベース.在庫と数を比べる is 在庫が足りない when a > x or b > y or c > z
 }`)
@@ -481,10 +475,8 @@ system 入力の検査 as 中 {
   operation 届け先を確かめる query { result 正しい; fail 郵便番号が正しくない; fail 氏名が正しくない }
 }
 values 届け先 {
-  item 郵便番号: text 0..20 by 購入者
-  item 氏名: text 0..200 by 購入者
-  example 郵便番号 is "100-0001"
-  example 氏名 is "山田花子"
+  item 郵便番号: text 0..20 by 購入者 { example "100-0001" }
+  item 氏名: text 0..200 by 購入者 { example "山田花子" }
   rule 郵便番号の形(値: text) {
     describe "3桁の数字、ハイフン（省いてよい）、4桁の数字"
     値 matches "[0-9]{3}-?[0-9]{4}"
@@ -564,18 +556,12 @@ func TestValueRowsText(t *testing.T) {
 // 日付の足し引きを含む比べる式には、月末、うるう日、年またぎ、0時またぎの行が付く。足し引きの無い比較には付かない。
 func TestValueRowsDateAspects(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
-  item 届いた日: date of サーバー.商品
-  item 申し込んだ日: date by 購入者
-  item 開始: datetime minute of サーバー.商品
-  item 申し込んだ日時: datetime minute by 購入者
-  item 有効期限: month by 購入者
-  item 注文した月: month of environment
-  example 届いた日 is 2027-01-15
-  example 申し込んだ日 is 2027-01-20
-  example 開始 is 2027-01-20T10:00
-  example 申し込んだ日時 is 2027-01-18T09:00
-  example 有効期限 is 2028-01
-  example 注文した月 is 2027-01
+  item 届いた日: date of サーバー.商品 { example 2027-01-15 }
+  item 申し込んだ日: date by 購入者 { example 2027-01-20 }
+  item 開始: datetime minute of サーバー.商品 { example 2027-01-20T10:00 }
+  item 申し込んだ日時: datetime minute by 購入者 { example 2027-01-18T09:00 }
+  item 有効期限: month by 購入者 { example 2028-01 }
+  item 注文した月: month of environment { example 2027-01 }
   データベース.在庫と数を比べる is 足りる when 申し込んだ日 <= 届いた日 + 30 day and 申し込んだ日時 <= 開始 - 24 hour and 有効期限 >= 注文した月
   データベース.在庫と数を比べる is 在庫が足りない when 申し込んだ日 > 届いた日 + 30 day or 申し込んだ日時 > 開始 - 24 hour or 有効期限 < 注文した月
 }`)
@@ -659,10 +645,8 @@ func TestValueRowsBoundWithoutExample(t *testing.T) {
 // 入れる整数の範囲の1つ外は、受ける分岐があれば、その行き先のテストケースに、無効な値の行として出る。
 func TestValueRowsOutside(t *testing.T) {
 	m := buildModel(t, valuesShop, `values V {
-  item 在庫数: int 0.. of サーバー.商品
-  item 新しい数: int 1..99 by 購入者 { untested over "欄が99まで" }
-  example 在庫数 is 10
-  example 新しい数 is 3
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  item 新しい数: int 1..99 by 購入者 { untested over "欄が99まで"; example 3 }
   データベース.在庫と数を比べる is 足りる when 新しい数 <= 在庫数
   データベース.在庫と数を比べる is 在庫が足りない when 新しい数 > 在庫数 or 新しい数 < 1
 }`)

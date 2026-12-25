@@ -104,7 +104,9 @@ func (b *vBlock) growStrs() {
 
 // 正規表現を読み、アルファベットと自動機械を作る。読めない書き方はエラー、上限は指摘で返す。
 // 作れなかった正規表現は、中身の分からない条件のまま扱う（b.rx の値が nil）。
+// 文字列の番号は値の層の全体で1つなので、どのブロックから呼んでも、全部の正規表現を作る。
 func (b *vBlock) buildRegexes() []vDiag {
+	var first fsyntax.Item // 最初に書いた正規表現の位置。アルファベットを作れなかったときの指摘に使う
 	b.growStrs()
 	b.rx = make([]*vRegex, len(b.strs))
 	var diags []vDiag
@@ -125,6 +127,9 @@ func (b *vBlock) buildRegexes() []vDiag {
 		if at == nil {
 			at = b.decl
 		}
+		if first == nil {
+			first = at
+		}
 		re, msg := parseRegex(s)
 		if msg != "" {
 			diags = append(diags, vDiag{at: at, msg: msg})
@@ -142,7 +147,7 @@ func (b *vBlock) buildRegexes() []vDiag {
 	}
 	alpha, ok := buildAlphabet(classes)
 	if !ok {
-		diags = append(diags, vDiag{at: b.decl, note: true, msg: fmt.Sprintf("could not use the regular expressions of values %q: their characters split into more than %d classes", b.decl.Name, maxAlphabet)})
+		diags = append(diags, vDiag{at: first, note: true, msg: fmt.Sprintf("could not use the regular expressions of values: their characters split into more than %d classes", maxAlphabet)})
 		for i := range b.rx {
 			b.rx[i] = nil
 		}

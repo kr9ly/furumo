@@ -10,26 +10,26 @@ values カートの数 {
   }
   item 在庫数: int 0.. of サーバー.商品 {
     describe "商品の在庫数"
+    example 10
   }
   item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品 {
     describe "カートに入っている、その商品の数"
+    example 1
   }
   item 新しい数: int 1..カートの上限 by アプリ {
     describe "カートの商品の、新しい数"
+    example 3
     untested under "アプリの数を変える欄は、1から上限までしか入れられない"
     untested over "アプリの数を変える欄は、1から上限までしか入れられない"
   }
   item 明細: many 0.. of サーバー.カート {
     describe "カートの明細"
+    example count 2
     untested max "カートに入れられる商品の種類の上限は、要件に無い"
   }
   item 変える商品: カートに有る | カートに無い of サーバー.カート, サーバー.商品 {
     describe "数を変える商品が、カートにあるか"
   }
-  example 在庫数 is 10
-  example カートの数 is 1
-  example 新しい数 is 3
-  example count 明細 is 2
 
   assume count 明細 is 0 implies 変える商品 is カートに無い
 

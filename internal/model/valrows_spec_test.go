@@ -82,10 +82,8 @@ usecase 変える {
 // 題材の値のブロック。見本の values-cart.furumospec の、カートの数のブロックを2つに分けたもの。
 const rowsValues = `values カートの数 {
   bound カートの上限: int of サーバー { example 99 }
-  item 在庫数: int 0.. of サーバー.商品
-  item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品
-  example 在庫数 is 10
-  example カートの数 is 1
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品 { example 1 }
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
   データベース.カートの上限を確かめる is まだ入る when カートの数 < カートの上限
@@ -94,13 +92,10 @@ const rowsValues = `values カートの数 {
   データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
 }
 values 数を変える {
-  item 新しい数: int 1..99 by 購入者 { untested under "欄"; untested over "欄" }
-  item 在庫数: int 0.. of サーバー.商品
-  item 明細: many 0.. of サーバー.カート { untested max "上限は要件に無い" }
+  item 新しい数: int 1..99 by 購入者 { untested under "欄"; untested over "欄"; example 3 }
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
+  item 明細: many 0.. of サーバー.カート { untested max "上限は要件に無い"; example count 2 }
   item 変える商品: カートに有る | カートに無い of サーバー.カート, サーバー.商品
-  example 在庫数 is 10
-  example 新しい数 is 3
-  example count 明細 is 2
   assume count 明細 is 0 implies 変える商品 is カートに無い
   カート.中身 is 空 when count 明細 is 0
   カート.中身 is 有る when count 明細 >= 1

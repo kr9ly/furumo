@@ -30,10 +30,11 @@ type vDestCond struct {
 
 // 条件の式を葉の木に直す。並行でない処理から呼ぶ。
 func (m *Model) compileValues() {
+	for _, d := range m.vals.top.prepareSolve() {
+		m.errf(d.at, "%s", d.msg)
+	}
+	m.vals.top.assumeF = nil
 	for _, b := range m.vals.blocks {
-		for _, d := range b.prepareSolve() {
-			m.errf(d.at, "%s", d.msg)
-		}
 		c := &compiler{b: b}
 		flush := func(at syntax.Item) {
 			for _, msg := range c.errs {
@@ -66,19 +67,22 @@ func (m *Model) compileValues() {
 			m.errf(d.at, "%s", d.msg)
 		}
 		flush(b.decl)
-		for _, d := range append(b.buildRegexes(), b.checkRuleExamples()...) {
-			if d.note {
-				m.notef(d.at, "%s", d.msg)
-			} else {
-				m.errf(d.at, "%s", d.msg)
-			}
+	}
+	// 正規表現と rule の例は、値の層の全体で1回だけ調べる
+	for _, d := range append(m.vals.top.buildRegexes(), m.vals.top.checkRuleExamples()...) {
+		if d.note {
+			m.notef(d.at, "%s", d.msg)
+		} else {
+			m.errf(d.at, "%s", d.msg)
 		}
 	}
 }
 
 // 値のブロックを検査する。ブロックごとに並行に動かす。
+// トップレベルの宣言は、項目ごとの検査（例、観点）を、1つのジョブで1回だけ行う。
+// トップレベルの rule は、使うブロックごとに調べるので、同じ指摘が重なる。同じ位置と文の指摘は1つにする。
 func (m *Model) checkValueBlocks() {
-	blocks := m.vals.blocks
+	blocks := append(append([]*vBlock(nil), m.vals.blocks...), m.vals.top)
 	results := make([][]vDiag, len(blocks))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -96,8 +100,17 @@ func (m *Model) checkValueBlocks() {
 	}
 	close(jobs)
 	wg.Wait()
+	type diagKey struct {
+		at  syntax.Item
+		msg string
+	}
+	done := map[diagKey]bool{}
 	for _, ds := range results {
 		for _, d := range ds {
+			if done[diagKey{d.at, d.msg}] {
+				continue
+			}
+			done[diagKey{d.at, d.msg}] = true
 			if d.note {
 				m.notef(d.at, "%s", d.msg)
 			} else {
@@ -110,6 +123,11 @@ func (m *Model) checkValueBlocks() {
 // 1つのブロックの検査。ブロックと分岐点を読むだけ。
 func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	k := &vChecker{vl: vl, b: b}
+	if b == vl.top {
+		k.examples()
+		k.aspects()
+		return k.out
+	}
 	for _, pi := range b.points {
 		k.point(vl.points[pi])
 	}
@@ -414,7 +432,7 @@ func formatValue(it *vItem, v int64) string {
 // 例の値が要る項目に、例があるか。例の値が範囲に入るか。
 func (k *vChecker) examples() {
 	p := k.b.prep
-	for i := range k.b.items {
+	for _, i := range k.b.own {
 		it := &k.b.items[i]
 		if it.bound || it.decl == nil {
 			continue
@@ -423,7 +441,7 @@ func (k *vChecker) examples() {
 		switch {
 		case it.kind == vMany:
 			if it.high == nil && !p.cntHas[i] {
-				k.errf(it.decl, "many %q has no upper bound, so it needs an example of its count. write example count %s is <number>", it.name, it.name)
+				k.errf(it.decl, "many %q has no upper bound, so it needs an example of its count. write example count <number> in its { }", it.name)
 			}
 			continue
 		case it.src == srcEnv && it.kind != vEnum:
@@ -446,7 +464,7 @@ func (k *vChecker) examples() {
 			}
 		}
 		if need != "" && !p.exHas[i] && it.kind != vText {
-			k.errf(it.decl, "item %q %s, so it needs an example. write example %s is <value>", it.name, need, it.name)
+			k.errf(it.decl, "item %q %s, so it needs an example. write example <value> in its { }", it.name, need)
 		}
 		if p.exHas[i] && it.kind != vEnum {
 			lo, hi, ok := k.constRange(it)
@@ -457,7 +475,7 @@ func (k *vChecker) examples() {
 		}
 	}
 	// 件数の例が、件数の範囲に入るか
-	for i := range k.b.items {
+	for _, i := range k.b.own {
 		it := &k.b.items[i]
 		if it.kind != vMany || !p.cntHas[i] || it.decl == nil {
 			continue
@@ -528,7 +546,7 @@ func aspectsOf(it *vItem) []string {
 
 // untested の観点の名前が、型に合うか。上限の無い一覧は、上限の観点を外す理由が要る。
 func (k *vChecker) aspects() {
-	for i := range k.b.items {
+	for _, i := range k.b.own {
 		it := &k.b.items[i]
 		names := aspectsOf(it)
 		for _, u := range it.untested {
@@ -558,7 +576,7 @@ func hasAspect(it *vItem, a string) bool {
 // 操作で入れる整数の項目について、範囲の1つ外の値を受ける行き先があるか。
 // 受けるとは、項目が範囲の外のときにしか入らない、行き先の条件の枝があること（receives）。
 func (k *vChecker) outside() {
-	for i := range k.b.items {
+	for _, i := range k.b.own {
 		it := &k.b.items[i]
 		if it.src == srcBy && it.kind == vText && it.decl != nil {
 			k.outsideText(int32(i))
@@ -924,7 +942,8 @@ func (k *vChecker) requiresNotes() {
 	for _, f := range b.assumeF {
 		visit(f)
 	}
-	for ri, rl := range b.rules {
+	for _, ri := range b.useRules {
+		rl := b.rules[ri]
 		if rl.body != nil || len(rl.req) > 0 {
 			continue
 		}

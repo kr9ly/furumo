@@ -171,7 +171,8 @@ func operandText(b *vBlock, o vOperand) string {
 func (c *compiler) compileRanges() []vDiag {
 	b := c.b
 	var diags []vDiag
-	for ri, rg := range b.ranges {
+	for _, ri := range b.useRanges {
+		rg := b.ranges[ri]
 		op := "<="
 		if rg.decl.Exclusive {
 			op = "<"
@@ -225,8 +226,8 @@ func (b *vBlock) rangeUser(ri int32) *vItem {
 		walk(e.a)
 		walk(e.b)
 	}
-	for _, rl := range b.rules {
-		walk(rl.body)
+	for _, ri := range b.useRules {
+		walk(b.rules[ri].body)
 	}
 	for _, a := range b.assumes {
 		walk(a)

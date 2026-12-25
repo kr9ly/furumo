@@ -130,10 +130,10 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}}
 	// 例のある境界は、その値に固めて解く（境界は、テストする環境で決まっていて、動かせない）
 	var fixed []*fNode
-	for i := range b.items {
+	for _, i := range b.use {
 		it := &b.items[i]
 		if it.bound && b.prep.exHas[i] {
-			r := vref{item: int32(i)}
+			r := vref{item: i}
 			v := b.prep.ex[i]
 			fixed = append(fixed, leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
 		}

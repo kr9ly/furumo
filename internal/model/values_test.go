@@ -51,9 +51,8 @@ func valuesDiags(t *testing.T, values string) []string {
 // 読めるが、まだ検査しない値のブロックは、黙って通さず、指摘で知らせる。
 func TestValuesNotCheckedYet(t *testing.T) {
 	got := valuesDiags(t, `values カートの数 {
-  item 在庫数: int 0.. of サーバー.商品
+  item 在庫数: int 0.. of サーバー.商品 { example 10 }
   item カートの数: int 0..99 of サーバー.カート, サーバー.商品
-  example 在庫数 is 10
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
   データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
@@ -84,7 +83,8 @@ func TestValuesResolveErrors(t *testing.T) {
 		`priority 商品.在庫: 無い, 有る`:                              `priority is written for a call`,
 		`priority データベース.確かめる: 無い`:                            `"無い" is not a destination of "データベース.確かめる"`,
 		`after サーバー.入れる is 入った { }`:                           `"入った" is not a result of "サーバー.入れる"`,
-		`example count 数 is 2`:                                `count is written before a many item`,
+		`item 数2: int 0.. by 購入者 { example count 2 }`:         `example count is written for a many`,
+		`item 明細2: many 0.. by 購入者 { example 2 }`:             `write example count <number>`,
 		`item 明細: int 0.. by 購入者 { item 数: int 0.. }`:         `inside a many item only`,
 		`item 明細: many 0.. by 購入者 { item 数: int 0.. by 購入者 }`: `takes its source from the many`,
 	}
@@ -133,6 +133,73 @@ system item as 中 {
 	for _, d := range diags {
 		if !d.Note {
 			t.Errorf("error: %v", d)
+		}
+	}
+}
+
+// トップレベルの宣言は、どのブロックからも名前で使える。ブロックごとに、使う項目と assume が決まる。
+func TestValuesTopLevel(t *testing.T) {
+	m := buildModel(t, valuesShop, `item 在庫数: int 0.. of サーバー.商品 { example 10 }
+item 使わない: int 0..9 of サーバー.商品
+rule 小さい(n: int) { n <= 3 }
+assume 在庫数 <= 1000
+values a {
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}
+values b {
+  item カートの数: int 0..99 of サーバー.カート, サーバー.商品 { example 1 }
+  データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数
+  データベース.在庫と数を比べる is 在庫が足りない when カートの数 + 1 > 在庫数
+}`)
+	got := valuesDiags(t, `item 在庫数: int 0.. of サーバー.商品 { example 10 }
+item 使わない: int 0..9 of サーバー.商品
+rule 小さい(n: int) { n <= 3 }
+values a {
+  商品.在庫 is 無い when 在庫数 is 0
+  商品.在庫 is 有る when 在庫数 >= 1
+}`)
+	want := []string{
+		`item "使わない" is declared at the top level, but no values block uses it`,
+		`rule "小さい" is declared at the top level, but no values block uses it`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("diags = %q", got)
+	}
+	vl := m.vals
+	names := func(ids []int32) string {
+		var out []string
+		for _, i := range ids {
+			out = append(out, vl.items[i].name)
+		}
+		return strings.Join(out, " ")
+	}
+	a, b := vl.blocks[0], vl.blocks[1]
+	if names(a.use) != "在庫数" || names(b.use) != "在庫数 カートの数" || names(b.own) != "カートの数" {
+		t.Errorf("use a = %s, b = %s, own b = %s", names(a.use), names(b.use), names(b.own))
+	}
+	if len(a.assumes) != 1 || len(b.assumes) != 1 {
+		t.Errorf("assumes a = %d, b = %d", len(a.assumes), len(b.assumes))
+	}
+}
+
+// ブロックの中に、トップレベルと同じ名前は宣言できない。見つからない名前は、ブロックとトップレベルの両方を探したと言う。
+func TestValuesTopLevelNames(t *testing.T) {
+	cases := map[string]string{
+		"item 在庫数: int 0.. of サーバー.商品 { example 10 }\nvalues a {\n  item 在庫数: int 0.. of サーバー.商品\n  商品.在庫 is 無い when 在庫数 is 0\n}": `item "在庫数" is declared at the top level. a name at the top level cannot be declared again in values "a"`,
+		"range r: 1 .. 2\nvalues a {\n  range r: 1 .. 3\n}":          `range "r" is declared at the top level. a name at the top level cannot be declared again in values "a"`,
+		"values a {\n  商品.在庫 is 無い when 在庫 is 0\n}":                  `item "在庫" is not declared in values "a" or at the top level`,
+		"item 在庫数: int 0.. of サーバー.商品\nitem 在庫数: int 0.. of サーバー.商品": `item "在庫数" is declared twice at the top level`,
+		"item 上: int 0..カートの数 of サーバー.商品":                            `item "カートの数" is not declared at the top level`,
+	}
+	for src, want := range cases {
+		got := valuesDiags(t, src)
+		found := false
+		for _, g := range got {
+			found = found || strings.HasPrefix(g, want)
+		}
+		if !found {
+			t.Errorf("%s\n got  %q\n want %q", src, got, want)
 		}
 	}
 }
