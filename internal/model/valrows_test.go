@@ -14,7 +14,8 @@ import (
 )
 
 // 見本のfurumospecを読む。置き換えがあれば、ファイルの中身を変えてから読む。
-func loadShop(t *testing.T, edit func(name, src string) string) *Model {
+// 見本のfurumospecを読む（値の行を書き出す、時間を測る、の手で流すテストだけが使う。モデルを作るのに数秒かかる）。
+func loadShopSample(t *testing.T, edit func(name, src string) string) *Model {
 	t.Helper()
 	paths, _ := filepath.Glob("../../samples/shop/spec/*.furumospec")
 	sort.Strings(paths)
@@ -67,7 +68,7 @@ func TestValueRowsDump(t *testing.T) {
 	if os.Getenv("VALROWS_DUMP") == "" {
 		t.Skip()
 	}
-	m := loadShop(t, nil)
+	m := loadShopSample(t, nil)
 	if err := m.SetScope([]string{os.Getenv("VALROWS_DUMP")}); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestValueRowsDump(t *testing.T) {
 	}
 }
 
-// 見本の「サーバーでカートに入れる」の節の行。境界の点、範囲の端、優先順位、境界の行の重ね、例のある境界を固めること。
+// 「サーバーでカートに入れる」の節の行（見本と同じ形の題材）。境界の点、範囲の端、優先順位、境界の行の重ね、例のある境界を固めること。
 func TestValueRowsShopCart(t *testing.T) {
 	m := loadShop(t, nil)
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
@@ -84,8 +85,8 @@ func TestValueRowsShopCart(t *testing.T) {
 	}
 	var got []string
 	for _, l := range rowsText(m, m.valueRows(nil)) {
-		if strings.HasPrefix(l, "サーバー.カートに入れる|") {
-			got = append(got, strings.TrimPrefix(l, "サーバー.カートに入れる|"))
+		if strings.HasPrefix(l, "サーバー.入れる|") {
+			got = append(got, strings.TrimPrefix(l, "サーバー.入れる|"))
 		}
 	}
 	want := []string{
@@ -97,7 +98,6 @@ func TestValueRowsShopCart(t *testing.T) {
 		`カートの数|4-a|境界|カートの上限 - カートの数 = 1;境界|カートの数 - 在庫数 = -1|"カートの上限" is 99 and "在庫数" is 99 and "カートの数" is 98`,
 		`カートの数|4-b|範囲の端|カートの数 min|"カートの上限" is 99 and "在庫数" is 10 and "カートの数" is 0`,
 		`カートの数|5-a|境界|カートの数 - 在庫数 = 0|"カートの上限" is 99 and "在庫数" is 10 and "カートの数" is 10`,
-		`カートの数|6-a|優先順位|商品.在庫 is 無い|"在庫数" is 0 and "カートの上限" is 99`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("行が違う:\n%s", strings.Join(got, "\n"))
@@ -107,7 +107,7 @@ func TestValueRowsShopCart(t *testing.T) {
 // 同じ入力からは、同じ行が出る（並行に導いても、実行のたびに同じ）。
 func TestValueRowsDeterministic(t *testing.T) {
 	m := loadShop(t, nil)
-	for _, scope := range [][]string{nil, {"アプリ"}, {"サーバー"}} {
+	for _, scope := range [][]string{nil, {"サーバー"}} {
 		if err := m.SetScope(scope); err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +183,7 @@ func TestValueRowKeysStable(t *testing.T) {
 		}
 	}
 	// ほかのブロックの例を変える: カートの数のブロックの鍵は変わらない
-	other := keys(replace("values-order.furumospec", "example 使える額 is 100000", "example 使える額 is 200000"))
+	other := keys(replace("values-cart.furumospec", "example 新しい数 is 3", "example 新しい数 is 5"))
 	for sec := range base {
 		for _, k := range diff(base[sec], other[sec]) {
 			if strings.Contains(k, "カートの数|") {
@@ -250,20 +250,13 @@ func modelNode(m *vModel) *fNode {
 }
 
 // 行の値は、そのテストケースの経路の条件を満たす。境界の行の1つ外の点は、ほかのテストケースの行に出る。
-// 題材は、見本のブロック「カートの数」の分岐点で作ったテストケースの組（分岐点ごとに、行き先を分け尽くす）。
+// 題材の分岐点で作ったテストケースの組（分岐点ごとに、行き先を分け尽くす）。組ごとに、1つのブロックの分岐点。
 func TestValueRowsSatisfyAndNeighbor(t *testing.T) {
 	m := loadShop(t, nil)
 	vl := m.vals
-	var b *vBlock
-	bi := -1
-	for i, x := range vl.blocks {
-		if x.decl.Name == "カートの数" {
-			b, bi = x, i
-		}
-	}
 	hit := func(label, dest string) pathHit {
 		for i, pt := range vl.points {
-			if pt.label == label && int(pt.block) == bi {
+			if pt.label == label {
 				d := indexOf(pt.dests, dest)
 				if d < 0 {
 					t.Fatalf("%s に %s が無い", label, dest)
@@ -290,6 +283,8 @@ func TestValueRowsSatisfyAndNeighbor(t *testing.T) {
 	}
 	rank, _ := m.valueRanks()
 	for si, cases := range sets {
+		bi := int(vl.points[cases[0].paths[0][0].point].block)
+		b := vl.blocks[bi]
 		out := deriveValueRows(vl, b, cases, rank[bi], false)
 		if len(out.unsolved) > 0 {
 			t.Fatalf("組 %d: 解けなかった", si)
@@ -622,14 +617,14 @@ func TestValueRowsBoundWithoutExample(t *testing.T) {
 		if name != "values-cart.furumospec" {
 			return src
 		}
-		return strings.Replace(src, "    example 99\n", "", 1)
+		return strings.Replace(src, " { example 99 }", "", 1)
 	})
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
 	for _, s := range m.valueRows(nil) {
-		if strings.Join(s.from.Path, ".") != "サーバー.カートに入れる" {
+		if strings.Join(s.from.Path, ".") != "サーバー.入れる" {
 			continue
 		}
 		b := s.blocks[0]
@@ -697,4 +692,13 @@ func TestValueRowsOutside(t *testing.T) {
 	if !found {
 		t.Error("無効な値の行が無い")
 	}
+}
+
+// 値の行のテストの題材を読む。edit は、値のブロックを "values-cart.furumospec" という名前で受け取る。
+func loadShop(t *testing.T, edit func(name, src string) string) *Model {
+	t.Helper()
+	if edit == nil {
+		return loadRowsShop(t, nil)
+	}
+	return loadRowsShop(t, func(src string) string { return edit("values-cart.furumospec", src) })
 }
