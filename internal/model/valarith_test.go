@@ -33,7 +33,18 @@ func TestSolveArithAgainstEnumeration(t *testing.T) {
 			}
 			return item(eA)
 		}
-		switch rng.Intn(4) {
+		// 割る項は、0にならないもの（2、3、b + 1）
+		divisor := func() vOperand {
+			if rng.Intn(2) == 0 {
+				return num(rng.Intn(2) + 2)
+			}
+			return ar('+', item(eB), num(1))
+		}
+		switch rng.Intn(6) {
+		case 4:
+			return vOperand{item: -1, arith: &vArith{op: "fcr"[rng.Intn(3)], l: ar('/', side(depth-1), divisor()), r: vOperand{item: -1}}}
+		case 5:
+			return ar('%', side(depth-1), divisor())
 		case 0:
 			return ar('+', side(depth-1), side(depth-1))
 		case 1:
@@ -171,6 +182,17 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 		{"一覧の要素の積", "assume any 明細.数 * 明細.単価 > 500\nassume all 明細.単価 <= 60", solveSat, ""},
 		{"一覧の要素の積の矛盾", "assume any 明細.数 * 明細.単価 > 500\nassume all 明細.単価 <= 50", solveUnsat, ""},
 		{"件数の和", "assume count 明細 + a > 13", solveUnsat, ""},
+		{"切り捨て", "assume floor(a / 3) is 3", solveSat, ""},
+		{"切り捨ての範囲の外", "assume floor(a / 3) is 4", solveUnsat, ""},
+		{"切り上げ", "assume ceil(a / 4) is 3\nassume a <= 9", solveSat, "a=9"},
+		{"切り上げの範囲の外", "assume ceil(a / 4) is 4", solveUnsat, ""},
+		{"四捨五入", "assume round(a / 4) is 3", solveSat, "a=10"},
+		{"四捨五入の0.5", "assume round(a / 4) is 1\nassume a <= 1", solveUnsat, ""},
+		{"余り", "assume a % 3 is 2\nassume a >= 9", solveUnsat, ""},
+		{"余りの値", "assume a % 4 is 3\nassume a >= 5", solveSat, "a=7"},
+		{"項目で割る", "assume floor(a / b) is 5\nassume b >= 2", solveSat, "a=10 b=2"},
+		{"項目で割るの範囲の外", "assume floor(a / b) is 6\nassume b >= 2", solveUnsat, ""},
+		{"和を割る", "assume floor((a + b) / 2) is 10", solveSat, "a=10 b=10"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -226,5 +248,57 @@ func TestAfterArith(t *testing.T) {
 		if !d.Note && strings.Contains(d.Msg, "can become") {
 			t.Fatalf("押さえたのに指摘が出た: %s", d.Msg)
 		}
+	}
+}
+
+// 割り算の書き方の誤りと、割る項目が0になりうる行は、エラー。
+func TestDivisionErrors(t *testing.T) {
+	head := `actor 購入者
+shape 中 { }
+system 検査 as 中 {
+  operation 確かめる query { result 通る; fail 通らない }
+}
+values V {
+  item a: int 0..9 by 購入者 { example 1; untested under "欄"; untested over "欄" }
+  item b: int 0..9 by 購入者 { example 1; untested under "欄"; untested over "欄" }
+  item 明細: many 0..3 of 検査 { example count 1; item 金額: int 0..9 }
+`
+	for _, c := range []struct{ rows, want string }{
+		{"  検査.確かめる is 通る when a / 2 > 1\n  検査.確かめる is 通らない when a <= 3\n", "write how to round the result of the division: floor(…), ceil(…), or round(…)"},
+		{"  検査.確かめる is 通る when floor(a + 2) > 1\n  検査.確かめる is 通らない when a <= 3\n", "floor(…) takes a division. write it as floor(x / y)"},
+		{"  検査.確かめる is 通る when floor(a / 0) > 1\n  検査.確かめる is 通らない when a <= 3\n", "a division is by a positive number or an item. found 0"},
+		{"  検査.確かめる is 通る when floor(a / b) > 1\n  検査.確かめる is 通らない when floor(a / b) <= 1\n", `"b" can be 0 here, and the condition divides by it`},
+		{"  検査.確かめる is 通る when a % b is 0\n  検査.確かめる is 通らない when a % b > 0\n", `"b" can be 0 here, and the condition divides by it`},
+		{"  検査.確かめる is 通る when floor(a / count 明細) > 1\n  検査.確かめる is 通らない when floor(a / count 明細) <= 1\n", `"明細" can have 0 elements here, and the condition divides by its count`},
+	} {
+		f, perrs := syntax.Parse("a.furumospec", head+c.rows+"}\n")
+		if len(perrs) > 0 {
+			t.Fatalf("構文のエラー: %v", perrs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		found := false
+		for _, d := range diags {
+			found = found || !d.Note && strings.Contains(d.Msg, c.want)
+		}
+		if !found {
+			t.Errorf("%q が無い: %v", c.want, diags)
+		}
+	}
+	// and の左で0を除けば、エラーにならない
+	f, _ := syntax.Parse("a.furumospec", head+"  検査.確かめる is 通る when b >= 1 and floor(a / b) > 1\n  検査.確かめる is 通らない when b is 0 or floor(a / b) <= 1\n}\n")
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "can be 0 here") && strings.Contains(d.Msg, "b >= 1") {
+			t.Errorf("0を除いた行でエラー: %s", d.Msg)
+		}
+	}
+	n := 0
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "can be 0 here") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("0になりうる指摘は、or で書いた行の1つだけのはず: %d %v", n, diags)
 	}
 }

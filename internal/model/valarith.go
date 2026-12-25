@@ -19,9 +19,29 @@ import (
 // 補助の項目は、並行でない準備（compileValues）で全部作る。そのあと（auxFrozen）は、同じつながりを引くだけで、足さない。
 
 const (
-	linkSum uint8 = iota // res = Σ k·ref + c
-	linkMul              // res = ts[0].ref × ts[1].ref
+	linkSum   uint8 = iota // res = Σ k·ref + c
+	linkMul                // res = ts[0].ref × ts[1].ref
+	linkFloor              // res = floor(x / y)。x は ts[0].ref。y は ts[1].ref か、定数 c（ts が1つのとき）
+	linkCeil               // res = ceil(x / y)
+	linkRound              // res = round(x / y)。0.5 は大きいほうへ
 )
+
+func isDivLink(kind uint8) bool { return kind >= linkFloor }
+
+// 端数の扱いを書いた割り算の値。y が0なら ok が偽（値が無い）。
+func divValue(kind uint8, x, y int64) (int64, bool) {
+	if y == 0 {
+		return 0, false
+	}
+	switch kind {
+	case linkFloor:
+		return floorDiv(x, y), true
+	case linkCeil:
+		return ceilDiv(x, y), true
+	}
+	// round: floor(x / y + 1/2) = floor((2x + y) / 2y)
+	return floorDiv(satAdd(satMul(2, x), y), satMul(2, y)), true
+}
 
 type linTerm struct {
 	ref vref
@@ -105,11 +125,16 @@ func (o vOperand) hasArith() bool { return o.arith != nil }
 func walkArith(o vOperand, f func(vOperand)) {
 	if o.arith != nil {
 		walkArith(o.arith.l, f)
-		walkArith(o.arith.r, f)
+		if !o.arith.rounds() {
+			walkArith(o.arith.r, f)
+		}
 		return
 	}
 	f(o)
 }
+
+// 端数の扱いを書いた割り算（floor、ceil、round）か。r を使わない。
+func (a *vArith) rounds() bool { return a.op == 'f' || a.op == 'c' || a.op == 'r' }
 
 // 計算を含む比べる式を、葉に直す。l op r。quant は any か all（一覧の要素の比較）。
 func (c *compiler) arithCompare(op string, l, r vOperand, quant string) *fNode {
@@ -184,6 +209,51 @@ func (c *compiler) arithLeaf(o vOperand, quant string) bool {
 func (c *compiler) lin(o vOperand) (linForm, bool) {
 	var f linForm
 	switch {
+	case o.arith != nil && o.arith.rounds():
+		in := o.arith.l
+		if in.arith == nil || in.arith.op != '/' || len(in.terms) > 0 {
+			c.errf("%s(…) takes a division. write it as %s(x / y)", roundName(o.arith.op), roundName(o.arith.op))
+			return f, false
+		}
+		var ok bool
+		if f, ok = c.divForm(map[byte]uint8{'f': linkFloor, 'c': linkCeil, 'r': linkRound}[o.arith.op], in.arith.l, in.arith.r); !ok {
+			return f, false
+		}
+	case o.arith != nil && o.arith.op == '/':
+		c.errf("write how to round the result of the division: floor(…), ceil(…), or round(…)")
+		return f, false
+	case o.arith != nil && o.arith.op == '%':
+		// x % y = x - y × floor(x / y)。結果は0から y - 1（y が正のとき）
+		a, ok1 := c.lin(o.arith.l)
+		b, ok2 := c.lin(o.arith.r)
+		q, ok3 := c.divForm(linkFloor, o.arith.l, o.arith.r)
+		if !ok1 || !ok2 || !ok3 {
+			return f, false
+		}
+		var prod linForm
+		if len(b.ts) == 0 {
+			var ok bool
+			if prod, ok = q.scale(b.c); !ok {
+				c.errf("a constant in the calculation is too large")
+				return f, false
+			}
+		} else {
+			y, ok4 := c.refOf(b)
+			qr, ok5 := c.refOf(q)
+			if !ok4 || !ok5 {
+				return f, false
+			}
+			ts := []linTerm{{ref: y, k: 1}, {ref: qr, k: 1}}
+			if refLess(qr, y) {
+				ts[0], ts[1] = ts[1], ts[0]
+			}
+			p, ok6 := c.auxOf(linkMul, ts, 0)
+			if !ok6 {
+				return f, false
+			}
+			prod = linForm{ts: []linTerm{{ref: p, k: 1}}}
+		}
+		f = a.add(prod, -1)
 	case o.arith != nil:
 		a, ok1 := c.lin(o.arith.l)
 		b, ok2 := c.lin(o.arith.r)
@@ -239,6 +309,55 @@ func (c *compiler) lin(o vOperand) (linForm, bool) {
 	}
 	f.c += t
 	return f, true
+}
+
+func roundName(op byte) string {
+	return map[byte]string{'f': "floor", 'c': "ceil", 'r': "round"}[op]
+}
+
+// 端数の扱いを書いた割り算 x / y の補助の項目。y が定数なら、正の数だけ。
+func (c *compiler) divForm(kind uint8, xo, yo vOperand) (linForm, bool) {
+	x, ok1 := c.lin(xo)
+	y, ok2 := c.lin(yo)
+	if !ok1 || !ok2 {
+		return linForm{}, false
+	}
+	if len(x.ts) == 0 && len(y.ts) == 0 {
+		if v, ok := divValue(kind, x.c, y.c); ok {
+			return linForm{c: v}, true
+		}
+	}
+	xr, ok := c.refOf(x)
+	if !ok {
+		return linForm{}, false
+	}
+	if len(x.ts) == 0 {
+		// 定数を項目で割る: 定数の補助の項目は作れないので、和の補助の項目（0 + 定数）にする
+		if xr, ok = c.auxOf(linkSum, nil, x.c); !ok {
+			return linForm{}, false
+		}
+	}
+	ts := []linTerm{{ref: xr, k: 1}}
+	k := int64(0)
+	if len(y.ts) == 0 {
+		if y.c <= 0 {
+			c.errf("a division is by a positive number or an item. found %d", y.c)
+			return linForm{}, false
+		}
+		k = y.c
+	} else {
+		yr, ok := c.refOf(y)
+		if !ok {
+			return linForm{}, false
+		}
+		ts = append(ts, linTerm{ref: yr, k: 1})
+		c.divisors = append(c.divisors, yo)
+	}
+	q, ok := c.auxOf(kind, ts, k)
+	if !ok {
+		return linForm{}, false
+	}
+	return linForm{ts: []linTerm{{ref: q, k: 1}}}, true
 }
 
 // 1次の形を、1つの項目か補助の項目にする。項目1つで係数1、定数0なら、その項目。
@@ -421,6 +540,13 @@ func (s *vShared) auxName(kind uint8, ts []linTerm, k int64) string {
 	}
 	if kind == linkMul {
 		return name(ts[0].ref) + "に" + name(ts[1].ref) + "を掛けた数"
+	}
+	if isDivLink(kind) {
+		by := fmt.Sprint(k)
+		if len(ts) > 1 {
+			by = name(ts[1].ref)
+		}
+		return name(ts[0].ref) + "を" + by + "で割って" + map[uint8]string{linkFloor: "切り捨てた数", linkCeil: "切り上げた数", linkRound: "四捨五入した数"}[kind]
 	}
 	var pos, neg []string
 	for _, t := range ts {
@@ -674,6 +800,24 @@ func (s *tsolver) propLink(st *tstate, al actLink, changed *bool) bool {
 		refs[i] = s.linkRef(t.ref, al.copy, parent)
 		los[i], his[i] = st.bounds(st.idxOf(refs[i]))
 	}
+	if isDivLink(ln.kind) {
+		ylo, yhi := ln.c, ln.c
+		if len(ln.ts) > 1 {
+			ylo, yhi = los[1], his[1]
+		}
+		if lo, hi, ok := divRangeOf(ln.kind, los[0], his[0], ylo, yhi); ok {
+			if !s.tighten(st, res, lo, hi, changed) {
+				return false
+			}
+		}
+		rlo, rhi = st.bounds(st.idxOf(res))
+		if lo, hi, ok := divBack(ln.kind, rlo, rhi, ylo, yhi); ok {
+			if !s.tighten(st, refs[0], lo, hi, changed) {
+				return false
+			}
+		}
+		return true
+	}
 	if ln.kind == linkMul {
 		plo, phi := mulRange(los[0], his[0], los[1], his[1])
 		if refs[0] == refs[1] && los[0] < 0 && his[0] > 0 {
@@ -924,7 +1068,21 @@ func (s *tsolver) checkLinks(st *tstate) bool {
 			res.copy = 0
 		}
 		var v int64
-		if ln.kind == linkMul {
+		if isDivLink(ln.kind) {
+			x, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, parent))
+			y, ok2 := ln.c, true
+			if len(ln.ts) > 1 {
+				y, ok2 = val(s.linkRef(ln.ts[1].ref, al.copy, parent))
+			}
+			if !ok1 || !ok2 {
+				return false
+			}
+			var ok bool
+			if v, ok = divValue(ln.kind, x, y); !ok {
+				// 0で割った値は無い
+				return false
+			}
+		} else if ln.kind == linkMul {
 			a, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, parent))
 			b, ok2 := val(s.linkRef(ln.ts[1].ref, al.copy, parent))
 			if !ok1 || !ok2 {
@@ -951,4 +1109,61 @@ func (s *tsolver) checkLinks(st *tstate) bool {
 	}
 	s.model = s.pick(st)
 	return true
+}
+
+// 割り算の値の区間。y の区間が0をまたげば、狭めない。端の無い値は、緩く（広く）見積もる。
+func divRangeOf(kind uint8, xlo, xhi, ylo, yhi int64) (int64, int64, bool) {
+	if ylo <= 0 && yhi >= 0 {
+		return 0, 0, false
+	}
+	lo, hi := iInf, -iInf
+	add := func(v int64) { lo, hi = min(lo, v), max(hi, v) }
+	for _, x := range []int64{xlo, xhi} {
+		for _, y := range []int64{ylo, yhi} {
+			switch {
+			case x <= -iInf || x >= iInf:
+				if (x > 0) == (y > 0) {
+					add(iInf)
+				} else {
+					add(-iInf)
+				}
+			case y <= -iInf || y >= iInf:
+				// x / y は0に近い。端数の扱いで -1 から 1
+				add(-1)
+				add(1)
+			default:
+				v, _ := divValue(kind, x, y)
+				add(v)
+			}
+		}
+	}
+	return lo, hi, true
+}
+
+// 割り算の値 q の区間と、y の区間（正だけ）から、x の区間。x ∈ [q·y の下, (q+1)·y - 1 の上] など。緩く見積もる。
+func divBack(kind uint8, qlo, qhi, ylo, yhi int64) (int64, int64, bool) {
+	if ylo <= 0 || yhi >= iInf {
+		return 0, 0, false
+	}
+	// floor: q·y <= x <= q·y + y - 1。ceil: q·y - y + 1 <= x <= q·y。round: q·y - y <= x <= q·y + y（緩い）
+	lo, hi := iInf, -iInf
+	for _, y := range []int64{ylo, yhi} {
+		var a, b int64
+		switch kind {
+		case linkFloor:
+			a, b = satMul(qlo, y), satAdd(satMul(qhi, y), y-1)
+		case linkCeil:
+			a, b = satAdd(satMul(qlo, y), -y+1), satMul(qhi, y)
+		default:
+			a, b = satAdd(satMul(qlo, y), -y), satAdd(satMul(qhi, y), y)
+		}
+		if qlo <= -iInf {
+			a = -iInf
+		}
+		if qhi >= iInf {
+			b = iInf
+		}
+		lo, hi = min(lo, a), max(hi, b)
+	}
+	return lo, hi, true
 }

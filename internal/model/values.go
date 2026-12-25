@@ -123,7 +123,8 @@ type vOperand struct {
 	arith *vArith
 }
 
-// 項どうしの計算。op は '+'、'-'、'*'。
+// 項どうしの計算。op は '+'、'-'、'*'、'/'、'%'。端数の扱いを書いた割り算は 'f'（floor）、'c'（ceil）、'r'（round）で、
+// l に割り算（op が '/'）を持ち、r は使わない。
 type vArith struct {
 	op   byte
 	l, r vOperand
@@ -594,7 +595,13 @@ func (r *vResolver) resolveRule(rl *vRule) {
 func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 	out := vOperand{item: -1, count: o.Count, lit: o.Lit, str: o.Str, terms: o.Terms}
 	if o.Arith != nil {
-		out.arith = &vArith{op: o.Arith.Op[0], l: r.operand(at, o.Arith.L), r: r.operand(at, o.Arith.R)}
+		// 端数の扱いを書いた割り算は、op を 'f'（floor）、'c'（ceil）、'r'（round）にし、l に割り算を持つ
+		out.arith = &vArith{op: o.Arith.Op[0], l: r.operand(at, o.Arith.L)}
+		if o.Arith.R != nil {
+			out.arith.r = r.operand(at, o.Arith.R)
+		} else {
+			out.arith.r = vOperand{item: -1}
+		}
 		return out
 	}
 	if len(o.Path) == 0 {

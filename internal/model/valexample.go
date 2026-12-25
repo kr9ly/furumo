@@ -134,6 +134,19 @@ func operandValue(o vOperand, args []exValue) (exValue, bool) {
 			}
 			return n, true
 		}
+		if o.arith.rounds() {
+			in := o.arith.l
+			if in.arith == nil || in.arith.op != '/' {
+				return exValue{}, false
+			}
+			x, ok1 := side(in.arith.l)
+			y, ok2 := side(in.arith.r)
+			if !ok1 || !ok2 {
+				return exValue{}, false
+			}
+			v, ok := divValue(map[byte]uint8{'f': linkFloor, 'c': linkCeil, 'r': linkRound}[o.arith.op], x, y)
+			return exValue{n: v}, ok
+		}
 		l, ok1 := side(o.arith.l)
 		r, ok2 := side(o.arith.r)
 		if !ok1 || !ok2 {
@@ -144,6 +157,13 @@ func operandValue(o vOperand, args []exValue) (exValue, bool) {
 			return exValue{n: l + r}, true
 		case '-':
 			return exValue{n: l - r}, true
+		case '%':
+			if r == 0 {
+				return exValue{}, false
+			}
+			return exValue{n: l - r*floorDiv(l, r)}, true
+		case '/':
+			return exValue{}, false
 		}
 		return exValue{n: l * r}, true
 	}

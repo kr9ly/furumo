@@ -100,6 +100,21 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	val = func(it *vItem, o vOperand) (int64, bool) {
 		var v int64
 		switch {
+		case o.arith != nil && o.arith.rounds():
+			in := o.arith.l
+			if in.arith == nil || in.arith.op != '/' {
+				return 0, false
+			}
+			x, ok1 := val(it, in.arith.l)
+			y, ok2 := val(it, in.arith.r)
+			if !ok1 || !ok2 {
+				return 0, false
+			}
+			q, ok := divValue(map[byte]uint8{'f': linkFloor, 'c': linkCeil, 'r': linkRound}[o.arith.op], x, y)
+			if !ok {
+				return 0, false
+			}
+			v = q
 		case o.arith != nil:
 			// 計算。項は整数（名前の解決が確かめてある）
 			l, ok1 := val(it, o.arith.l)
@@ -112,6 +127,13 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 				v = l + rr
 			case '-':
 				v = l - rr
+			case '%':
+				if rr == 0 {
+					return 0, false
+				}
+				v = l - rr*floorDiv(l, rr)
+			case '/':
+				return 0, false
 			default:
 				v = satMul(l, rr)
 			}

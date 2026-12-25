@@ -34,6 +34,7 @@ func (m *Model) compileValues() {
 		m.errf(d.at, "%s", d.msg)
 	}
 	m.vals.top.assumeF = nil
+	var divRows []divRow
 	for _, b := range m.vals.blocks {
 		c := &compiler{b: b}
 		flush := func(at syntax.Item) {
@@ -49,8 +50,12 @@ func (m *Model) compileValues() {
 				if r.expr != nil {
 					c.at = r.decl
 					b.rowExprs = append(b.rowExprs, r.expr)
+					c.divisors = nil
 					r.f = c.node(r.expr)
 					b.rowF = append(b.rowF, r.f)
+					if len(c.divisors) > 0 {
+						divRows = append(divRows, divRow{at: r.decl, expr: r.expr, divisors: c.divisors})
+					}
 					flush(r.decl)
 				}
 			}
@@ -67,6 +72,10 @@ func (m *Model) compileValues() {
 			m.errf(d.at, "%s", d.msg)
 		}
 		flush(b.decl)
+		for _, d := range m.vals.checkDivisors(b, divRows) {
+			m.errf(d.at, "%s", d.msg)
+		}
+		divRows = nil
 	}
 	// 正規表現と rule の例は、値の層の全体で1回だけ調べる
 	for _, d := range append(m.vals.top.buildTextGroups(m.vals.textLinks()), m.vals.top.checkRuleExamples()...) {
@@ -1032,4 +1041,55 @@ func (k *vChecker) requiresNotes() {
 			}
 		}
 	}
+}
+
+// 項目で割る割り算を含む行。
+type divRow struct {
+	at       syntax.Item
+	expr     *vExpr
+	divisors []vOperand
+}
+
+// 割る項が、行の条件のうち割り算を含まない部分と assume のもとで、0になりうれば、エラー。
+// 0で割った値は無いので、その値の組で、行き先の条件が真か偽かを言えない。並行でない準備（compileValues）から呼ぶ。
+func (vl *valueLayer) checkDivisors(b *vBlock, rows []divRow) []vDiag {
+	var out []vDiag
+	k := &vChecker{vl: vl, b: b}
+	for _, r := range rows {
+		var others []*fNode
+		for _, x := range conjuncts(r.expr) {
+			c := &compiler{b: b}
+			f := c.node(x)
+			if len(c.divisors) == 0 && len(c.errs) == 0 {
+				others = append(others, f)
+			}
+		}
+		for _, d := range r.divisors {
+			c := &compiler{b: b}
+			inMany := false
+			walkArith(d, func(o vOperand) {
+				if it := c.itemOf(o); it != nil && it.parent >= 0 && !o.count {
+					inMany = true
+				}
+			})
+			if inMany {
+				// 一覧の要素で割る式は、any と all の中で、要素ごとに調べることになる。いまは調べない
+				continue
+			}
+			zero := c.compare("is", d, vOperand{item: -1, lit: "0"}, "")
+			if len(c.errs) > 0 {
+				continue
+			}
+			res := k.solve(k.withAssumes(fAndOf(append(append([]*fNode(nil), others...), zero)...)))
+			if res.status != solveSat {
+				continue
+			}
+			if d.count && d.arith == nil && len(d.terms) == 0 {
+				out = append(out, vDiag{at: r.at, msg: fmt.Sprintf("%q can have 0 elements here, and the condition divides by its count. write the case of 0 elements as a condition joined by and, or as another branch", c.b.items[d.item].name)})
+				continue
+			}
+			out = append(out, vDiag{at: r.at, msg: fmt.Sprintf("%q can be 0 here, and the condition divides by it. write the case of 0 as a condition joined by and, or as another branch", c.name(d))})
+		}
+	}
+	return out
 }

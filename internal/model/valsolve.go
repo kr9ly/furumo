@@ -202,6 +202,8 @@ type compiler struct {
 	depth int
 	// any と all の中を読んでいるとき 1
 	inQuant int
+	// 項目で割る割り算の、割る項（valarith.go の divForm が足す）。行ごとに、0になりうるかを調べる
+	divisors []vOperand
 	// いま読んでいる行と、展開している rule。正規表現を最初に書いた位置を覚えるため
 	at   syntax.Item
 	rule *vRule
@@ -433,6 +435,9 @@ func (c *compiler) name(o vOperand) string {
 	}
 	if o.str != nil {
 		return strconv.Quote(*o.str)
+	}
+	if o.arith != nil && o.arith.rounds() {
+		return roundName(o.arith.op) + "(" + c.name(o.arith.l) + ")"
 	}
 	if o.arith != nil {
 		return c.name(o.arith.l) + " " + string(o.arith.op) + " " + c.name(o.arith.r)

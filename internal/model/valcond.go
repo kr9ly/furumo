@@ -386,6 +386,16 @@ func (w *condWriter) arith(o vOperand, inList bool) string {
 		return sub(a.l) + "に" + sub(a.r) + "を足した数"
 	case '-':
 		return sub(a.l) + "から" + sub(a.r) + "を引いた数"
+	case '%':
+		return sub(a.l) + "を" + sub(a.r) + "で割った余り"
+	case '/':
+		return sub(a.l) + "を" + sub(a.r) + "で割った数"
+	case 'f', 'c', 'r':
+		in := a.l
+		if in.arith != nil && in.arith.op == '/' {
+			return sub(in.arith.l) + "を" + sub(in.arith.r) + "で割って" + map[byte]string{'f': "切り捨てた数", 'c': "切り上げた数", 'r': "四捨五入した数"}[a.op]
+		}
+		return sub(in)
 	}
 	isNum := func(x vOperand) bool { return x.item < 0 && x.arith == nil && x.str == nil && len(x.terms) == 0 }
 	switch {

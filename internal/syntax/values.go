@@ -214,7 +214,8 @@ type Operand struct {
 	Terms []Term   `json:"terms,omitempty"`
 }
 
-// 項どうしの計算。Opは "+"、"-"、"*"。
+// 項どうしの計算。Opは "+"、"-"、"*"、"/"、"%"。端数の扱いを書いた割り算は "floor"、"ceil"、"round" で、
+// L に割り算（Op が "/"）を持ち、R は nil。
 type Arith struct {
 	Op string   `json:"op"`
 	L  *Operand `json:"l"`
@@ -679,6 +680,8 @@ func operandText(o *Operand) string {
 		return strconv.Quote(*o.Str)
 	case len(o.Path) > 0:
 		return strings.Join(o.Path, ".")
+	case o.Arith != nil && o.Arith.R == nil:
+		return o.Arith.Op + "(" + operandText(o.Arith.L) + ")"
 	case o.Arith != nil:
 		return operandText(o.Arith.L) + " " + o.Arith.Op + " " + operandText(o.Arith.R)
 	}
@@ -808,7 +811,7 @@ func (p *parser) vPrimary() (Expr, error) {
 		p.pos++
 	}
 	// rule の呼び出し: 名前のすぐあとに「(」
-	if quant == "" && p.peek().Kind == TokIdent && !isKeyword(p.peek()) && p.toks[p.pos+1].Kind == TokPunct && p.toks[p.pos+1].Text == "(" {
+	if quant == "" && p.peek().Kind == TokIdent && !isKeyword(p.peek()) && !p.atRoundFn() && p.toks[p.pos+1].Kind == TokPunct && p.toks[p.pos+1].Text == "(" {
 		return p.ruleCall()
 	}
 	left, err := p.arith()
@@ -878,7 +881,7 @@ func (p *parser) atArithOrCompare() bool {
 		return false
 	}
 	switch t.Text {
-	case "+", "-", "*", "<", ">", "is", "matches", "in", "not":
+	case "+", "-", "*", "/", "%", "<", ">", "is", "matches", "in", "not":
 		return true
 	}
 	return false
@@ -924,15 +927,29 @@ func (p *parser) product() (*Operand, error) {
 	if err != nil {
 		return nil, err
 	}
-	for p.atKw("*") {
+	for p.atKw("*") || p.atKw("/") || p.atKw("%") {
+		op := p.peek().Text
 		p.pos++
 		r, err := p.factor()
 		if err != nil {
 			return nil, err
 		}
-		l = &Operand{Arith: &Arith{Op: "*", L: l, R: r}}
+		l = &Operand{Arith: &Arith{Op: op, L: l, R: r}}
 	}
 	return l, nil
+}
+
+// 端数の扱いを書いた割り算（floor(…)、ceil(…)、round(…)）の始まりか。バッククォートで囲んだ名前は、rule の名前。
+func (p *parser) atRoundFn() bool {
+	t := p.peek()
+	if t.Kind != TokIdent || t.Quoted || p.toks[p.pos+1].Kind != TokPunct || p.toks[p.pos+1].Text != "(" {
+		return false
+	}
+	switch t.Text {
+	case "floor", "ceil", "round":
+		return true
+	}
+	return false
 }
 
 // 計算の1つの項。括弧、名前（a.b）、count 一覧、定数、文字列。
@@ -941,6 +958,14 @@ func (p *parser) factor() (*Operand, error) {
 	op := &Operand{}
 	t := p.peek()
 	switch {
+	case p.atRoundFn():
+		fn := t.Text
+		p.pos += 2
+		in, err := p.arith()
+		if err != nil {
+			return nil, err
+		}
+		return &Operand{Arith: &Arith{Op: fn, L: in}}, p.punct(")")
 	case p.at(TokPunct, "("):
 		p.pos++
 		in, err := p.arith()
@@ -969,7 +994,7 @@ func (p *parser) factor() (*Operand, error) {
 		}
 		op.Lit = lit
 	default:
-		if t.Kind == TokIdent && !t.Quoted && strings.Contains(" < > + - * ", " "+t.Text+" ") {
+		if t.Kind == TokIdent && !t.Quoted && strings.Contains(" < > + - * / % ", " "+t.Text+" ") {
 			return nil, p.errAt(t, "expected an item, a bound, or a constant. found %s", p.describe(t))
 		}
 		// 「名前.名前」。「名前 ..」（範囲）の「.」は、名前の区切りではない
@@ -995,9 +1020,13 @@ func (p *parser) operand() (*Operand, error) {
 	if p.at(TokPunct, "(") {
 		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison or after to. found \"(\"")
 	}
+	at := p.peek()
 	op, err := p.factor()
 	if err != nil {
 		return nil, err
+	}
+	if op.Arith != nil {
+		return nil, p.errAt(at, "a calculation is written only in a comparison or after to. found %q", at.Text)
 	}
 	for p.atKw("+") || p.atKw("-") {
 		sign := 1
@@ -1018,8 +1047,8 @@ func (p *parser) operand() (*Operand, error) {
 		}
 		op.Terms = append(op.Terms, term)
 	}
-	if p.atKw("*") {
-		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison or after to. found \"*\"")
+	if p.atKw("*") || p.atKw("/") || p.atKw("%") {
+		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison or after to. found %q", p.peek().Text)
 	}
 	return op, nil
 }

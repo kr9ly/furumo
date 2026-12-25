@@ -334,6 +334,17 @@ func (s *enumAsg) val(r vref, elem int64) int64 {
 	}
 	if it := &s.blk.items[r.item]; it.aux > 0 {
 		ln := &s.blk.links[it.aux-1]
+		if isDivLink(ln.kind) {
+			y := ln.c
+			if len(ln.ts) > 1 {
+				y = s.val(ln.ts[1].ref, elem)
+			}
+			v, ok := divValue(ln.kind, s.val(ln.ts[0].ref, elem), y)
+			if !ok {
+				panic("0で割った")
+			}
+			return v
+		}
 		if ln.kind == linkMul {
 			return s.val(ln.ts[0].ref, elem) * s.val(ln.ts[1].ref, elem)
 		}
