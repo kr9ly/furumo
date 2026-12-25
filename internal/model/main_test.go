@@ -12,6 +12,7 @@ func TestMain(m *testing.M) {
 	VerifyGraphMemo(true)
 	VerifyStepLog(true)
 	VerifyStepKey(true)
+	VerifyE2ECannot(true)
 	code := m.Run()
 	// 手順の探索のキーから外すstateの確かめ（VerifyStepKey）で、比べた数と比べなかった数。比べていることは、TestStepKeyVerifyCompares が見る
 	compared, skipped := StepKeyChecks()

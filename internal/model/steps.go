@@ -997,6 +997,9 @@ type stepMark struct {
 
 func (sp *stepper) newSearch(starts []stepState) *stepSearch {
 	x := &stepSearch{sp: sp, queue: &stepQueue{}, keys: map[string]*stepMark{}, limit: maxStepPops, ignore: sp.ignored()}
+	if sp.e2e != nil && sp.e2e.limit > 0 {
+		x.limit = sp.e2e.limit
+	}
 	for _, s := range starts {
 		x.push(s)
 	}
@@ -1626,6 +1629,21 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 	if len(path) < 3 {
 		return nil, "", nil, nil, false, stepState{}
 	}
+	g := m.stepGoalOf(sq, sys)
+	return m.stepsTo(path, g.need, g.ent, g.ret, e2e, logs)
+}
+
+// 画面の操作から始まるシナリオの、手順の探索が、goal で求めるもの。起点の画面のstateの値（キーはstateの名前）と、
+// アプリのentityのstateの値と、離れて戻る経路の、離れたときの値。通しの判定（e2ecannot.go）と、キーから外すstateの
+// 判定（stepkey.go）も、ここから読む。
+type stepGoal struct {
+	need map[string][]string
+	ent  []entityNeed
+	ret  *returnNeed
+}
+
+func (m *Model) stepGoalOf(sq sequence, sys *System) stepGoal {
+	path := sq.from.Path
 	items := sq.usecase.Items
 	if sq.from.HasBlock {
 		items = sq.from.Items
@@ -1649,7 +1667,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		}
 		need[state] = values
 	}
-	return m.stepsTo(path, need, entityNeeds(sq, sys), returnNeedOf(sys, items, sq.scen), e2e, logs)
+	return stepGoal{need: need, ent: entityNeeds(sq, sys), ret: returnNeedOf(sys, items, sq.scen)}
 }
 
 // 離れて戻る経路のcase（case 画面.state is 値）が求める、1つ下の画面の、離れたときの値。

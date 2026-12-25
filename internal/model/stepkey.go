@@ -173,22 +173,13 @@ func (a *keyRel) goalReads() {
 		if scr == nil {
 			continue
 		}
-		items := sq.usecase.Items
-		if sq.from.HasBlock {
-			items = sq.from.Items
-		}
-		need, _ := stepNeeds(items, sq.scen, scr)
-		for name := range need {
+		g := a.m.stepGoalOf(sq, a.sys)
+		for name := range g.need {
 			if k, ok := a.resolve(scr, name); ok {
 				a.mark(k)
 			}
 		}
-		for name := range originNeeds(sq, a.sys, scr) {
-			if k, ok := a.resolve(scr, name); ok {
-				a.mark(k)
-			}
-		}
-		if r := returnNeedOf(a.sys, items, sq.scen); r != nil && r.screen != "" {
+		if r := g.ret; r != nil && r.screen != "" {
 			if k, ok := a.resolve(a.sys.Screens[r.screen], r.state); ok {
 				a.mark(k)
 			}

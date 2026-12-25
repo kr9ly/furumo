@@ -699,13 +699,16 @@ usecase U by 利用者 {
 }
 
 // 通しのテストケースの手順の探索を、上限で打ち切ったときは、シナリオごとに、載せていないテストケースの数を指摘する。
-// ネットショップの見本では、7件を打ち切る（上限を外すと、探し尽くして、どれも見つからない）。
+// ネットショップの見本では、探す前に作れないと分かるもの（e2ecannot.go）のほかは、どれも上限の中で見つかるので、
+// 上限を小さくして打ち切らせる。
 func TestCheckReportsCappedE2ESearch(t *testing.T) {
+	saved := maxStepPops
+	maxStepPops = 3
+	defer func() { maxStepPops = saved }()
 	_, diags := Build(loadSampleFiles(t, "shop/spec", nil))
-	want := `7 e2e test case(s) of scenario "返品を申し込んで注文の画面に戻ると集荷を待っていると出る" are left out of the e2e test spec because the search for their steps stopped after 1500 states`
 	found := false
 	for _, d := range diags {
-		found = found || d.Note && strings.Contains(d.Msg, want)
+		found = found || d.Note && strings.Contains(d.Msg, "are left out of the e2e test spec because the search for their steps stopped after 3 states")
 	}
 	if !found {
 		t.Errorf("打ち切ったテストケースの指摘が無い")

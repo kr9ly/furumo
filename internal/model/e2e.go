@@ -35,6 +35,8 @@ type e2eCtx struct {
 	origin map[*syntax.State]map[int]bool
 	// setupで指したシナリオが終わった、アプリの状態。手順は、起動からではなく、ここから導く。nilなら、起動から
 	start *stepState
+	// 手順の探索の上限。0なら、ふだんの上限（maxStepPops）。確かめのモードが、上限を変えて探すのに使う
+	limit int
 }
 
 // entryを通る経路1本。返す結果と、始める前の値と、経路で起きたこと。
@@ -399,6 +401,11 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 // 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確かめる。
 // 並行に呼ばれるので、rは呼び出し元が求めて渡す。ここでm.stepsを引くと、無いときに書き込むことになる。
 func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
+	// 探す前に、通して作れないと分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
+	if m.e2eCannot(sq, e) {
+		m.checkE2ECannot(sq, e, maxStepPops)
+		return stepResult{}
+	}
 	if e.start != nil {
 		return m.computeStepsWith(sq, e) // 起動からの手順は、使えない
 	}
