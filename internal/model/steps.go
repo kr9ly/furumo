@@ -290,6 +290,15 @@ type stepper struct {
 	logs *stepLogs
 	// 離れて戻る経路の、1つ目の段階を探している。記録を使わない
 	backFirst bool
+	// トリガーの一覧（trigsAt）と、トリガーの本体を読むスコープ（fire）を、画面の組ごとに覚える。stepperごと
+	trigCache  map[string][]stepTrig
+	scopeCache map[fireKey]scope
+}
+
+// fireのスコープを覚えるキー。スコープは、画面と、読む本体で決まる（givenは、画面と本体から足す）
+type fireKey struct {
+	screen *Screen
+	body   *syntax.Item
 }
 
 // 画面を表示した時点の、stateの値。最初に書いた値が、初期値。
@@ -711,8 +720,26 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 func (sp *stepper) fire(body []syntax.Item, st stepState, sc scope) []stepState {
 	var out []stepState
 	sp.sink = func(s stepState) { out = append(out, s) }
-	sp.run(statements(body), 0, st.clone(), sp.withGivens(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
+	sp.run(statements(body), 0, st.clone(), sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
 	return out
+}
+
+// トリガーの本体を読むスコープ。fireに渡すスコープは、どれも、画面だけから作ったもの（trigsAt）か、
+// systemだけのもの（起動の操作）なので、画面と本体で決まる。読むあいだに、スコープのgivenには書かない。
+func (sp *stepper) fireScope(sc scope, body []syntax.Item) scope {
+	if len(body) == 0 {
+		return sp.withGivens(sc, body)
+	}
+	k := fireKey{sc.screen, &body[0]}
+	if s, ok := sp.scopeCache[k]; ok {
+		return s
+	}
+	s := sp.withGivens(sc, body)
+	if sp.scopeCache == nil {
+		sp.scopeCache = map[fireKey]scope{}
+	}
+	sp.scopeCache[k] = s
+	return s
 }
 
 // 応答を待っている呼び出しが、結果を1つ受け取ったあとを実行して、進んだ先の状態を全部返す。
@@ -809,8 +836,22 @@ type stepTrig struct {
 // systemsがtrueなら、systemの直下のアクターの操作も加える。画面を使っている途中に起こすもの（プッシュ通知を開く、など）。
 // 状態のグラフでも、systemの直下のトリガーは、どのノードからも起きる。
 func (sp *stepper) trigsAt(top *stepFrame, systems bool) []stepTrig {
+	names := append([]string{top.scr}, sortedKeys(top.on)...)
+	key := strings.Join(names, "\x00")
+	if systems {
+		key += "\x00+"
+	}
+	if trigs, ok := sp.trigCache[key]; ok {
+		return trigs
+	}
 	var trigs []stepTrig
-	for _, name := range append([]string{top.scr}, sortedKeys(top.on)...) {
+	defer func() {
+		if sp.trigCache == nil {
+			sp.trigCache = map[string][]stepTrig{}
+		}
+		sp.trigCache[key] = trigs
+	}()
+	for _, name := range names {
 		sc := sp.withGivens(scope{sys: sp.sys, screen: sp.sys.Screens[name]}, nil)
 		ons, dos := sp.triggers(name)
 		for _, on := range ons {
