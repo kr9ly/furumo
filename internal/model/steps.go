@@ -19,7 +19,7 @@ import (
 //
 // 探す範囲。画面の重なりと、画面のstateと、画面を持つsystemのentityのstate（アプリの中のデータ）。
 // entityのstateは、始める前は初期値（アプリを入れたばかり）。初期値でない値は、手順で作る。
-// ほかのsystemのentityのstateは、たどらない。通しでは、テストケースのサーバーの記録で、呼び出しの結果を絞る（e2e.go）。
+// ほかのsystemのentityのstateは、たどらない。E2Eテストでは、テストケースのサーバーの記録で、呼び出しの結果を絞る（e2e.go）。
 
 // 手順の1行。Noteがtrueの行は、アクターの操作ではなく、その時点で成り立っている条件。
 type stepLine struct {
@@ -31,7 +31,7 @@ type stepLine struct {
 	Label  string     // アクターの名前を除いた、操作の文
 	About  string     // 条件の行で、何についての条件か。呼び出しの結果なら、callAbout
 	Result string     // 呼び出しの結果の行で、resultかfailの名前
-	// 通しで、範囲の中のentryが返す結果の行。サーバーの記録から決まるので、事前条件には書かない。
+	// E2Eテストで、範囲の中のentryが返す結果の行。サーバーの記録から決まるので、事前条件には書かない。
 	// 戻った画面の読み込み直しの結果を、手順の前の行と合わせる（pickTail）ためだけに持つ
 	Silent bool
 }
@@ -90,13 +90,13 @@ type stepState struct {
 	acts  int // アクターの操作の数
 	fails int // 通ってきたfailの数
 	races int // 応答を待つ間にした、アクターの操作の数
-	// 通ったつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。通しで通すシナリオの候補を選ぶのに使う
+	// 通ったつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。E2Eテストで実行するシナリオの候補を選ぶのに使う
 	passed []string
-	// 受け取った呼び出しの結果。通しで、手順を導き直さずに済むかを確かめるのに使う（e2e.goのreuse）
+	// 受け取った呼び出しの結果。E2Eテストで、手順を導き直さずに済むかを確かめるのに使う（e2e.goのreuse）
 	choices []stepChoice
 	// go exit でアプリを閉じた。画面が無く、systemの直下の操作（起動する）で、起動し直せる
 	exited bool
-	// 通しで、手順の中で呼んだentryが書いた、サーバーの記録の値（e2e.goのat）。書き換えないで、写して足す
+	// E2Eテストで、手順の中で呼んだentryが書いた、サーバーの記録の値（e2e.goのat）。書き換えないで、写して足す
 	srv map[*syntax.State]int
 	// 探索が見つからずに終わった状態でだけ使う。上限で打ち切ったなら、その上限（探し尽くしていない）。0なら探し尽くした。
 	// computeStepsIn が stepResult に写す
@@ -295,7 +295,7 @@ type stepper struct {
 	// 画面を使っている途中にも起こす。ほかの手順では、どちらもしない。探す状態の数が増え、
 	// 通知を開く操作のような近道が、ふつうの手順に混ざるため。
 	returning bool
-	// 通しのテストで、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。nilなら、結果を選べるものとして扱う
+	// E2Eテストで、範囲の中のentryが返す結果を、テストケースのサーバーの記録から決める。nilなら、結果を選べるものとして扱う
 	e2e *e2eCtx
 	// systemの直下の操作が、アプリを閉じるものか（closes）、起動の操作か（launcher）。stepperごとに覚える
 	closers   map[*syntax.On]bool
@@ -838,7 +838,7 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 // goalは、探している状態かどうかを返す。見つからなければ、2つ目の戻り値がfalse。
 // 短さは、アクターの操作の数で比べる。同じなら、通ったfailの数が少ないほう。
 func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
-	// 通しで、setupで指したシナリオを先に行うときは、そのシナリオが終わった状態から始める。
+	// E2Eテストで、setupで指したシナリオを先に行うときは、そのシナリオが終わった状態から始める。
 	if sp.e2e != nil && sp.e2e.start != nil {
 		return sp.searchFrom([]stepState{sp.e2e.start.clone()}, goal)
 	}
@@ -995,8 +995,8 @@ func (sp *stepper) searchFrom(starts []stepState, goal func(stepState) bool) (st
 
 // 探索の上限。取り出した、違う状態の数（同じキーで捨てたものは数えない）。起動から探すふつうの探索は、記録を1つ作って
 // 使い回すので（steplog.go）、上限を大きくしても、どのシナリオも見つかるかぎり、時間は変わらない。
-// 記録を使わない探索（通しのテストケース、離れて戻る経路、setupの続き）は、テストケースやシナリオごとに探すので、
-// 上限を小さくしておく。通して作れない組み合わせは、探し尽くすまでに数万から数十万の違う状態をたどることがある。
+// 記録を使わない探索（E2Eテストのテストケース、離れて戻る経路、setupの続き）は、テストケースやシナリオごとに探すので、
+// 上限を小さくしておく。E2Eテストとして作れない組み合わせは、探し尽くすまでに数万から数十万の違う状態をたどることがある。
 // 変数なのは、テストが小さくして、打ち切ったときの報告を確かめるため。
 var (
 	maxStepPopsLogged = 50000
@@ -1673,7 +1673,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 }
 
 // 画面の操作から始まるシナリオの、手順の探索が、goal で求めるもの。起点の画面のstateの値（キーはstateの名前）と、
-// アプリのentityのstateの値と、離れて戻る経路の、離れたときの値。通しの判定（e2ecannot.go）と、キーから外すstateの
+// アプリのentityのstateの値と、離れて戻る経路の、離れたときの値。E2Eテストとして作れるかの判定（e2ecannot.go）と、キーから外すstateの
 // 判定（stepkey.go）も、ここから読む。
 type stepGoal struct {
 	need map[string][]string

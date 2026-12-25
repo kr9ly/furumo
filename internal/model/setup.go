@@ -8,10 +8,10 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 通しのテストで、setupで指したシナリオを、手順の一部として読む。
+// E2Eテストで、setupで指したシナリオを、手順の一部として読む。
 //
-// setupは、指したシナリオを、手順の最初に行う。通しでは、サーバーも動かすので、指したシナリオが書いたサーバーの記録が、
-// このシナリオの始める前の値になる。テストケースの経路ごとに、setupで指したシナリオの通しのテストケースを1つずつ選ぶ。
+// setupは、指したシナリオを、手順の最初に行う。E2Eテストでは、サーバーも動かすので、指したシナリオが書いたサーバーの記録が、
+// このシナリオの始める前の値になる。テストケースの経路ごとに、setupで指したシナリオのE2Eテストのテストケースを1つずつ選ぶ。
 //   - 選べるのは、書いた値が、このシナリオの経路の始める前の値と合うもの。2つ目からのsetupは、前のsetupが書いた値が、
 //     その始める前の値と合うもの
 //   - 選べる組が無い経路は、テストケースにしない。選べる組が複数あれば、組ごとに、テストケースを分ける。furumoは選ばない。
@@ -37,7 +37,7 @@ type setupCase struct {
 
 var setupMu sync.Mutex
 
-// 通しで、手順の一部として読むsetup。scenario の直下のものと、b番目（1から）の e2e のブロックの中のもの。
+// E2Eテストで、手順の一部として読むsetup。scenario の直下のものと、b番目（1から）の e2e のブロックの中のもの。
 // bが0なら、直下のものだけ。
 func (m *Model) setupsPerformed(sq sequence, b int) []*syntax.Prior {
 	if m.scope != nil {
@@ -52,9 +52,9 @@ func (m *Model) setupsPerformed(sq sequence, b int) []*syntax.Prior {
 	return out
 }
 
-// シナリオのテストケースにする経路を、並べる。通しでsetupを行うなら、経路ごとに、setupで選べるテストケースの組だけ
+// シナリオのテストケースにする経路を、並べる。E2Eテストでsetupを行うなら、経路ごとに、setupで選べるテストケースの組だけ
 // 写しを作る。選べる組が無い経路は、入れない。
-// 通しで、e2e のブロックがあれば、ブロックごとに、そのsetupで経路を作り、その条件に合わないものを外して、書いた順に並べる。
+// E2Eテストで、e2e のブロックがあれば、ブロックごとに、そのsetupで経路を作り、その条件に合わないものを外して、書いた順に並べる。
 // ブロックどうしは「または」。同じsetupの組の同じ経路は、1回だけ（2026-12-24、ユーザーが決めた）。
 func (m *Model) casePaths(sq sequence) []keptPath {
 	if m.scope != nil || len(sq.scen.E2EBlocks) == 0 {
@@ -151,7 +151,7 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 	return out
 }
 
-// setupで指したシナリオの、通しのテストケースを、全部返す。求めたものは持っておく。
+// setupで指したシナリオの、E2Eテストのテストケースを、全部返す。求めたものは持っておく。
 // setupをたどって同じシナリオに戻るときは、空を返す。
 func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 	ps := m.priorSeq(pr)

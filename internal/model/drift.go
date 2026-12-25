@@ -225,7 +225,7 @@ func (d *drifter) calls(entry string, items []syntax.Item, sc scope, remote ...b
 // テスト仕様書に載らないscenarioは、その範囲では、書くテストが無い。決め方は、テスト仕様書を作る処理と同じものを使う。
 //
 // e2eの印は、照合に効かない。ハッシュにも入れない（2026-12-24、ユーザーが決めた）。ハッシュは範囲に依らないので、
-// 通しのテストのコードも、アプリの側のテストのコードも、同じマーカーで照合できる。
+// E2Eテストのコードも、アプリの側のテストのコードも、同じマーカーで照合できる。
 func (d *drifter) touches(sq sequence) bool {
 	if d.m.scope == nil {
 		return true
@@ -280,7 +280,7 @@ func (d *drifter) stepLines(sq sequence) []string {
 	var out []string
 	prior := func(kind string) {
 		for _, pr := range sq.scen.Priors {
-			// e2e のブロックの中のsetupは、通しのテスト仕様書にだけ効く。ハッシュには入れない（2026-12-24）。
+			// e2e のブロックの中のsetupは、E2Eテストの仕様書にだけ効く。ハッシュには入れない（2026-12-24）。
 			if pr.Kind != kind || pr.InE2E || !d.m.performs(sq, pr) {
 				continue
 			}

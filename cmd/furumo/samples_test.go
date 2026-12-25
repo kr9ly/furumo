@@ -28,7 +28,7 @@ func TestSamples(t *testing.T) {
 		{"../../samples/order-payment", map[string]string{"注文サーバー": "scenario-tests.server.md"}},
 		{"../../samples/coupon", map[string]string{"サーバー": "scenario-tests.server.md"}},
 		{"../../samples/order-payment-app", map[string]string{"アプリ": "scenario-tests.app.md"}},
-		{"../../samples/shop", map[string]string{"": "scenario-tests/通し", "アプリ": "scenario-tests/アプリ", "サーバー": "scenario-tests/サーバー"}},
+		{"../../samples/shop", map[string]string{"": "scenario-tests/e2e", "アプリ": "scenario-tests/アプリ", "サーバー": "scenario-tests/サーバー"}},
 	}
 	for _, s := range samples {
 		dir := s.dir
@@ -158,7 +158,7 @@ func TestSampleMarkers(t *testing.T) {
 	}
 }
 
-// coverageの最後の節に、通しで通すシナリオについての報告が出る。見本は、主な流れに印を付けてあり、それで全部のつながりを通る。
+// coverageの最後の節に、E2Eテストで実行するシナリオについての報告が出る。見本は、主な流れに印を付けてあり、それで全部のつながりを通る。
 func TestSampleE2ECoverage(t *testing.T) {
 	for dir, want := range map[string]string{
 		"../../samples/meeting-room/spec":      "e2e: 3 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). a reminder, not an error\n",
@@ -175,8 +175,8 @@ func TestSampleE2ECoverage(t *testing.T) {
 	}
 }
 
-// ネットショップの見本の coverage の通しの節は、印の無いシナリオの通しの手順も求める（通っていない呼び出しを、通す
-// シナリオの名前と一緒に出すため）。そのうち、通しの読み方では作れないテストケース（注文の取り消しを、発送したあとの
+// ネットショップの見本の coverage のE2Eテストの節は、印の無いシナリオのE2Eテストの手順も求める（通っていない呼び出しを、通す
+// シナリオの名前と一緒に出すため）。そのうち、E2Eテストの読み方では作れないテストケース（注文の取り消しを、発送したあとの
 // 記録で行う、など）は、探す前の判定が外す。確かめのモードは、判定したテストケースを上限まで探し、見つからないことを
 // 確かめる（見つかれば panic）。ここでは、coverage の経路で、その確かめが働くことを見る。
 func TestShopCoverageE2ECannot(t *testing.T) {

@@ -118,11 +118,11 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `group` | トップレベル | `group 名前 { … }` | `usecase` のまとまり。テスト仕様書とシーケンス図を、`group` ごとのファイルに分ける。中には `describe` と `usecase` を書く。1つでも書いたら、全部の `usecase` をどれかの `group` に入れる。同じ名前の `group` は1つにまとまり、`describe` はどれか1つに書く。入れ子にはできない。仕様書の目次の並びは、ファイルの名前の順に読んで、最初に現れた順 |
 | `usecase` | トップレベル、`group` | `usecase 名前 by actor { … }`、`usecase 名前 { … }` | 利用者の目的の単位。`by` の `actor` が、仕様書で `show` を見る人になる。`by` は省いてよい。`actor` は人だけ。サーバーだけを書くときは、呼び出す側（アプリ）を中身の無い `system` として書き、`entry` の `by` に書く |
 | `from` | `usecase` | `from 起点`、`from 起点 { … }` | 起点のトリガー。`actor` の `on` か `entry`。`do` は書けない。1つなら、あとに `case` と `scenario` を並べてよい。複数なら、全部をブロックにする。`from` の中に `from` は書けない |
-| `case` | `usecase`、`e2e` | `case 名前 is 値 { … }`、`case 呼び出し is 結果名 { … }`、`case any 名前 is 値 { }`、`case 前 is 後 { }`、`case 呼び出し is cancel by トリガー { … }`、`case 画面.state is 値 by トリガー { … }`、`case leave rest { untested "…" }` | 経路の分岐で、どの値の場合か。条件は、経路の中の `when` の `state` か、結果を受け取る `call`（`system.名前`、`process` は名前だけ、`decision` は `system.名前`）。`call` の値には、`result` か `fail` の名前を書く。同じ条件の `case` の並びが1つの分岐。`case` に無い分岐先は、どの `scenario` にも入らない。`case 呼び出し is cancel` は、`cancel` の文で止められた経路。`case 画面.state is 値` は、`go back` で戻る操作の `from` に書き、戻る先の画面が離れたときにその値だった経路。止める操作か離れる操作が2つ以上あれば、`by` で1つを決める（`system.画面.トリガー` の形で書く）。`case leave rest` は、同じ位置の離れて戻る経路の `case` が取らない、`leave to` のある値で戻る経路の全部。中には `untested` だけを書く。`leave to` の無い値で戻る経路は、離れて戻る経路の `case` に入らず、あとの文へ進む。`e2e` の中では `case entity名.state is 値`、`case system名.operation is 結果名` と、ブロック無しで書き、通しのテスト仕様書に残すテストケースの条件になる（始める前の記録の値と、中身の無い `system` が返す結果。全部が成り立つものだけを残す） |
+| `case` | `usecase`、`e2e` | `case 名前 is 値 { … }`、`case 呼び出し is 結果名 { … }`、`case any 名前 is 値 { }`、`case 前 is 後 { }`、`case 呼び出し is cancel by トリガー { … }`、`case 画面.state is 値 by トリガー { … }`、`case leave rest { untested "…" }` | 経路の分岐で、どの値の場合か。条件は、経路の中の `when` の `state` か、結果を受け取る `call`（`system.名前`、`process` は名前だけ、`decision` は `system.名前`）。`call` の値には、`result` か `fail` の名前を書く。同じ条件の `case` の並びが1つの分岐。`case` に無い分岐先は、どの `scenario` にも入らない。`case 呼び出し is cancel` は、`cancel` の文で止められた経路。`case 画面.state is 値` は、`go back` で戻る操作の `from` に書き、戻る先の画面が離れたときにその値だった経路。止める操作か離れる操作が2つ以上あれば、`by` で1つを決める（`system.画面.トリガー` の形で書く）。`case leave rest` は、同じ位置の離れて戻る経路の `case` が取らない、`leave to` のある値で戻る経路の全部。中には `untested` だけを書く。`leave to` の無い値で戻る経路は、離れて戻る経路の `case` に入らず、あとの文へ進む。`e2e` の中では `case entity名.state is 値`、`case system名.operation is 結果名` と、ブロック無しで書き、E2Eテストの仕様書に残すテストケースの条件になる（始める前の記録の値と、中身の無い `system` が返す結果。全部が成り立つものだけを残す） |
 | `scenario` | `usecase` | `scenario 名前`、`scenario 名前 { … }` | ここまでの場合の名前。テスト1つにあたる。`{ }` には `manual`、`e2e`、`setup`、`meanwhile` と、アノテーションだけを書く。書くものが無ければ `{ }` を書かない |
 | `untested` | `usecase` | `untested "理由"` | ここまでの場合をテストしないと、人が決めたこと |
 | `manual` | `scenario` | `manual "理由"` | 人が手で実施すると決めたテスト。1つまで |
-| `e2e` | `scenario` | `e2e`、`e2e { … }` | 通しのテスト（`-system` なし）で通すシナリオに選ぶ。`{ }` には `setup` と `case` を書け、どちらも通しのテスト仕様書にだけ効く。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。印の無いシナリオは、通しのテスト仕様書に載らない。候補は `furumo coverage` が出す |
+| `e2e` | `scenario` | `e2e`、`e2e { … }` | E2Eテスト（`-system` なし）で実行するシナリオに選ぶ。`{ }` には `setup` と `case` を書け、どちらもE2Eテストの仕様書にだけ効く。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。印の無いシナリオは、E2Eテストの仕様書に載らない。候補は `furumo coverage` が出す |
 
 ### `values`
 
@@ -188,7 +188,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 ## テスト仕様書の種類
 
 - 値の層のある分岐は、テスト仕様書の事前条件が、呼び出しの結果の文から値の条件の文になる。`furumo views test-data` は、テストケースごとに、テストで使う値の組を並べたテストデータを出す（`-system` と `group` の扱いは `scenario-tests` と同じ。その範囲のテストで用意する値が無ければ、何も出さない）
-- `furumo views scenario-tests` は、`-system` が無ければ通しのテスト（中身の無い `system` が返す結果だけを用意し、`e2e` の印を付けたシナリオの経路を全部載せる。中身のある `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（範囲の外が返す結果を用意する）
+- `furumo views scenario-tests` は、`-system` が無ければE2Eテスト（中身の無い `system` が返す結果だけを用意し、`e2e` の印を付けたシナリオの経路を全部載せる。中身のある `system` から呼ばれる `entry` の `usecase` は載せない）。`-system` があれば、その `system` だけのテスト（範囲の外が返す結果を用意する）
 
 ## 文の区切り、コメント、アノテーション
 

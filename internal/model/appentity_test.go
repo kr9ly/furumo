@@ -145,7 +145,7 @@ func TestEntityExit(t *testing.T) {
 	}
 }
 
-// 通しで、手順の中のentryが作るサーバーの記録（ログインしたセッション）は、手順が作るので、事前条件に書かない。
+// E2Eテストで、手順の中のentryが作るサーバーの記録（ログインしたセッション）は、手順が作るので、事前条件に書かない。
 // どの値からでもログインできるentryでは、時間で変わる値（ログインが切れた）を、手順の行の事前条件に書かない。
 func TestE2EStepsMakeRecords(t *testing.T) {
 	src := `actor 利用者
@@ -266,7 +266,7 @@ func TestSystemLevelClose(t *testing.T) {
 	}
 }
 
-// coverage の通しの節は、通しの仕様書に載るテストケースが通るものだけを数える。case で分けたシナリオは、
+// coverage のE2Eテストの節は、E2Eテストの仕様書に載るテストケースが通るものだけを数える。case で分けたシナリオは、
 // 別のシナリオのテストケースとして載り、両方が通る。
 func TestE2ECoverageCountsListedCases(t *testing.T) {
 	src := splitBase
@@ -281,7 +281,7 @@ func TestE2ECoverageCountsListedCases(t *testing.T) {
 		}
 		return out
 	}
-	// 1つのシナリオでも、通しはまとめないので、カードの注文とコンビニの注文が、別のテストケース（1-1、1-2）として載り、両方が通る。
+	// 1つのシナリオでも、E2Eテストはまとめないので、カードの注文とコンビニの注文が、別のテストケース（1-1、1-2）として載り、両方が通る。
 	m := buildE2E(t, strings.Replace(src, "CASES", one, 1))
 	if got, doc := unpassed(m), renderDoc(m, "scenario-tests"); len(got) != 0 || !strings.Contains(doc, "| 1-2 |") {
 		t.Errorf("載ったテストケースが通る呼び出しを、通っていないと報告したか、まとめた: %q\n%s", got, doc)

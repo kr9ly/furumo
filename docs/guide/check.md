@@ -44,7 +44,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `… is also written in values …` | 1つの分岐点の行き先を、1つの値のブロックにまとめる |
 | `item … needs an example`、`many … needs an example of its count` | 項目に `example` を書く |
 | `example … of rule … does not satisfy …`、`example not … of rule … satisfies the rule` | `rule` の式か、例の値を直す（`furumo guide value-types`） |
-| `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、通しのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
+| `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、E2Eテストのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
 
 よく出る指摘。
 
@@ -57,8 +57,8 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |
 | `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` の起点の操作へ至る手順が見つからない（探し尽くした）。その画面へ遷移する操作か、`case` が求める値に至る操作が無い。テスト仕様書には、起点の操作の1行しか載らない |
 | `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、起点の操作の1行しか載らない |
-| `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | 通しのテストケースの手順を探したが、上限で打ち切ったので、通しの仕様書に載せていない。通して作れないとは限らない。エージェントは、人に報告する |
-| `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（通し、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
+| `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | E2Eテストのテストケースの手順を探したが、上限で打ち切ったので、E2Eテストの仕様書に載せていない。E2Eテストとして作れないとは限らない。エージェントは、人に報告する |
+| `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（E2Eテスト、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
 | `scenario … has N test case(s) that no values reach: …` | 値の層から見て、そのシナリオのテストケースの一部は起きない。並んだ条件が両立しない。テスト仕様書の事前条件に「値の条件からは起きない」と出る。意図どおりでなければ、条件か `case` を直す |
 | `item … of values … and item … of values … have the same name and the same source` | 2つの値のブロックに、同じ名前と出どころの別の項目があり、同じ経路で両方を読む。同じ値なら、トップレベルに1つ書く（`furumo guide values`） |
 | `… is declared at the top level, but no values block uses it` | どの値のブロックも使わない、トップレベルの宣言 |
@@ -110,6 +110,6 @@ usecase 送る / from アプリ.送信.送る
 - `scenario … N path(s) reach it` は、1つの `scenario` に複数の経路が入っていること。分けるかどうかを決める材料
 - `paths that no scenario covers` が出ると、`leave to` を書いた値のまま離れて戻る経路か、`cancel` の文で止められる経路に、`scenario` も `untested` も無い。メッセージに、書く `case` と、書く場所の `from` が出る（`furumo guide paths`）。テストしないかは、人に決めてもらう
 - `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作を起点にした `usecase` を書く
-- 最後の節（`e2e: …`）は、通しのテスト（アプリとサーバーを通して動かすテスト）で通すシナリオについての催促。エラーではない
+- 最後の節（`e2e: …`）は、E2Eテスト（アプリとサーバーをつないで動かすテスト）で実行するシナリオについての催促。エラーではない
   - 印（`{ e2e }`）を付けたシナリオが通らない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それを起点の操作で通すシナリオが、3つまで添えられる
   - エージェントは、添えられたシナリオから、足すものを人に確かめて、`{ e2e }` を書く。通さないと決めたものは、そのままでよい。どのシナリオでも通らない呼び出しは、別に並ぶ

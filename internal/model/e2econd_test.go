@@ -12,7 +12,7 @@ func e2eCondSrc(block string) string {
 	return strings.Replace(src, "{ e2e SETUP }", "{ e2e "+block+" }", 1)
 }
 
-// e2e の中の case は、テストケースの始める前の記録と、外の結果を指して、合うテストケースだけを通しに残す。
+// e2e の中の case は、テストケースの始める前の記録と、外の結果を指して、合うテストケースだけをE2Eテストに残す。
 // setup で行ったシナリオの中の呼び出し（配送の出荷を頼む）にも効く。範囲を渡した仕様書には効かない。
 func TestE2ECondsFilter(t *testing.T) {
 	section := func(doc string) string {

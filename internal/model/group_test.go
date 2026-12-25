@@ -103,7 +103,7 @@ func TestGroupSplit(t *testing.T) {
 		t.Errorf("仕様書に、HTMLのリンクの先がある:\n%s", body)
 	}
 	for _, want := range []string{
-		"# 予約\n\n会議室を予約して、やめる\n\n予約のアプリ、予約のサーバーを、通して動かすテスト。\n\n## 目次\n\n- [1. 会議室を予約する](#1-会議室を予約する)\n  - [1.1. テストケース](#11-テストケース)\n    - [社員が会議室を予約する](#11-テストケース)\n",
+		"# 予約\n\n会議室を予約して、やめる\n\n予約のアプリ、予約のサーバーを、つないで動かすテスト。\n\n## 目次\n\n- [1. 会議室を予約する](#1-会議室を予約する)\n  - [1.1. テストケース](#11-テストケース)\n    - [社員が会議室を予約する](#11-テストケース)\n",
 		"- [2. 予約をやめる](#2-予約をやめる)\n  - [2.1. テストケース](#21-テストケース)\n    - [予約せずに一覧へ戻る](#21-テストケース)\n",
 		"| 1 | 社員が会議室を予約する |",
 	} {
@@ -111,10 +111,10 @@ func TestGroupSplit(t *testing.T) {
 			t.Errorf("%q が無い:\n%s", want, body)
 		}
 	}
-	// untested は、通しの仕様書には並べない。範囲を渡した仕様書には並べる。
+	// untested は、E2Eテストの仕様書には並べない。範囲を渡した仕様書には並べる。
 	untested := "    - テストしない: 応答が届く前に通信が切れる状況を、テスト環境で起こせない\n"
 	if strings.Contains(body, untested) {
-		t.Errorf("通しの仕様書に untested がある:\n%s", body)
+		t.Errorf("E2Eテストの仕様書に untested がある:\n%s", body)
 	}
 	m.SetScope([]string{"アプリ"})
 	if scoped := render(m.SplitViews("scenario-tests")[1].Doc); !strings.Contains(scoped, untested) {

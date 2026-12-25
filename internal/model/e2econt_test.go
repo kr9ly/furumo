@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 通しで、起点の操作のあとの続き（戻った画面の読み込み直し）が読む記録は、起点の操作と、meanwhile で指したシナリオが
+// E2Eテストで、起点の操作のあとの続き（戻った画面の読み込み直し）が読む記録は、起点の操作と、meanwhile で指したシナリオが
 // 書いたあとの値（同じ種類の entity は同じ1件とみなす）。見る注文と返品する注文は、どちらも注文。
 // 前は、続きの読み込みを、始める前の値で選び、事後条件は「返品を受け付けた注文」なのに、同じ行の期待結果が
 // 「返品するボタンが表示される」になっていた。続きが読んだ値は、事前条件にも書かない。
@@ -74,7 +74,7 @@ func TestE2EContinuationReadsWrites(t *testing.T) {
 		"| 4. 申し込む | 1. もう受け付けてあると表示される<br>2. 注文の画面へ戻る<br>3. 読み込み中と表示される<br>4. 返品を受け付けたと表示される | 変わらない |",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("%q が通しのテスト仕様書に無い:\n%s", want, doc)
+			t.Errorf("%q がE2Eテストの仕様書に無い:\n%s", want, doc)
 		}
 	}
 	// アプリの側は、同じ種類の entity を同じ1件とみなさない。続きの読み込みは、いままでどおり
@@ -151,6 +151,6 @@ usecase いつものにする by 人 {
 func TestE2EContinuationKeepsStartReads(t *testing.T) {
 	doc := testsText(t, buildE2E(t, contUsualSrc))
 	if want := "| 1-1 | いつもの届け先を変える | 「それまでいつものだった届け先」: いつもの届け先 |"; !strings.Contains(doc, want) {
-		t.Errorf("%q が通しのテスト仕様書に無い:\n%s", want, doc)
+		t.Errorf("%q がE2Eテストの仕様書に無い:\n%s", want, doc)
 	}
 }

@@ -11,6 +11,6 @@
 
 最初に読むのは、会議室の予約である。furumoの使い方の全体を、1つの題材でたどる。
 
-ネットショップには、説明の文書が無い。読み始めるのは、[両方を通して動かすテストの目次](shop/docs/scenario-tests/通し/README.md) である。
+ネットショップには、説明の文書が無い。読み始めるのは、[E2Eテストの仕様書の目次](shop/docs/scenario-tests/e2e/README.md) である。
 
 どの見本でも、furumospecは `spec/` に、生成した仕様書は `docs/` にある。コマンドは、[ルートのREADME](../README.md) の「使い方」にある。

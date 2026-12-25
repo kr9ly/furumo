@@ -67,6 +67,6 @@ func TestPriorNeedNamesGiven(t *testing.T) {
 	doc := testsText(t, buildE2E(t, priorGivenSrc))
 	want := "| 2 | 別の端末で申し込んだあとに申し込む | - 「見る注文」: 返品していない注文<br>- 「返品する注文」: 返品していない注文 |"
 	if !strings.Contains(doc, want) {
-		t.Errorf("%q が通しのテスト仕様書に無い:\n%s", want, doc)
+		t.Errorf("%q がE2Eテストの仕様書に無い:\n%s", want, doc)
 	}
 }

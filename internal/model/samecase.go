@@ -14,7 +14,7 @@ import (
 // 仕込みが、その範囲には無いから（アプリの側だけの違いで分けたシナリオが、サーバーの側では同じになる、など）。
 // 行は、そのまま2つ載せる。まとめると、仕込みが載っていないことが見えなくなる（2026-12-24、ユーザーの指摘）。
 // 違いがその範囲でも見えるはずなら、furumospecに書き足す。同じテストだと分かったうえで残すなら、@noteに理由を書く。
-// 調べる範囲は、通しと、中身のある system ごと。テスト仕様書を出すときと同じ3種類。
+// 調べる範囲は、E2Eテストと、中身のある system ごと。テスト仕様書を出すときと同じ3種類。
 func (m *Model) checkSameCases() {
 	type pairKey struct{ later, earlier *syntax.Scenario }
 	type found struct {
@@ -79,7 +79,7 @@ func (m *Model) checkSameCases() {
 			shown := 0
 			for n, sq := range byFrom[from] {
 				cases := m.casesOf(sq)
-				// 番号は、testTableと同じ振り方。通しでは、テストケースの載らないシナリオを飛ばす。
+				// 番号は、testTableと同じ振り方。E2Eテストでは、テストケースの載らないシナリオを飛ばす。
 				if m.scope == nil {
 					if len(cases) == 0 {
 						continue

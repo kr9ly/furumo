@@ -10,25 +10,25 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 通しのテスト（範囲を渡さないテスト仕様書）の手順を、テストケースのサーバーの記録と、つじつまが合うように導く。
+// E2Eテスト（範囲を渡さないテスト仕様書）の手順を、テストケースのサーバーの記録と、つじつまが合うように導く。
 //
 // 手順の探索は、ほかのsystemの呼び出しの結果を、選べるものとして扱う。アプリだけのテストでは、それでよい。
-// サーバーが返す結果は、テストで用意するもの。通しのテストでは、サーバーも動かすので、サーバーが返す結果は、
+// サーバーが返す結果は、テストで用意するもの。E2Eテストでは、サーバーも動かすので、サーバーが返す結果は、
 // サーバーの記録（stateの値）と、その先の、中身の無いsystem（データベース、決済）が返す結果で決まる。
 // 手順の探索が選んだ結果と、起点の操作の経路の事前条件（始める前の値）が、別々に選ばれると、
-// 「画面では支払い待ちと表示されたのに、事前条件では取り消された注文」という、通して作れない組み合わせになった。
+// 「画面では支払い待ちと表示されたのに、事前条件では取り消された注文」という、E2Eテストとして作れない組み合わせになった。
 //
-// そこで、通しのときは、テストケース（経路）ごとに、手順の中の、範囲の中のentryの呼び出しが返しうる結果を、
+// そこで、E2Eテストのときは、テストケース（経路）ごとに、手順の中の、範囲の中のentryの呼び出しが返しうる結果を、
 // 経路の始める前の値から求めて、その結果だけを選べるようにして、手順を探し直す（2026-12-24、ユーザーが決めた案A）。
 // entryを1回読んで、返す結果ごとに、その経路の始める前の値を集めておく。経路の始める前の値と重なる結果だけを選べる。
-// 導けない経路は、通して作れないので、通しのテストケースにしない。
+// 導けない経路は、E2Eテストとして作れないので、E2Eテストのテストケースにしない。
 //
 // 手順の中で呼んだentryが変えた記録（ログインしたセッション）は、起点の経路がその値を読むなら、事前条件に書かない（stepWrites）。
 // 近似。手順の中の呼び出しが読むサーバーの記録を、起点の操作の時点の値と同じとみなす。手順の中に、記録を書く呼び出し
 // （カートに入れる、など）があると、それより前の読み込みの結果は、ずれうる。同じ種類のentityは、同じ1件とみなす。
 // 採らなかった案（手順の探索がサーバーのstateを持つ、手順は1つのまま合わない経路を外す）は、docs/views.md にある。
 
-// 通しのテストケース1つについて、手順の探索に渡すもの。
+// E2Eテストのテストケース1つについて、手順の探索に渡すもの。
 type e2eCtx struct {
 	m *Model
 	// テストケースの始める前の値。stateの宣言ごと。同じ種類のentityの件は、区別しない
@@ -325,8 +325,8 @@ func goStmtKey(g *syntax.Go) string {
 	return posKey("go", file, line)
 }
 
-// テストケースの手順。通しで、手順を導ける画面の操作から始まるなら、テストケースのサーバーの記録に合わせて導き直す。
-// 2つ目の戻り値がfalseなら、このテストケースは、通して作れない。
+// テストケースの手順。E2Eテストで、手順を導ける画面の操作から始まるなら、テストケースのサーバーの記録に合わせて導き直す。
+// 2つ目の戻り値がfalseなら、このテストケースは、E2Eテストとして作れない。
 func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 	r := m.stepResultOf(sq)
 	key, e := m.e2eKey(sq, p, r)
@@ -350,7 +350,7 @@ func (m *Model) caseSteps(sq sequence, p keptPath) (stepResult, bool) {
 	return got, got.ok
 }
 
-// テストケースの経路と手順を決める。通しで、scenarioに着いたあとの続きに候補があれば（戻った画面の読み込み直し）、
+// テストケースの経路と手順を決める。E2Eテストで、scenarioに着いたあとの続きに候補があれば（戻った画面の読み込み直し）、
 // 手順を導けるものを選ぶ。続きの読み込みも、サーバーの記録を読むので、続きの選び方で、始める前の値が変わる。
 // 候補は、失敗の少ない順に試す。どれでも導けなければ、3つ目の戻り値がfalse。
 func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
@@ -415,7 +415,7 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 // 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確かめる。
 // 並行に呼ばれるので、rは呼び出し元が求めて渡す。ここでm.stepsを引くと、無いときに書き込むことになる。
 func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
-	// 探す前に、通して作れないと分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
+	// 探す前に、E2Eテストとして作れないと分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
 	if m.e2eCannot(sq, e) {
 		m.checkE2ECannot(sq, e, maxStepPops)
 		return stepResult{}
@@ -447,7 +447,7 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 	return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), e.signature()), e
 }
 
-// 通しのテストケースの手順を、全部、並列に求めて持っておく。手順の探索は、テストケースどうしで独立。
+// E2Eテストのテストケースの手順を、全部、並列に求めて持っておく。手順の探索は、テストケースどうしで独立。
 func (m *Model) deriveE2ESteps(seqs []sequence) {
 	m.deriveAllSteps()
 	type job struct {
@@ -533,7 +533,7 @@ func (e *e2eCtx) signature() string {
 	return b.String()
 }
 
-// 通しのテストで通すもの1つ（2026-12-24、ユーザーが決めた）。2種類だけ。
+// E2Eテストで実行するもの1つ（2026-12-24、ユーザーが決めた）。2種類だけ。
 //   - 呼び出しの文（systemの境界をまたぐcall）
 //   - 範囲の外（中身の無いsystem）から呼ばれるentry
 //
@@ -556,23 +556,23 @@ type E2ECall struct {
 	InSteps bool // Passersは、起動からの手順の中で通るもの
 }
 
-// 通しで通すシナリオ1つ。
+// E2Eテストで実行するシナリオ1つ。
 type E2EScenario struct {
 	Name  string // 「usecase名.scenario名」
 	File  string
 	Line  int
-	Cases int // 通しのテストケースの数
+	Cases int // E2Eテストのテストケースの数
 }
 
-// 通しで通すシナリオについての報告。coverageの最後の節に出す。
+// E2Eテストで実行するシナリオについての報告。coverageの最後の節に出す。
 type E2EReport struct {
 	Total    int           // 呼び出しの文と、外から呼ばれるentryの数
 	Marked   []E2EScenario // e2eの印を付けたシナリオ
 	Unpassed []E2ECall     // 印を付けたシナリオのどれも通らないもの。どのシナリオでも通らないものを除く
 	Never    []E2ECall     // どのシナリオでも通らないもの
-	Empty    []E2EScenario // 印を付けたが、通して作れる経路が無いシナリオ
+	Empty    []E2EScenario // 印を付けたが、E2Eテストとして作れる経路が無いシナリオ
 	// 画面も、アクターの操作（直下のon）も持つsystemが無い（サーバーだけを書き、呼ぶ側は中身の無いsystem）。
-	// 通しのテストは、呼ぶ側の代わりにテストがentryを呼ぶ形になる。
+	// E2Eテストは、呼ぶ側の代わりにテストがentryを呼ぶ形になる。
 	NoCaller bool
 }
 
@@ -672,7 +672,7 @@ func (m *Model) e2eCalls() []E2ECall {
 func entryKey(sys, entry string) string { return "entry@" + sys + "." + entry }
 
 // 経路の中で、通った呼び出しの文と、その成功の結果と、画面への遷移の鍵。maxDepthは、entryの中を続けて読んだ深さの上限
-// （0なら、トリガーの文だけ）。通しの報告は、呼び出しの文の鍵だけを使う。
+// （0なら、トリガーの文だけ）。E2Eテストの報告は、呼び出しの文の鍵だけを使う。
 func passedIn(trace []traceEvent, maxDepth int) []string {
 	var out []string
 	type open struct {
@@ -714,7 +714,7 @@ func passedIn(trace []traceEvent, maxDepth int) []string {
 	return out
 }
 
-// シナリオ1つが、通しのテストケースで通るもの。passedは、起動からの手順も含めて通るもの。startは、起点の操作（と、そこから続くdo）で通るもの。
+// シナリオ1つが、E2Eテストのテストケースで通るもの。passedは、起動からの手順も含めて通るもの。startは、起点の操作（と、そこから続くdo）で通るもの。
 type e2eScen struct {
 	sq     sequence
 	passed map[string]bool
@@ -724,7 +724,7 @@ type e2eScen struct {
 	fails  int // 失敗の数。テストケースのうち、いちばん少ないもの
 }
 
-// 通しのテスト仕様書に載りうるシナリオごとに、通るものを求める。
+// E2Eテストの仕様書に載りうるシナリオごとに、通るものを求める。
 // takeがfalseを返すシナリオは、求めない。
 func (m *Model) e2eScenarios(take func(sq sequence) bool) []e2eScen {
 	var out []e2eScen
@@ -748,7 +748,7 @@ func (m *Model) e2eScenarios(take func(sq sequence) bool) []e2eScen {
 				es.passed[k], es.start[k] = true, true
 			}
 		}
-		// 数えるのは、通しの仕様書に載るテストケース（まとめたあとに残る経路）だけ。まとめて消えた経路で通った呼び出しを、
+		// 数えるのは、E2Eテストの仕様書に載るテストケース（まとめたあとに残る経路）だけ。まとめて消えた経路で通った呼び出しを、
 		// 通ったと数えない。数えると、どのテストケースにも載らない呼び出し（決済の代金の解放）を、通ったと報告する。
 		for _, c := range m.casesOf(sq) {
 			p, sr, _ := m.casePath(sq, c.p)
@@ -786,15 +786,15 @@ func (m *Model) e2eScenarioOf(es e2eScen) E2EScenario {
 	return E2EScenario{Name: es.sq.usecase.Name + "." + es.sq.scen.Name, File: file, Line: line, Cases: es.cases}
 }
 
-// 通しで通すシナリオについての報告を作る。範囲を渡したときは、作らない（印は、通しのテスト仕様書にだけ効く）。
+// E2Eテストで実行するシナリオについての報告を作る。範囲を渡したときは、作らない（印は、E2Eテストの仕様書にだけ効く）。
 func (m *Model) E2E() *E2EReport {
 	if m.scope != nil || len(m.seqs) == 0 {
 		return nil
 	}
 	calls := m.e2eCalls()
 	// 印のあるシナリオを先に求める。印の無いシナリオは、印のあるシナリオが通らない呼び出しを、通りうるものだけ求める
-	// （通っていない呼び出しを通すシナリオの名前を出すため）。通りうるかは、通しに合わせて導き直す前の経路と手順で見る。
-	// 前は、全部のシナリオについて、通しの手順を導き直していて、coverage が check の2倍かかった（2026-12-24）。
+	// （通っていない呼び出しを通すシナリオの名前を出すため）。通りうるかは、E2Eテストに合わせて導き直す前の経路と手順で見る。
+	// 前は、全部のシナリオについて、E2Eテストの手順を導き直していて、coverage が check の2倍かかった（2026-12-24）。
 	scens := m.e2eScenarios(func(sq sequence) bool { return sq.scen.E2E || e2eAll })
 	got := map[string]bool{}
 	for _, es := range scens {
@@ -893,8 +893,8 @@ func (m *Model) E2E() *E2EReport {
 	return r
 }
 
-// e2eの印を、通しのテスト仕様書に載らないscenarioに書いたら、エラーにする。
-// 中身のあるsystemから呼ばれるentryを起点にしたusecaseは、サーバーの側のテスト仕様書が持つ。通しでは、呼び出す側のusecaseが通る。
+// e2eの印を、E2Eテストの仕様書に載らないscenarioに書いたら、エラーにする。
+// 中身のあるsystemから呼ばれるentryを起点にしたusecaseは、サーバーの側のテスト仕様書が持つ。E2Eテストでは、呼び出す側のusecaseが通る。
 func (m *Model) checkE2EMarks() {
 	for _, sq := range m.seqs {
 		if !sq.scen.E2E || !m.calledInside(sq.from) {
@@ -967,7 +967,7 @@ func (e *e2eCtx) externalNeed(st *syntax.State, set map[int]bool) ([]string, boo
 	return texts, len(texts) > 0
 }
 
-// 通しのテストケースで、手順の中で呼び出したentryが変えたサーバーの記録。stateの宣言ごとに、最後に変えた値の番号。
+// E2Eテストのテストケースで、手順の中で呼び出したentryが変えたサーバーの記録。stateの宣言ごとに、最後に変えた値の番号。
 // その値を、起点の経路が始める前の値として読むなら、手順が作るものなので、事前条件に書かない。
 func (m *Model) stepWrites(sq sequence, p keptPath, sr stepResult) map[*syntax.State]int {
 	_, e := m.e2eKey(sq, p, sr)
@@ -1022,8 +1022,8 @@ func traceWrites(trace []traceEvent, vars map[string]*fvar) map[*syntax.State]in
 	return out
 }
 
-// 通しのテストケースの手順を、探索の上限で打ち切ったために導けなかったなら、覚えておく。
-// 打ち切ったものは、探し尽くして導けなかったもの（通して作れない）と同じに、通しの仕様書には載せない。
+// E2Eテストのテストケースの手順を、探索の上限で打ち切ったために導けなかったなら、覚えておく。
+// 打ち切ったものは、探し尽くして導けなかったもの（E2Eテストとして作れない）と同じに、E2Eテストの仕様書には載せない。
 // 導けないとは限らないので、checkが、シナリオごとに数を報告する（checkCappedE2E）。
 func (m *Model) noteCappedE2E(sq sequence, r stepResult) {
 	if r.ok || r.capped == 0 {
@@ -1048,9 +1048,9 @@ func (m *Model) checkCappedE2E() {
 	}
 }
 
-// 通しで、続き（戻った画面の読み込み直しなど。tailAt より後）が読む値が、どの値になっているはずか。stateごとの値と、
+// E2Eテストで、続き（戻った画面の読み込み直しなど。tailAt より後）が読む値が、どの値になっているはずか。stateごとの値と、
 // 書いたキー。起点の経路が続きより前に書いた値と、meanwhile で指したシナリオが書いた値（起点の操作の直前に行う）。
-// 同じ種類のentityは、同じ1件とみなす（通しの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
+// 同じ種類のentityは、同じ1件とみなす（E2Eテストの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
 type contWrite struct {
 	idx int
 	key string

@@ -41,7 +41,7 @@ func TestSameCasesNoted(t *testing.T) {
 		}
 	}
 	if strings.Contains(got[0], "アプリ") || strings.Contains(got[0], "end-to-end") {
-		t.Errorf("アプリの側と通しでは、事前条件か手順が違うはず: %s", got[0])
+		t.Errorf("アプリの側とE2Eテストでは、事前条件か手順が違うはず: %s", got[0])
 	}
 	got = find(strings.Replace(src, " NOTE", ` { @note "サーバーには、前に失敗したかが届かない" }`, 1))
 	if len(got) != 2 || got[1] != "サーバーには、前に失敗したかが届かない" {

@@ -689,7 +689,7 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			}
 		}
 		// e2e のブロックは、いくつでも並べられる（ブロックどうしは「または」。2026-12-24、ユーザーが決めた）。
-		// ブロック無しの e2e は、通して作れる経路の全部を載せるので、ブロックと並べる意味が無い。
+		// ブロック無しの e2e は、E2Eテストとして作れる経路の全部を載せるので、ブロックと並べる意味が無い。
 		if bare > 0 && e2e > 1 {
 			return sc, p.errAt(open, "a scenario holds either one e2e without a block, which lists every end-to-end test case, or e2e blocks that each choose test cases. not both")
 		}

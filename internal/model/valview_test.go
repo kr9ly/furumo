@@ -89,7 +89,7 @@ func TestValueTestsDocBoundWithoutExample(t *testing.T) {
 
 // 値の列は、見ている範囲のテストが値を決める分岐点の項目のうち、その範囲で用意できるものだけ。
 // アプリの側では、利用者が入れる値は列になり、サーバーの記録の値は列にならない（サーバーの応答はテストが決める）。
-// 通しでは、どちらも列になる。
+// E2Eテストでは、どちらも列になる。
 func TestValueTestsDocScope(t *testing.T) {
 	const spec = `actor 利用者
 shape 越し { fail 届かない }
@@ -146,7 +146,7 @@ values 冊数 {
 	}
 	all := render(nil)
 	if !strings.Contains(all, "| 番号 | 行 | 値の条件 | 残り | 冊数 |") && !strings.Contains(all, "| 番号 | 行 | 値の条件 | 冊数 | 残り |") {
-		t.Errorf("通しに、冊数と残りの列が無い:\n%s", all)
+		t.Errorf("E2Eテストに、冊数と残りの列が無い:\n%s", all)
 	}
 }
 

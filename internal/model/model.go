@@ -45,14 +45,14 @@ type Model struct {
 	cover       []Coverage                      // 起点ごとの、scenarioのカバレッジ。usecaseの検査が集める
 	entryTraces map[string][]traceEvent
 	retCases    map[*syntax.Case]*Screen // 離れて戻る経路のcaseと、その画面（returnCases）
-	// 通しのテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
+	// E2Eテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
 	entryPathCache map[string][]entryPath
 	e2eSteps       map[string]stepResult
-	// 通しのテストケースの手順の探索を、上限で打ち切ったために、通しの仕様書に載せないテストケース。シナリオごとの、
+	// E2Eテストのテストケースの手順の探索を、上限で打ち切ったために、E2Eテストの仕様書に載せないテストケース。シナリオごとの、
 	// 探索の数（サーバーの記録が違うテストケースごとに1つ）と、その上限
 	e2eCapped   map[*syntax.Scenario]int
 	e2eCapLimit int
-	setupCache  map[*syntax.Scenario][]setupCase // setupで指されたシナリオの、通しのテストケース
+	setupCache  map[*syntax.Scenario][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
 	// 1回だけ作る覚え書きを、どこまで作ったか（prepare.go）。作ったあとに、同じ覚え書きを作ろうとしたらpanicする
 	prepared prepareLevel
 	// 件の入れ替えをまとめない。テストで、まとめた場合と結果を比べるのに使う。

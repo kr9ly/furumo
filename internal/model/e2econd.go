@@ -8,7 +8,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 通しで残すテストケースの条件（e2e のブロックの中の case）。2026-12-24、ユーザーが決めた。
+// E2Eテストで残すテストケースの条件（e2e のブロックの中の case）。2026-12-24、ユーザーが決めた。
 //
 // 条件は、経路の途中の when ではなく、テストケースが決まったあとの事実を指す。同じ state を見る when が経路の中に2か所あっても、
 // どちらかを決めずに書ける。条件どうしは「かつ」で、並べる順に意味は無い。furumoは、テストケースを作ったあとで、
@@ -171,7 +171,7 @@ func (c e2eCond) holds(f caseFacts) (holds, about bool) {
 	return false, true
 }
 
-// 通しのテストケース1つの事実を集める。始める前の記録（setup と、起点より前の手順が書いた値を重ねる）と、
+// E2Eテストのテストケース1つの事実を集める。始める前の記録（setup と、起点より前の手順が書いた値を重ねる）と、
 // 中身の無い system の operation が返した結果（起点の経路、手順、setup で行ったテストケース）。
 func (m *Model) factsOf(sq sequence, p keptPath, sr stepResult) caseFacts {
 	f := caseFacts{rec: map[*syntax.State]map[int]bool{}, ops: map[string]map[string]bool{}}
@@ -254,7 +254,7 @@ func (m *Model) addOps(ops map[string]map[string]bool, trace []traceEvent) {
 	}
 }
 
-// 通しのテストケースにする経路から、e2e の条件に合わないものを外す。
+// E2Eテストのテストケースにする経路から、e2e の条件に合わないものを外す。
 func (m *Model) filterE2E(sq sequence, paths []keptPath, blk *syntax.E2EBlock) []keptPath {
 	conds := m.e2eConds(blk.Conds, false)
 	if len(conds) == 0 || len(conds) != len(blk.Conds) {

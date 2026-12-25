@@ -610,7 +610,7 @@ type keptPath struct {
 	prefix string
 	alts   []keptPath
 	contAt int // scenarioに到達したあとの続き（pstate.contAt）を読み始めた位置。0なら、続きは無い
-	// 通しで、setupで指したシナリオの、どのテストケースを行うか。setupを書いた順。setupを行わなければnil
+	// E2Eテストで、setupで指したシナリオの、どのテストケースを行うか。setupを書いた順。setupを行わなければnil
 	setup []setupCase
 	// givenの名前から、その説明。同じ種類のentityの2件の条件を、事前条件で区別するのに使う
 	givens map[string]string
@@ -802,7 +802,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 						label = text + "へ遷移する"
 					}
 				}
-				// 文を書いた場所は、通しで通すシナリオの候補を選ぶときに、遷移を1つずつ数えるのに使う。
+				// 文を書いた場所は、E2Eテストで実行するシナリオの候補を選ぶときに、遷移を1つずつ数えるのに使う。
 				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"}.at(it))
 				// 遷移した先で、最初に見えるもの。screenの直下のshowと、stateの初期値のshow。
 				for _, text := range initialShows(fc.sc.sys, it.Screen) {
@@ -1944,7 +1944,7 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		subject := strings.Join(append([]string{fc.norm(e.Path[0])}, e.Path[1:]...), ".")
 		if identity(e, fc.sc) {
 			// givenの説明があれば、説明で書く。前は、furumospecの名前（「前のいつもの」が「届け先」とは別の1件）が、
-			// テスト仕様書の事前条件にそのまま出た（2026-12-24、ネットショップの通しを読んで見つかった）。
+			// テスト仕様書の事前条件にそのまま出た（2026-12-24、ネットショップのE2Eテストの仕様書を読んで見つかった）。
 			other := fc.norm(e.Values[0])
 			if t := w.givenText[fc.norm(e.Path[0])]; t != "" && len(e.Path) == 1 {
 				subject = t

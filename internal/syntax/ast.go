@@ -351,15 +351,15 @@ type Scenario struct {
 	Manual   bool     `json:"manual,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
 	Priors   []*Prior `json:"priors,omitempty"`
-	// E2Eは、scenarioのブロックに「e2e」と書いたもの。通しのテストで通すシナリオに選んだ
+	// E2Eは、scenarioのブロックに「e2e」と書いたもの。E2Eテストで実行するシナリオに選んだ
 	E2E bool `json:"e2e,omitempty"`
 	// Itemsは、scenarioのブロックに書いたアノテーション。成果物には載らない。checkの指摘に添える
 	Items []Item `json:"items,omitempty"`
-	// E2EBlocks は、e2e のブロック。書いた順。ブロックどうしは「または」で、ブロックごとに通しのテストケースを求める
+	// E2EBlocks は、e2e のブロック。書いた順。ブロックどうしは「または」で、ブロックごとにE2Eテストのテストケースを求める
 	E2EBlocks []*E2EBlock `json:"e2e_blocks,omitempty"`
 }
 
-// e2e のブロック1つ。その中の setup と、通しで残すテストケースの条件（case。ブロックを持たない。全部が「かつ」）。
+// e2e のブロック1つ。その中の setup と、E2Eテストで残すテストケースの条件（case。ブロックを持たない。全部が「かつ」）。
 type E2EBlock struct {
 	Node
 	Setups []*Prior `json:"setups,omitempty"`
@@ -376,7 +376,7 @@ type Prior struct {
 	Scenario string `json:"scenario"`
 	By       string `json:"by,omitempty"`
 	Other    bool   `json:"other,omitempty"`
-	// InE2Eは、e2e のブロックの中に書いたsetup。通しのテスト仕様書にだけ効く
+	// InE2Eは、e2e のブロックの中に書いたsetup。E2Eテストの仕様書にだけ効く
 	InE2E bool `json:"in_e2e,omitempty"`
 	// Blockは、InE2E のときの、e2e のブロックの番号（1から）
 	Block int `json:"block,omitempty"`
@@ -388,8 +388,8 @@ type Manual struct {
 	Reason string `json:"reason"`
 }
 
-// scenarioのブロックの中の「e2e」。「e2e { setup …; case … }」と書くと、通しのテスト仕様書にだけ効く setup と、
-// 通しで残すテストケースの条件を書ける。
+// scenarioのブロックの中の「e2e」。「e2e { setup …; case … }」と書くと、E2Eテストの仕様書にだけ効く setup と、
+// E2Eテストで残すテストケースの条件を書ける。
 type E2E struct {
 	Node
 	Items []Item `json:"items,omitempty"`

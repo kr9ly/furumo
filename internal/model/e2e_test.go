@@ -8,7 +8,7 @@ import (
 	"github.com/kr9ly/furumo/internal/view"
 )
 
-// 通しのテストの題材。注文の画面は、開くとサーバーから注文を読み込み、支払いを待っている注文にだけ、取り消すボタンを出す。
+// E2Eテストの題材。注文の画面は、開くとサーバーから注文を読み込み、支払いを待っている注文にだけ、取り消すボタンを出す。
 const e2eSrc = `actor 利用者
 shape 中 { }
 shape 外 { fail 通信できない not applied }
@@ -98,12 +98,12 @@ func testsText(t *testing.T, m *Model) string {
 	return ""
 }
 
-// 印が1つも無ければ、通しのテスト仕様書は、冒頭の文のあとに、選ばれていないことだけを書く。範囲を渡せば、全部が載る。
+// 印が1つも無ければ、E2Eテストの仕様書は、冒頭の文のあとに、選ばれていないことだけを書く。範囲を渡せば、全部が載る。
 func TestE2ENoMark(t *testing.T) {
 	m := buildE2E(t, strings.Replace(e2eSrc, " MARK", "", 1))
 	doc := testsText(t, m)
-	if !strings.Contains(doc, "を、通して動かすテスト。\n\n"+noE2EText+"\n") || strings.Contains(doc, "目次") || strings.Contains(doc, "| 番号 |") {
-		t.Errorf("印が無いときの通しのテスト仕様書が違う:\n%s", doc)
+	if !strings.Contains(doc, "を、つないで動かすテスト。\n\n"+noE2EText+"\n") || strings.Contains(doc, "目次") || strings.Contains(doc, "| 番号 |") {
+		t.Errorf("印が無いときのE2Eテストの仕様書が違う:\n%s", doc)
 	}
 	if err := m.SetScope([]string{"アプリ"}); err != nil {
 		t.Fatal(err)
@@ -122,8 +122,8 @@ func TestE2ENoMark(t *testing.T) {
 	}
 }
 
-// 通しでは、手順の中の読み込みの結果を、テストケースのサーバーの記録から決める。
-// 取り消された注文では、取り消すボタンが出ないので、「取り消してあった」の経路は、通しのテストケースにならない。
+// E2Eテストでは、手順の中の読み込みの結果を、テストケースのサーバーの記録から決める。
+// 取り消された注文では、取り消すボタンが出ないので、「取り消してあった」の経路は、E2Eテストのテストケースにならない。
 // アプリの側のテストでは、サーバーの結果を用意するので、両方の経路が載る。
 func TestE2EStepsFollowRecords(t *testing.T) {
 	m := buildE2E(t, strings.Replace(e2eSrc, " MARK", " { e2e }", 1))
@@ -133,12 +133,12 @@ func TestE2EStepsFollowRecords(t *testing.T) {
 		"| 1 | 注文を取り消す | 支払いを待っている注文 | 1. 起動する | 1. 画面「注文」へ遷移する<br>2. 読み込み中と表示される<br>3. 取り消すボタンが表示される |  |\n|  |  |  | 2. 取り消すボタンを押す | 1. 取り消している途中と表示される<br>2. 取り消されたと表示される | 取り消された注文 |",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("%q が通しのテスト仕様書に無い:\n%s", want, doc)
+			t.Errorf("%q がE2Eテストの仕様書に無い:\n%s", want, doc)
 		}
 	}
 	for _, not := range []string{"「待ちだった」を返す", "1-2", "待っている注文を見る", "通信できずに取り消せない"} {
 		if strings.Contains(doc, not) {
-			t.Errorf("%q が通しのテスト仕様書にある:\n%s", not, doc)
+			t.Errorf("%q がE2Eテストの仕様書にある:\n%s", not, doc)
 		}
 	}
 	m.SetScope([]string{"アプリ"})
@@ -172,7 +172,7 @@ func TestE2EReport(t *testing.T) {
 	}
 }
 
-// 印を付けたが、どの経路も通して作れないシナリオは、報告の Empty に入る。
+// 印を付けたが、どの経路もE2Eテストとして作れないシナリオは、報告の Empty に入る。
 func TestE2EEmpty(t *testing.T) {
 	src := strings.Replace(e2eSrc, " MARK", "", 1)
 	src = strings.Replace(src, "scenario 通信できずに取り消せない", "scenario 通信できずに取り消せない { e2e }", 1)
@@ -180,7 +180,7 @@ func TestE2EEmpty(t *testing.T) {
 	r := m.E2E()
 	if len(r.Empty) != 0 {
 		// 通信できない、はshapeのfail。データでは起こせないが、事前条件に書いて通す。
-		t.Errorf("shapeのfailの経路が、通して作れないとされた: %+v", r.Empty)
+		t.Errorf("shapeのfailの経路が、E2Eテストとして作れないとされた: %+v", r.Empty)
 	}
 	src = strings.Replace(e2eSrc, " MARK", "", 1)
 	src = strings.Replace(src, "case サーバー.取り消す is 取り消した | 取り消してあった { scenario 注文を取り消す }",
@@ -188,10 +188,10 @@ func TestE2EEmpty(t *testing.T) {
 	m = buildE2E(t, src)
 	r = m.E2E()
 	if len(r.Empty) != 1 || r.Empty[0].Name != "取り消す.取り消してあった" {
-		t.Errorf("通して作れないシナリオ = %+v", r.Empty)
+		t.Errorf("E2Eテストとして作れないシナリオ = %+v", r.Empty)
 	}
 	if doc := testsText(t, m); strings.Contains(doc, "| 番号 |") {
-		t.Errorf("通して作れないシナリオに、テストケースがある:\n%s", doc)
+		t.Errorf("E2Eテストとして作れないシナリオに、テストケースがある:\n%s", doc)
 	}
 }
 
@@ -220,7 +220,7 @@ func TestE2ESyntax(t *testing.T) {
 	}
 }
 
-// 中身のあるsystemから呼ばれるentryを起点にしたusecaseのscenarioに、e2eを書いたら、エラー。通しには載らない。
+// 中身のあるsystemから呼ばれるentryを起点にしたusecaseのscenarioに、e2eを書いたら、エラー。E2Eテストには載らない。
 // 中身の無いsystemを、範囲に渡したら、エラー。
 func TestE2EMarkOnCalledEntry(t *testing.T) {
 	src := strings.Replace(e2eSrc, " MARK", "", 1) + `
@@ -249,7 +249,7 @@ usecase サーバーで取り消す {
 	}
 }
 
-// 通しで、通して作れないシナリオを外したあとの番号は、1から続けて振る。untestedは、通しの目次に並べない。
+// E2Eテストの仕様書で、E2Eテストとして作れないシナリオを外したあとの番号は、1から続けて振る。untestedは、E2Eテストの目次に並べない。
 func TestE2ENumbering(t *testing.T) {
 	src := strings.Replace(e2eSrc, "case サーバー.取り消す is 取り消した | 取り消してあった { scenario 注文を取り消す MARK }",
 		"case サーバー.取り消す is 取り消した { scenario 注文を取り消す { e2e } }\n    case サーバー.取り消す is 取り消してあった { scenario 取り消してあった { e2e } }", 1)
@@ -262,11 +262,11 @@ func TestE2ENumbering(t *testing.T) {
 		}
 	}
 	if strings.Contains(doc, "テストしない") || strings.Contains(doc, "取り消してあった") {
-		t.Errorf("通しの仕様書に、untestedか、通して作れないシナリオがある:\n%s", doc)
+		t.Errorf("E2Eテストの仕様書に、untestedか、E2Eテストとして作れないシナリオがある:\n%s", doc)
 	}
 }
 
-// 通しでは、テストケースをまとめない（2026-12-24、ユーザーが決めた）。利用者に見える違いが無くても、事前条件
+// E2Eテストでは、テストケースをまとめない（2026-12-24、ユーザーが決めた）。利用者に見える違いが無くても、事前条件
 // （カードで払った注文か、コンビニで払った注文か）が違う経路は、別のテストケースとして載る。呼ぶentryにusecaseがあっても無くても同じ。
 func TestE2ENoMerge(t *testing.T) {
 	src := strings.Replace(e2eSrc, "entity 注文 { state 状況:", "entity 注文 { state 方法: カード { describe \"カードで払った注文\" } | コンビニ { describe \"コンビニで払った注文\" }\n    state 状況:", 1)

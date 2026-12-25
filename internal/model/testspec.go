@@ -45,7 +45,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		Purpose: "テストを書く前に、どのテストケースを書くか、テストケースごとの事前条件と期待結果と事後条件を読み取る。設計のレビューでは、設計に書いた場合を、事前条件と期待結果の組として見渡して、考えていなかった場合や、結果が想定と違う場合を見つける",
 	}
 	if m.scope == nil && !m.anyE2E() {
-		// 通しで通すシナリオは、書く側がe2eの印で選ぶ。印が無ければ、全部を載せることはしない（2026-12-24、ユーザーが決めた）。
+		// E2Eテストで実行するシナリオは、書く側がe2eの印で選ぶ。印が無ければ、全部を載せることはしない（2026-12-24、ユーザーが決めた）。
 		d.Intro = append(d.Intro, noE2EText)
 		return d, links, cases
 	}
@@ -92,7 +92,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 				toc = append(toc, view.TocEntry{Label: st.scen.Name, Self: true})
 			}
 		}
-		// untestedは、分岐の網羅についての宣言。通しは網羅しないので、通しの仕様書には並べない。
+		// untestedは、分岐の網羅についての宣言。E2Eテストは網羅しないので、E2Eテストの仕様書には並べない。
 		if m.scope != nil {
 			for _, reason := range untestedOf(from, seqs[0].usecase) {
 				toc = append(toc, view.TocEntry{Label: "テストしない: " + reason})
@@ -168,7 +168,7 @@ func externalOnly(v *fvar, set map[int]bool) bool {
 // テスト仕様書の種類の名前と、冒頭の文。見る範囲（SetScope）で決まる。
 //
 // テスト仕様書は、見る範囲によって3種類ある（2026-12-24、ユーザーが決めた）。
-//   - 範囲を渡さない: 通しのテスト。利用者の操作と、範囲の外から呼ばれるentryを起点にする。中身を書いていないsystem
+//   - 範囲を渡さない: E2Eテスト。利用者の操作と、範囲の外から呼ばれるentryを起点にする。中身を書いていないsystem
 //     （決済、配送など、自分たちが作らないもの）が返す結果だけを、事前条件に書く。テストケースはまとめない
 //   - 範囲を渡す: そのsystemだけのテスト。範囲の外のsystemが返す結果を、事前条件に書く。範囲の中の分岐ごとに分ける
 //
@@ -205,7 +205,7 @@ func (m *Model) testsKind() (kind, intro string) {
 		prepare = "。" + strings.Join(outside, "、") + "が返す結果を、事前条件として用意する。"
 	}
 	if m.scope == nil {
-		return "通し", strings.Join(inside, "、") + "を、通して動かすテスト" + prepare
+		return "E2E", strings.Join(inside, "、") + "を、つないで動かすテスト" + prepare
 	}
 	names := sortedKeys(m.scope)
 	for i, name := range names {
@@ -215,14 +215,14 @@ func (m *Model) testsKind() (kind, intro string) {
 	return kind, kind + "だけを動かすテスト" + prepare
 }
 
-// 印のあるシナリオが1つも無いときの、通しのテスト仕様書の文。
-const noE2EText = "通しで通すシナリオは、まだ選ばれていない。"
+// 印のあるシナリオが1つも無いときの、E2Eテストの仕様書の文。
+const noE2EText = "E2Eテストで実行するシナリオは、まだ選ばれていない。"
 
 // テストからだけ立てる。立っていれば、全部のシナリオに、e2eの印があるものとして扱う。
-// 通しのテスト仕様書の中身を見るテストの題材に、1つずつ印を書かずに済ませるため。
+// E2Eテストの仕様書の中身を見るテストの題材に、1つずつ印を書かずに済ませるため。
 var e2eAll bool
 
-// 通しのテスト仕様書に載せるシナリオか。通しでは、e2eの印を付けたものだけ。範囲を渡したときは、全部。
+// E2Eテストの仕様書に載せるシナリオか。E2Eテストでは、e2eの印を付けたものだけ。範囲を渡したときは、全部。
 func (m *Model) listed(s *syntax.Scenario) bool {
 	return m.scope != nil || s.E2E || e2eAll
 }
@@ -288,7 +288,7 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 		for _, c := range m.casesOf(sq) {
 			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells})
 		}
-		// 通しでは、通して作れないテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
+		// E2Eテストの仕様書には、E2Eテストとして作れないテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
 		// 1から続けて振る。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
 		if m.scope == nil {
 			if len(rows) == 0 {
@@ -325,7 +325,7 @@ type caseOf struct {
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
-// coverage の通しの節も、これで数える。仕様書に載らない経路で通った呼び出しを、通ったと数えない（2026-12-24）。
+// coverage のE2Eテストの節も、これで数える。仕様書に載らない経路で通った呼び出しを、通ったと数えない（2026-12-24）。
 func (m *Model) casesOf(sq sequence) []caseOf {
 	rows, _ := m.casesWithPaths(sq)
 	return rows
@@ -354,7 +354,7 @@ func (m *Model) casesWithPaths(sq sequence) ([]caseOf, [][]keptPath) {
 		}
 		if i, ok := dup[key]; ok {
 			// 中身が同じテストケースは1つ。着いたあとの続きを1本にするときは、失敗の少ない経路を残す。
-			// 通しでも、利用者に見える違いごとにまとめることはしない（2026-12-24、ユーザーが決めた。docs/views.md）。
+			// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24、ユーザーが決めた。docs/views.md）。
 			if betterTrace(p.trace, rows[i].p.trace) {
 				rows[i] = caseOf{p, conds, cells}
 			}
@@ -678,7 +678,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	if m.scope != nil && !m.scope[sq.system] && p.contAt > 0 {
 		p = keptPath{trace: p.trace[:p.contAt], origin: p.origin, vars: p.vars, setup: p.setup}
 	}
-	// 通しでは、手順を、このテストケースのサーバーの記録に合わせて導き直す。導けなければ、通して作れない。
+	// E2Eテストでは、手順を、このテストケースのサーバーの記録に合わせて導き直す。導けなければ、E2Eテストとして作れない。
 	p, sr, ok := m.casePath(sq, p)
 	if !ok {
 		return nil, nil
@@ -687,7 +687,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	trace := p.trace
 	var pre []preCond
 	var state, action []string
-	// 通しで、起動からの手順があるテストケースでは、始める前の記録（stateの条件）を、手順の1行目に書く。
+	// E2Eテストで、起動からの手順があるテストケースでは、始める前の記録（stateの条件）を、手順の1行目に書く。
 	// 記録は、始める前に用意するもの。手順の途中の読み込みが、その記録を読む。
 	originRow := -1
 	addPre := func(about, text string) {
@@ -768,7 +768,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	// 起点のsystemを見ていないときは、手順に行が入らないので、事前条件のままにする。
 	made := m.madeKeys(sq, p)
 	if p.setup != nil {
-		// 通しでsetupを手順の一部として読むときは、選んだテストケースが書いた値を、作ったものとする。
+		// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースが書いた値を、作ったものとする。
 		made = map[string]bool{}
 		for _, pr := range sq.scen.Priors {
 			if pr.Kind == "meanwhile" && m.performs(sq, pr) {
@@ -791,7 +791,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
-	// 通しで、起点の操作のあとの続き（戻った画面の読み込み直し）が読む値のうち、起点の経路が書いた値。同じ種類のentityは
+	// E2Eテストで、起点の操作のあとの続き（戻った画面の読み込み直し）が読む値のうち、起点の経路が書いた値。同じ種類のentityは
 	// 同じ1件とみなすので、続きが読むのは、書いたあとの値。始める前に用意するものではない。
 	if m.scope == nil && p.tailAt > 0 {
 		ws := m.contWrites(sq, p)
@@ -805,11 +805,11 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 	}
-	// 通しで、手順の中で呼び出したentryが、起点の経路が読む値に変えたサーバーの記録。手順が作るので、事前条件に書かない。
+	// E2Eテストで、手順の中で呼び出したentryが、起点の経路が読む値に変えたサーバーの記録。手順が作るので、事前条件に書かない。
 	var writes map[*syntax.State]int
 	if m.scope == nil && derived {
 		writes = m.stepWrites(sq, p, sr)
-		// 手順が書いた値と、起点の経路の始める前の値が合わなければ、通して作れない（2026-12-24）。
+		// 手順が書いた値と、起点の経路の始める前の値が合わなければ、E2Eテストとして作れない（2026-12-24）。
 		// 手順でお気に入りに入れたあとで、入っていない商品を外す経路、など。
 		for key, set := range p.origin {
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
@@ -896,7 +896,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				}
 				if ev.key == "*" && m.scope != nil {
 					// 2つ以上のstateを and でつないだ条件。範囲を渡した仕様書では、条件の文のまま書く。
-					// 前は、通しと同じく空の文にしていた。通しは、あとで始める前の値をstateごとに書くが、範囲を渡した仕様書は
+					// 前は、E2Eテストと同じく空の文にしていた。E2Eテストは、あとで始める前の値をstateごとに書くが、範囲を渡した仕様書は
 					// 書かないので、条件が事前条件から消え、事前条件も手順も同じで、結果だけが違うテストケースが並んだ
 					// （ネットショップのサーバーの側の「在庫があった」と「在庫が無かった」。2026-12-24）。
 				} else if o, ok := origin(ev.key); ok || ev.key == "*" {
@@ -1012,7 +1012,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		total[callAbout(m.partyText(o.call.to), o.call.label)]++
 	}
 	nth := map[string]int{}
-	// 通しで、前の行の setup が着いた after が書く項目と、最後に書いた行。値の条件の文に、どの手順のあとの値かを添える
+	// E2Eテストで、前の行の setup が着いた after が書く項目と、最後に書いた行。値の条件の文に、どの手順のあとの値かを添える
 	wroteAt := map[int32]int{}
 	var wrote func(k int, s setupCase)
 	wrote = func(k int, s setupCase) {
@@ -1084,7 +1084,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 	}
 	// assume から来る条件（読んだ state の値のもとで成り立つ、項目の関係）。値の層が文を返す。
-	// 通しで、前の行の setup が書いた state の値から来るものは、書かない（前の行の手順が作る値で、用意するものではない）
+	// E2Eテストで、前の行の setup が書いた state の値から来るものは、書かない（前の行の手順が作る値で、用意するものではない）
 	var setupStates map[*syntax.State]bool
 	for _, s := range p.setup {
 		for st := range s.writes {
@@ -1103,8 +1103,8 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	}
 	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に用意する。
 	// 指したscenarioが作る値を事前条件から外すだけでは、指したscenarioが要る値が、どこにも書かれない。
-	// 通しでは、手順の1行目に書く。アプリの中のデータは、手順が作るので書かない。
-	// 通しでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
+	// E2Eテストでは、手順の1行目に書く。アプリの中のデータは、手順が作るので書かない。
+	// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
 	// 前のsetupが書いたstateについての条件は、書かない。
 	setupWritten := map[*syntax.State]bool{}
 	for k, s := range p.setup {
@@ -1188,7 +1188,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	final := strings.Join(action, "。")
 	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、起点の操作の直前に行う。
 	perform := func(kind string) {
-		// 通しでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
+		// E2Eテストでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
 		if kind == "setup" && p.setup != nil {
 			for _, s := range p.setup {
 				actions, expects = append(actions, m.priorText(s.pr)), append(expects, "")
@@ -1468,7 +1468,7 @@ func originText(key string, v *fvar, set map[int]bool) (string, bool) {
 // シナリオテスト仕様書で、見ているsystemを決める。名前を渡さなければ、furumospecに中身を書いたsystemの全部。
 //
 // 見ている範囲の中のsystemは、中身をたどる。範囲の外のsystemは、結果を返す相手として扱う。
-// アプリだけをテストする人、サーバーだけをテストする人、通しでテストする人が、同じfurumospecから、別の切り口の文書を出せる。
+// アプリだけをテストする人、サーバーだけをテストする人、E2Eテストをする人が、同じfurumospecから、別の切り口の文書を出せる。
 func (m *Model) SetScope(names []string) error {
 	if len(names) == 0 {
 		m.scope = nil

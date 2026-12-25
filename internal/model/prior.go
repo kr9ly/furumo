@@ -108,7 +108,7 @@ func (m *Model) madeBy(pr *syntax.Prior, p keptPath) map[string]bool {
 func (m *Model) performs(sq sequence, pr *syntax.Prior) bool {
 	ps := m.priorSeq(pr)
 	if ps == nil || !m.inScope(sq.system) || pr.InE2E && m.scope != nil {
-		return false // e2e のブロックの中のsetupは、通しのテスト仕様書にだけ効く
+		return false // e2e のブロックの中のsetupは、E2Eテストの仕様書にだけ効く
 	}
 	for _, p := range ps.all {
 		for _, ev := range p.trace {
@@ -142,8 +142,8 @@ func (m *Model) checkPriors() {
 	if len(m.diags) > n {
 		return
 	}
-	// 通しで、setupで指したシナリオのテストケースのどれを先に行っても、このシナリオの経路の始める前の値にならない。
-	// 通しのテストケースが1つも無い（2026-12-24）。
+	// E2Eテストで、setupで指したシナリオのテストケースのどれを先に行っても、このシナリオの経路の始める前の値にならない。
+	// E2Eテストのテストケースが1つも無い（2026-12-24）。
 	for _, sq := range m.seqs {
 		blocks := []int{0}
 		if len(sq.scen.E2EBlocks) > 0 {

@@ -7,7 +7,7 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 通しのテストケースを、探す前に作れないと判定する（e2ecannot.go）。ネットショップの見本の「返品を申し込んで注文の画面に
+// E2Eテストのテストケースを、探す前に作れないと判定する（e2ecannot.go）。ネットショップの見本の「返品を申し込んで注文の画面に
 // 戻ると集荷を待っていると出る」の形を、探し尽くせる大きさにしたもの。注文の画面を「返品できる」のまま離れることを求め、
 // 「返品できる」にするのは、詳細を読むが「返品できた」を返す分岐だけ。届いていない注文の記録では、その結果にならない。
 const e2eCannotSrc = `actor 人
@@ -63,7 +63,7 @@ usecase 返品する by 人 {
 
 // この題材では、断られると返品の画面に残り、注文の画面へ戻らない。離れて戻る経路の case は、戻った経路だけを分けるので、
 // 届いていない注文の経路は、もともと無い。そこで、テストケースの記録（e2eCtx）を直接作って、判定と、探し尽くした探索を比べる。
-// 経路から通しの仕様書までを通して確かめるのは、TestE2ECannotFromPaths。
+// 経路からE2Eテストの仕様書までを通して確かめるのは、TestE2ECannotFromPaths。
 func TestE2ECannotBeforeSearch(t *testing.T) {
 	f, errs := syntax.Parse("a.furumospec", e2eCannotSrc)
 	if len(errs) > 0 {
@@ -111,7 +111,7 @@ func TestE2ECannotBeforeSearch(t *testing.T) {
 }
 
 // 断られたときも注文の画面へ戻る形（ネットショップの見本と同じ）。経路の検査は、離れたときの値を、読んだサーバーの記録と
-// 関係づけないので、届いていない注文の経路も残る。その経路は、探す前の判定が外し、通しの仕様書には、届いた注文の1件だけが載る。
+// 関係づけないので、届いていない注文の経路も残る。その経路は、探す前の判定が外し、E2Eテストの仕様書には、届いた注文の1件だけが載る。
 // アプリの側の仕様書には、断られた経路も載る（表示しているあいだに記録が変わる場合を、アプリのテストでは確かめる）。
 func TestE2ECannotFromPaths(t *testing.T) {
 	src := strings.Replace(e2eCannotSrc, `when result 断った { show "返品できないと表示される" }`, `when result 断った { show "返品できないと表示される"; go back }`, 1)
@@ -125,7 +125,7 @@ func TestE2ECannotFromPaths(t *testing.T) {
 	}
 	doc := testsText(t, m)
 	if !strings.Contains(doc, "| 1 | 返品を申し込む | 届いた注文 |") || strings.Contains(doc, "| 2 |") || strings.Contains(doc, "届いていない注文") {
-		t.Errorf("通しの仕様書が、届いた注文の1件でない:\n%s", doc)
+		t.Errorf("E2Eテストの仕様書が、届いた注文の1件でない:\n%s", doc)
 	}
 	if err := m.SetScope([]string{"アプリ"}); err != nil {
 		t.Fatal(err)

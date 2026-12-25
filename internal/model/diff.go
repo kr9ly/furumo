@@ -178,7 +178,7 @@ func diffTests(before, after *Model, block, changeBlock func(string) *view.Block
 	group := func(m *Model) (keys []string, by map[string][]sequence) {
 		by = map[string][]sequence{}
 		for _, sq := range m.seqs {
-			// 載せるシナリオは、シナリオテスト仕様書と同じ。通しでは、e2eの印のあるもので、中身のあるsystemから呼ばれるentryの起点を除く。
+			// 載せるシナリオは、シナリオテスト仕様書と同じ。E2Eテストでは、e2eの印のあるもので、中身のあるsystemから呼ばれるentryの起点を除く。
 			if m.calledInside(sq.from) || !m.listed(sq.scen) {
 				continue
 			}

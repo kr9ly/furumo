@@ -140,9 +140,9 @@ case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押�
 case サーバー.送る is 受付済みだった { scenario もう1度試すと受付済みだった { manual "二重送信の確認を人が行うため" } }
 ```
 
-### 通しのテストに載せる印を `scenario` に書く
+### E2Eテストに載せる印を `scenario` に書く
 
-`scenario 名前 { e2e }` は、通しのテスト仕様書に載せるシナリオの印。選び方と、通す経路の絞り方は `furumo guide e2e` にある。
+`scenario 名前 { e2e }` は、E2Eテストの仕様書に載せるシナリオの印。選び方と、通す経路の絞り方は `furumo guide e2e` にある。
 
 ```furumospec excerpt
 case サーバー.送る is 送れた | 受付済みだった { scenario 利用者が送る { e2e } }

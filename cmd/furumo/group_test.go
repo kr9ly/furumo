@@ -89,7 +89,7 @@ func TestOpenIssuesEmpty(t *testing.T) {
 	}
 }
 
-// 通しの印の無い furumospec で、-system を付けずにテストデータを出すと、出すものが無い理由と、-system を付ける案内を言う。
+// e2eの印の無い furumospec で、-system を付けずにテストデータを出すと、出すものが無い理由と、-system を付ける案内を言う。
 func TestValueTestsWithoutE2E(t *testing.T) {
 	dir := t.TempDir()
 	src := `shape 中 { }
@@ -130,7 +130,7 @@ values 乙 {
 	}
 }
 
-// -systemを付けずにテスト仕様書を出して、通しの印が無いとき、仕様書には1文だけを書き、標準エラーに案内を出す。
+// -systemを付けずにテスト仕様書を出して、e2eの印が無いとき、仕様書には1文だけを書き、標準エラーに案内を出す。
 // 印があれば、案内を出さない。
 func TestScenarioTestsWithoutE2E(t *testing.T) {
 	src := `shape 中 { }
@@ -164,13 +164,13 @@ usecase 試す {
 		if got != c.notice {
 			t.Errorf("印 %q: 案内の有無が %v。標準エラー: %q", c.mark, got, e.String())
 		}
-		if c.notice && (!strings.Contains(o.String(), "通しで通すシナリオは、まだ選ばれていない。") || strings.Contains(o.String(), "e2e")) {
+		if c.notice && (!strings.Contains(o.String(), "E2Eテストで実行するシナリオは、まだ選ばれていない。") || strings.Contains(o.String(), "e2e")) {
 			t.Errorf("仕様書の1文が違う:\n%s", o.String())
 		}
 	}
 }
 
-// サーバーだけを書いたfurumospecでは、coverageの通しの節が、テストが呼ぶ側の代わりにentryを呼ぶ形を言う。
+// サーバーだけを書いたfurumospecでは、coverageのE2Eテストの節が、テストが呼ぶ側の代わりにentryを呼ぶ形を言う。
 func TestCoverageE2EWithoutCaller(t *testing.T) {
 	dir := t.TempDir()
 	src := `shape 中 { }
