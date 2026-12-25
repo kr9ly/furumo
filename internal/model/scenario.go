@@ -1309,7 +1309,7 @@ func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, s
 // usecaseのcaseとscenarioを、トリガーの経路に照合する。
 func (m *Model) checkUsecase(u *syntax.Usecase) {
 	if u.By != "" && m.Actors[u.By] == nil {
-		m.errf(u, "usecase %q's by %q is not an actor. the protagonist of a usecase is an actor", u.Name, u.By)
+		m.errf(u, "usecase %q's by %q is not an actor. the primary actor of a usecase is an actor", u.Name, u.By)
 	}
 	m.checkScenarioNames(u.Items, map[string]*syntax.Scenario{})
 	// 起点を集める。ブロックを持つfromは、1つのusecaseに複数書ける。ブロックを持たないfromは、1つだけ。

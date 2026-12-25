@@ -51,7 +51,7 @@ func TestFlowFindings(t *testing.T) {
 			state ページ: 一 { screen 子 } | 二 }
 			screen 子 { on x by 利用者 {
 				when ページ is 一 { ignore }
-				when ページ is 二 { ignore } } } }`, "a.furumospec:22: note: this when is unreachable"},
+				when ページ is 二 { ignore } } } }`, "a.furumospec:22: warning: this when is unreachable"},
 	}
 	for _, c := range cases {
 		var msgs []string
@@ -115,13 +115,13 @@ func TestEdgeFindings(t *testing.T) {
 	cases := []struct{ name, src, want string }{
 		{"入る遷移の無い値", `system A as 端末の中 { screen S { state s: p | q | r
 			on x by 利用者 { when s is p { move s: p to q }
-				when s is q | r { ignore } } } }`, `a.furumospec:18: note: "s" has no incoming transition into "r", and no external either`},
+				when s is q | r { ignore } } } }`, `a.furumospec:18: warning: "s" has no incoming transition into "r", and no external either`},
 		{"manyの最初の値", `system A as 端末の中 { entity 箱 { many 中身 { state 状態: 仮 | 確定 } }
 			on x by 利用者 { given 箱: 箱 "箱"
 				move all 箱.中身.状態: 仮 to 確定 } }`, `many "状態" has no incoming transition into "仮", and no external either. this value cannot have children`},
 		{"出る遷移の無い値", `system A as 端末の中 { screen S { state s: p | q
 			on x by 利用者 { when s is p { move s: p to q }
-				when s is q { ignore } } } }`, `a.furumospec:18: note: "s" has no outgoing transition from "q"`},
+				when s is q { ignore } } } }`, `a.furumospec:18: warning: "s" has no outgoing transition from "q"`},
 	}
 	for _, c := range cases {
 		var msgs []string

@@ -48,7 +48,7 @@ func (e *Error) Error() string {
 	var b strings.Builder
 	switch {
 	case e.Note:
-		fmt.Fprintf(&b, "%s:%d: note: %s", e.Path, e.Line, e.Msg)
+		fmt.Fprintf(&b, "%s:%d: warning: %s", e.Path, e.Line, e.Msg)
 	case e.Col == 0:
 		fmt.Fprintf(&b, "%s:%d: %s", e.Path, e.Line, e.Msg)
 	default:

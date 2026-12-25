@@ -227,8 +227,8 @@ system アプリ as 中 {
 		}
 	}
 	want := []string{
-		`a.furumospec:5: note: value "初め" of "表示" in screen "一覧" has no show. what is visible during this value is not decided`,
-		`a.furumospec:7: note: value "開いている" of "欄" in screen "一覧" has no show. what is visible during this value is not decided`,
+		`a.furumospec:5: warning: value "初め" of "表示" in screen "一覧" has no show. what is visible during this value is not decided`,
+		`a.furumospec:7: warning: value "開いている" of "欄" in screen "一覧" has no show. what is visible during this value is not decided`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("指摘が違う。\n得た: %v\nはず: %v", got, want)

@@ -28,7 +28,7 @@ func solveAssumesLimit(t *testing.T, block string, limit int) (solveResult, *vBl
 	m, diags := Build(files)
 	for _, d := range diags {
 		// 例と範囲の外の検査の文は、ここで解く式と関わらない
-		if !d.Note && strings.HasPrefix(d.Path, "b.") && !strings.Contains(d.Msg, "needs an example") && !strings.Contains(d.Msg, "no branch receives it") && !strings.Contains(d.Msg, "aspect max") {
+		if !d.Note && strings.HasPrefix(d.Path, "b.") && !strings.Contains(d.Msg, "needs an example") && !strings.Contains(d.Msg, "no branch handles it") && !strings.Contains(d.Msg, "aspect max") {
 			t.Fatalf("検査のエラー: %v", d)
 		}
 	}

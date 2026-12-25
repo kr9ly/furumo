@@ -108,7 +108,7 @@ system 店 as 中 {
     result 確定した
   }
 }`
-	const want = `a.furumospec:18: note: fail "失敗" of entry "注文を確定する" has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: 在庫.状態`
+	const want = `a.furumospec:18: warning: fail "失敗" of entry "注文を確定する" has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: 在庫.状態`
 	for _, c := range []struct {
 		name string
 		hit  bool

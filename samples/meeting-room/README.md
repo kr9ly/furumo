@@ -66,9 +66,9 @@ do 空きを読み込む while 表示 is 開いたところ {
 
 ```
 $ furumo check spec/
-spec/server.furumospec:15: note: "状況" has no outgoing transition from "予約済み"
+spec/server.furumospec:15: warning: "状況" has no outgoing transition from "予約済み"
   @note: 予約を取り消す操作を、まだ書いていない。予約済みのままで終わるのは、意図どおり
-no errors. 2 note(s). 4 file(s), 3 system(s), 3 screen(s), 3 usecase(s)
+no errors. 2 warning(s). 4 file(s), 3 system(s), 3 screen(s), 3 usecase(s)
 ```
 
 1行目は、「枠の状況が予約済みになったあと、ほかの値に変わる文が無い」という指摘である。AIが、予約を取り消す操作を、まだfurumospecに書いていないために報告されている。

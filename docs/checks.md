@@ -58,7 +58,7 @@ furumospecを読むだけで分かる。エラーは必ず見つかる。
 - 指摘には、指摘が指しているものの `{ }` の中に直接書いてあるアノテーションを、指摘の行の下に字下げして添える（2026-12-24）。意図どおりとして残すと決めた指摘の理由を、`check` の報告から読める。指摘の数は変えない。エラーには添えない
 
   ```
-  server.furumospec:15: note: "状況" has no outgoing transition from "予約済み"
+  server.furumospec:15: warning: "状況" has no outgoing transition from "予約済み"
     @note: 予約を取り消す操作を、まだ書いていない。予約済みのままで終わるのは、意図どおり
   ```
 

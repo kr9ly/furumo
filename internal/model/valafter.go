@@ -130,7 +130,7 @@ func (k *vChecker) afterOut(a *vAfter, cond *fNode) {
 			}
 			switch res.status {
 			case solveSat:
-				k.errf(t.decl, "after %q is %q, %q can become %s, outside %s, when %s. add a branch that receives it, or narrow the condition that leads to %q", strings.Join(a.decl.Call, "."), a.result, it.name, what, k.rangeText(it), k.modelText(res.model), a.result)
+				k.errf(t.decl, "after %q is %q, %q can become %s, outside %s, when %s. add a branch that handles it, or narrow the condition that leads to %q", strings.Join(a.decl.Call, "."), a.result, it.name, what, k.rangeText(it), k.modelText(res.model), a.result)
 				return
 			case solveUnknown:
 				k.notef(t.decl, "could not decide whether %q stays in %s after %q is %q: %s", it.name, k.rangeText(it), strings.Join(a.decl.Call, "."), a.result, k.whyOf(res))
@@ -178,7 +178,7 @@ func (k *vChecker) afterIs(a *vAfter) {
 		res := k.solve(k.withAssumes(fAndOf(negs...)))
 		switch res.status {
 		case solveSat:
-			k.errf(a.iss[group[0]].decl, "the conditions of %s do not cover every value, for example when %s. write a condition that receives it", label, k.modelText(res.model))
+			k.errf(a.iss[group[0]].decl, "the conditions of %s do not cover every value, for example when %s. write a condition that handles it", label, k.modelText(res.model))
 		case solveUnknown:
 			k.notef(a.iss[group[0]].decl, "could not decide whether the conditions of %s cover every value: %s", label, k.whyOf(res))
 		}

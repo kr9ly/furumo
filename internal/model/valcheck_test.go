@@ -41,7 +41,7 @@ func TestValuesCheck(t *testing.T) {
 			[]string{`the conditions of "有る" and "無い" of "商品.在庫" overlap, for example when "在庫数" is 1. narrow the conditions`}},
 		{"漏れ", `  商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 2`,
-			[]string{`the conditions of "商品.在庫" do not cover every value, for example when "在庫数" is 1. write a condition that receives it, or an assume that rules it out`}},
+			[]string{`the conditions of "商品.在庫" do not cover every value, for example when "在庫数" is 1. write a condition that handles it, or an assume that rules it out`}},
 		{"assume で漏れを除く", `  商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 2
   assume 在庫数 is not 1`, nil},
@@ -70,7 +70,7 @@ func TestValuesCheck(t *testing.T) {
 		{"範囲の外を受けない", `  item 数: int 1..99 by 購入者
   データベース.在庫と数を比べる is 足りる when 数 <= 5
   データベース.在庫と数を比べる is 在庫が足りない when 数 > 5`,
-			[]string{`item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch receives it. add a branch that receives it, or write untested under / over with a reason`}},
+			[]string{`item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch handles it. add a branch that handles it, or write untested under / over with a reason`}},
 		{"範囲の外を受ける", `  item 数: int 1..99 by 購入者 { untested over "欄が99まで" }
   データベース.在庫と数を比べる is 足りる when 数 >= 1
   データベース.在庫と数を比べる is 在庫が足りない when 数 < 1`, nil},
@@ -79,7 +79,7 @@ func TestValuesCheck(t *testing.T) {
   データベース.確かめる is 在庫が足りない when 数 > 在庫数
   データベース.確かめる is カートに無い when 変える商品 is カートに無い
   priority データベース.確かめる: カートに無い, 在庫が足りない`,
-			[]string{`item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch receives it`}},
+			[]string{`item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch handles it`}},
 		{"or の枝で受ける", `  item 数: int 1..99 by 購入者
   データベース.在庫と数を比べる is 足りる when 数 >= 1 and 数 <= 99 and 在庫数 >= 1
   データベース.在庫と数を比べる is 在庫が足りない when 数 < 1 or 在庫数 is 0 or 数 > 99`, nil},
@@ -300,7 +300,7 @@ func TestValuesTextOutside(t *testing.T) {
   入力の検査.届け先を確かめる is 氏名が正しくない when not 氏名 matches "(?s).{2,50}"`, ``},
 		{`  入力の検査.届け先を確かめる is 正しい when 氏名 matches "[a-z]+"
   入力の検査.届け先を確かめる is 氏名が正しくない when not 氏名 matches "[a-z]+"`,
-			`item "氏名" is entered by "購入者" and can be empty or 1 characters long or 51 characters long, outside 2..50, but no branch receives it. add a branch that receives it, or write untested empty / under / over with a reason`},
+			`item "氏名" is entered by "購入者" and can be empty or 1 characters long or 51 characters long, outside 2..50, but no branch handles it. add a branch that handles it, or write untested empty / under / over with a reason`},
 	}
 	for _, c := range cases {
 		var got []string
@@ -452,7 +452,7 @@ func TestValuesAfter(t *testing.T) {
 	cases := []struct{ name, items, want string }{
 		{"定数の上限", `  item カートの数: int 0..99 of サーバー.カート, サーバー.商品 { example 1 }
   after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`,
-			`after "サーバー.入れる" is "入れた", "カートの数" can become 100, outside 0..99, when "在庫数" is 100 and "カートの数" is 99. add a branch that receives it, or narrow the condition that leads to "入れた"`},
+			`after "サーバー.入れる" is "入れた", "カートの数" can become 100, outside 0..99, when "在庫数" is 100 and "カートの数" is 99. add a branch that handles it, or narrow the condition that leads to "入れた"`},
 		{"名前を付けた上限", `  bound カートの上限: int of サーバー { example 99 }
   item カートの数: int 0..カートの上限 of サーバー.カート, サーバー.商品 { example 1 }
   after サーバー.入れる is 入れた { カートの数 to カートの数 + 1 }`,
@@ -489,7 +489,7 @@ func TestValuesAfterIs(t *testing.T) {
 }`)
 	want := []string{
 		`the conditions of "送料" after "サーバー.入れる" is "入れた" 0 and 500 overlap, for example when "在庫数" is 50. narrow the conditions`,
-		`the conditions of "送料" after "サーバー.入れる" is "入れた" do not cover every value, for example when "在庫数" is 9. write a condition that receives it`,
+		`the conditions of "送料" after "サーバー.入れる" is "入れた" do not cover every value, for example when "在庫数" is 9. write a condition that handles it`,
 	}
 	if len(got) != 2 || !containsString(got, want[0]) || !containsString(got, want[1]) {
 		t.Fatalf("diags = %q", got)

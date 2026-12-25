@@ -177,7 +177,7 @@ usecase 注文の確定 {
 	}
 	all := strings.Join(notes, "\n")
 	// describeの無い値が条件に出ると、指摘する。describeのある値は、指摘しない。
-	if want := `a.furumospec:5: note: value "確定" appears in a condition of a usecase's case. it has no describe, so the state's name appears as is in the document generated from the furumospec`; !strings.Contains(all, want) {
+	if want := `a.furumospec:5: warning: value "確定" appears in a condition of a usecase's case. it has no describe, so the state's name appears as is in the document generated from the furumospec`; !strings.Contains(all, want) {
 		t.Errorf("%q が報告されない。報告:\n%s", want, all)
 	}
 	if strings.Contains(all, `value "受付" appears in a condition`) || strings.Contains(all, `value "仮" appears in a condition`) {

@@ -1462,10 +1462,10 @@ func (m *Model) checkSteps() {
 		if r.ok {
 			continue
 		}
-		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. no sequence of actor operations was found that reaches the state in which %q starts. the scenario test spec shows only the starting operation", sq.scen.Name, strings.Join(sq.from.Path, "."))
+		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. no sequence of actor operations was found that reaches the state in which %q starts. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."))
 		if r.capped > 0 {
 			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない
-			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the starting operation", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
+			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
 		}
 		// 起動し直さないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
 		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) {

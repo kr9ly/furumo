@@ -5,9 +5,9 @@
 `furumo check <furumospecのディレクトリ>` は、furumospecを読み込んで検査する。報告は2種類。
 
 - エラー: 規則に反しているもの。`ファイル:行: 文`。1つでもあれば、終了コードが1になる。エージェントが全部直す。直し方によって利用者に見える動きが変わるときは、直し方を人に選んでもらう
-- 指摘: 規則には反していないが、人が見て判断するもの。`ファイル:行: note: 文`。良し悪しを、furumoは決めない。エージェントは、直すかそのままにするかを、人に確かめる
+- 指摘: 規則には反していないが、人が見て判断するもの。`ファイル:行: warning: 文`。良し悪しを、furumoは決めない。エージェントは、直すかそのままにするかを、人に確かめる
 
-furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2 system(s), 3 screen(s), 3 usecase(s)`
+furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s), 2 system(s), 3 screen(s), 3 usecase(s)`
 
 よく出るエラーと、直し方。
 
@@ -37,7 +37,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 note(s). 4 file(s), 2
 | `the condition sums many …, and only counts up to 8 were looked at` | `sum` を含む条件を、9件から先の件数で調べていない。一覧の範囲の上の端を8以下にする（`furumo guide value-types`） |
 | `… has no upper end, and the condition calculates with it` | 和や積を含む条件を、上の端の無い項目のせいで決めきれなかった。名前の出た項目の範囲に、上の端を書く |
 | `the conditions of … and … of … overlap, for example when …` | 値の条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
-| `item … is entered by … and can be …, outside …, but no branch receives it` | 入れる値の範囲の外を受ける分岐を足す。入れる画面が範囲の外を入れさせないなら、`untested under` / `over` に理由を書く |
+| `item … is entered by … and can be …, outside …, but no branch handles it` | 入れる値の範囲の外を受ける分岐を足す。入れる画面が範囲の外を入れさせないなら、`untested under` / `over` に理由を書く |
 | `scenario … has no values that reach it: … cannot happen together under …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
 | `after … is …, … can become …, outside …` | 結果のあとの値が範囲を出る。結果に着く条件を狭めるか、範囲の外を受ける分岐を足す |
 | `the examples of values … do not reach a result on any path` | `example` を、どれかの成功の経路の条件を満たす値にする |
@@ -85,7 +85,7 @@ furumoは、`state` の組み合わせをたどって見つけた報告（`invar
 指摘をそのままにするかは、人が決める。人がそのままにすると決めたら、エージェントが、指摘が指しているもの（`state` の値、`on`、`entry`、`screen`、`usecase` など）の `{ }` の中に、アノテーションで理由を書く。`furumo check` は、指摘を消さずに、そのアノテーションを指摘の行の下に添えて報告する。
 
 ```
-server.furumospec:15: note: "状況" has no outgoing transition from "予約済み"
+server.furumospec:15: warning: "状況" has no outgoing transition from "予約済み"
   @note: 予約を取り消す操作を、まだ書いていない。予約済みのままで終わるのは、意図どおり
 ```
 

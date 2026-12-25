@@ -53,7 +53,7 @@ func (m *Model) e2eConds(cases []*syntax.Case, report bool) []e2eCond {
 		name := strings.Join(a.Path, ".")
 		if sys := m.Systems[a.Path[0]]; sys != nil {
 			if sys.Entries[a.Path[1]] != nil && m.hasContent(sys) {
-				errf(c, "e2e condition %q names an entry of system %q, whose result the records decide. write the record instead, as in \"case 注文.状況 is …\"", name, sys.Name)
+				errf(c, "e2e condition %q names an entry of system %q, whose result the data decides. write a condition on the data instead, as in \"case 注文.状況 is …\"", name, sys.Name)
 				continue
 			}
 			op := sys.Operations[a.Path[1]]
@@ -330,9 +330,9 @@ func (m *Model) checkE2EBlock(sq sequence, b int, blk *syntax.E2EBlock) {
 				bad = true
 				name := strings.Join(c.c.Cond.Path, ".")
 				if c.st != nil {
-					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case starts from that record. a condition names a record its test cases start from, or an operation of a system without content that they call", name, sq.scen.Name)
+					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case starts from that data. a condition names the data its test cases start from, or an operation of a system without content that they call", name, sq.scen.Name)
 				} else {
-					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case calls it. a condition names a record its test cases start from, or an operation of a system without content that they call", name, sq.scen.Name)
+					m.errf(c.c, "e2e condition %q is not about any end-to-end test case of scenario %q: no test case calls it. a condition names the data its test cases start from, or an operation of a system without content that they call", name, sq.scen.Name)
 				}
 			}
 		}

@@ -233,7 +233,7 @@ system アプリ as 中 { leave { untested "テストの題材" }
 			t.Errorf("エラーに、アノテーションが添えてある: %v", d)
 		}
 	}
-	want := `note: "表示" has no outgoing transition from "済み"
+	want := `warning: "表示" has no outgoing transition from "済み"
   @note: 済んだあとは、変わらない
   @todo: 取り消しを書くか決める。
     決めたら消す`

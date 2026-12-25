@@ -234,7 +234,7 @@ values b {
 ` + rows + `
 }`
 	}
-	want := `item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch receives it`
+	want := `item "数" is entered by "購入者" and can be 0 or 100, outside 1..99, but no branch handles it`
 	got := valuesDiags(t, src(`  データベース.在庫と数を比べる is 足りる when 数 <= 5
   データベース.在庫と数を比べる is 在庫が足りない when 数 > 5`))
 	if !containsString(got, want) && !func() bool {
@@ -250,7 +250,7 @@ values b {
 	got = valuesDiags(t, src(`  データベース.在庫と数を比べる is 足りる when 数 >= 1 and 数 <= 99
   データベース.在庫と数を比べる is 在庫が足りない when 数 < 1 or 数 > 99`))
 	for _, g := range got {
-		if strings.Contains(g, "no branch receives it") {
+		if strings.Contains(g, "no branch handles it") {
 			t.Fatalf("diags = %q", got)
 		}
 	}

@@ -163,9 +163,9 @@ func TestSampleMarkers(t *testing.T) {
 // coverageの最後の節に、E2Eテストで実行するシナリオについての報告が出る。見本は、主な流れに印を付けてあり、それで全部のつながりを通る。
 func TestSampleE2ECoverage(t *testing.T) {
 	for dir, want := range map[string]string{
-		"../../samples/meeting-room/spec":      "e2e: 3 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). a reminder, not an error\n",
-		"../../samples/order-payment/spec":     "e2e: 2 scenario(s) marked e2e. they do not pass 0 of the 4 call(s) and entry(s). a reminder, not an error\n",
-		"../../samples/order-payment-app/spec": "e2e: 1 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). a reminder, not an error\n",
+		"../../samples/meeting-room/spec":      "e2e: 3 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). not an error\n",
+		"../../samples/order-payment/spec":     "e2e: 2 scenario(s) marked e2e. they do not pass 0 of the 4 call(s) and entry(s). not an error\n",
+		"../../samples/order-payment-app/spec": "e2e: 1 scenario(s) marked e2e. they do not pass 0 of the 2 call(s) and entry(s). not an error\n",
 	} {
 		var so, se bytes.Buffer
 		if code := run([]string{"coverage", dir}, &so, &se); code != 0 {

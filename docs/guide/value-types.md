@@ -74,7 +74,7 @@ rule 入庫した車にある(v: text) { describe "入庫した車のナンバ�
 ```
 
 ```
-parking.furumospec:99: note: rule "入庫した車にある" says nothing about "ナンバーの形", so a value can satisfy "入庫した車にある" without matching "[0-9]{1,4}". if one implies the other, write requires
+parking.furumospec:99: warning: rule "入庫した車にある" says nothing about "ナンバーの形", so a value can satisfy "入庫した車にある" without matching "[0-9]{1,4}". if one implies the other, write requires
 ```
 
 ## 日付と時刻

@@ -359,7 +359,7 @@ func (k *vChecker) point(pt *vPoint) {
 	res := k.solve(k.withAssumes(fAndOf(negs...)))
 	switch res.status {
 	case solveSat:
-		k.errf(pt.at, "the conditions of %q do not cover every value, for example when %s. write a condition that receives it, or an assume that rules it out", pt.label, k.modelText(res.model))
+		k.errf(pt.at, "the conditions of %q do not cover every value, for example when %s. write a condition that handles it, or an assume that rules it out", pt.label, k.modelText(res.model))
 	case solveUnknown:
 		k.notef(pt.at, "could not decide whether the destinations of %q cover every value: %s", pt.label, k.whyOf(res))
 	}
@@ -699,7 +699,7 @@ func (k *vChecker) outsideOf(its []int32) {
 			}
 		}
 		if len(bad) > 0 {
-			k.errf(it.decl, "item %q is entered by %q and can be %s, outside %s, but no branch receives it. add a branch that receives it, or write untested under / over with a reason", it.name, it.srcBy, strings.Join(bad, " or "), k.rangeText(it))
+			k.errf(it.decl, "item %q is entered by %q and can be %s, outside %s, but no branch handles it. add a branch that handles it, or write untested under / over with a reason", it.name, it.srcBy, strings.Join(bad, " or "), k.rangeText(it))
 		}
 	}
 }
@@ -949,7 +949,7 @@ func (k *vChecker) outsideText(x int32) {
 		}
 	}
 	if len(bad) > 0 {
-		k.errf(it.decl, "item %q is entered by %q and can be %s, outside %s, but no branch receives it. add a branch that receives it, or write untested %s with a reason", it.name, it.srcBy, strings.Join(bad, " or "), k.rangeText(it), strings.Join(aspects, " / "))
+		k.errf(it.decl, "item %q is entered by %q and can be %s, outside %s, but no branch handles it. add a branch that handles it, or write untested %s with a reason", it.name, it.srcBy, strings.Join(bad, " or "), k.rangeText(it), strings.Join(aspects, " / "))
 	}
 }
 

@@ -338,14 +338,14 @@ func check(root string) int {
 		skips = fmt.Sprintf(". %d check(s) skipped", skipped)
 	}
 	if errs := failed + len(diags) - notes; errs > 0 {
-		fmt.Fprintf(stderr, "%d error(s), %d note(s)%s\n", errs, notes, skips)
+		fmt.Fprintf(stderr, "%d error(s), %d warning(s)%s\n", errs, notes, skips)
 		return 1
 	}
 	screens := 0
 	for _, sys := range m.Systems {
 		screens += len(sys.Screens)
 	}
-	fmt.Fprintf(stdout, "no errors. %d note(s)%s. %d file(s), %d system(s), %d screen(s), %d usecase(s)\n", notes, skips, len(files), len(m.Systems), screens, len(m.Usecases))
+	fmt.Fprintf(stdout, "no errors. %d warning(s)%s. %d file(s), %d system(s), %d screen(s), %d usecase(s)\n", notes, skips, len(files), len(m.Systems), screens, len(m.Usecases))
 	return 0
 }
 
@@ -439,9 +439,9 @@ func printE2E(r *model.E2EReport) {
 		if c.More > 0 {
 			more = fmt.Sprintf(" and %d more", c.More)
 		}
-		how := "passed by the starting operation of"
+		how := "passed by the trigger of the usecase in"
 		if c.InSteps {
-			how = "passed only in the steps before the starting operation of"
+			how = "passed only in the steps before the trigger of the usecase in"
 		}
 		fmt.Fprintf(stdout, "    %s: %s%s\n", how, strings.Join(names, ", "), more)
 	}
@@ -450,7 +450,7 @@ func printE2E(r *model.E2EReport) {
 	} else if len(r.Marked) == 0 {
 		fmt.Fprintf(stdout, "e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the e2e tests can pass %d call(s) and entry(s). mark the main scenario of each feature, as the person picks, as in \"scenario name { e2e }\". then this section lists the calls that the marked scenarios do not pass\n", r.Total)
 	} else {
-		fmt.Fprintf(stdout, "e2e: %d scenario(s) marked e2e. they do not pass %d of the %d call(s) and entry(s). a reminder, not an error\n", len(r.Marked), len(r.Unpassed)+len(r.Never), r.Total)
+		fmt.Fprintf(stdout, "e2e: %d scenario(s) marked e2e. they do not pass %d of the %d call(s) and entry(s). not an error\n", len(r.Marked), len(r.Unpassed)+len(r.Never), r.Total)
 		for _, c := range r.Unpassed {
 			call(c)
 		}

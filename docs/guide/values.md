@@ -111,7 +111,7 @@ library.furumospec:116: "会員.延滞" is also written in values "貸し出し"
 行き先の条件のどれにも入らない値の組があると、その例が出る。例では、「貸せる」を `<` で書いて、借りている冊数と借りる冊数の和が上限と同じときが抜けた。境目を `<=` に直す。起きない組なら、`assume` に書く（下の「項目のあいだに成り立つ関係」）。
 
 ```
-library.furumospec:90: the conditions of "図書館.貸し出しを確かめる" do not cover every value, for example when "貸し出しの上限" is 10 and "借りている冊数" is 5 and "延滞している冊数" is 0 and "借りる冊数" is 5. write a condition that receives it, or an assume that rules it out
+library.furumospec:90: the conditions of "図書館.貸し出しを確かめる" do not cover every value, for example when "貸し出しの上限" is 10 and "借りている冊数" is 5 and "延滞している冊数" is 0 and "借りる冊数" is 5. write a condition that handles it, or an assume that rules it out
 ```
 
 ### 条件が重なれば、重なる値の例を添えてエラーにする
@@ -127,7 +127,7 @@ library.furumospec:90: the conditions of "上限に達している" and "延滞�
 `by` の項目は、範囲の1つ外の値（下の端より1小さい値、上の端より1大きい値）を、ほかの値とは別に受ける分岐が要る。入れる画面が範囲の外を入れさせないなら、`untested under` か `untested over` に理由を書く（下の「テストしないもの」）。
 
 ```
-library.furumospec:107: item "延ばす日数" is entered by "利用者" and can be 0, outside 1..14, but no branch receives it. add a branch that receives it, or write untested under / over with a reason
+library.furumospec:107: item "延ばす日数" is entered by "利用者" and can be 0, outside 1..14, but no branch handles it. add a branch that handles it, or write untested under / over with a reason
 ```
 
 ### どの値でも通れないシナリオは、両立しない条件を添えてエラーにする
