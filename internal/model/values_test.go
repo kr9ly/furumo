@@ -53,6 +53,7 @@ func TestValuesNotCheckedYet(t *testing.T) {
 	got := valuesDiags(t, `values カートの数 {
   item 在庫数: int 0.. of サーバー.商品
   item カートの数: int 0..99 of サーバー.カート, サーバー.商品
+  example 在庫数 is 10
   商品.在庫 is 無い when 在庫数 is 0
   商品.在庫 is 有る when 在庫数 >= 1
   データベース.在庫と数を比べる is 足りる when カートの数 + 1 <= 在庫数

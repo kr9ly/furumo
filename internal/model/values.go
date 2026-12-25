@@ -139,6 +139,7 @@ type vRow struct {
 	expr     *vExpr // external の行は nil
 	external string
 	decl     *syntax.ValueRow
+	f        *fNode // 条件を葉の木に直したもの（compileValues）
 }
 
 type vBlock struct {
@@ -149,8 +150,9 @@ type vBlock struct {
 	points  []int32
 	assumes []*vExpr
 	// 正規表現と文字列の定数に振った番号（intern）。中身の分からない条件の鍵に使う
-	strs []string
-	prep *vPrep // 解くための覚え書き（prepareSolve）
+	strs    []string
+	prep    *vPrep   // 解くための覚え書き（prepareSolve）
+	assumeF []*fNode // assume を葉の木に直したもの
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
@@ -177,6 +179,8 @@ func (m *Model) resolveValues() {
 		r := &vResolver{m: m, b: b, bi: int32(bi), names: map[string]int32{}, rules: map[string]int32{}, ranges: map[string]int32{}, seen: seen}
 		r.resolve()
 	}
+	m.compileValues()
+	m.checkValueBlocks()
 	// まだ検査しないことを、ブロックごとに知らせる。黙って通すと、検査されたと読み違えるため。
 	for _, b := range m.vals.blocks {
 		m.notef(b.decl, "values %q is read but not checked yet", b.decl.Name)

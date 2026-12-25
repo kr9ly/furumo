@@ -1,0 +1,640 @@
+package model
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 値のブロックの検査（分岐点ごと）。
+//
+// 分岐点ごとに、行き先の条件が重ならないか（重なるなら priority があるか）、
+// どの行き先の条件にも入らない値が無いかを、条件の式を解いて調べる。値の組は並べない。
+// ほかに、例の値が要る項目に例があるか、操作で入れる値の範囲の外を受ける行き先があるか、
+// untested の観点の名前が型に合うかを調べる。
+//
+// 式を葉の木に直す処理は、ブロックに書き込む（文字列の番号）ので、並行でない処理で済ませる（compileValues）。
+// 検査はブロックごとに並行に動き、文を配列で返す。報告に書くのは、終わったあとに1か所で行う。
+
+// 行き先ごとの、条件の木。行の無い行き先は nil。external の行だけの行き先は extOnly。
+type vDestCond struct {
+	f       *fNode
+	ext     bool
+	extOnly bool
+	hasRow  bool
+}
+
+// 条件の式を葉の木に直す。並行でない処理から呼ぶ。
+func (m *Model) compileValues() {
+	for _, b := range m.vals.blocks {
+		for _, d := range b.prepareSolve() {
+			m.errf(d.at, "%s", d.msg)
+		}
+		c := &compiler{b: b}
+		flush := func(at syntax.Item) {
+			for _, msg := range c.errs {
+				m.errf(at, "%s", msg)
+			}
+			c.errs = nil
+		}
+		for _, pi := range b.points {
+			pt := m.vals.points[pi]
+			for i := range pt.rows {
+				r := &pt.rows[i]
+				if r.expr != nil {
+					r.f = c.node(r.expr)
+					flush(r.decl)
+				}
+			}
+		}
+		b.assumeF = nil
+		for _, a := range b.assumes {
+			b.assumeF = append(b.assumeF, c.node(a))
+		}
+		flush(b.decl)
+	}
+}
+
+// 値のブロックを検査する。ブロックごとに並行に動かす。
+func (m *Model) checkValueBlocks() {
+	blocks := m.vals.blocks
+	results := make([][]vDiag, len(blocks))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for i := 0; i < runtime.GOMAXPROCS(0); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				results[j] = checkValueBlock(m.vals, blocks[j])
+			}
+		}()
+	}
+	for j := range blocks {
+		jobs <- j
+	}
+	close(jobs)
+	wg.Wait()
+	for _, ds := range results {
+		for _, d := range ds {
+			if d.note {
+				m.notef(d.at, "%s", d.msg)
+			} else {
+				m.errf(d.at, "%s", d.msg)
+			}
+		}
+	}
+}
+
+// 1つのブロックの検査。ブロックと分岐点を読むだけ。
+func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
+	k := &vChecker{vl: vl, b: b}
+	for _, pi := range b.points {
+		k.point(vl.points[pi])
+	}
+	k.examples()
+	k.aspects()
+	k.outside()
+	return k.out
+}
+
+type vChecker struct {
+	vl  *valueLayer
+	b   *vBlock
+	out []vDiag
+}
+
+func (k *vChecker) errf(at syntax.Item, format string, a ...any) {
+	k.out = append(k.out, vDiag{at: at, msg: fmt.Sprintf(format, a...)})
+}
+
+func (k *vChecker) notef(at syntax.Item, format string, a ...any) {
+	k.out = append(k.out, vDiag{at: at, msg: fmt.Sprintf(format, a...), note: true})
+}
+
+// 行き先ごとの条件。
+func (k *vChecker) conds(pt *vPoint) []vDestCond {
+	cs := make([]vDestCond, len(pt.dests))
+	var fs [][]*fNode = make([][]*fNode, len(pt.dests))
+	for _, r := range pt.rows {
+		c := &cs[r.dest]
+		c.hasRow = true
+		if r.expr == nil {
+			c.ext = true
+			continue
+		}
+		if r.f != nil {
+			fs[r.dest] = append(fs[r.dest], r.f)
+		}
+	}
+	for i := range cs {
+		if len(fs[i]) > 0 {
+			cs[i].f = fOrOf(fs[i]...)
+		}
+		cs[i].extOnly = cs[i].ext && cs[i].f == nil
+	}
+	return cs
+}
+
+// 式に、項目がつながる assume を足す。
+func (k *vChecker) withAssumes(f *fNode) *fNode {
+	if len(k.b.assumeF) == 0 {
+		return f
+	}
+	have := make([]bool, len(k.b.items))
+	var tmp []int32
+	for _, it := range nodeItems(f, tmp) {
+		have[it] = true
+	}
+	used := make([]bool, len(k.b.assumeF))
+	parts := []*fNode{f}
+	for changed := true; changed; {
+		changed = false
+		for i, a := range k.b.assumeF {
+			if used[i] {
+				continue
+			}
+			its := nodeItems(a, tmp[:0])
+			hit := false
+			for _, it := range its {
+				if have[it] {
+					hit = true
+					break
+				}
+			}
+			if !hit {
+				continue
+			}
+			used[i], changed = true, true
+			for _, it := range its {
+				have[it] = true
+			}
+			parts = append(parts, a)
+		}
+	}
+	return fAndOf(parts...)
+}
+
+// 分岐点1つの検査。行の無い行き先、重なり、漏れ。
+func (k *vChecker) point(pt *vPoint) {
+	cs := k.conds(pt)
+	var missing []string
+	for i, c := range cs {
+		if !c.hasRow {
+			missing = append(missing, fmt.Sprintf("%q", pt.dests[i]))
+		}
+	}
+	if len(missing) > 0 {
+		k.errf(pt.at, "%s of %q %s no condition. write a condition for every destination of %q, or write external with a reason", strings.Join(missing, ", "), pt.label, map[bool]string{true: "have", false: "has"}[len(missing) > 1], pt.label)
+		return
+	}
+	// 重なり
+	for i := range cs {
+		if cs[i].f == nil {
+			continue
+		}
+		for j := i + 1; j < len(cs); j++ {
+			if cs[j].f == nil {
+				continue
+			}
+			ordered := pt.prioX != "" || (containsInt32(pt.prio, int32(i)) && containsInt32(pt.prio, int32(j)))
+			if ordered {
+				continue
+			}
+			res := solveFormula(k.b, k.withAssumes(fAndOf(cs[i].f, cs[j].f)))
+			switch res.status {
+			case solveSat:
+				fix := "narrow the conditions"
+				if pt.state == nil {
+					fix = fmt.Sprintf("write priority for %q, or narrow the conditions", pt.label)
+				}
+				k.errf(pt.at, "the conditions of %q and %q of %q overlap, for example when %s. %s", pt.dests[i], pt.dests[j], pt.label, k.modelText(res.model), fix)
+			case solveUnknown:
+				k.notef(pt.at, "could not decide whether the conditions of %q and %q of %q overlap: %s", pt.dests[i], pt.dests[j], pt.label, k.whyText(res.why))
+			}
+		}
+	}
+	// 漏れ
+	var negs []*fNode
+	for _, c := range cs {
+		if c.f != nil {
+			negs = append(negs, negNode(c.f, k.b))
+		}
+	}
+	if len(negs) == 0 {
+		return
+	}
+	res := solveFormula(k.b, k.withAssumes(fAndOf(negs...)))
+	switch res.status {
+	case solveSat:
+		k.errf(pt.at, "the conditions of %q do not cover every value, for example when %s. write a condition that receives it, or an assume that rules it out", pt.label, k.modelText(res.model))
+	case solveUnknown:
+		k.notef(pt.at, "could not decide whether the destinations of %q cover every value: %s", pt.label, k.whyText(res.why))
+	}
+}
+
+func (k *vChecker) whyText(w unknownWhy) string {
+	switch w {
+	case whySteps:
+		return fmt.Sprintf("the search exceeded %d steps", maxSolveSteps)
+	case whyVars:
+		return fmt.Sprintf("more than %d items are compared together", maxDBMVars)
+	}
+	return fmt.Sprintf("a many needs more than %d elements to be compared", maxCopies)
+}
+
+// 値の組を、文に出す形にする。
+func (k *vChecker) modelText(m *vModel) string {
+	var parts []string
+	seenCopy := map[vref]bool{}
+	for _, a := range m.ints {
+		it := &k.b.items[a.ref.item]
+		switch {
+		case a.ref.count:
+			parts = append(parts, fmt.Sprintf("count %q is %d", it.name, a.v))
+		case a.ref.copy > 0:
+			key := vref{item: a.ref.item}
+			if seenCopy[key] {
+				continue
+			}
+			seenCopy[key] = true
+			parts = append(parts, fmt.Sprintf("%q of an element is %s", it.name, formatValue(it, a.v)))
+		default:
+			parts = append(parts, fmt.Sprintf("%q is %s", it.name, formatValue(it, a.v)))
+		}
+	}
+	for _, a := range m.enums {
+		it := &k.b.items[a.ref.item]
+		if a.ref.copy > 0 {
+			parts = append(parts, fmt.Sprintf("%q of an element is %s", it.name, it.enum[a.v]))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%q is %s", it.name, it.enum[a.v]))
+	}
+	for _, o := range m.opaque {
+		parts = append(parts, k.opaqueText(o))
+	}
+	if len(parts) == 0 {
+		return "any value"
+	}
+	return strings.Join(parts, " and ")
+}
+
+func (k *vChecker) opaqueText(o oAssign) string {
+	verb := "holds"
+	if !o.pos {
+		verb = "does not hold"
+	}
+	key := o.key
+	name := func(i int32) string { return k.b.items[i].name }
+	switch key.kind {
+	case 0:
+		var args []string
+		for _, a := range []int32{key.b, key.c, key.d} {
+			if a >= 0 {
+				args = append(args, name(a))
+			}
+		}
+		return fmt.Sprintf("%s(%s) %s", k.b.rules[key.a].decl.Name, strings.Join(args, ", "), verb)
+	case 1:
+		return fmt.Sprintf("%q matches %q: %v", name(key.a), k.b.strs[key.b], o.pos)
+	case 2:
+		if o.pos {
+			return fmt.Sprintf("%q is %q", name(key.a), name(key.b))
+		}
+		return fmt.Sprintf("%q is not %q", name(key.a), name(key.b))
+	}
+	if o.pos {
+		return fmt.Sprintf("%q is %q", name(key.a), k.b.strs[key.b])
+	}
+	return fmt.Sprintf("%q is not %q", name(key.a), k.b.strs[key.b])
+}
+
+// 整数に直した値を、書いた形に戻す。
+func formatValue(it *vItem, v int64) string {
+	switch it.kind {
+	case vEnum:
+		if v >= 0 && int(v) < len(it.enum) {
+			return it.enum[v]
+		}
+	case vMonth:
+		y, mo := v/12, v%12
+		if mo < 0 {
+			y, mo = y-1, mo+12
+		}
+		return fmt.Sprintf("%04d-%02d", y, mo+1)
+	case vDate:
+		return time.Unix(v*86400, 0).UTC().Format("2006-01-02")
+	case vTime:
+		if it.unit == "second" {
+			return fmt.Sprintf("%02d:%02d:%02d", v/3600, v/60%60, v%60)
+		}
+		return fmt.Sprintf("%02d:%02d", v/60, v%60)
+	case vDatetime:
+		if it.unit == "second" {
+			return time.Unix(v, 0).UTC().Format("2006-01-02T15:04:05")
+		}
+		return time.Unix(v*60, 0).UTC().Format("2006-01-02T15:04")
+	}
+	return fmt.Sprint(v)
+}
+
+// 例の値が要る項目に、例があるか。例の値が範囲に入るか。
+func (k *vChecker) examples() {
+	p := k.b.prep
+	for i := range k.b.items {
+		it := &k.b.items[i]
+		if it.bound || it.decl == nil {
+			continue
+		}
+		var need string
+		switch {
+		case it.kind == vMany:
+			if it.high == nil && !p.cntHas[i] {
+				k.errf(it.decl, "many %q has no upper bound, so it needs an example of its count. write example count %s is <number>", it.name, it.name)
+			}
+			continue
+		case it.src == srcEnv && it.kind != vEnum:
+			need = "comes from environment"
+		case it.kind == vMonth:
+			need = "is a month"
+		case it.kind == vDate:
+			need = "is a date"
+		case it.kind == vTime:
+			need = "is a time"
+		case it.kind == vDatetime:
+			need = "is a datetime"
+		case it.kind == vInt && it.high == nil:
+			need = "has no upper bound"
+		}
+		if need != "" && !p.exHas[i] && it.kind != vText {
+			k.errf(it.decl, "item %q %s, so it needs an example. write example %s is <value>", it.name, need, it.name)
+		}
+		if p.exHas[i] && it.kind != vEnum {
+			lo, hi, ok := k.constRange(it)
+			v := p.ex[i]
+			if ok && (v < lo || v > hi) {
+				k.errf(it.decl, "the example of %q is %s, outside its range", it.name, formatValue(it, v))
+			}
+		}
+	}
+	// 件数の例が、件数の範囲に入るか
+	for i := range k.b.items {
+		it := &k.b.items[i]
+		if it.kind != vMany || !p.cntHas[i] || it.decl == nil {
+			continue
+		}
+		lo, hi, _ := k.constRange(it)
+		if v := p.cnt[i]; v < max(lo, 0) || v > hi {
+			k.errf(it.decl, "the example of count %s is %d, outside its range", it.name, v)
+		}
+	}
+}
+
+// 範囲の両端が定数なら、その値。書いていない端は、とても小さい値と大きい値。
+func (k *vChecker) constRange(it *vItem) (int64, int64, bool) {
+	lo, hi := -dInf, dInf
+	conv := func(o *vOperand) (int64, bool) {
+		if o == nil {
+			return 0, true
+		}
+		if o.item >= 0 || o.str != nil {
+			return 0, false
+		}
+		kind, unit := it.kind, it.unit
+		if kind == vMany {
+			kind = vInt
+		}
+		v, msg := parseConst(o.lit, kind, unit)
+		return v, msg == ""
+	}
+	if it.low != nil {
+		v, ok := conv(it.low)
+		if !ok {
+			return 0, 0, false
+		}
+		lo = v
+	}
+	if it.high != nil {
+		v, ok := conv(it.high)
+		if !ok {
+			return 0, 0, false
+		}
+		hi = v
+	}
+	return lo, hi, true
+}
+
+// 型ごとの観点の名前。
+func aspectsOf(it *vItem) []string {
+	switch it.kind {
+	case vInt:
+		return []string{"min", "max", "under", "over"}
+	case vText:
+		return []string{"min", "max", "under", "over", "empty"}
+	case vMany:
+		return []string{"none", "one", "max"}
+	case vMonth:
+		return []string{"same", "earlier", "later", "newyear"}
+	case vDate:
+		return []string{"same", "earlier", "later", "monthend", "leapday", "newyear"}
+	case vTime:
+		return []string{"same", "earlier", "later", "midnight"}
+	case vDatetime:
+		return []string{"same", "earlier", "later", "monthend", "leapday", "newyear", "midnight"}
+	case vEnum:
+		return it.enum
+	}
+	return nil
+}
+
+// untested の観点の名前が、型に合うか。上限の無い一覧は、上限の観点を外す理由が要る。
+func (k *vChecker) aspects() {
+	for i := range k.b.items {
+		it := &k.b.items[i]
+		names := aspectsOf(it)
+		for _, u := range it.untested {
+			if !contains(names, u.Aspect) {
+				k.errf(u, "%q is not an aspect of %s. write one of: %s", u.Aspect, it.name, strings.Join(names, ", "))
+				continue
+			}
+			if (u.Aspect == "under" || u.Aspect == "over" || u.Aspect == "empty") && it.src != srcBy {
+				k.errf(u, "%s is an aspect of an item entered by an actor. %q is not entered with by", u.Aspect, it.name)
+			}
+		}
+		if it.kind == vMany && it.high == nil && it.decl != nil && !hasAspect(it, "max") {
+			k.errf(it.decl, "many %q has no upper bound, so its aspect max has no value. write an upper bound, or write untested max with a reason", it.name)
+		}
+	}
+}
+
+func hasAspect(it *vItem, a string) bool {
+	for _, u := range it.untested {
+		if u.Aspect == a {
+			return true
+		}
+	}
+	return false
+}
+
+// 操作で入れる整数の項目について、範囲の1つ外の値を受ける行き先があるか。
+// 受けるとは、範囲の外の値で、範囲の端の値とは違う行き先の条件に入ること（ほかの項目の値は同じ）。
+func (k *vChecker) outside() {
+	for i := range k.b.items {
+		it := &k.b.items[i]
+		if it.src != srcBy || it.kind != vInt || it.decl == nil {
+			continue
+		}
+		var bad []string
+		for _, side := range []struct {
+			aspect string
+			end    *vOperand
+			delta  int64
+		}{{"under", it.low, -1}, {"over", it.high, 1}} {
+			if side.end == nil || hasAspect(it, side.aspect) {
+				continue
+			}
+			ref, c, ok := k.endRef(it, side.end)
+			if !ok {
+				continue
+			}
+			got, unknown := k.receives(int32(i), ref, c, side.delta)
+			if unknown != whyNone {
+				k.notef(it.decl, "could not decide whether a branch receives %q outside its range: %s", it.name, k.whyText(unknown))
+				continue
+			}
+			if !got {
+				bad = append(bad, k.endText(side.end, side.delta))
+			}
+		}
+		if len(bad) > 0 {
+			k.errf(it.decl, "item %q is entered by %q and can be %s, outside %s, but no branch receives it. add a branch that receives it, or write untested under / over with a reason", it.name, it.srcBy, strings.Join(bad, " or "), k.rangeText(it))
+		}
+	}
+}
+
+// 範囲の端を、変数と定数の組（端 = ref + c）にする。
+func (k *vChecker) endRef(it *vItem, o *vOperand) (vref, int64, bool) {
+	var add int64
+	for _, t := range o.terms {
+		n, msg := termValue(t, it.kind, it.unit)
+		if msg != "" {
+			return zeroRef, 0, false
+		}
+		add += n
+	}
+	if o.item >= 0 {
+		return vref{item: o.item}, add, true
+	}
+	v, msg := parseConst(o.lit, it.kind, it.unit)
+	if msg != "" {
+		return zeroRef, 0, false
+	}
+	return zeroRef, v + add, true
+}
+
+func (k *vChecker) endText(o *vOperand, delta int64) string {
+	if o.item < 0 {
+		v, _ := parseConst(o.lit, vInt, "")
+		return fmt.Sprint(v + delta)
+	}
+	name := k.b.items[o.item].name
+	if delta < 0 {
+		return fmt.Sprintf("%q - 1", name)
+	}
+	return fmt.Sprintf("%q + 1", name)
+}
+
+func (k *vChecker) rangeText(it *vItem) string {
+	s := func(o *vOperand) string {
+		if o == nil {
+			return ""
+		}
+		if o.item >= 0 {
+			return k.b.items[o.item].name
+		}
+		return o.lit
+	}
+	return s(it.low) + ".." + s(it.high)
+}
+
+// 項目 x を、範囲の端（ref + c）の外（delta）にしたとき、端のときと違う行き先の条件に入る分岐点があるか。
+func (k *vChecker) receives(x int32, ref vref, c, delta int64) (bool, unknownWhy) {
+	var why unknownWhy
+	var tmp []int32
+	for _, pi := range k.b.points {
+		pt := k.vl.points[pi]
+		uses := false
+		for _, r := range pt.rows {
+			if r.f != nil && containsInt32(nodeItems(r.f, tmp[:0]), x) {
+				uses = true
+				break
+			}
+		}
+		if !uses {
+			continue
+		}
+		for _, cd := range k.conds(pt) {
+			if cd.f == nil {
+				continue
+			}
+			out := substItem(cd.f, x, ref, c+delta)
+			in := substItem(cd.f, x, ref, c)
+			// 端の値が範囲に入ること（端が bound のとき、範囲が空でないこと）
+			var rs []*fNode
+			for _, l := range k.b.prep.ranges[x] {
+				rs = append(rs, substItem(leaf(l), x, ref, c))
+			}
+			res := solveFormula(k.b, fAndOf(append(rs, out, negNode(in, k.b))...))
+			switch res.status {
+			case solveSat:
+				return true, whyNone
+			case solveUnknown:
+				why = res.why
+			}
+		}
+	}
+	return false, why
+}
+
+// 式の中の項目 x を、ref + c に置き換える。
+func substItem(n *fNode, x int32, ref vref, c int64) *fNode {
+	switch n.op {
+	case fAnd, fOr:
+		ks := make([]*fNode, len(n.kids))
+		for i, kd := range n.kids {
+			ks[i] = substItem(kd, x, ref, c)
+		}
+		if n.op == fAnd {
+			return fAndOf(ks...)
+		}
+		return fOrOf(ks...)
+	case fLit:
+		l := n.lit
+		switch l.kind {
+		case lDiff:
+			if l.x.item == x && !l.x.count && l.x.copy == 0 {
+				l.x = ref
+				l.c -= c
+			}
+			if l.y.item == x && !l.y.count && l.y.copy == 0 {
+				l.y = ref
+				l.c += c
+			}
+			if l.x == l.y {
+				if l.c >= 0 {
+					return nTrue
+				}
+				return nFalse
+			}
+		case lQuant:
+			l.q = substItem(l.q, x, ref, c)
+		}
+		return leaf(l)
+	}
+	return n
+}
