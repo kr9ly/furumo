@@ -441,6 +441,11 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 				ps.keyRes[i] = solveResult{status: solveSat}
 			} else {
 				ps.keyRes[i] = kc.solve(kc.withAssumes(f))
+				if ps.keyRes[i].status == solveUnsat {
+					if r, ok := kc.solveOutside(f); ok {
+						ps.keyRes[i] = r
+					}
+				}
 			}
 		}
 	})
@@ -874,4 +879,34 @@ func (k *vChecker) exampleConflict(hits []pathHit, conds [][]vDestCond, ex *fNod
 		}
 	}
 	return "the examples do not satisfy the conditions of the path together"
+}
+
+// 範囲の中では成り立たない経路を、入れる整数の項目の範囲の1つ外の値（under、over）で解き直す。
+// 範囲外の値だけを受ける分岐（1..20 で「20より大きい」）は、範囲外の値を処理する分岐が要るという検査に従って書いたもの。
+// untested で外した観点は使わない。成り立つ組があれば、その結果。
+func (k *vChecker) solveOutside(f *fNode) (solveResult, bool) {
+	b := k.b
+	for _, x := range nodeItems(f, nil) {
+		it := &b.items[x]
+		if it.src != srcBy || it.kind != vInt || it.parent >= 0 {
+			continue
+		}
+		for _, side := range []struct {
+			aspect string
+			end    *vOperand
+			delta  int64
+		}{{"under", it.low, -1}, {"over", it.high, 1}} {
+			if side.end == nil || hasAspect(it, side.aspect) {
+				continue
+			}
+			ref, c, ok := k.endRef(it, side.end)
+			if !ok {
+				continue
+			}
+			if r := k.solve(k.withAssumes(substItem(f, x, ref, c+side.delta))); r.status == solveSat {
+				return r, true
+			}
+		}
+	}
+	return solveResult{}, false
 }

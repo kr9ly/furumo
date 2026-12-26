@@ -612,6 +612,14 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		*anyCond = true
 		base := d.solve(f)
 		if base.status != solveSat {
+			// 範囲外の値だけを受ける分岐（1..20 で「20より大きい」）は、範囲の1つ外の値の行だけを出す
+			if !c.success {
+				n := len(rows)
+				rows = d.outsideRows(ci, f, rows)
+				if len(rows) > n {
+					*anySat = true
+				}
+			}
 			return rows
 		}
 		*anySat = true
