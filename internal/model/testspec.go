@@ -884,9 +884,11 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		writes = m.stepWrites(sq, p, sr)
 		// 手順が書いた値と、トリガーの経路の事前条件のデータが合わなければ、E2Eテストとして実行不可能（2026-12-24）。
 		// 手順でお気に入りに入れたあとで、入っていない商品を外す経路、など。
-		for key, set := range p.origin {
+		for _, key := range sortedKeys(p.origin) {
+			set := p.origin[key]
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
 				if i, ok := writes[v.st]; ok && !set[i] {
+					m.noteDroppedE2E(sq, p, v.st, set, i)
 					return nil, nil, -1
 				}
 			}

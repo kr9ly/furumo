@@ -1,0 +1,57 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+// E2Eテストで、導いた手順の中の entry が書いた値と、ユースケースのトリガーの経路が読む値が合わないテストケースは載せず、
+// シナリオごとに警告する。入れるボタンは、入っていないと表示されているときだけ押せる。もう入っていた、の経路は、
+// サーバーに入っていることを読むが、手順は、入っていると表示されたあとに外して、入っていないにしている。
+func TestDroppedE2EWarning(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system サーバー as 中 {
+  entity 印 { state 登録: 無い { describe "入っていない" } | 入っている { describe "入っている" } }
+  entry 読む query by アプリ { given 印: 印 "印"
+    when 印.登録 is 無い { result 無かった } when 印.登録 is 入っている { result 有った } }
+  entry 入れる command by アプリ { given 印: 印 "印"
+    when 印.登録 is 入っている { result 入れた } when 印.登録 is 無い { move 印.登録: 無い to 入っている; result 入れた } }
+  entry 外す command by アプリ { given 印: 印 "印"
+    when 印.登録 is 無い { result 外した } when 印.登録 is 入っている { move 印.登録: 入っている to 無い; result 外した } }
+}
+system アプリ as 中 {
+  on 起動する by 利用者 { go replace 主 }
+  screen 主 {
+    state 表示: 未読 { describe "読んでいない"; show "主" } | 待ち { describe "待っている"; show "待っている" } | 無し { describe "入っていない"; show "入っていない" } | 有り { describe "入っている"; show "入っている" }
+    on 見る by 利用者 { when 表示 is 未読 { move 表示: 未読 to 待ち
+      call サーバー.読む() { when result 無かった { move 表示: 待ち to 無し } when result 有った { move 表示: 待ち to 有り } } }
+      when 表示 is 待ち | 無し | 有り { ignore } }
+    on 入れる by 利用者 { when 表示 is 無し { move 表示: 無し to 待ち
+      call サーバー.入れる() { when result 入れた { move 表示: 待ち to 有り } } }
+      when 表示 is 未読 | 待ち | 有り { ignore } }
+    on 外す by 利用者 { when 表示 is 有り { move 表示: 有り to 待ち
+      call サーバー.外す() { when result 外した { move 表示: 待ち to 無し } } }
+      when 表示 is 未読 | 待ち | 無し { ignore } }
+  }
+}
+usecase 入れる by 利用者 { from アプリ.主.入れる {
+  case 表示 is 無し { case 印.登録 is 無い { scenario 入れる { e2e } } case 印.登録 is 入っている { scenario もう入っていた { e2e } } }
+  case 表示 is 未読 | 待ち | 有り { untested "押せない" } } }
+usecase 見る by 利用者 { from アプリ.主.見る { case 表示 is 未読 { case 印.登録 is 無い { scenario 無い } case 印.登録 is 入っている { scenario 有る } } case 表示 is 待ち | 無し | 有り { untested "読んである" } } }
+usecase 外す by 利用者 { from アプリ.主.外す { case 表示 is 有り { case 印.登録 is 入っている { scenario 外す } case 印.登録 is 無い { scenario もう無かった } } case 表示 is 未読 | 待ち | 無し { untested "押せない" } } }
+`
+	m := buildE2E(t, src)
+	want := `scenario "もう入っていた": the steps derived for it and its path disagree. on the path, the trigger reads entity "印" state "登録" as "入っている", but the steps leave it "無い". the e2e test spec leaves out 1 test case(s) like this`
+	found := false
+	for _, d := range m.diags {
+		found = found || d.Note && d.Msg == want
+	}
+	if !found {
+		var got []string
+		for _, d := range m.diags {
+			got = append(got, d.Msg)
+		}
+		t.Errorf("警告が無い: %q\n%s", want, strings.Join(got, "\n"))
+	}
+}

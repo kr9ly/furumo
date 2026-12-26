@@ -1117,6 +1117,69 @@ func (m *Model) noteCappedE2E(sq sequence, r stepResult) {
 	m.e2eCapLimit = r.capped
 }
 
+// E2Eテストのテストケースで、手順の中の entry が書いた値と、ユースケースのトリガーの経路が読む値が合わずに、載せなかったもの。
+// シナリオごとに、最初のものと数。
+type e2eDrop struct {
+	st   *syntax.State
+	read map[int]bool
+	left int
+	seen map[string]bool // 載せなかった経路。続きを除いた経路でも同じものとして数える
+}
+
+var e2eDropMu sync.Mutex
+
+func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read map[int]bool, left int) {
+	e2eDropMu.Lock()
+	defer e2eDropMu.Unlock()
+	if m.e2eDropped == nil {
+		m.e2eDropped = map[*syntax.Scenario]e2eDrop{}
+	}
+	d, ok := m.e2eDropped[sq.scen]
+	if !ok {
+		d = e2eDrop{st: st, read: read, left: left, seen: map[string]bool{}}
+		m.e2eDropped[sq.scen] = d
+	}
+	k := setupID(p.setup)
+	if len(p.trace) > 0 {
+		k = fmt.Sprintf("%p\x00%s", &p.trace[0], k)
+	}
+	d.seen[k] = true
+}
+
+// 載せなかったテストケースを、シナリオごとに1回警告する。経路の検査はそのテストケースを通ったと数えるが、E2Eテストでは、
+// 導いた手順のあとにトリガーを起こしても、経路の分岐に入らない。前は、黙って載せなかった。
+func (m *Model) checkDroppedE2E() {
+	seen := map[*syntax.Scenario]bool{}
+	for _, sq := range m.seqs {
+		d, ok := m.e2eDropped[sq.scen]
+		if !ok || seen[sq.scen] {
+			continue
+		}
+		seen[sq.scen] = true
+		var read []string
+		for i, v := range d.st.Values {
+			if d.read[i] {
+				read = append(read, fmt.Sprintf("%q", v.Name))
+			}
+		}
+		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps leave it %q. the e2e test spec leaves out %d test case(s) like this", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, strings.Join(read, " or "), d.st.Values[d.left].Name, len(d.seen))
+	}
+}
+
+// stateを持つentityの名前。見つからなければ""。
+func (m *Model) entityNameOf(st *syntax.State) string {
+	for _, sn := range sortedKeys(m.Systems) {
+		for _, en := range sortedKeys(m.Systems[sn].Entities) {
+			for _, it := range m.Systems[sn].Entities[en].Items {
+				if it == st {
+					return en
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (m *Model) checkCappedE2E() {
 	seen := map[*syntax.Scenario]bool{}
 	for _, sq := range m.seqs {

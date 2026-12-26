@@ -55,6 +55,7 @@ type Model struct {
 	// E2Eテストのテストケースの手順の探索を、上限で打ち切ったために、E2Eテストの仕様書に載せないテストケース。シナリオごとの、
 	// 探索の数（サーバーのデータが違うテストケースごとに1つ）と、その上限
 	e2eCapped   map[*syntax.Scenario]int
+	e2eDropped  map[*syntax.Scenario]e2eDrop // E2Eテストで、手順の終わりの値と経路が合わずに、載せなかったテストケース
 	e2eCapLimit int
 	setupCache  map[setupKey][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
 	// 1回だけ作る覚え書きを、どこまで作ったか（prepare.go）。作ったあとに、同じ覚え書きを作ろうとしたらpanicする
@@ -239,6 +240,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkE2EMarks()
 	m.checkSameCases()
 	m.checkCappedE2E()
+	m.checkDroppedE2E()
 	sort.SliceStable(m.diags, func(i, j int) bool {
 		a, b := m.diags[i], m.diags[j]
 		if a.Path != b.Path {
