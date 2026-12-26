@@ -212,6 +212,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.collectCancels()
 	m.checkBacks()
 	m.checkLeaveTos()
+	m.checkTransients()
 	m.runFlows()
 	m.prepareFlows()
 	m.checkExits()

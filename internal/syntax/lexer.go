@@ -85,7 +85,7 @@ func init() {
 		actor shape system usecase group
 		entity entry operation screen process decision policy
 		state many given invariant idempotent
-		on do when never external
+		on do when never external transient
 		move call send cancel result fail tx
 		show go push replace reset ignore leave
 		from case scenario untested manual setup meanwhile other e2e

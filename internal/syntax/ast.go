@@ -98,6 +98,12 @@ type External struct {
 	Reason string `json:"reason"`
 }
 
+// stateの値の中の「transient」。止まっていてはいけない値。その値のまま、システムの側で進むもの（待っている呼び出し、
+// 画面が自分で始める処理など）が1つも無い状態になりうれば、furumoが警告する。
+type Transient struct {
+	Node
+}
+
 // 説明。furumospecから生成する文書を読む人に向けた文。名前は、furumospecの中で参照するためのもので、読む人には短すぎる。
 // stateの値、system、screen、on、do、entry、operationに書ける。
 type Describe struct {

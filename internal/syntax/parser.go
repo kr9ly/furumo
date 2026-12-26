@@ -103,7 +103,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "decision", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
 	ctxEntity:     set("state", "many"),
-	ctxValue:      set("state", "screen", "show", "external", "describe", "leave"),
+	ctxValue:      set("state", "screen", "show", "external", "transient", "describe", "leave"),
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show"),
 	ctxOperation:  set("result", "fail", "describe"),
 	ctxDecision:   set("result", "fail", "describe"),
@@ -427,6 +427,11 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 	case "external":
 		reason, err := p.str("the reason")
 		return &External{n, reason}, err
+	case "transient":
+		if t := p.peek(); t.Kind == TokString && t.Line == n.Line {
+			return nil, p.errAt(t, "transient takes no reason. the value's describe says what is in progress")
+		}
+		return &Transient{n}, nil
 	case "describe":
 		text, err := p.str("the description")
 		return &Describe{n, text}, err
