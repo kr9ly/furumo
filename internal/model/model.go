@@ -48,6 +48,7 @@ type Model struct {
 	// E2Eテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
 	entryPathCache map[string][]entryPath
 	e2eSteps       map[string]stepResult
+	e2eSigs        map[string]string // テストケースの事前条件のデータごとの、手順の探索の結果を決めるもの（signature）
 	// E2Eテストのテストケースの手順の探索を、上限で打ち切ったために、E2Eテストの仕様書に載せないテストケース。シナリオごとの、
 	// 探索の数（サーバーのデータが違うテストケースごとに1つ）と、その上限
 	e2eCapped   map[*syntax.Scenario]int

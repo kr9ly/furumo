@@ -498,8 +498,52 @@ func (m *Model) deriveE2ESteps(seqs []sequence) {
 	}
 }
 
+var e2eSigsMu sync.Mutex
+
 // 手順の探索の結果を決めるものを、文字列にする。テスト対象のentryごとに、選べる結果と、選ぶ経路。
+// 事前条件のデータ（origin）だけで決まるので、originごとに1回だけ求めて持っておく。テストケースの数だけ呼ばれ、
+// 毎回entryの経路を全部見ていたときは、coverage の命令数の1割を、これに使っていた（samples/shop。違うoriginは2056回のうち135）。
+// 検証モード（VerifyStepLog）では、持っておいたものを使うたびに求め直して比べる。
 func (e *e2eCtx) signature() string {
+	key := originKey(e.origin)
+	m := e.m
+	e2eSigsMu.Lock()
+	got, ok := m.e2eSigs[key]
+	e2eSigsMu.Unlock()
+	if ok {
+		if verifyStepLog {
+			if fresh := e.computeSignature(); fresh != got {
+				panic(fmt.Sprintf("a kept e2e signature differs from a fresh one:\n  kept:  %s\n  fresh: %s", got, fresh))
+			}
+		}
+		return got
+	}
+	got = e.computeSignature()
+	e2eSigsMu.Lock()
+	if m.e2eSigs == nil {
+		m.e2eSigs = map[string]string{}
+	}
+	m.e2eSigs[key] = got
+	e2eSigsMu.Unlock()
+	return got
+}
+
+// 事前条件のデータを、区別する文字列にする。stateの宣言は、そのものの同一性で区別する（同じ名前と位置でも、別の宣言は別）。
+func originKey(origin map[*syntax.State]map[int]bool) string {
+	parts := make([]string, 0, len(origin))
+	for st, vals := range origin {
+		xs := make([]int, 0, len(vals))
+		for x := range vals {
+			xs = append(xs, x)
+		}
+		sort.Ints(xs)
+		parts = append(parts, fmt.Sprintf("%p=%v", st, xs))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ";")
+}
+
+func (e *e2eCtx) computeSignature() string {
 	m := e.m
 	var b strings.Builder
 	for _, sname := range sortedKeys(m.Systems) {
