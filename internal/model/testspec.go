@@ -1111,6 +1111,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	}
 	if len(ops) == 0 {
 		expect = m.reshowExpect(sq, p, sr, expect)
+		expect = m.cancelExpect(sq, p, sr, expect)
 	}
 	if len(ops) > 0 {
 		// 最後の操作の行の期待結果は、いまのexpect。それより前の行は、opsに持っている。

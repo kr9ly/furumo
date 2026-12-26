@@ -287,3 +287,106 @@ func (m *Model) checkReplays() {
 		}
 	}
 }
+
+// ユースケースのトリガーが cancel の文で止める呼び出しのうち、when cancel を書いたものがあるか。
+// 止めた呼び出しの when cancel は、トリガーが終わったあとに読む（手順の探索の applyCancels、状態のグラフと同じ）。
+// 経路は、止めるトリガーの本体だけを読むので、when cancel の中の表示を持たない。
+func (m *Model) cancelsWithWhen(path []string) bool {
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 2 {
+		return false
+	}
+	// 先に、トリガーの本体に cancel の文があるかを見る。ほとんどのトリガーには無く、トリガーの一覧をたどらずに済む
+	triggers := sys.Triggers
+	if len(path) > 2 {
+		if scr := sys.Screens[path[len(path)-2]]; scr != nil {
+			triggers = scr.Triggers
+		}
+	}
+	on, ok := triggers[path[len(path)-1]].(*syntax.On)
+	if !ok || !hasCancel(on.Body) {
+		return false
+	}
+	_, t := m.fromTrigger(path)
+	if t == nil || len(t.cancels) == 0 {
+		return false
+	}
+	for _, x := range m.triggerInfos(sys) {
+		for _, c := range t.cancels {
+			if c.All || m.cancelTo[c] == triggerKey(x.screen, x.name) {
+				for _, call := range x.calls {
+					if w := cancelWhen(call); w != nil && len(w.Body) > 0 {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// ユースケースのトリガーが cancel の文で呼び出しを止めるとき、止めた呼び出しの when cancel が見せるものを、期待結果の後ろに足す。
+// トリガーを、手順の終わりの状態から実行し直し（止めた呼び出しの when cancel も読む。応答は待たない）、
+// 経路の期待結果に無い文を、出た順に足す。実行し直せなければ、そのまま返す。
+func (m *Model) cancelExpect(sq sequence, p keptPath, sr stepResult, expect []string) []string {
+	path := sq.from.Path
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 3 || !sr.ok || len(sys.Screens) == 0 || !m.inScope(sys.Name) || !m.cancelsWithWhen(path) {
+		return expect
+	}
+	scr := sys.Screens[path[len(path)-2]]
+	if scr == nil {
+		return expect
+	}
+	on, ok := scr.Triggers[path[len(path)-1]].(*syntax.On)
+	if !ok {
+		return expect
+	}
+	// トリガーの本体と、止めた呼び出しの when cancel だけを読む。トリガーが始めた呼び出しの応答は待たない
+	// （replayTrigger は応答の続きまで読むので、止めたことと関係の無い表示まで足してしまう）
+	sp := &stepper{m: m, sys: sys}
+	st := sr.end.clone()
+	st.lines = nil
+	st.lines = st.lines.add(stepLine{Text: "\x00"})
+	states := sp.fire(on.Name, on.Body, st, sp.withGivens(scope{sys: sys, screen: scr}, nil))
+	if len(states) == 0 {
+		return expect
+	}
+	var shows []string
+	for l := states[0].lines; l != nil; l = l.prev {
+		if l.n == 1 {
+			shows = l.l.Shows
+			break
+		}
+	}
+	out := expect
+	for _, t := range shows {
+		if !contains(out, t) {
+			out = append(out[:len(out):len(out)], t)
+		}
+	}
+	return out
+}
+
+// 本体に cancel の文があるか。
+func hasCancel(items []syntax.Item) bool {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Cancel:
+			return true
+		case *syntax.When:
+			if hasCancel(it.Body) {
+				return true
+			}
+		case *syntax.Call:
+			if hasCancel(it.Body) {
+				return true
+			}
+		case *syntax.Tx:
+			if hasCancel(it.Body) {
+				return true
+			}
+		}
+	}
+	return false
+}

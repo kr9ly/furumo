@@ -1890,7 +1890,7 @@ func (m *Model) keepSequences(u *syntax.Usecase, from *syntax.From, items []synt
 					kept.alts = alts[kept.prefix]
 				}
 				body, _, _, _ := m.trigger(from.Path)
-				if len(kept.trace) > 0 && m.Actors[kept.trace[0].from] != nil && !m.shows(kept.trace) {
+				if len(kept.trace) > 0 && m.Actors[kept.trace[0].from] != nil && !m.shows(kept.trace) && !m.cancelsWithWhen(from.Path) {
 					m.notef(it, "scenario %q starts from an operation by actor %q and ends without showing the actor anything. write what is visible with show", it.Name, kept.trace[0].from)
 				}
 				m.seqs = append(m.seqs, sequence{u, it, kept, paths, len(w.scenPaths[it]), system, viewer, from, orName(describeIn(body), from.Path[len(from.Path)-1])})
