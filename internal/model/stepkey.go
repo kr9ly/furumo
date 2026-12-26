@@ -430,7 +430,7 @@ func (sp *stepper) checkFullKey(starts []stepState, goal func(stepState) bool, l
 		stepKeySkipped.Add(1)
 		return
 	}
-	alt := &stepper{m: sp.m, sys: sp.sys, returning: sp.returning, e2e: sp.e2e, fullKey: true}
+	alt := &stepper{m: sp.m, sys: sp.sys, returning: sp.returning, e2e: sp.e2e, terminate: sp.terminate, fullKey: true}
 	x := alt.newSearch(starts)
 	x.limit = limit
 	want, wok := stepState{}, false

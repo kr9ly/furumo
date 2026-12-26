@@ -324,6 +324,8 @@ type stepper struct {
 	fullKey bool
 	// 隠れた画面のstateも、状態のキーに入れる。キーから外した探索で見つからなかったときに、探し直す（search）
 	keepHidden bool
+	// アプリの強制終了を、手順に使う。書いた操作だけでは見つからなかったときに、探し直す（search）
+	terminate bool
 }
 
 // 隠れた画面のstateのうち、状態のキーに入れるもの（stepkey.go）。検証モードで全部のstateで区別するときはnil
@@ -1056,7 +1058,23 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 //
 // goalは、探している状態かどうかを返す。見つからなければ、2つ目の戻り値がfalse。
 // 短さは、アクターの操作の数で比べる。同じなら、通ったfailの数が少ないほう。
+//
+// 書いた操作だけで見つからなければ、アプリの強制終了を手順に使って探し直す。アプリは、どの状態からでも終了しうる
+// （環境が起こす出来事）。書いた操作で作れる状態は、書いた操作で作る。上限で打ち切ったなら、探し直さない。
 func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
+	st, ok := sp.searchWritten(goal)
+	if ok || sp.terminate || sp.fullKey || sp.capped != 0 || len(sp.sys.Screens) == 0 {
+		return st, ok
+	}
+	logs := sp.logs
+	sp.terminate, sp.logs = true, nil
+	st, ok = sp.searchWritten(goal)
+	sp.terminate, sp.logs = false, logs
+	return st, ok
+}
+
+// searchと同じ。強制終了を手順に使うかは、sp.terminateで決まる。
+func (sp *stepper) searchWritten(goal func(stepState) bool) (stepState, bool) {
 	st, ok := sp.search1(goal)
 	// 上限で打ち切ったなら、探し直さない（打ち切りを報告する）
 	if ok || sp.keepHidden || sp.fullKey || sp.capped != 0 {
@@ -1148,6 +1166,22 @@ func (sp *stepper) systemTrigs() []stepTrig {
 	}
 	sp.trigCache[""] = trigs
 	return trigs
+}
+
+// アプリを強制終了した状態。待っている呼び出しを全部キャンセルし、画面を無くし、exit reset のentityを初期値に戻す。
+// 行は主語を書かない。環境が起こす出来事で、アクターの操作ではない。
+func (sp *stepper) terminateApp(cur stepState) stepState {
+	st := cur.clone()
+	st.acts++
+	text := "アプリを強制終了する"
+	if cur.wait != nil {
+		st.races++
+		text = "応答が届く前に、" + text
+	}
+	st.lines = st.lines.add(stepLine{Text: text, Label: text})
+	st.stack, st.wait, st.exited = nil, nil, true
+	sp.closeApp(&st)
+	return st
 }
 
 // 画面のトリガー1つ。
@@ -1356,6 +1390,9 @@ func (x *stepSearch) expand(cur stepState) {
 		// いつでも起こせる操作として並べる
 		sp.successors(cur, sp.systemTrigs(), x.push)
 		return
+	}
+	if sp.terminate && (top != nil || cur.wait != nil) {
+		x.push(sp.terminateApp(cur))
 	}
 	if top == nil {
 		// go exit で閉じたアプリを、systemの直下の操作でまた起動する。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
@@ -1744,14 +1781,6 @@ func (m *Model) checkSteps() {
 				continue
 			}
 		}
-		// 閉じてまた起動しないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
-		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) && len(sys.Screens) > 0 {
-			var texts []string
-			for _, en := range needs {
-				texts = append(texts, en.e.Name+"."+en.sd.Name+" is "+strings.Join(en.values, " | "))
-			}
-			msg += fmt.Sprintf(". it needs %s before it starts, and system %q has no go exit, so the app cannot be launched again after making it. write an operation that closes the app (go exit) to derive the steps", strings.Join(texts, " and "), sys.Name)
-		}
 		m.notef(sq.scen, "%s", msg)
 	}
 }
@@ -1932,9 +1961,6 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
 		screenless := len(sys.Screens) == 0
-		if !screenless && !m.hasExit(sys) {
-			return nil, "", nil, nil, false, stepState{} // 閉じる操作が無ければ、また起動できない。探さない
-		}
 		// 画面を持たないsystemは、閉じない。entityの初期値から、systemの直下の操作を並べて、その値を取る状態を探す
 		st, found := sp.search(func(s stepState) bool {
 			return (s.exited || screenless) && s.wait == nil && entityNeedsMet(needs, s)

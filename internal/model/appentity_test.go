@@ -83,16 +83,40 @@ func TestStepsTrackAppEntity(t *testing.T) {
 	}
 }
 
-// 閉じる操作が無ければ、また起動できない。起動する前に作る値が要るシナリオは、導けない。
-// 事前条件は残し、閉じる操作を書けば導けることを、警告に添える。
+// 閉じる操作が無ければ、書いた操作では、また起動できない。起動する前に作る値が要るシナリオは、アプリの強制終了を手順に使う。
+// 強制終了は環境が起こす出来事なので、行に主語を書かず、期待結果は空。
+func TestStepsTerminateApp(t *testing.T) {
+	for _, d := range buildAll(t, appEntitySrc("", "keep")) {
+		if strings.Contains(d.Msg, "could not be derived") {
+			t.Errorf("導けないと警告した: %s", d.Msg)
+		}
+	}
+	doc := renderDoc(buildSrc(t, appEntitySrc("", "keep")), "scenario-tests")
+	for _, want := range []string{
+		"| 2 | ログインしているときに起動する |  | 1. アプリを起動する |",
+		"|  |  |  | 2. ログインするボタンを押す |",
+		"|  |  |  | 3. アプリを強制終了する |  |  |",
+		"|  |  |  | 4. アプリを起動する | 1. ホームの画面へ遷移する<br>2. おすすめが表示される |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	// 閉じる操作を書いたなら、書いた操作を選ぶ（TestStepsTrackAppEntity）。強制終了は使わない
+	if doc := renderDoc(buildSrc(t, appEntitySrc(appClose, "keep")), "scenario-tests"); strings.Contains(doc, "強制終了") {
+		t.Errorf("閉じる操作があるのに、強制終了を選んだ:\n%s", doc)
+	}
+}
+
 // exit reset なら、起動は終了のあとに起き、終了するとログインしていない値に戻るので、このシナリオは起きない。そう警告する（2026-12-26）。
+// 事前条件は残す。
 func TestStepsNeedRelaunch(t *testing.T) {
 	for _, tc := range []struct {
 		name, closeOp, exit string
-		hint, never         bool
+		never               bool
 	}{
-		{"閉じる操作が無い", "", "keep", true, false},
-		{"閉じると初期値に戻る", appClose, "reset", false, true},
+		{"閉じると初期値に戻る", appClose, "reset", true},
+		{"閉じる操作が無く、初期値に戻る", "", "reset", true},
 	} {
 		var note string
 		for _, d := range buildAll(t, appEntitySrc(tc.closeOp, tc.exit)) {
@@ -106,12 +130,8 @@ func TestStepsNeedRelaunch(t *testing.T) {
 			t.Errorf("%s: 導けないことを報告していない", tc.name)
 			continue
 		}
-		hint := strings.Contains(note, `it needs 端末.ログイン is している before it starts, and system "アプリ" has no go exit`)
 		if never := strings.Contains(note, "never happens"); never != tc.never {
 			t.Errorf("%s: 起きないと警告したか=%v: %s", tc.name, never, note)
-		}
-		if hint != tc.hint {
-			t.Errorf("%s: 閉じる操作を書けば導けることを、添えたか=%v: %s", tc.name, hint, note)
 		}
 		m := buildSrc(t, appEntitySrc(tc.closeOp, tc.exit))
 		doc := renderDoc(m, "scenario-tests")
