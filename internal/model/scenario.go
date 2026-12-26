@@ -855,7 +855,26 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			return
 		case *syntax.Tx:
 			after := i + 1
-			w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, fc, fr, k, ret) }, ret)
+			if w.remote != nil {
+				// 状態のグラフは、tx の中の失敗で遷移を取り消さない（いまの限界。tx の中でほかのsystemを待つと、途中のノードができる）
+				w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, fc, fr, k, ret) }, ret)
+				return
+			}
+			// 中で fail が起きると、中の遷移は起きなかったものとして読む。始まる時点の値を、隠したキーに写しておき、fail で戻す
+			keys := w.txKeys(it.Body, fc)
+			tag := fmt.Sprintf("tx\x00%d\x00", len(st.trace))
+			start := len(st.trace)
+			st.env = w.txSave(st.env, keys, tag)
+			w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) {
+				s.env = w.txEnd(s.env, keys, tag, false)
+				w.walk(stmts, after, s, fc, fr, k, ret)
+			}, func(name string, s pstate) {
+				s.env = w.txEnd(s.env, keys, tag, s.failed)
+				if s.failed {
+					s.trace = dropOwnMoves(s.trace, start, fc.sc.sys.Name)
+				}
+				ret(name, s)
+			})
 			return
 		case *syntax.When:
 			if it.Cond == nil {
@@ -2850,4 +2869,80 @@ func conjunctAtoms(e syntax.Expr) []*syntax.Atom {
 		return []*syntax.Atom{e}
 	}
 	return nil
+}
+
+// tx の中で、自分の system が move する state のキー（when、call の受け取り、入れ子の tx の中も）。
+func (w *walker) txKeys(body []syntax.Item, fc fctx) []string {
+	var out []string
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Move:
+				if key, v := w.f.key(it.Target, fc); v != nil && !v.many && !contains(out, key) {
+					out = append(out, key)
+				}
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Call:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			}
+		}
+	}
+	walk(body)
+	return out
+}
+
+// tx が始まる時点の値を、tagを付けたキーに写す。値が決まっていないキーは、先に分ける（読む）。
+func (w *walker) txSave(set envSet, keys []string, tag string) envSet {
+	out := envSet{}
+	for _, e := range set {
+		es := []env{e}
+		for _, k := range keys {
+			var next []env
+			for _, x := range es {
+				next = append(next, w.f.ensure(x, k)...)
+			}
+			es = next
+		}
+		for _, x := range es {
+			for _, k := range keys {
+				v, _ := x.get(k)
+				x = x.with(tag+k, v)
+			}
+			out.add(x)
+		}
+	}
+	return out
+}
+
+// tx が終わったときに、写したキーを外す。undoなら、写した値に戻してから外す。
+func (w *walker) txEnd(set envSet, keys []string, tag string, undo bool) envSet {
+	out := envSet{}
+	for _, e := range set {
+		x := e
+		if undo {
+			for _, k := range keys {
+				if v, ok := x.get(tag + k); ok {
+					x = x.with(k, v)
+				}
+			}
+		}
+		out.add(x.without(tag))
+	}
+	return out
+}
+
+// 経路の記録から、fromより後ろの、自分の system の move を外す（tx の中の失敗で取り消した遷移）。
+func dropOwnMoves(trace []traceEvent, from int, sys string) []traceEvent {
+	out := append([]traceEvent(nil), trace[:from]...)
+	for _, ev := range trace[from:] {
+		if ev.kind == "move" && ev.from == sys && !ev.inner {
+			continue
+		}
+		out = append(out, ev)
+	}
+	return out
 }
