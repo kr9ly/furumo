@@ -1462,6 +1462,10 @@ func (m *Model) checkSteps() {
 		if r.ok {
 			continue
 		}
+		// caseのbyの誤りをエラーにしたなら、導けないのはその結果。エラーを直せば導けるので、重ねて警告しない
+		if _, bad := m.underBadBy(sq.from.Items, sq.scen); bad {
+			continue
+		}
 		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. no sequence of actor operations was found that reaches the state in which %q starts. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."))
 		if r.capped > 0 {
 			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない

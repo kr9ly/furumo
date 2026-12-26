@@ -202,6 +202,10 @@ func TestReturnStepsLeaveAfterRaceInWait(t *testing.T) {
 	found := false
 	for _, d := range diags {
 		found = found || strings.Contains(d.Msg, "\"アプリ.一覧.飾る\" is not one of \"アプリ.一覧.開く\"")
+		// 導けないのは by の誤りの結果なので、重ねて警告しない
+		if strings.Contains(d.Msg, "could not be derived") {
+			t.Errorf("by の誤りのエラーに、手順を導けない警告が重なった: %v", d)
+		}
 	}
 	if !found {
 		t.Errorf("あいだにした操作を、離れる操作として受けた: %v", diags)

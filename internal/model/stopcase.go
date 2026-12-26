@@ -278,6 +278,7 @@ func (m *Model) checkStopBy(c *syntax.Case, text, by string, names []string, non
 	for i, n := range names {
 		quoted[i] = fmt.Sprintf("%q", n)
 	}
+	bad := true
 	switch {
 	case len(names) == 0:
 		m.errf(c, "%s", none())
@@ -285,7 +286,32 @@ func (m *Model) checkStopBy(c *syntax.Case, text, by string, names []string, non
 		m.errf(c, "%q: %q is not one of %s", text, by, strings.Join(quoted, ", "))
 	case by == "" && len(names) > 1:
 		m.errf(c, "%s", many(strings.Join(quoted, " and ")))
+	default:
+		bad = false
 	}
+	if bad {
+		if m.badBy == nil {
+			m.badBy = map[*syntax.Case]bool{}
+		}
+		m.badBy[c] = true
+	}
+}
+
+// scenarioに至るまでのcaseに、byの誤りでエラーにしたものがあるか。あれば、手順を導けないことは、そのエラーの結果。
+func (m *Model) underBadBy(items []syntax.Item, scen *syntax.Scenario) (found, bad bool) {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Scenario:
+			if it == scen {
+				return true, false
+			}
+		case *syntax.Case:
+			if f, b := m.underBadBy(it.Items, scen); f {
+				return true, b || m.badBy[it]
+			}
+		}
+	}
+	return false, false
 }
 
 // Reminder は、coverage が報告するもの1つ。別の画面から戻る経路か、cancelの文の経路で、scenario も untested も無いもの。

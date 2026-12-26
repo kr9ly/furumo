@@ -69,6 +69,8 @@ type Model struct {
 	// 別の画面から戻る経路と、cancelの文の経路のうち、どれかのscenarioかuntestedに到達したもの
 	cancelNeeds  map[*syntax.Call][]cancelCause // 状態遷移グラフで検査した、cancelの文で止められうる呼び出し
 	leaveCovered map[*syntax.Value]bool
+	// byの誤りをエラーにした、別の画面から戻る経路とcancelの文の経路のcase（checkStopBy）。手順を導けない警告を重ねない
+	badBy map[*syntax.Case]bool
 	// 別の画面から戻る経路のうち、systemの直下のトリガーで離れたものが、scenarioかuntestedに到達した、そのトリガーの名前。
 	leaveByCovered map[string]bool
 	cancelCovered  map[*syntax.Call]bool
