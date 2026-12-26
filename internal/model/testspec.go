@@ -789,6 +789,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	// 利用者の操作が無ければ、システムが自分で始める処理を、そのまま書く。
 	var self []string
 	opens := false // 利用者が画面を表示させて、そこでシステムが処理を始める
+	firstIn := -1  // 見ているsystemがトリガーのsystemでないとき、外から最初に呼び出される出来事の位置
 	// usecaseのトリガーがentryなら、経路の最初の呼び出しが、そのトリガーであるentryの呼び出し。
 	// 呼び出す側は、テスト対象に入っていても、このテストケースでは、操作をする側として扱う。
 	// 手順は、呼び出す側と、entryの文。期待結果は、entryが返す結果。entryが返す結果は、事前条件に書かない。
@@ -822,9 +823,10 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		// 見ているsystemが、ユースケースのトリガーがあるsystemではない。見ているsystemが、外から最初に呼び出されるところを、操作にする。
 		// 呼び出されない経路は、このsystemのテストケースにならない。
 		action, opens = nil, false
-		for _, ev := range trace {
+		for i, ev := range trace {
 			if ev.kind == "call" && !ev.inner && !m.inScope(ev.from) && m.inScope(ev.to) {
 				action = []string{m.partyText(ev.from) + "が" + ev.label}
+				firstIn = i
 				break
 			}
 		}
@@ -931,7 +933,11 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		return "「" + ev.label + "」"
 	}
 	// テスト対象外の呼び出しが返した結果。経路の順。ユースケースのトリガーの行の、事前条件になる。
-	type returned struct{ call, ret traceEvent }
+	// rowは、見ているsystemがトリガーのsystemでなく、外からの呼び出しごとに行を分けたとき、その結果を受けた行（0から）
+	type returned struct {
+		call, ret traceEvent
+		row       int
+	}
 	var outs []returned
 	var decided []traceEvent // decisionの結果。経路の順。テスト条件の文を、事前条件と手順の文の後ろに書く
 	moved := map[string]bool{}
@@ -943,6 +949,15 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		start bool // usecaseのトリガーであるentryの呼び出し
 	}
 	var stack []openCall
+	// テスト対象の中の処理を、呼び出している途中か
+	inside := func() bool {
+		for _, c := range stack {
+			if m.inScope(c.ev.to) {
+				return true
+			}
+		}
+		return false
+	}
 	// テスト対象外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
 	var outward []string
 	for i, ev := range trace {
@@ -986,9 +1001,22 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			if fromOrigin && e2eFirst && !externalOnly(p.vars[ev.key], p.origin[ev.key]) {
 				originRow = 0
 			}
+			// 外からの呼び出しごとに行を分けたときは、始める前のデータは1行目に、途中で変えたあとの条件は、その行に書く
+			if firstIn >= 0 {
+				originRow = 0
+				if !fromOrigin {
+					originRow = len(ops)
+				}
+			}
 			addPre(about, text)
 			originRow = -1
 		case "call":
+			// 見ているsystemがトリガーのsystemでないとき、外から2つ目からの呼び出し（アプリの1つの操作が、読んでから書く）は、
+			// 行を分ける。1つの行に、2つの呼び出しの結果が並ばないようにする。テスト対象の中から外を呼んで、そこから呼び返されるものは分けない
+			if firstIn >= 0 && i > firstIn && !ev.inner && !m.inScope(ev.from) && m.inScope(ev.to) && !inside() {
+				ops = append(ops, opRow{before: expect, action: m.partyText(ev.from) + "が" + ev.label})
+				expect = nil
+			}
 			stack = append(stack, openCall{ev, m.external(ev) && i != start, i == start})
 			// 相手のstateを変える呼び出しは、操作のあとで成り立っていること。事後条件に、経路で起きた順に書く。
 			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確認するので、期待結果には書かない
@@ -1024,7 +1052,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case c.col:
 				if ev.label != "" {
-					outs = append(outs, returned{c.ev, ev})
+					outs = append(outs, returned{c.ev, ev, len(ops)})
 				}
 			case m.inScope(c.ev.to) && !m.inScope(c.ev.from):
 				// テスト対象が、外から呼び出されて、結果を返す。
@@ -1038,7 +1066,11 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			case ev.direct || ev.applied:
 				// テスト対象の中の呼び出しが、届かなかったか、呼び出し先が処理をしたあとに失敗を返した。
 				// データでは起こせないので、前提に書く。
+				if firstIn >= 0 {
+					originRow = len(ops)
+				}
 				addPre(callAbout(m.partyText(c.ev.to), c.ev.label), callText(m.partyText(c.ev.to), c.ev.label, 0, ev.label, true, ev.applied))
+				originRow = -1
 			}
 		case "move":
 			// テスト対象の中の処理と、そこから呼び出した、テスト対象外の処理が変えたものを、書く。
@@ -1122,6 +1154,9 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
+		if firstIn >= 0 {
+			originRow = o.row // 外からの呼び出しごとに行を分けたときは、その結果を受けた行に書く
+		}
 		// values のブロックに条件があれば、結果の代わりに、その結果に入るテスト条件を書く（成功の結果も）
 		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
 			for _, t := range texts {
@@ -1143,6 +1178,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		// 呼び出し先はテスト対象外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
 		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
 	}
+	originRow = -1
 	// decisionの結果は、手順にも矢印にも出さない。その結果になるテスト条件を、呼び出しの結果と同じく書く。
 	for _, ev := range decided {
 		// テスト対象でない system の判断の条件は、そのテストで準備する値ではない
