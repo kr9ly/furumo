@@ -52,6 +52,8 @@ func scaleSource(n int) string {
 // （-race で負荷の高いときに、145msから1.63sになって落ちたことがある）。割り当ての回数は、負荷では変わらない。
 // 機能を4倍にして、割り当てが8倍を超えたら、どこかが2乗の手間になっている（2乗なら16倍）。いまは約5倍。
 // 割り当てを伴わない、計算だけの2乗の手間を見張るため、-race でないときだけ、時間も比べる（10倍以内）。
+// 時間は、壁時計でなく、プロセスのCPU時間（ユーザー時間とシステム時間の和）で比べる。壁時計は、ほかのプロセスに
+// CPUを取られると延びる（load averageが20前後のときに、40msから549msになって落ちたことがある）。
 func TestScalesLinearly(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
@@ -79,9 +81,10 @@ func TestScalesLinearly(t *testing.T) {
 		// 時間は、3回の中でいちばん短いもの。割り当ての回数は、1回目で数えた
 		if !raceEnabled {
 			for i := 0; i < 3; i++ {
-				start := time.Now()
+				runtime.GC()
+				start := cpuTime(t)
 				Build([]*syntax.File{f})
-				if d := time.Since(start); best == 0 || d < best {
+				if d := cpuTime(t) - start; best == 0 || d < best {
 					best = d
 				}
 			}
@@ -101,6 +104,6 @@ func TestScalesLinearly(t *testing.T) {
 		t.Errorf("機能を4倍にしたら、割り当ての回数が%dから%dになった", as, al)
 	}
 	if !raceEnabled && tl > ts*10 {
-		t.Errorf("機能を4倍にしたら、時間が%vから%vになった", ts, tl)
+		t.Errorf("機能を4倍にしたら、CPU時間が%vから%vになった", ts, tl)
 	}
 }
