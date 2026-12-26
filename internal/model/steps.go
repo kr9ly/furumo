@@ -803,6 +803,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					}
 					st.stack = st.stack[:at+1]
 					st.show(screenText(sp.sys, top) + "へ戻る")
+					st.show(sp.leftShows(st.top())...)
 					// 入れ子の画面（タブ）へ戻るなら、親の画面の値を、その画面を含む値にする。
 					if target.Def.Name != top {
 						f := st.top()
@@ -823,6 +824,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				if len(st.stack) > 0 {
 					st.stack = st.stack[:len(st.stack)-1]
 				}
+				st.show(sp.leftShows(st.top())...)
 			default:
 				st.wait = nil
 				st.stack = nil
@@ -2221,6 +2223,33 @@ func (sp *stepper) leaveTop(f *stepFrame) {
 			sp.nested(f, sd, sd.Values[to].Name, true)
 		}
 	}
+}
+
+// 戻った画面の、離れたときから leave to で変わった値の show。経路の検査（returnCase）が、戻ったときに書くものと同じ。
+func (sp *stepper) leftShows(f *stepFrame) []string {
+	if f == nil || f.left == nil {
+		return nil
+	}
+	var out []string
+	for _, key := range sortedKeys(f.vals) {
+		if f.vals[key] == f.left[key] {
+			continue
+		}
+		parts := strings.SplitN(key, "\x00", 2)
+		scr := sp.sys.Screens[parts[0]]
+		if scr == nil || len(parts) < 2 || scr.States[parts[1]] == nil {
+			continue
+		}
+		sd := scr.States[parts[1]]
+		if idx := valueIndex(sd, f.vals[key]); idx != absent {
+			for _, x := range sd.Values[idx].Items {
+				if sh, ok := x.(*syntax.Show); ok {
+					out = append(out, sh.Text)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // 画面を、文書に出す言い方にする。説明があれば、説明。

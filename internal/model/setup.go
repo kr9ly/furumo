@@ -307,78 +307,16 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) (*stepState, []
 			return nil, nil
 		}
 	}
-	// 経路が受け取った結果。呼び出しの文ごとに、受け取った順。
-	got := map[string][]string{}
-	for _, x := range firstLayer(p.trace) {
-		if x.call.from == sys.Name && x.ret != nil {
-			k := posKey("call", x.call.file, x.call.line)
-			got[k] = append(got[k], x.ret.label)
-		}
-	}
 	if len(states) == 0 {
 		return nil, nil
 	}
-	cur := states[0]
-	for n := 0; n < 50; n++ {
-		if w := cur.wait; w != nil {
-			var pick *syntax.When
-			k := callKey(w.call)
-			if labels := got[k]; len(labels) > 0 {
-				for _, wn := range w.whens {
-					if wn.Name == labels[0] {
-						pick = wn
-						break
-					}
-				}
-				got[k] = labels[1:]
-			}
-			for _, wn := range w.whens {
-				if pick == nil && wn.Outcome == "result" {
-					pick = wn
-				}
-			}
-			if pick == nil {
-				pick = w.whens[0]
-			}
-			s := cur.clone()
-			s.wait = nil
-			if pending != nil && w == pending && mark < 0 {
-				// 見えるものは、最後の操作の行に付く（show）。集めるための、文の無い行を足して、そこに付ける
-				s.lines = s.lines.add(stepLine{})
-				mark = s.lines.len()
-			}
-			next := sp.resume(w, pick, s)
-			if len(next) == 0 {
-				break
-			}
-			cur = next[0]
-			continue
+	cur := sp.runOut(states[0], receivedResults(p.trace, sys.Name), false, func(w *stepWait, s *stepState) {
+		if pending != nil && w == pending && mark < 0 {
+			// 見えるものは、最後の操作の行に付く（show）。集めるための、文の無い行を足して、そこに付ける
+			s.lines = s.lines.add(stepLine{})
+			mark = s.lines.len()
 		}
-		top := cur.top()
-		if top == nil {
-			break
-		}
-		moved := false
-		for _, t := range sp.trigsAt(top, false) {
-			if t.do == nil {
-				continue
-			}
-			if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
-				for _, s := range sp.fire(t.do.Name, t.do.Body, cur, t.sc) {
-					if s.key() != cur.key() {
-						cur, moved = s, true
-						break
-					}
-				}
-			}
-			if moved {
-				break
-			}
-		}
-		if !moved {
-			break
-		}
-	}
+	})
 	if cur.wait != nil {
 		return nil, nil
 	}
