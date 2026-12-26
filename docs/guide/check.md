@@ -24,6 +24,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `go to screen … must say push, replace, or reset` | 離れる画面を残すなら `go push`、無くすなら `go replace` と書く（`furumo guide go`） |
 | `entity … needs exit keep or exit reset after its name` | アプリを閉じたあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |
 | `… may be … when go push at … leaves the screen, while a call is waiting` | 待っている値のまま離れたあとの値を、その値に `leave to` で書く。書かないと人が決めたら `leave { untested "理由" }`（`furumo guide go`） |
+| `"…" is declared transient, but "…" has no outgoing transition from "…"` | `transient` を書いた値から出る文を書くか、止まってよい値なら `transient` を消す（`furumo guide state`） |
 | `decision … has no values row`、`result … of decision … has no values row` | `decision` の結果は、値のブロックが決める。`system名.decision名 is 結果 when …` を、結果ごとに書く（`furumo guide values`） |
 | `… cannot be written inside decision` | `decision` には、`describe` と、選ぶ結果の `result` と `fail` だけを書く。手順を書くなら `process` にする（`furumo guide system`） |
 | `a call of decision … cannot be cancelled`、`… cannot use a policy` | `decision` の呼び出しは待たないので、`when cancel` と `policy` を消す |
@@ -51,6 +52,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | 警告 | 意味 |
 |---|---|
 | `"…" has no outgoing transition from "…"` | その値から変わる文が無い。終わりの値なら、そのままでよい |
+| `"…" can stay "…", which is declared transient: …` | `transient` を書いた値のまま止まる経路がある。経路の最後の行の分岐で、値を戻す。止まってよいと人が決めたら、その値の `{ }` に `@note` で理由を書く |
 | `"…" has no incoming transition into "…"` | その値に入る文が無い。`external` の書き忘れか、使わない値 |
 | `value "…" … has no show` | 画面の値で、見えるものが決まっていない |
 | `this when is unreachable` | 前の文のあとでは、その条件が成り立たない |
