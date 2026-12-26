@@ -19,7 +19,8 @@ type Model struct {
 	Groups []*Group
 
 	groupOf    map[*syntax.Usecase]*Group
-	entryWrite map[*syntax.Entry]bool // entryがstateを変えうるか（entryWrites）
+	entryWrite map[*syntax.Entry]bool  // entryがstateを変えうるか（entryWrites）
+	entryUnit  map[*syntax.Entry]*unit // entryのフロー解析のunit（entryMoves）
 	// usecaseのfromに書いたトリガー（「system.名前」など）。E2Eのテスト仕様書で、呼び出し先のentryの中の経路をまとめるかを決める
 	fromEntries map[string]bool
 	// cancelの文が止めるトリガーの鍵（triggerKey）。名前の解決で決める。決められなければ""
@@ -70,6 +71,7 @@ type Model struct {
 	backs     map[*System]bool       // go backを持つsystem
 	trigInfos map[*System][]*trigInfo
 	backTo    map[*Screen]bool
+	screenIdx map[*System]*screenIndex
 	// 別の画面から戻る経路と、cancelの文の経路のうち、どれかのscenarioかuntestedに到達したもの
 	cancelNeeds  map[*syntax.Call][]cancelCause // 状態遷移グラフで検査した、cancelの文で止められうる呼び出し
 	leaveCovered map[*syntax.Value]bool

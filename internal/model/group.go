@@ -228,12 +228,16 @@ func (m *Model) entryMoves(e *syntax.Entry) bool {
 		return v
 	}
 	m.mustNotPrepare(preparedFlows, "entryMoves")
-	byEntry := map[*syntax.Entry]*unit{}
-	for _, u := range m.units {
-		if x, ok := u.at.(*syntax.Entry); ok {
-			byEntry[x] = u
+	// entryからunitを引く表は、1回だけ作る。entryごとに全部のunitを見ると、entryの数の2乗になる
+	if m.entryUnit == nil {
+		m.entryUnit = map[*syntax.Entry]*unit{}
+		for _, u := range m.units {
+			if x, ok := u.at.(*syntax.Entry); ok {
+				m.entryUnit[x] = u
+			}
 		}
 	}
+	byEntry := m.entryUnit
 	seen := map[*syntax.Entry]bool{}
 	var writes func(e *syntax.Entry) bool
 	writes = func(e *syntax.Entry) bool {
