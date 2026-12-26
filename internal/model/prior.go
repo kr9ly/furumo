@@ -60,10 +60,21 @@ func (m *Model) priorText(pr *syntax.Prior) string {
 
 // scenarioが終わったときに、stateがなっている値。stateの定義ごとに、最後に変えた先の値。値に入って決まった、中のstateも含む。
 // scenarioに流れ込む経路が複数あれば、どの経路でも同じ値になるものだけを返す。
+// 経路が変えないstateは、事前条件のデータが1つの値に決まっていれば、その値のまま終わる（「有る」ならそのまま終わる経路）。
 func produced(sq *sequence) map[*syntax.State]string {
 	var out map[*syntax.State]string
 	for _, p := range sq.all {
 		made := map[*syntax.State]string{}
+		for st, set := range originByState(p, nil) {
+			if len(set) != 1 {
+				continue
+			}
+			for i := range set {
+				if i >= 0 && i < len(st.Values) {
+					made[st] = st.Values[i].Name
+				}
+			}
+		}
 		for st, i := range traceWrites(p.trace, p.vars) {
 			made[st] = st.Values[i].Name
 		}

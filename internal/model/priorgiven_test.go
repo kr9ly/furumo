@@ -70,3 +70,31 @@ func TestPriorNeedNamesGiven(t *testing.T) {
 		t.Errorf("%q がE2Eテストの仕様書に無い:\n%s", want, doc)
 	}
 }
+
+// setupで指したscenarioの経路が2本あり、片方がstateを変えずに終わるとき（「済み」ならそのまま終わる）。
+// どちらの経路も「済み」で終わるので、事前条件の「済み」を作る。経路が変えないstateは、事前条件のデータの値のまま終わる。
+func TestSetupPathKeepsState(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system S as 中 {
+  entity 写真 { state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
+  entry 送る command by 利用者 {
+    given 写真: 写真 "送る写真"
+    when 写真.状況 is 済み { result 送れた }
+    when 写真.状況 is 無い { move 写真.状況: 無い to 済み; result 送れた }
+  }
+  entry 見る query by 利用者 {
+    given 写真: 写真 "見る写真"
+    when 写真.状況 is 済み { result 見えた }
+    when 写真.状況 is 無い { fail まだ無い }
+  }
+}
+usecase 送る by 利用者 { from S.送る; scenario 送る { e2e } }
+usecase 見る by 利用者 { from S.見る { case 写真.状況 is 済み { scenario 見る { e2e { setup 送る } } }; case 写真.状況 is 無い { scenario まだ見えない } } }
+`
+	for _, d := range build(t, src) {
+		if !d.Note {
+			t.Errorf("エラーが出た: %v", d)
+		}
+	}
+}
