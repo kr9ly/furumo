@@ -1559,7 +1559,9 @@ func (sp *stepper) leavesFrom(s stepState, ret *returnNeed) []stepState {
 //
 // pathは、usecaseのfromに書いたトリガー。needは、始まりの時点で、画面のstateが取っている必要のある値。
 // 手順を導けないトリガーでは、2つ目の戻り値がfalse。entryと、systemの直下のトリガーと、入れ子のscreenのトリガーが、これにあたる。
-func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entityNeed, ret *returnNeed, e2e *e2eCtx, logs *stepLogs) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
+// backがtrueなら、ユースケースのトリガーの経路が、画面を書かない go back で戻る。戻る先の画面が下にある状態を先に探し、
+// 無ければ、下に画面が無い状態でもよいとして探し直す。
+func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entityNeed, ret *returnNeed, back bool, e2e *e2eCtx, logs *stepLogs) ([]stepLine, string, []string, []stepChoice, bool, stepState) {
 	sys := m.Systems[path[0]]
 	if sys == nil || len(path) < 3 {
 		return nil, "", nil, nil, false, stepState{}
@@ -1639,7 +1641,14 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		if m.Actors[t.By] == nil {
 			return nil, "", nil, nil, false, stepState{}
 		}
-		st, ok := sp.searchBack(matches, ret, deep)
+		st, ok := stepState{}, false
+		if back && (ret == nil || ret.screen == "") {
+			// 下に画面が無いと、go back の期待結果に戻る先を書けない（前の画面が無い）
+			st, ok = sp.searchBack(func(s stepState) bool { return len(s.stack) >= 2 && matches(s) }, ret, deep)
+		}
+		if !ok {
+			st, ok = sp.searchBack(matches, ret, deep)
+		}
 		if !ok {
 			return nil, "", nil, nil, false, stepState{capped: sp.capped}
 		}
@@ -2050,7 +2059,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 	if e2e != nil && e2e.ent != nil {
 		g.ent = e2e.ent
 	}
-	return m.stepsTo(path, g.need, g.ent, g.ret, e2e, logs)
+	return m.stepsTo(path, g.need, g.ent, g.ret, backsFirst(sq.path.trace), e2e, logs)
 }
 
 // 画面の操作から始まるシナリオの、手順の探索が、goal で求めるもの。トリガーがある画面のstateの値（キーはstateの名前）と、
@@ -2623,4 +2632,14 @@ func (sp *stepper) currentShows(f *stepFrame, name string) []string {
 	}
 	walk(name, 0)
 	return out
+}
+
+// 経路が、最初の画面遷移として、画面を書かない go back で戻るか。期待結果の戻る先を、手順の画面の重なりから書き直す場合（backLabelOf）と同じ。
+func backsFirst(trace []traceEvent) bool {
+	for _, ev := range trace {
+		if ev.kind == "note" {
+			return ev.label == backUnknown
+		}
+	}
+	return false
 }
