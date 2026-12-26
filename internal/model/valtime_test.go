@@ -766,6 +766,22 @@ func TestUnpreparedItem(t *testing.T) {
 	if !found {
 		t.Errorf("coverage のギャップが無い: %+v", m.ValueCoverage())
 	}
+	// サーバーのテストの節は、カバレッジアイテムが無いが、ギャップは出す
+	found = false
+	for _, v := range m.ValueCoverage() {
+		for _, g := range v.Gaps {
+			if v.System == "サーバー" && v.NoItems && g.Kind == "unprepared" && g.Reason == `"レジ.会計"` {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("サーバーのテストの coverage のギャップが無い: %+v", m.ValueCoverage())
+	}
+	// テスト設計仕様書にも、同じ文を出す
+	if doc := renderTestDesign(t, m, []string{"レジ"}); !strings.Contains(doc, "合計は、テスト対象でない「サーバーの営業日」の値でもあるので、このテストデータに出していない") {
+		t.Errorf("テスト設計仕様書に文が無い:\n%s", doc)
+	}
 }
 
 const twoSourcesSpec = `

@@ -21,7 +21,9 @@ type ValueCoverage struct {
 	Partitions, PartitionsCovered int
 	Boundaries, BoundariesCovered int
 	Rules, RulesCovered           int
-	Gaps                          []ValueGap
+	// テストデータに行はあるが、カバレッジアイテムが無い節（Gaps だけを報告する）
+	NoItems bool
+	Gaps    []ValueGap
 }
 
 // カバーしていないカバレッジアイテム、または、カバーしたかを確かめられなかったもの。furumospecの箇所ごとに1つ。
@@ -99,10 +101,11 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 		if rows {
 			parts, order = m.equivPartitions(s, calls, near)
 		}
-		if len(parts) == 0 && len(unsolved) == 0 {
+		unprep := m.unprepared(s, near)
+		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 {
 			continue
 		}
-		c := ValueCoverage{System: system, Usecase: sq.usecase.Name, From: strings.Join(s.from.Path, ".")}
+		c := ValueCoverage{System: system, Usecase: sq.usecase.Name, From: strings.Join(s.from.Path, "."), NoItems: rows && len(parts) == 0}
 		gaps := map[[2]string]*ValueGap{}
 		var keys [][2]string
 		gap := func(at syntax.Item, kind, reason string) *ValueGap {
@@ -124,7 +127,7 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			return g
 		}
 		// データソースの一部がテスト対象でないので、準備できない項目
-		for _, u := range m.unprepared(s, near) {
+		for _, u := range unprep {
 			it := &vl.items[u.item]
 			var at syntax.Item
 			if it.decl != nil {

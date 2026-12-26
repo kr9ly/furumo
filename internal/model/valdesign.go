@@ -69,12 +69,19 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		if tbl != nil && len(tbl.Rows) > 0 {
 			parts, order = m.equivPartitions(s, calls, near)
 		}
+		// データソースの一部がテスト対象でないので、準備できない項目（テストデータと同じ文）
+		var notes []string
+		for _, u := range m.unprepared(s, near) {
+			notes = append(notes, u.text)
+		}
 		var blocks []view.Block
 		if len(parts) == 0 {
-			if len(unsolved) == 0 {
+			if len(unsolved) == 0 && len(notes) == 0 {
 				continue
 			}
-			blocks = append(blocks, view.Block{Text: []string{unsolvedText(unsolved, false)}})
+			if len(unsolved) > 0 {
+				blocks = append(blocks, view.Block{Text: []string{unsolvedText(unsolved, false)}})
+			}
 		}
 		total += len(parts)
 		if len(parts) > 0 {
@@ -85,6 +92,9 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 			if t := unsolvedText(unsolved, true); t != "" {
 				blocks = append(blocks, view.Block{Text: []string{t}})
 			}
+		}
+		if len(notes) > 0 {
+			blocks = append(blocks, view.Block{Text: notes})
 		}
 		u := sq.usecase
 		i, ok := group[u.Name]

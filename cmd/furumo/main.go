@@ -474,7 +474,10 @@ func printValueCoverage(v model.ValueCoverage) bool {
 	if v.PartitionsCovered < v.Partitions || v.BoundariesCovered < v.Boundaries || v.RulesCovered < v.Rules {
 		covers = fmt.Sprintf("the test data covers %d, %d and %d", v.PartitionsCovered, v.BoundariesCovered, v.RulesCovered)
 	}
-	if v.Partitions == 0 {
+	if v.NoItems {
+		// テストデータに行はあるが、カバレッジアイテムが無い節。ギャップだけを出す
+		fmt.Fprintf(stdout, "  test conditions for the tests of %q: no coverage items\n", v.System)
+	} else if v.Partitions == 0 {
 		// テストデータの行を1つも導けなかった節。カバレッジアイテムを数えられない
 		fmt.Fprintf(stdout, "  test conditions for the tests of %q: no test data row could be derived, so the coverage items are not counted\n", v.System)
 	} else {
