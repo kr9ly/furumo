@@ -1512,6 +1512,28 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 	}
 }
 
+// 状態sで、画面が自分で始める処理のうち、状態を変えるものが始まらないか。始まるなら、アクターはまだ操作できない。
+// 応答を待っているあいだは、処理は始まらない（successors と同じ）。
+func (sp *stepper) settled(s stepState) bool {
+	top := s.top()
+	if s.wait != nil || top == nil {
+		return true
+	}
+	for _, t := range sp.trigsAt(top, sp.returning) {
+		if t.do == nil {
+			continue
+		}
+		if holds, known := sp.cond(t.do.While, s, t.sc); known && holds {
+			for _, x := range sp.fire(t.do.Name, t.do.Body, s, t.sc) {
+				if x.key() != s.key() {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // 別の画面から戻る経路の手順を探す。別の画面から戻る経路でなければ、ふつうに探す。
 //
 // 2つの段階に分ける。1つ目は、次の1歩で、離れる画面を、求める値のまま go push で離れる状態を探す。次の1歩は、
@@ -1645,6 +1667,31 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 	case *syntax.On:
 		if m.Actors[t.By] == nil {
 			return nil, "", nil, nil, false, stepState{}
+		}
+		// アクターの操作は、画面が自分で始める処理が始まったあとに行う（successors と同じ）。始まる前の状態を選ぶと、
+		// 処理が始まる前の一瞬に操作する手順になり、前の行の期待結果も空になる
+		on := matches
+		matches = func(s stepState) bool { return on(s) && sp.settled(s) }
+		// 応答を待っている状態は、応答が届いたあとの状態でも操作できるなら、選ばない。応答が届く前に操作する手順は、
+		// それでしか着かないときだけにする。処理が始まったあとの状態は、応答を待っている状態から先に着くので、
+		// 選ばないと、待っているあいだに操作する手順になる
+		settledOn := matches
+		matches = func(s stepState) bool {
+			if !settledOn(s) {
+				return false
+			}
+			if s.wait == nil {
+				return true
+			}
+			later := false
+			for _, wn := range s.wait.whens {
+				r := s.clone()
+				r.wait = nil
+				for _, x := range sp.resume(s.wait, wn, r) {
+					later = later || x.wait == nil && settledOn(x)
+				}
+			}
+			return !later
 		}
 		st, ok := stepState{}, false
 		if back && (ret == nil || ret.screen == "") {
