@@ -729,6 +729,10 @@ func (p *parser) afterStmt() (Item, error) {
 		p.pos++
 		n.Kind = "after to"
 		v, err := p.arith()
+		// 「項目 to 式 when 条件」は書けない。条件を付ける書き方を、エラーの文で言う
+		if err == nil && p.atKw("when") {
+			return nil, p.errAt(p.peek(), "\"item to expression\" takes no when. to give a condition, write \"item is value when condition\"")
+		}
 		return &AfterTo{n, item, v}, err
 	case p.atKw("is"):
 		p.pos++

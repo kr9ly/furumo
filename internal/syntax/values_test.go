@@ -126,14 +126,15 @@ func TestValuesRule(t *testing.T) {
 
 func TestValuesErrors(t *testing.T) {
 	cases := map[string]string{
-		`item 時刻: time of environment`:                          `write the unit after time`,
-		`item 数: int 0..99`:                                     `write where the value comes from`,
-		`item 値: 一般 | シルバー < ゴールド by 人`:                         `join the values of an enumeration all by`,
-		`range 範囲: 0 99`:                                        `a range is written as`,
-		`商品.在庫 is 無い`:                                           `a row is written as`,
-		`d.x is a when 在庫数 = 0`:                                 `a condition compares with`,
-		`rule 形() { }`:                                          `a rule takes one or more parameters`,
-		`after s.x is y { カートの数 = 1 }`:                          `inside after, write`,
+		`item 時刻: time of environment`:  `write the unit after time`,
+		`item 数: int 0..99`:             `write where the value comes from`,
+		`item 値: 一般 | シルバー < ゴールド by 人`: `join the values of an enumeration all by`,
+		`range 範囲: 0 99`:                `a range is written as`,
+		`商品.在庫 is 無い`:                   `a row is written as`,
+		`d.x is a when 在庫数 = 0`:         `a condition compares with`,
+		`rule 形() { }`:                  `a rule takes one or more parameters`,
+		`after s.x is y { カートの数 = 1 }`:  `inside after, write`,
+		`after s.x is y { カートの数 to カートの数 + 1 when カートの数 < 5 }`: `to give a condition, write "item is value when condition"`,
 		`priority d.x カートに無い`:                                   `expected ":"`,
 		`item 在庫数: int 0..上限 + 合計`:                              `only a constant can be added or subtracted here`,
 		`d.x is a when 在庫数 * > 0`:                               `an item, a bound, or a constant`,
