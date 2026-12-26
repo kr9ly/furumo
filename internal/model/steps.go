@@ -1806,7 +1806,7 @@ func (m *Model) checkSteps() {
 			msg = fmt.Sprintf("the steps %sto scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", from, sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
 		}
 		// 起動の操作のシナリオで、exit reset のentityの初期値でない値を求めるなら、起きない。起動は終了のあとに起き、終了すると初期値に戻る
-		if needs := entityNeeds(sq, sys); len(sq.from.Path) == 2 && r.capped == 0 {
+		if needs := entityNeeds(sq, sys); len(sq.from.Path) == 2 && r.capped == 0 && m.trans.launcher[sys.Triggers[sq.from.Path[1]].(*syntax.On)] {
 			var texts []string
 			for _, en := range needs {
 				if en.e.Exit == syntax.ExitReset && !contains(en.values, en.sd.Values[0].Name) {
@@ -2001,6 +2001,30 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		// E2Eテストで、setupで指したシナリオを事前に実行するときは、そのシナリオが終わった状態から始める
 		if e2e != nil && e2e.start != nil {
 			initial = e2e.start.clone()
+		}
+		// 起動の操作でなく、画面を積む操作（アプリを使っているときに通知を開く）は、画面を表示している状態で起こす。
+		// 画面が1つも無いときの go push は通らないので、画面が無い状態からは探さない。
+		// 同じ操作が、別の分岐で go replace か go reset で画面を作るなら（起動していなければ起動する）、画面が無い状態からも探す。
+		// どちらの状態になるかは、トリガーの経路が読むアプリのentityの値で決まる
+		if push, creates := screenGos(on); push && !sp.launcher(on) {
+			inUse := func(s stepState) bool { return s.top() != nil && s.wait == nil && entityNeedsMet(needs, s) }
+			goal := inUse
+			if creates {
+				if initial.top() == nil && initial.wait == nil && entityNeedsMet(needs, initial) {
+					return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
+				}
+				goal = func(s stepState) bool {
+					return inUse(s) || s.top() == nil && (s.exited || s.headless) && s.wait == nil && entityNeedsMet(needs, s)
+				}
+			}
+			if e2e != nil && e2e.start != nil && inUse(initial) {
+				return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
+			}
+			st, found := sp.search(goal)
+			if !found {
+				return nil, "", nil, nil, false, stepState{capped: sp.capped}
+			}
+			return st.lines.add(sp.act(on, false)).slice(), backUnknown, st.passed, st.choices, true, st
 		}
 		// setupが終わった状態で、アプリが画面を表示していれば、先に閉じる
 		if entityNeedsMet(needs, initial) && (initial.wait == nil || len(sys.Screens) == 0) && (initial.top() == nil || len(sys.Screens) == 0) {

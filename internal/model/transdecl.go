@@ -105,7 +105,12 @@ func (m *Model) transTables() {
 
 // 本体が go push で画面を積まず、go replace か go reset で画面を作るか。
 func launches(on *syntax.On) bool {
-	push, creates := false, false
+	push, creates := screenGos(on)
+	return creates && !push
+}
+
+// 本体が、go push で画面を積むかと、go replace か go reset で画面を作るか。
+func screenGos(on *syntax.On) (push, creates bool) {
 	var walk func(items []syntax.Item)
 	walk = func(items []syntax.Item) {
 		for _, it := range items {
@@ -125,7 +130,7 @@ func launches(on *syntax.On) bool {
 		}
 	}
 	walk(on.Body)
-	return creates && !push
+	return push, creates
 }
 
 // systemの直下の操作が、アプリを閉じるものかを決める。フロー解析のあとに作る。
