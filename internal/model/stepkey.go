@@ -273,6 +273,8 @@ func (a *keyRel) stmts(scr *Screen, items []syntax.Item, cont bool, guards map[s
 			eff = eff || a.keep[k]
 		case *syntax.Go, *syntax.Never, *syntax.Return:
 			eff = true
+		case *syntax.Cancel:
+			eff = true // 待っている呼び出しを止め、when cancel を読む
 		case *syntax.Tx:
 			eff = a.stmts(scr, it.Body, eff, guards, seen)
 		case *syntax.Call:

@@ -83,6 +83,8 @@ type stepWait struct {
 	by string
 	// 呼び出しをしたトリガーのある画面。その画面が隠れると、呼び出しはキャンセルされる。systemの直下なら""
 	screen string
+	// cancel の文でキャンセルされたときの続き（when cancel を読む）。when cancel が無ければnil
+	stop func(st stepState)
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -107,6 +109,8 @@ type stepState struct {
 	// 画面を持つsystemのentityのstateの値。キーはentKey。初期値のものは持たない。
 	// 同じ種類のentityは、givenが違っても1件とみなす（アプリの中のデータは、端末に1つ）
 	ents map[string]string
+	// トリガーの中で読んだ cancel の文。トリガーが終わったあとに、前から待っていた呼び出しに当てる（fire）。キーに入らない
+	cancels []*syntax.Cancel
 }
 
 // entityのstateを、手順の探索で区別するキー。
@@ -709,6 +713,8 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				}
 			}
 			sp.dropHidden(&st)
+		case *syntax.Cancel:
+			st.cancels = append(st.cancels[:len(st.cancels):len(st.cancels)], it)
 		case *syntax.Show:
 			st.show(it.Text)
 		case *syntax.Send:
@@ -911,7 +917,14 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 		if sc.screen != nil && sc.screen.Def != nil {
 			scr = sc.screen.Def.Name
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr}
+		var stop func(stepState)
+		if wc := cancelWhen(c); wc != nil {
+			// when cancel に書けるのは move、when、never だけ。読み終えたら、トリガーは終わる
+			stop = func(s stepState) {
+				sp.run(statements(wc.Body), 0, s, sc, depth, func(s2 stepState) { sp.sink(s2) }, ret)
+			}
+		}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop}
 		sp.sink(st)
 	}
 }
@@ -923,7 +936,7 @@ func (sp *stepper) fire(name string, body []syntax.Item, st stepState, sc scope)
 	sp.acting = trigPath(sp.sys, sc.screen, name)
 	sp.sink = func(s stepState) { out = append(out, s) }
 	sp.run(statements(body), 0, st.clone(), sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
-	return out
+	return sp.applyCancels(st.wait, out)
 }
 
 // トリガーの本体を読むスコープ。fireに渡すスコープは、どれも、画面だけから作ったもの（trigsAt）か、
@@ -951,6 +964,11 @@ func (sp *stepper) fireScope(sc scope, body []syntax.Item) scope {
 // 応答待ち（起動からの記録の状態、setupで指したシナリオが終わった状態）の続きを読むときは、作った stepper を
 // ロックして、その sink を一時的に差し替える。前は、自分の sink を立てていたので、続きの状態を受け取れなかった。
 func (sp *stepper) resume(w *stepWait, wn *syntax.When, st stepState) []stepState {
+	return sp.resumeWith(w, func() { w.cont(wn, st) })
+}
+
+// 応答を待っている呼び出しの続き（受け取った結果のあと、キャンセルされたあと）を読む。runは、続きを読む関数。
+func (sp *stepper) resumeWith(w *stepWait, run func()) []stepState {
 	var out []stepState
 	owner := sp
 	if w.sp != nil && w.sp != sp {
@@ -963,9 +981,42 @@ func (sp *stepper) resume(w *stepWait, wn *syntax.When, st stepState) []stepStat
 	owner.sink = func(s stepState) { out = append(out, s) }
 	saved := owner.acting
 	owner.acting = w.by
-	w.cont(wn, st)
+	run()
 	owner.acting = saved
 	return out
+}
+
+// トリガーが読んだ cancel の文を、トリガーを起こす前から待っていた呼び出し（prev）に当てる。キャンセルしたら、
+// その呼び出しの when cancel を読む（状態遷移グラフの arrive と同じく、キャンセルしたトリガーが終わったあとに読む）。
+func (sp *stepper) applyCancels(prev *stepWait, outs []stepState) []stepState {
+	var res []stepState
+	for _, s := range outs {
+		cs := s.cancels
+		s.cancels = nil
+		w := s.wait
+		if len(cs) == 0 || w == nil || w != prev || !sp.cancels(cs, w) {
+			res = append(res, s)
+			continue
+		}
+		s.wait = nil
+		if w.stop == nil {
+			res = append(res, s)
+			continue
+		}
+		res = append(res, sp.resumeWith(w, func() { w.stop(s) })...)
+	}
+	return res
+}
+
+// cancel の文のどれかが、待っている呼び出しのトリガーを止めるか。手順の探索が待つのは、アプリのトリガーの呼び出しだけ。
+func (sp *stepper) cancels(cs []*syntax.Cancel, w *stepWait) bool {
+	name := w.by[strings.LastIndex(w.by, ".")+1:]
+	for _, c := range cs {
+		if sp.m.stops(c, sp.sys.Screens[w.screen], name, false) {
+			return true
+		}
+	}
+	return false
 }
 
 // アクターの操作を、手順の行にする。waitingは、応答を待つ間の操作。
