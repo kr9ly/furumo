@@ -1529,14 +1529,19 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 		}
 		waits = keep
 	}
-	for _, key := range cancelled {
+	// 待っていたのが、呼び出し先の entry の中の呼び出しなら、止めるのは、アプリがその entry を待っている呼び出し
+	callers := make([]int32, len(cancelled))
+	for i, key := range cancelled {
+		callers[i] = g.callerKey(key)
+	}
+	for _, key := range callers {
 		if c := g.callAt(key); c != nil && u != nil {
 			addName(g.stopped, c, u.name)
 		}
 	}
 	// cancelの文でキャンセルした呼び出しは、画面のstateが残るので、when cancel を読む。
 	envs := []env{e}
-	for _, key := range cancelled {
+	for _, key := range callers {
 		if orig, _ := g.origin(key, g.aborts); g.aborts[orig] == nil {
 			continue
 		}
@@ -2570,4 +2575,20 @@ func (g *graph) processOf(u *unit, c *syntax.Call) *syntax.Process {
 		}
 	}
 	return u.sc.sys.Processes[c.Target[0]]
+}
+
+// 待っている呼び出しのキーが、呼び出し先の entry の中の呼び出しなら、その entry を待っている呼び出し（呼び出し元の
+// トリガーの中の call）のキーを返す。そうでなければ、そのまま。entry の中の呼び出しのキーの名前は、呼び出し元の
+// 呼び出しのキーの名前に、entry の given の関連づけ（「[」から）と中の呼び出しを足したもの（remote）。
+func (g *graph) callerKey(key int32) int32 {
+	name := g.names[key]
+	for i := 0; i < len(name); i++ {
+		if name[i] != '[' {
+			continue
+		}
+		if id, ok := g.ids[name[:i]]; ok && g.conts[id] != nil {
+			return id
+		}
+	}
+	return key
 }
