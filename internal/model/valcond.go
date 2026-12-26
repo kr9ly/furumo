@@ -181,11 +181,58 @@ func (m *Model) destExpr(pt *vPoint, d int32) *vExpr {
 				break
 			}
 			if y, ok := exprOf(p); ok && y != nil {
-				x = &vExpr{kind: exAnd, a: x, b: m.vals.negExpr(y)}
+				x = &vExpr{kind: exAnd, a: x, b: m.vals.compatibleParts(x, m.vals.negExpr(y))}
 			}
 		}
 	}
 	return x
+}
+
+// 「または」でつないだ式 n から、x と両立しない部分を落とす（x かつ n と同じ意味のまま、文を短くする）。
+// 調べるのは、比べる式と列挙だけでできた部分。解けなかった部分と、全部が落ちるときは、n をそのまま返す。
+func (vl *valueLayer) compatibleParts(x, n *vExpr) *vExpr {
+	if n == nil || n.kind != exOr || !plainCond(x) || vl.all == nil {
+		return n
+	}
+	var parts []*vExpr
+	var walk func(e *vExpr)
+	walk = func(e *vExpr) {
+		if e.kind == exOr {
+			walk(e.a)
+			walk(e.b)
+			return
+		}
+		parts = append(parts, e)
+	}
+	walk(n)
+	comp := &compiler{b: vl.all}
+	fx := comp.node(x)
+	if len(comp.errs) > 0 {
+		return n
+	}
+	k := &vChecker{vl: vl, b: vl.all}
+	var out *vExpr
+	for _, p := range parts {
+		keep := true
+		if plainCond(p) {
+			c := &compiler{b: vl.all}
+			if f := c.node(p); len(c.errs) == 0 && k.solve(fAndOf(fx, f)).status == solveUnsat {
+				keep = false
+			}
+		}
+		if !keep {
+			continue
+		}
+		if out == nil {
+			out = p
+		} else {
+			out = &vExpr{kind: exOr, a: out, b: p}
+		}
+	}
+	if out == nil {
+		return n
+	}
+	return out
 }
 
 // 式の否定。列挙は残りの値、比較は逆の比較、any と all は入れ替える。and と or は、ド・モルガンの法則で中に入れる。
