@@ -236,7 +236,7 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 			}
 		}
 		end, shows := m.setupEnd(*ps, p, sr)
-		out = append(out, setupCase{ps: ps, c: caseOf{p, c.conds, c.cells}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)})
+		out = append(out, setupCase{ps: ps, c: caseOf{p, c.conds, c.cells, c.trig}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)})
 	}
 	setupMu.Lock()
 	m.setupCache[ps.scen] = out

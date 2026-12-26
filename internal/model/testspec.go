@@ -335,6 +335,7 @@ type caseOf struct {
 	p     keptPath
 	conds []preCond
 	cells []string
+	trig  int // ユースケースのトリガーの行の番号（0から）
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
@@ -399,7 +400,7 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 	var merged [][]keptPath
 	dup := map[string]int{}
 	for _, p := range m.casePaths(sq) {
-		conds, cells := m.testCase(sq, p)
+		conds, cells, trig := m.testCaseTrig(sq, p)
 		if cells == nil {
 			continue
 		}
@@ -418,13 +419,13 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 			// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
 			// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
 			if betterTrace(p.trace, rows[i].p.trace) {
-				rows[i] = caseOf{p, conds, cells}
+				rows[i] = caseOf{p, conds, cells, trig}
 			}
 			merged[i] = append(merged[i], p)
 			continue
 		}
 		dup[key] = len(rows)
-		rows = append(rows, caseOf{p, conds, cells})
+		rows = append(rows, caseOf{p, conds, cells, trig})
 		merged = append(merged, []keptPath{p})
 	}
 	return rows, merged
@@ -729,10 +730,18 @@ func (m *Model) testRows(seqs []sequence) []testRow {
 type preCond struct {
 	about, text string
 	row         int // テストケースの中の、何行目の操作の時点の前提か。-1は、最後の行
+	// ユースケースのトリガーより前の手順が呼んだ、呼び出しの結果（その手順の行の前提）
+	prior bool
 }
 
 // 経路1本を、テストケース1つにする。返すのは、前提と、手順、期待結果、事後条件の3つの列。
 func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
+	conds, cells, _ := m.testCaseTrig(sq, p)
+	return conds, cells
+}
+
+// testCase と同じ。3つ目は、ユースケースのトリガーの行の番号（0から）。
+func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int) {
 	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
 	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、
 	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、ユースケースのトリガーでは呼び出さないsystemの仕様書に、
@@ -743,7 +752,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	// E2Eテストでは、手順を、このテストケースのサーバーのデータに合わせて導き直す。導けなければ、E2Eテストとして実行不可能。
 	p, sr, ok := m.casePath(sq, p)
 	if !ok {
-		return nil, nil
+		return nil, nil, -1
 	}
 	p = m.pickTailWith(sq, p, sr)
 	trace := p.trace
@@ -764,7 +773,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				if about == "" {
 					about = line
 				}
-				pre = append(pre, preCond{about, line, originRow})
+				pre = append(pre, preCond{about, line, originRow, false})
 			}
 		}
 	}
@@ -820,7 +829,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			}
 		}
 		if len(action) == 0 {
-			return nil, nil
+			return nil, nil, -1
 		}
 	}
 	e2eFirst := m.scope == nil && derived
@@ -876,7 +885,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		for key, set := range p.origin {
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
 				if i, ok := writes[v.st]; ok && !set[i] {
-					return nil, nil
+					return nil, nil, -1
 				}
 			}
 		}
@@ -1010,7 +1019,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			case c.start && m.inScope(c.ev.to):
 				// ユースケースのトリガーであるentryが返す結果。検証するもの。
 				if ev.direct {
-					return nil, nil
+					return nil, nil, -1
 				}
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case c.col:
@@ -1023,7 +1032,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 				// 結果を返したあとで応答が届かなかった経路（maybe appliedのfail）も、ならない。
 				// テスト対象から見ると、その結果を返した経路と同じで、そのfailを返してはいない。
 				if ev.direct || ev.applied {
-					return nil, nil
+					return nil, nil, -1
 				}
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case ev.direct || ev.applied:
@@ -1276,7 +1285,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			if l.Note {
 				// 呼び出しが失敗することは、その呼び出しを起こした操作の行の、事前条件。
 				if n := len(actions); n > 0 {
-					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1})
+					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true})
 				}
 				continue
 			}
@@ -1290,6 +1299,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	if len(valueSteps) > 0 {
 		final += "。" + strings.Join(valueSteps, "。")
 	}
+	trig := len(actions)
 	actions, expects = append(actions, final), append(expects, numbered(expect))
 	for j := 0; j+1 < len(ops); j++ {
 		actions, expects = append(actions, ops[j].action), append(expects, numbered(ops[j+1].before))
@@ -1298,7 +1308,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
 	}
 	if t := m.unreachableText(sq, p); t != "" {
-		pre = append(pre, preCond{"値の条件", t, len(actions) - 1})
+		pre = append(pre, preCond{"値の条件", t, len(actions) - 1, false})
 	}
 	for i := range pre {
 		if pre[i].row < 0 {
@@ -1318,7 +1328,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		}
 	}
 	pre = kept
-	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}, trig
 }
 
 // usecaseのトリガーがentryのとき、経路の中で、そのトリガーであるentryを呼び出す出来事の番号を返す。無ければ-1。

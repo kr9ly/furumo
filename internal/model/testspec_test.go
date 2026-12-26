@@ -253,16 +253,16 @@ usecase 予約 {
 
 // 1つのセルに入る事前条件が多い節では、事前条件を別の表に書いて、記号で参照する。少なければ、表を作らない。
 func TestPreSymbols(t *testing.T) {
-	few := []numConds{{"1", []preCond{{"枠.状況", "枠が空いている", 0}}, 1}}
+	few := []numConds{{"1", []preCond{{about: "枠.状況", text: "枠が空いている", row: 0}}, 1}}
 	if _, symbols := preSymbols(few); symbols != nil {
 		t.Errorf("事前条件が少ないのに、記号を振った")
 	}
 	conds := func(coupon string) []preCond {
 		return []preCond{
-			{"トークン.状態", "トークンが有効", 0},
-			{"権限.有無", "権限がある", 0},
-			{"注文.出庫依頼.状況", "出庫済みのものが1件以上ある", 0},
-			{"クーポン", "クーポンを" + coupon, 0},
+			{"トークン.状態", "トークンが有効", 0, false},
+			{"権限.有無", "権限がある", 0, false},
+			{"注文.出庫依頼.状況", "出庫済みのものが1件以上ある", 0, false},
+			{"クーポン", "クーポンを" + coupon, 0, false},
 		}
 	}
 	cases := []numConds{{"1-1", conds("使った"), 1}, {"1-2", conds("使っていない"), 1}}

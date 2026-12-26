@@ -19,11 +19,13 @@ import (
 type vTestCase struct {
 	scen *syntax.Scenario
 	num  string
-	// テスト設計仕様書が使う: 成功で終わるか、最初の経路の分岐の並び、手順1の期待結果の文
+	// テスト設計仕様書が使う: 成功で終わるか、最初の経路の分岐の並び、ユースケースのトリガーの手順の期待結果の文、
+	// 事前条件と、ユースケースのトリガーの手順の番号（0から。前に、起動からの手順がある）
 	succ   bool
 	hits   []pathHit
 	expect string
 	conds  []preCond
+	trig   int
 }
 
 // 節1つのテストデータの行。
@@ -104,7 +106,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				if len(rows) > 1 {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
-				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: firstExpect(rows[k].cells), conds: rows[k].conds})
+				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig})
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])

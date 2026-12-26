@@ -131,3 +131,72 @@ func TestTestDesignText(t *testing.T) {
 		}
 	}
 }
+
+// ユースケースのトリガーの前に起動の手順があっても、期待結果は、トリガーの手順の期待結果。
+// 前の手順の期待結果（画面へ遷移する）を取ると、どの分岐先も期待結果が同じに見えて、預かりと合計の同値パーティションと境界値が消えていた。
+func TestTestDesignAfterSteps(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", `actor 店員
+shape 中 { }
+system レジ as 中 {
+  entity 会計 exit keep { state 状況: 未確定 { describe "会計が確定していない" } | 済み { describe "会計が確定している" } | 取消済み { describe "会計を取り消してある" } }
+  decision 確かめる() { result 足りる; fail 足りない }
+  on 起動する by 店員 { go replace 主画面 }
+  screen 主画面 {
+  show "主画面が表示される"
+  on 確定する by 店員 {
+    given 会計: 会計 "扱う会計"
+    when 会計.状況 is 未確定 {
+      call 確かめる() {
+        when result 足りる { move 会計.状況: 未確定 to 済み; show "確定したと表示される" }
+        when fail 足りない { show "足りないと表示される" }
+      }
+    }
+    when 会計.状況 is 済み | 取消済み { ignore }
+  }
+  on 取り消す by 店員 {
+    given 会計: 会計 "扱う会計"
+    when 会計.状況 is 済み { move 会計.状況: 済み to 取消済み; show "取り消したと表示される" }
+    when 会計.状況 is 未確定 | 取消済み { ignore }
+  }
+}
+}
+usecase 確定 by 店員 {
+  from レジ.主画面.確定する {
+    case 会計.状況 is 未確定 {
+      case レジ.確かめる is 足りる { scenario 確定する { e2e } }
+      case レジ.確かめる is 足りない { scenario 足りない }
+    }
+    case 会計.状況 is 済み | 取消済み { scenario もう1度確定しても変わらない }
+  }
+}
+usecase 取り消し by 店員 {
+  from レジ.主画面.取り消す {
+    case 会計.状況 is 済み { scenario 取り消す { e2e } }
+    case 会計.状況 is 未確定 | 取消済み { scenario 取り消せない }
+  }
+}
+values 金額 {
+  item 合計: int 1..1000 of レジ.会計 { example 500 }
+  item 預かり: int 0..2000 by 店員 { example 600; untested under "下の理由"; untested over "上の理由" }
+  レジ.確かめる is 足りる when 預かり >= 合計
+  レジ.確かめる is 足りない when 預かり < 合計
+}
+`)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDesign(t, m, []string{"レジ"})
+	for _, want := range []string{
+		"| 有効: 預かりと合計（1） | 預かりが、合計以上 | 確定したと表示される |",
+		"| 有効: 預かりと合計（2） | 預かりが、合計より小さい | 足りないと表示される |",
+		"| 預かりと合計 | 預かりが、合計と同じ | 有効: 預かりと合計（1） | 預かりが、合計より1小さい | 有効: 預かりと合計（2） | 1-a、2-a |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%s が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "遷移する") {
+		t.Errorf("前の手順の期待結果が出ている:\n%s", doc)
+	}
+}

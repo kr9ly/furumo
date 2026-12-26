@@ -697,12 +697,16 @@ func outsideText(vl *valueLayer, it *vItem, out string) string {
 	return "-"
 }
 
-// テストケースの手順1の期待結果の文（番号を除く）。
-func firstExpect(cells []string) string {
+// テストケースの手順 row（0から）の期待結果の文。期待結果が複数なら最初のもの（番号を除く）。
+func expectAt(cells []string, row int) string {
 	if len(cells) < 2 {
 		return ""
 	}
-	e := strings.Split(cells[1], rowSep)[0]
+	rows := strings.Split(cells[1], rowSep)
+	if row < 0 || row >= len(rows) {
+		return ""
+	}
+	e := rows[row]
 	e = strings.Split(e, "\n")[0]
 	if i := strings.Index(e, ". "); i > 0 && strings.Trim(e[:i], "0123456789") == "" {
 		e = e[i+2:]
@@ -975,8 +979,9 @@ func (m *Model) designPreconds(s vSectionRows, parts []vPartition) []string {
 	var out []string
 	for _, pc := range c.conds {
 		t := pc.text
-		// 手順1の事前条件だけ（2行目からの手順の事前条件は、その操作のテスト条件ではない）
-		if pc.row > 0 || skip[t] || pc.about == t || strings.HasPrefix(pc.about, "decision\x00") || strings.HasPrefix(pc.about, "値の条件") {
+		// ユースケースのトリガーの手順の事前条件と、準備するデータだけ。前の手順の事前条件（手順が呼んだ呼び出しの結果と、
+		// 2行目からの手順の前提）は、その操作のテスト条件ではない。準備するデータは、前に手順があれば、手順1の行にある
+		if pc.row != c.trig && (pc.prior || pc.row > 0) || skip[t] || pc.about == t || strings.HasPrefix(pc.about, "decision\x00") || strings.HasPrefix(pc.about, "値の条件") {
 			continue
 		}
 		valued := false
