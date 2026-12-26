@@ -81,6 +81,7 @@ func (g *graph) trail(at trailAt) []string {
 // （割り込み）と書く。
 func (g *graph) stepText(label, name string, got recv, from, to []int32) string {
 	var text string
+	label, finishing := g.finishText(label)
 	ends := ""
 	if name != "" {
 		ends = fmt.Sprintf(" and ends with %q", name)
@@ -124,6 +125,7 @@ func (g *graph) stepText(label, name string, got recv, from, to []int32) string 
 			text = "while waiting for " + strings.Join(pending, " and ") + ", " + text
 		}
 	}
+	text += finishing
 	var waits []string
 	for _, k := range to {
 		if !hasKey(from, k) {
@@ -176,6 +178,15 @@ func (m *Model) trail(steps []string) {
 
 // 割り込みの食い違いに添える、stateを変えた出来事の名前。トリガーなら、その名前のまま。
 func (g *graph) changerText(label string, got recv) string {
+	label, finishing := g.finishText(label)
+	text := g.changerBase(label, got)
+	if finishing != "" {
+		text += " (" + strings.TrimPrefix(finishing, ", ") + ")"
+	}
+	return text
+}
+
+func (g *graph) changerBase(label string, got recv) string {
 	switch {
 	case strings.HasPrefix(label, labelReceive):
 		key := g.ids[strings.TrimPrefix(label, labelReceive)]

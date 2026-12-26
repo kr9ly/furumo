@@ -82,8 +82,9 @@ func (tt *transientTrack) observe(g *graph, from, to int, label int32) {
 	}
 	count, ok := tt.label[label]
 	if !ok {
-		l := g.names[label]
-		count = !strings.HasPrefix(l, labelActive) && !strings.HasPrefix(l, labelBack) && !strings.HasPrefix(l, labelLeave) && !tt.user[l]
+		// 呼び出し元が待つのをやめたあと、呼び出し先が処理を終えるエッジは、もとのラベルが数えないものでも数える
+		l, finishing := g.finishText(g.names[label])
+		count = finishing != "" || !strings.HasPrefix(l, labelActive) && !strings.HasPrefix(l, labelBack) && !strings.HasPrefix(l, labelLeave) && !tt.user[l]
 		tt.label[label] = count
 	}
 	if count {

@@ -88,7 +88,11 @@ type graph struct {
 	leafOut  []gresult
 	leafVals []int16
 	leafEnvs []envData
-	batch    int32
+	// 作業用の領域の、もう1組。settle の中で呼び出し先の処理を終える読み直し（finish.go）が、入れ替えて使う
+	altOut  []gresult
+	altVals []int16
+	altEnvs []envData
+	batch   int32
 	// 検証のモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
 	events    *[]string
 	replaying bool
@@ -133,6 +137,10 @@ type graph struct {
 	edges     []gedge // テストだけが使う（recordEdges）
 	// transient の値のまま止まるノードを探すための記録（transient.go）。スライスに transient の値が無ければnil
 	trans *transientTrack
+	// 呼び出し元が待つのをやめたあとに、entryの残りを読む（finish.go）
+	innerCalls map[*syntax.Call]bool
+	finishes   map[int32]func(env)
+	detaching  bool
 	// 待っている呼び出しのキーと、エッジのラベルは、長い文字列になる。番号を振って、番号で扱う。0は使わない。
 	ids     map[string]int32
 	names   []string
@@ -1116,6 +1124,12 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 			}
 			s2.got = recv{name, fails[name]}
 			g.gotNow = s2.got
+			if g.detaching && g.cur != nil && fc.sc.sys == g.cur.sc.sys {
+				// 呼び出し元は、もう待っていない。結果を返さずに終える
+				g.w.end(s2)
+				g.gotNow = recv{}
+				return
+			}
 			switch {
 			case len(whens) == 0:
 				next(s2)
@@ -1714,8 +1728,26 @@ func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label
 		}
 	}
 	n.waits = keep
-	g.link(from, n, label, name)
+	// entryの処理の途中でキャンセルした呼び出しは、entryの残りを最後まで読んだノードへ張る。あとで実行する処理にはしない
+	var inner, outer []int32
 	for _, key := range cancelled {
+		if g.innerCall(g.callAt(key)) {
+			inner = append(inner, key)
+		} else {
+			outer = append(outer, key)
+		}
+	}
+	if len(inner) == 0 {
+		g.link(from, n, label, name)
+	} else {
+		for _, f := range g.finishInner(n.env, inner, len(keep)) {
+			for _, p := range f.pend {
+				g.addLate(p)
+			}
+			g.link(from, gnode{n.active, f.env, n.waits}, g.id(g.names[label]+f.label), name)
+		}
+	}
+	for _, key := range outer {
 		if pkey := g.pendFor(key); pkey != 0 {
 			g.addLate(pkey)
 		}

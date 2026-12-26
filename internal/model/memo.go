@@ -458,7 +458,7 @@ func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() strin
 	}
 	root := g.memo[prefix]
 	if leaf := memoLookup(root, e); leaf != nil {
-		res := g.applyLeaf(e, leaf, prefix.kind != 'i')
+		res := g.applyLeaf(e, leaf, prefix.kind != 'i' && !noLeafScratch)
 		if len(leaf.bads) > 0 {
 			if k := whole(); !g.wholeSeen[k] {
 				g.wholeSeen[k] = true
@@ -515,6 +515,9 @@ func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() strin
 	g.memo[prefix] = root
 	return res
 }
+
+// テストが立てる。覚え書きの結果を、作業用の領域を使わずに作る。作業用の領域が上書きされていないかを、比べて検証する。
+var noLeafScratch bool
 
 // 検証のモード。覚え書きを使ったときも実行し、差分を当てた結果と、記録が同じかを比べる。
 // 実行のあいだは、報告の記録（g.bads など）を書かずに、記録の並びだけを取る。
