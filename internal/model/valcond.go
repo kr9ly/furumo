@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -803,11 +804,19 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		}
 	}
 	f := k.pathFormula(hits, conds)
-	if f == nil || k.solve(k.withAssumes(f)).status != solveUnsat {
+	if f == nil {
 		return ""
 	}
-	w := &condWriter{vl: vl}
+	// 経路が読んだ state の値も、assume と一緒に効かせる（check の到達の検査と同じ材料）
 	var texts []string
+	if k.solve(k.withAssumes(f)).status != solveUnsat {
+		pn := k.pinNode(m.statePins(&p))
+		if pn == nil || k.solve(k.withAssumes(fAndOf(f, pn))).status != solveUnsat {
+			return ""
+		}
+		texts = m.pinnedStateTexts(k, &p)
+	}
+	w := &condWriter{vl: vl}
 	for _, h := range k.conflictHits(hits, conds) {
 		pt := vl.points[h.point]
 		x := m.destExpr(pt, firstBit(h.dests))
@@ -823,6 +832,42 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		return "実行不可能（" + texts[0] + "は、成り立たない）"
 	}
 	return "実行不可能（" + strings.Join(texts, "と、") + "は、両立しない）"
+}
+
+// 経路が読んだ state の値のうち、assume が読むものの文（describe）。キーの順。
+func (m *Model) pinnedStateTexts(k *vChecker, p *keptPath) []string {
+	vl := m.vals
+	keys := make([]string, 0, len(p.origin))
+	for key := range p.origin {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, key := range keys {
+		fv := p.vars[key]
+		if fv == nil {
+			continue
+		}
+		id, ok := vl.stateOf[fv.st]
+		if !ok || k.pinNode([]vPin{{item: id, set: 1}}) == nil {
+			continue
+		}
+		var ds []string
+		for v := range p.origin[key] {
+			if v >= 0 && v < len(fv.st.Values) {
+				d := describeOf(fv.st.Values[v])
+				if d == "" {
+					d = fv.st.Values[v].Name
+				}
+				ds = append(ds, d)
+			}
+		}
+		sort.Strings(ds)
+		if len(ds) > 0 {
+			out = append(out, strings.Join(ds, "か、"))
+		}
+	}
+	return out
 }
 
 // 整数と定数の「より小さい」「より大きい」は、定数をそのまま言う（「1より小さい」は「0以下」、「0より大きい」は「1以上」）。
