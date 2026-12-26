@@ -143,7 +143,7 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 	}
 	if top := cur.top(); top != nil {
 		for _, t := range sp.currentShows(top, top.scr) {
-			fits[t] = true
+			fits[t.text] = true
 		}
 	}
 	out := append([]string(nil), expect[:at+1]...)

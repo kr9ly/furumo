@@ -962,6 +962,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	}
 	// テスト対象外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
 	var outward []string
+	lastShown := map[*syntax.State]string{} // stateごとに、期待結果でいちばん最後に見えた文（addShown）
 	for i, ev := range trace {
 		if ev.inner {
 			continue
@@ -1100,7 +1101,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			}
 		case "show", "note":
 			if m.inScope(ev.from) {
-				expect = uniq(expect, back(ev.kind, ev.label))
+				expect, _ = addShown(expect, lastShown, back(ev.kind, ev.label), ev.state)
 			}
 		case "op":
 			// ユースケースのトリガーのあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文でキャンセルする操作）。行を分ける。

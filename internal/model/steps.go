@@ -35,6 +35,8 @@ type stepLine struct {
 	// E2Eテストで、テスト対象のentryが返す結果の行。サーバーのデータから決まるので、事前条件には書かない。
 	// 戻った画面の読み込み直しの結果を、手順の前の行と合わせる（pickTail）ためだけに持つ
 	Silent bool
+	// Showsの文ごとに、それを表示するstate（stateの値の show でなければnil）。同じstateの表示が変わって戻ったかを見る（addShown）
+	showSt []*syntax.State
 }
 
 // 重なりの中の画面1つと、そのstateの値。
@@ -274,6 +276,15 @@ func (s stepState) keyWith(left bool, ignore, hidden map[string]bool) string {
 
 // 見えるものを、最後の操作の行に記録する。ほかの経路と行を共有しているので、最後の操作の行から後ろを写し直して書く。
 func (s *stepState) show(texts ...string) {
+	items := make([]shownText, len(texts))
+	for i, t := range texts {
+		items[i] = shownText{t, nil}
+	}
+	s.showOf(items...)
+}
+
+// showと同じ。文ごとに、それを表示するstateを持つ。同じ文でも、同じstateの表示が別の文を経て戻ったときは書く（addShown）。
+func (s *stepState) showOf(items ...shownText) {
 	var after []*lineList // 最後の操作の行より後ろの行。後ろから順
 	at := s.lines
 	for at != nil && at.l.Note {
@@ -283,24 +294,40 @@ func (s *stepState) show(texts ...string) {
 	if at == nil {
 		return
 	}
-	shows := at.l.Shows
+	shows, sts := at.l.Shows, at.l.showSt
 	copied := false
-	// 同じ行の中で、すでに出た文は書かない。ユースケースのトリガーの行（testCaseのuniq）と同じ決まり。
+	// 同じ行の中で、すでに出た文は書かない。ユースケースのトリガーの行（testCaseのaddShown）と同じ決まり。
 	// 前は、直前と同じ文だけを省いていたので、画面にstateが2つある商品の詳しい説明では、2つのstateの初期値の文が、
 	// 読み込みを始めたあとにもう1度並んだ。ユースケースのトリガーの行では1回なので、同じ画面を開く行が、テストによって違って見えた。
-	for _, t := range texts {
-		if !contains(shows, t) {
-			if !copied {
-				shows, copied = append([]string(nil), shows...), true
-			}
-			shows = append(shows, t)
+	// ただし、同じstateの表示が、別の文を経て戻ったときは、もう1度書く（主、送信中、主）。
+	for _, it := range items {
+		if it.text == "" {
+			continue
 		}
+		// stateの、この行でいちばん最後に書いた文
+		prev, seen := "", false
+		for i := len(sts) - 1; i >= 0 && it.st != nil; i-- {
+			if sts[i] == it.st {
+				prev, seen = shows[i], true
+				break
+			}
+		}
+		if !addsShown(contains(shows, it.text), prev, seen, it.text) {
+			continue
+		}
+		if !copied {
+			shows, sts, copied = append([]string(nil), shows...), append([]*syntax.State(nil), sts...), true
+		}
+		for len(sts) < len(shows) {
+			sts = append(sts, nil)
+		}
+		shows, sts = append(shows, it.text), append(sts, it.st)
 	}
 	if !copied {
 		return // 足す文が無い。行を写さない
 	}
 	l := at.l
-	l.Shows = shows
+	l.Shows, l.showSt = shows, sts
 	p := &lineList{l: l, prev: at.prev, n: at.n}
 	for i := len(after) - 1; i >= 0; i-- {
 		p = &lineList{l: after[i].l, prev: p, n: after[i].n}
@@ -715,13 +742,13 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 						// 変更した先の値が入れ子のscreenを持てば、そのscreenが表示される。隠れていたなら、残した値で見える。
 						if cur != it.To {
 							st.show(sp.m.opened(sp.sys, y.Name)[0].label)
-							st.show(sp.currentShows(top, y.Name)...)
+							st.showOf(sp.currentShows(top, y.Name)...)
 						}
 					}
 				}
 				sp.inits(top, sd, idx, it.Inits)
 				if cur != it.To || len(it.Inits) > 0 {
-					st.show(innerShows(sd.Values[idx], it.Inits)...)
+					st.showOf(innerShows(sd.Values[idx], it.Inits)...)
 				}
 			}
 			sp.dropHidden(&st)
@@ -783,7 +810,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				}
 				st.show(label)
 				// 入れ子の画面へのgoで、隠れていた画面を表示し直したなら、残した値で見える
-				st.show(sp.currentShows(st.top(), it.Screen)...)
+				st.showOf(sp.currentShows(st.top(), it.Screen)...)
 				st.pass(goStmtKey(it))
 			case "back":
 				st.wait = nil
@@ -806,7 +833,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					}
 					st.stack = st.stack[:at+1]
 					st.show(screenText(sp.sys, top) + "へ戻る")
-					st.show(sp.leftShows(st.top())...)
+					st.showOf(sp.leftShows(st.top())...)
 					// 入れ子の画面（タブ）へ戻るなら、親の画面の値を、その画面を含む値にする。
 					if target.Def.Name != top {
 						f := st.top()
@@ -827,7 +854,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				if len(st.stack) > 0 {
 					st.stack = st.stack[:len(st.stack)-1]
 				}
-				st.show(sp.leftShows(st.top())...)
+				st.showOf(sp.leftShows(st.top())...)
 			default:
 				st.wait = nil
 				st.stack = nil
@@ -2324,11 +2351,11 @@ func (sp *stepper) leaveTop(f *stepFrame) {
 }
 
 // 戻った画面の、離れたときから leave to で変わった値の show。経路の検査（returnCase）が、戻ったときに書くものと同じ。
-func (sp *stepper) leftShows(f *stepFrame) []string {
+func (sp *stepper) leftShows(f *stepFrame) []shownText {
 	if f == nil || f.left == nil {
 		return nil
 	}
-	var out []string
+	var out []shownText
 	for _, key := range sortedKeys(f.vals) {
 		if f.vals[key] == f.left[key] {
 			continue
@@ -2342,7 +2369,7 @@ func (sp *stepper) leftShows(f *stepFrame) []string {
 		if idx := valueIndex(sd, f.vals[key]); idx != absent {
 			for _, x := range sd.Values[idx].Items {
 				if sh, ok := x.(*syntax.Show); ok {
-					out = append(out, sh.Text)
+					out = append(out, shownText{sh.Text, sd})
 				}
 			}
 		}
@@ -2652,15 +2679,17 @@ func (sp *stepper) closes(on *syntax.On) bool { return sp.m.trans.closer[on] }
 
 // 画面が表示された時点で見えるもの（initialShows と同じ順）。stateの値は、frameにある値（隠れていた画面なら残した値）。
 // frameに無ければ初期値。
-func (sp *stepper) currentShows(f *stepFrame, name string) []string {
-	var out []string
+func (sp *stepper) currentShows(f *stepFrame, name string) []shownText {
+	var out []shownText
 	var walk func(name string, depth int)
 	walk = func(name string, depth int) {
 		scr := sp.sys.Screens[name]
 		if scr == nil || scr.Def == nil || depth > len(sp.sys.Screens) {
 			return
 		}
-		out = append(out, screenShows(sp.sys, name)...)
+		for _, t := range screenShows(sp.sys, name) {
+			out = append(out, shownText{t, nil})
+		}
 		for _, it := range scr.Def.Items {
 			st, ok := it.(*syntax.State)
 			if !ok || len(st.Values) == 0 {
@@ -2675,7 +2704,7 @@ func (sp *stepper) currentShows(f *stepFrame, name string) []string {
 			for _, x := range st.Values[idx].Items {
 				switch x := x.(type) {
 				case *syntax.Show:
-					out = append(out, x.Text)
+					out = append(out, shownText{x.Text, st})
 				case *syntax.Screen:
 					walk(x.Name, depth+1)
 				}

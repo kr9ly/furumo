@@ -533,6 +533,7 @@ type traceEvent struct {
 	inits    []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
 	always   bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
 	on       *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
+	state    *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
@@ -784,7 +785,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					for _, x := range v.st.Values[idx].Items {
 						switch x := x.(type) {
 						case *syntax.Show:
-							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.Text, kind: "show", steady: true})
+							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.Text, kind: "show", steady: true, state: v.st})
 						case *syntax.Screen:
 							// 変更した先の値が入れ子のscreenを持てば、そのscreenが表示される。
 							st = st.traced(w, f.m.opened(fc.sc.sys, x.Name)...)
@@ -792,8 +793,8 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 						}
 					}
 					// 値の中のstateの値（初期値か、move で決めた値）の show も見える
-					for _, text := range innerShows(v.st.Values[idx], it.Inits) {
-						st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: text, kind: "show", steady: true})
+					for _, x := range innerShows(v.st.Values[idx], it.Inits) {
+						st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
 					}
 				}
 			}
@@ -823,8 +824,8 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				// 文を書いた場所は、E2Eテストで実行するシナリオの候補を選ぶときに、遷移を1つずつ数えるのに使う。
 				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"}.at(it))
 				// 遷移した先で、最初に見えるもの。screenの直下のshowと、stateの初期値のshow。
-				for _, text := range initialShows(fc.sc.sys, it.Screen) {
-					st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: text, kind: "show", steady: true})
+				for _, x := range initialShows(fc.sc.sys, it.Screen) {
+					st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
 				}
 			case "back":
 				label := backUnknown
@@ -2269,16 +2270,16 @@ func (m *Model) opened(sys *System, name string) []traceEvent {
 		label = d + "を表示する"
 	}
 	out := []traceEvent{{from: sys.Name, label: label, kind: "show"}}
-	for _, text := range initialShows(sys, name) {
-		out = append(out, traceEvent{from: sys.Name, label: text, kind: "show", steady: true})
+	for _, x := range initialShows(sys, name) {
+		out = append(out, traceEvent{from: sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
 	}
 	return out
 }
 
 // 値に入った時点で見える、値の中のstateの show。中のstateは初期値か、move … to 値 { 中 = 値 } で決めた値。
 // さらに中のstateも、同じ順でたどる。
-func innerShows(v *syntax.Value, inits []syntax.Init) []string {
-	var out []string
+func innerShows(v *syntax.Value, inits []syntax.Init) []shownText {
+	var out []shownText
 	for _, x := range v.Items {
 		inner, ok := x.(*syntax.State)
 		if !ok || len(inner.Values) == 0 {
@@ -2294,7 +2295,7 @@ func innerShows(v *syntax.Value, inits []syntax.Init) []string {
 		}
 		for _, y := range iv.Items {
 			if sh, ok := y.(*syntax.Show); ok {
-				out = append(out, sh.Text)
+				out = append(out, shownText{sh.Text, inner})
 			}
 		}
 		out = append(out, innerShows(iv, nil)...)
@@ -2305,15 +2306,17 @@ func innerShows(v *syntax.Value, inits []syntax.Init) []string {
 // screenが表示された時点で見えるものを、見える順に返す。screenの直下のshow、stateの初期値のshowの順。
 // 初期値が入れ子のscreenを持てば、その入れ子のscreenの分も、同じ順で続ける。
 // goで遷移した時点と、入れ子のscreenが表示された時点の、両方がこれを使う。同じshowを2回出さない。
-func initialShows(sys *System, name string) []string {
-	var out []string
+func initialShows(sys *System, name string) []shownText {
+	var out []shownText
 	var walk func(name string, depth int)
 	walk = func(name string, depth int) {
 		scr := sys.Screens[name]
 		if scr == nil || scr.Def == nil || depth > len(sys.Screens) {
 			return
 		}
-		out = append(out, screenShows(sys, name)...)
+		for _, t := range screenShows(sys, name) {
+			out = append(out, shownText{t, nil})
+		}
 		for _, it := range scr.Def.Items {
 			st, ok := it.(*syntax.State)
 			if !ok || len(st.Values) == 0 {
@@ -2322,7 +2325,7 @@ func initialShows(sys *System, name string) []string {
 			for _, x := range st.Values[0].Items {
 				switch x := x.(type) {
 				case *syntax.Show:
-					out = append(out, x.Text)
+					out = append(out, shownText{x.Text, st})
 				case *syntax.Screen:
 					walk(x.Name, depth+1)
 				}
@@ -2532,7 +2535,7 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 		s.env, s.back, s.backScr, s.went = env, sys.topOf(scr), scr, nil
 		for _, x := range shownSt.Values[shownIdx].Items {
 			if sh, ok := x.(*syntax.Show); ok {
-				s = s.traced(w, traceEvent{from: sys.Name, label: sh.Text, kind: "show", steady: true})
+				s = s.traced(w, traceEvent{from: sys.Name, label: sh.Text, kind: "show", steady: true, state: shownSt})
 			}
 		}
 		k(s)
@@ -2717,4 +2720,30 @@ func (m *Model) cancelTrigger(sys *System, c *syntax.Call, cs *syntax.Case) *can
 		return &cancelTrig{sys.Triggers[t.name], nil}
 	}
 	return nil
+}
+
+// 見えるものの文1つと、それを表示するstate（stateの値の show でなければnil）。
+type shownText struct {
+	text string
+	st   *syntax.State
+}
+
+// 同じ行の期待結果に、文を足すか。同じ文がまだ無ければ足す。同じ文がすでにあっても、同じstateの表示が、
+// 別の文を経て、その文に戻ったときは足す（主、送信中、主）。同じstateが同じ文のまま出し直したときは、足さない。
+// lastは、stateごとに、この行でいちばん最後に見えた文。
+func addShown(list []string, last map[*syntax.State]string, text string, st *syntax.State) ([]string, bool) {
+	prev, seen := "", false
+	if st != nil {
+		prev, seen = last[st]
+		last[st] = text
+	}
+	if text == "" || !addsShown(contains(list, text), prev, seen, text) {
+		return list, false
+	}
+	return append(list, text), true
+}
+
+// 文を足すか。containedは、同じ文がもう行にあるか。prevとseenは、同じstateの、この行でいちばん最後の文。
+func addsShown(contained bool, prev string, seen bool, text string) bool {
+	return !contained || seen && prev != text
 }
