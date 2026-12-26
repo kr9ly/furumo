@@ -443,3 +443,24 @@ usecase 取り消す by 利用者 {
 		}
 	}
 }
+
+// manyの子のmoveの事後条件は、値のdescribeが全部あれば、describeで書く。furumospecの名前を出さない。
+func TestManyMoveUsesDescribe(t *testing.T) {
+	m := buildSrc(t, `shape 中 { }
+system 窓口 as 中 { }
+system 倉庫 as 中 {
+  entity 注文 { many 明細 { state 状態: 仮 { describe "仮の明細"; external "加わる" } | 済み { describe "確定した明細" } } }
+  entry 確定する command by 窓口 { describe "確定する"; given 注文: 注文 "注文"
+    move all 注文.明細.状態: 仮 to 済み
+    result 確定した }
+}
+usecase 確定 { from 倉庫.確定する { scenario 確定する } }
+`)
+	if err := m.SetScope([]string{"倉庫"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := renderDoc(m, "scenario-tests")
+	if !strings.Contains(doc, "| 仮の明細が全部、確定した明細になる |") {
+		t.Errorf("事後条件が describe で書かれていない:\n%s", doc)
+	}
+}
