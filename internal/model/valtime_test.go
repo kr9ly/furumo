@@ -148,11 +148,16 @@ values 返金 {
 
 func loadRefund(t *testing.T) *Model {
 	t.Helper()
+	return loadRefundWith(t, refundSpec)
+}
+
+func loadRefundWith(t *testing.T, src string) *Model {
+	t.Helper()
 	// e2e を付けたシナリオだけを載せる（テストの既定では、全部のシナリオに e2e があるものとして扱う）
 	old := e2eAll
 	e2eAll = false
 	t.Cleanup(func() { e2eAll = old })
-	f, errs := syntax.Parse("refund.furumospec", refundSpec)
+	f, errs := syntax.Parse("refund.furumospec", src)
 	if len(errs) > 0 {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
@@ -454,5 +459,35 @@ values 日計 {
 	doc := renderTestData(t, m)
 	if !strings.Contains(doc, "番号1: 手順3より前の手順で呼ぶ「記録する」が変える値を、この表の値に入れていない") {
 		t.Errorf("取れなかった手順の文が無い:\n%s", doc)
+	}
+}
+
+// coverage の報告: 前の手順のあとでは作れない点と、どの値でも分岐に到達しないテストケース。
+func TestE2EValueGaps(t *testing.T) {
+	text := func(gs []E2EValueGap) string {
+		var out []string
+		for _, g := range gs {
+			out = append(out, fmt.Sprintf("%s %s 手順%d %q", g.Scenario, g.Case, g.Step, g.Value))
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := text(loadRefund(t).E2EValueGaps()); got != `支払った額を超えて返金できない 3 手順1 "支払った額が0"` {
+		t.Errorf("作れない点: %s", got)
+	}
+	// 支払った額は5000以上、返金する額は3000以下、返金した額は0。手順1で払ったあとは、支払った額を超えて返金できない
+	src := strings.NewReplacer(
+		"item 注文の金額: int 1.. by", "item 注文の金額: int 5000.. by",
+		"item 返金する額: int 1.. by", "item 返金する額: int 1..3000 by",
+		"assume 注文.返金 is 無い implies 返金した額 is 0", "assume 返金した額 is 0",
+		"assume 注文.返金 is 有る implies 返金した額 >= 1", "",
+		`untested under "アプリは、1円以上の返金だけを送る"`, `untested under "アプリは、1円以上の返金だけを送る"; untested over "アプリは、3000円以下の返金だけを送る"`,
+	).Replace(refundSpec)
+	m := loadRefundWith(t, src)
+	got := text(m.E2EValueGaps())
+	if !strings.Contains(got, `支払った額を超えて返金できない 3 手順1 ""`) {
+		t.Errorf("分岐に到達しないテストケース: %s", got)
+	}
+	if doc := renderTestData(t, m); !strings.Contains(doc, "番号3は、手順1のあとの値では、このテストケースの分岐に到達しない") {
+		t.Errorf("表の下の文が無い:\n%s", doc)
 	}
 }
