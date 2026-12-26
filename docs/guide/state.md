@@ -61,7 +61,7 @@ system 倉庫 as 同じプロセスの中 {
 
 ### 画面を持つ `system` の `entity` に、閉じたあとに残るかを書く
 
-`go exit` がある `system` では、`state` を持つ `entity` に `exit keep`（閉じたあとも値が残る）か `exit reset`（閉じると初期値に戻る）のどちらかを書く。詳しい規則は `furumo guide go` にある。
+`go exit` か起動の操作がある `system` では、`state` を持つ `entity` に `exit keep`（アプリが終了したあとも値が残る）か `exit reset`（終了すると初期値に戻る）のどちらかを書く。詳しい規則は `furumo guide go` にある。
 
 ```furumospec excerpt
 entity 端末 exit keep {

@@ -35,7 +35,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 - `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`）。`state` を使い、`call` の結果の受け取りも同じ形で書く
 - `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`cancel` と `when cancel`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面の `on`、`do` の中身になる
 - `screen`: 画面（`screen`、`on`、`do`、`show`、`ignore`、入れ子の画面）。`state`、`when`、`call` を使う
-- `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`）、アプリを閉じたあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面に、画面遷移を書く
+- `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`）、アプリが終了したあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面に、画面遷移を書く
 - `usecase`: `usecase`、`from`、`case`、`scenario`、`untested`、`manual`、`group`。書いた画面と `entry` の操作を、ユースケースのトリガーに選ぶ。テスト仕様書の手順がおかしいときにも読む
 - `paths`: 別の画面から戻る経路と、`cancel` でキャンセルする経路のシナリオ、事前に実行する操作（`setup`、`meanwhile`）。`usecase` で書いたシナリオに足す
 - `e2e`: E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオの選び方、`setup` で事前に実行する操作、E2Eテストで実行する経路の条件。`usecase` で `scenario` を書いたあとに読む

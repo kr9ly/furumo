@@ -22,7 +22,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `… checked … only in a when joined with or`、`… also checked in a when joined with or` | `or` でつないだ `when` は、`case` で分けられない。1つの `state` を見る `when` を入れ子にして書き直す（`furumo guide usecase`） |
 | `… needs command or query after its name` | `entry` と `operation` の名前のあとに、`command`（変える）か `query`（読むだけ）を書く（`furumo guide system`） |
 | `go to screen … must say push, replace, or reset` | 離れる画面を残すなら `go push`、無くすなら `go replace` と書く（`furumo guide go`） |
-| `entity … needs exit keep or exit reset after its name` | アプリを閉じたあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |
+| `entity … needs exit keep or exit reset after its name` | アプリが終了したあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |
 | `… may be … when go push at … leaves the screen, while a call is waiting` | 待っている値のまま離れたあとの値を、その値に `leave to` で書く。書かないと人が決めたら `leave { untested "理由" }`（`furumo guide go`） |
 | `"…" is declared transient, but "…" has no outgoing transition from "…"` | `transient` を書いた値から出る文を書くか、止まってよい値なら `transient` を消す（`furumo guide state`） |
 | `decision … has no values row`、`result … of decision … has no values row` | `decision` の結果は、値のブロックが決める。`system名.decision名 is 結果 when …` を、結果ごとに書く（`furumo guide values`） |
@@ -58,6 +58,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `this when is unreachable` | 前の文のあとでは、その条件が成り立たない |
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |
 | `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` のユースケースのトリガーへ至る手順が見つからない（探し尽くした）。その画面へ遷移する操作か、`case` が求める値に至る操作が無い。テスト仕様書には、トリガーの1行しか載らない |
+| `scenario … never happens. it needs … when … starts, but … launches the app …` | 起動の操作から始まるシナリオが、`exit reset` の `entity` の初期値でない値を求めている。起動は終了のあとに起き、終了すると初期値に戻るので、そのシナリオは起きない。その分岐に `never` を書き、`case` を消す |
 | `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、ユースケースのトリガーの1行しか載らない |
 | `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | E2Eテストのテストケースの手順を探したが、上限で打ち切ったので、E2Eテストの仕様書に載せていない。E2Eテストとして実行不可能とは限らない。エージェントは、人に報告する |
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（E2Eテスト、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
