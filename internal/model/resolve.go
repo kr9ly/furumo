@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -29,8 +30,10 @@ func (m *Model) resolveSystem(sys *System) {
 		e := sys.Entries[name]
 		m.checkBy(e, e.By)
 		sc := base.child()
+		errs := m.errorCount()
 		m.addParams(e, e.Params, sc)
 		m.resolveBody(e.Body, sc)
+		m.noteUnresolved(errs, e, e.Body)
 		m.checkUnit(unitReturns, e, "entry \""+name+"\"", e.Body, sc)
 		m.flowUnit(e, sys.Name+"."+name, e.Body, nil, sc)
 	}
@@ -87,23 +90,127 @@ func (m *Model) screenScopeQuiet(sys *System, scr *Screen) (scope, []error) {
 	return sc, errs
 }
 
+// いままでに報告したエラーの数（警告は数えない）。
+func (m *Model) errorCount() int {
+	n := 0
+	for _, d := range m.diags {
+		if !d.Note {
+			n++
+		}
+	}
+	return n
+}
+
+// トリガーを解決するあいだに、名前のエラーが増えていれば、そのトリガーと中の文の位置を覚える。フロー解析と状態のグラフは、
+// 解決できなかった名前を条件や値として読み、名前のエラーとは別の、誤った報告を重ねる。その報告を出さない（dropUnresolvedReports）。
+func (m *Model) noteUnresolved(before int, at syntax.Item, body []syntax.Item) {
+	if m.errorCount() == before {
+		return
+	}
+	if m.unresolved == nil {
+		m.unresolved = map[string]bool{}
+	}
+	var walk func(it syntax.Item)
+	walk = func(it syntax.Item) {
+		path, line := it.Pos()
+		m.unresolved[fmt.Sprintf("%s\x00%d", path, line)] = true
+		var inner []syntax.Item
+		switch it := it.(type) {
+		case *syntax.When:
+			inner = it.Body
+		case *syntax.Call:
+			inner = it.Body
+		case *syntax.Tx:
+			inner = it.Body
+		}
+		for _, x := range inner {
+			walk(x)
+		}
+	}
+	walk(at)
+	for _, it := range body {
+		walk(it)
+	}
+}
+
+// fromから後ろの報告のうち、名前を解決できなかったトリガーの中の位置のものを外す。
+func (m *Model) dropUnresolvedReports(from int) {
+	if len(m.unresolved) == 0 {
+		return
+	}
+	kept := m.diags[:from]
+	for _, d := range m.diags[from:] {
+		if !m.unresolved[fmt.Sprintf("%s\x00%d", d.Path, d.Line)] {
+			kept = append(kept, d)
+		}
+	}
+	m.diags = kept
+}
+
 func (m *Model) resolveTriggers(triggers map[string]syntax.Item, sc scope) {
 	for _, name := range sortedKeys(triggers) {
 		switch t := triggers[name].(type) {
 		case *syntax.On:
 			m.checkBy(t, t.By)
 			tsc := sc.child()
+			errs := m.errorCount()
 			m.resolveBody(t.Body, tsc)
+			m.noteUnresolved(errs, t, t.Body)
 			m.checkUnit(unitScreen, t, "", t.Body, tsc)
 			m.flowUnit(t, m.triggerLabel(sc, name), t.Body, nil, tsc)
 		case *syntax.Do:
-			m.resolveExpr(t, t.While, sc)
+			errs := m.errorCount()
+			m.resolveWhile(t, t.While, sc)
 			tsc := sc.child()
 			m.resolveBody(t.Body, tsc)
+			m.noteUnresolved(errs, t, t.Body)
 			m.checkUnit(unitScreen, t, "", t.Body, tsc)
 			m.flowUnit(t, m.triggerLabel(sc, name), t.Body, t.While, tsc)
 		}
 	}
+}
+
+// do の while を解決する。while は本体より前に読むので、本体の given は見えない。system の直下の do には画面が無いので、
+// while に state を書けない。どちらも、いまのエラーに、理由と書き方を足す。
+func (m *Model) resolveWhile(do *syntax.Do, e syntax.Expr, sc scope) {
+	if b, ok := e.(*syntax.Binary); ok {
+		m.resolveWhile(do, b.Left, sc)
+		m.resolveWhile(do, b.Right, sc)
+		return
+	}
+	a, ok := e.(*syntax.Atom)
+	if !ok || identity(a, sc) {
+		m.resolveExpr(do, e, sc)
+		return
+	}
+	noScreen := ""
+	if sc.screen == nil {
+		noScreen = ". a do directly in a system has no screen, so its while cannot name a state. write the do in a screen and name the entity with a given of the screen, or read the entity with when inside the do"
+	}
+	switch {
+	case len(a.Path) >= 2 && sc.givens[a.Path[0]] == nil && bodyGiven(do.Body, a.Path[0]):
+		only := ", so it can name only the states of the screen and the givens and parameters of the screen"
+		if noScreen != "" {
+			only = noScreen
+		}
+		m.errf(do, "\"%s\" in the while of do \"%s\" is a given written in its body. a while is read before the body%s", a.Path[0], do.Name, only)
+	case len(a.Path) >= 2 && sc.givens[a.Path[0]] == nil && noScreen != "":
+		m.errf(do, "\"%s\" is not a given or a parameter%s", a.Path[0], noScreen)
+	case len(a.Path) == 1 && noScreen != "":
+		m.errf(do, "state \"%s\" cannot be referred to in the while of do \"%s\"%s", a.Path[0], do.Name, noScreen)
+	default:
+		m.resolveExpr(do, e, sc)
+	}
+}
+
+// 本体の最上位に、その名前の given があるか。
+func bodyGiven(body []syntax.Item, name string) bool {
+	for _, it := range body {
+		if g, ok := it.(*syntax.Given); ok && g.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // トリガーを、「system.screen.トリガー」か「system.トリガー」の名前にする。

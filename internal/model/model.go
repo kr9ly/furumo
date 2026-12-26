@@ -62,6 +62,8 @@ type Model struct {
 	setupCache  map[setupKey][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
 	// 1回だけ作る覚え書きを、どこまで作ったか（prepare.go）。作ったあとに、同じ覚え書きを作ろうとしたらpanicする
 	prepared prepareLevel
+	// 名前を解決できなかったトリガーと、中の文の位置（「ファイル\x00行」）。フロー解析と状態のグラフの報告から外す
+	unresolved map[string]bool
 	// 件の入れ替えをまとめない。テストで、まとめた場合と結果を比べるのに使う。
 	noPerms   bool
 	graphs    map[*slice]*graph
@@ -222,10 +224,12 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.prepareFlows()
 	m.checkExits()
 	m.checkEntryEffects()
+	reported := len(m.diags)
 	m.reportFlow()
 	m.reportGraphs()
 	m.reportTransients()
 	m.reportStartBads()
+	m.dropUnresolvedReports(reported)
 	m.checkCancels()
 	m.checkLeaves()
 	m.checkApplied()

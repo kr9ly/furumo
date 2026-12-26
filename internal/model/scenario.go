@@ -1852,7 +1852,7 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 			case !w.subjects[subject] && w.subjects[joinedKey+subject]:
 				m.errf(it, "%q is checked on this trigger's path only in a when joined with or%s", subject, orHint)
 			case !w.subjects[subject]:
-				m.errf(it, "%q is not on this trigger's path. a case can only name a state from a when on the path, or the name a call receives as its result", subject)
+				m.errf(it, "%q is not on this trigger's path. a case can only name a state from a when on the path, or the name a call receives as its result%s", subject, m.entityWhileHint(subject))
 			case !hit && w.subjects[joinedKey+subject]:
 				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q. it is also checked in a when joined with or%s", subject, strings.Join(it.Cond.Values, " | "), orHint)
 			case !hit:
@@ -2794,4 +2794,60 @@ func addShown(list []string, last map[*syntax.State]string, text string, st *syn
 // 文を足すか。containedは、同じ文がもう行にあるか。prevとseenは、同じstateの、この行でいちばん最後の文。
 func addsShown(contained bool, prev string, seen bool, text string) bool {
 	return !contained || seen && prev != text
+}
+
+// 経路に無い呼び出しが、画面の do の中にあり、その do の while が entity の state を読むとき、理由を言う文。
+// 画面を表示した時点で始まる do は、while を画面の初期値で読んで決める。entity の state も初期値として読むので、
+// 残っている entity の値で while が成り立つ do は、経路に入らない。
+func (m *Model) entityWhileHint(subject string) string {
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, scrName := range sortedKeys(sys.Screens) {
+			scr := sys.Screens[scrName]
+			for _, tn := range sortedKeys(scr.Triggers) {
+				do, ok := scr.Triggers[tn].(*syntax.Do)
+				if !ok || do.While == nil || !callsTarget(do.Body, subject) {
+					continue
+				}
+				for _, c := range conjunctAtoms(do.While) {
+					if len(c.Path) >= 2 {
+						return fmt.Sprintf(". do %q has the call, but its while reads entity state %q, and a do that starts when the screen opens is decided with the initial values. read the entity with when inside the do", do.Name, strings.Join(c.Path, "."))
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// 本体のどこかに、targetを呼び出すcallがあるか。
+func callsTarget(items []syntax.Item, target string) bool {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Call:
+			if strings.Join(it.Target, ".") == target || callsTarget(it.Body, target) {
+				return true
+			}
+		case *syntax.When:
+			if callsTarget(it.Body, target) {
+				return true
+			}
+		case *syntax.Tx:
+			if callsTarget(it.Body, target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 条件の中の、state についての条件の全部（and と or をたどる）。
+func conjunctAtoms(e syntax.Expr) []*syntax.Atom {
+	switch e := e.(type) {
+	case *syntax.Binary:
+		return append(conjunctAtoms(e.Left), conjunctAtoms(e.Right)...)
+	case *syntax.Atom:
+		return []*syntax.Atom{e}
+	}
+	return nil
 }
