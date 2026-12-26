@@ -414,19 +414,25 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 
 // 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確認する。
 // 並行に呼ばれるので、rは呼び出し元が求めて渡す。ここでm.stepsを引くと、無いときに書き込むことになる。
+//
+// 使い回せる手順があれば、手順があるので、実行不可能かの判定（e2eCannot）はしない。使い回せるテストケースが多く、
+// 判定は本体を歩くので、先に判定していたときは、使い回すテストケースのたびに歩いていた。検証のモード（VerifyE2ECannot）では、
+// 使い回したときも判定して、実行不可能と判定しないことを確かめる。
 func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
+	if e.start == nil {
+		if got, ok := m.reuse(r, e); ok {
+			if verifyE2ECannot && m.e2eCannot(sq, e) {
+				panic(fmt.Sprintf("an e2e test case of scenario %q was judged impossible to set up before the search, but its steps were reused", sq.scen.Name))
+			}
+			return got
+		}
+	}
 	// 探す前に、E2Eテストとして実行不可能と分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
 	if m.e2eCannot(sq, e) {
 		m.checkE2ECannot(sq, e, maxStepPops)
 		return stepResult{}
 	}
-	if e.start != nil {
-		return m.computeStepsWith(sq, e) // 起動からの手順は、使えない
-	}
-	if got, ok := m.reuse(r, e); ok {
-		return got
-	}
-	return m.computeStepsWith(sq, e)
+	return m.computeStepsWith(sq, e) // setupの続きから探すときは、起動からの手順は使えない
 }
 
 // 導き直す手順を区別する鍵と、手順の探索に渡すもの。導き直さないテストケースなら、2つ目がnil。
