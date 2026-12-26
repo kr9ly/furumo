@@ -2359,14 +2359,25 @@ func (m *Model) checkExits() {
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		exit := m.hasExit(sys)
+		// 起動の操作があれば、使っている途中でも、アプリが終了して起動し直すことがある（2026-12-26）
+		launcher := ""
+		for _, tn := range sortedKeys(sys.Triggers) {
+			if on, ok := sys.Triggers[tn].(*syntax.On); ok && m.trans.launcher[on] && launcher == "" {
+				launcher = on.Name
+			}
+		}
+		why := fmt.Sprintf("system %q has go exit", name)
+		if !exit {
+			why = fmt.Sprintf("system %q has operation %q that launches the app, and the app can end and be launched again at any time", name, launcher)
+		}
 		for _, en := range sortedKeys(sys.Entities) {
 			e := sys.Entities[en]
 			switch {
 			case e.Exit != "" && len(sys.Screens) == 0:
 				m.errf(e, "entity %q has exit %s, but system %q has no screen, so it is never closed. remove exit %s", e.Name, e.Exit, name, e.Exit)
-			case e.Exit == "" && exit && entityHasState(e):
-				m.errf(e, "entity %q needs exit %s or exit %s after its name, because system %q has go exit. write exit %s if its states stay as they were when the app is closed and launched again, or exit %s if they go back to their first values",
-					e.Name, syntax.ExitKeep, syntax.ExitReset, name, syntax.ExitKeep, syntax.ExitReset)
+			case e.Exit == "" && (exit || launcher != "") && entityHasState(e):
+				m.errf(e, "entity %q needs exit %s or exit %s after its name, because %s. write exit %s if its states stay as they were when the app ends and is launched again, or exit %s if they go back to their first values",
+					e.Name, syntax.ExitKeep, syntax.ExitReset, why, syntax.ExitKeep, syntax.ExitReset)
 			}
 		}
 	}

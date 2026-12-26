@@ -91,7 +91,7 @@ func TestStepsNeedRelaunch(t *testing.T) {
 		name, closeOp, exit string
 		hint, never         bool
 	}{
-		{"閉じる操作が無い", "", "", true, false},
+		{"閉じる操作が無い", "", "keep", true, false},
 		{"閉じると初期値に戻る", appClose, "reset", false, true},
 	} {
 		var note string
@@ -121,7 +121,7 @@ func TestStepsNeedRelaunch(t *testing.T) {
 	}
 }
 
-// go exit がある system の、stateを持つentityには、exit keep か exit reset を書く。画面を持たない system には書けない。
+// go exit か起動の操作がある system の、stateを持つentityには、exit keep か exit reset を書く。画面を持たない system には書けない。
 func TestEntityExit(t *testing.T) {
 	msgs := func(src string) []string {
 		var out []string
@@ -133,11 +133,17 @@ func TestEntityExit(t *testing.T) {
 		return out
 	}
 	got := msgs(appEntitySrc(appClose, ""))
-	want := `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has go exit. write exit keep if its states stay as they were when the app is closed and launched again, or exit reset if they go back to their first values`
+	want := `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has go exit. write exit keep if its states stay as they were when the app ends and is launched again, or exit reset if they go back to their first values`
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("書いていない: %q", got)
 	}
-	// go exit が無い system に書いても、エラーにしない。あとで閉じる操作を足すことがある。
+	// go exit が無くても、起動の操作があれば、書く（2026-12-26。起動し直すと読むので）。
+	got = msgs(appEntitySrc("", ""))
+	want = `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has operation "起動する" that launches the app, and the app can end and be launched again at any time. write exit keep if its states stay as they were when the app ends and is launched again, or exit reset if they go back to their first values`
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("起動の操作だけで、書いていない: %q", got)
+	}
+	// go exit が無い system に書いても、エラーにしない。
 	if got := msgs(appEntitySrc("", "keep")); len(got) != 0 {
 		t.Errorf("go exit が無いのに書いた: %q", got)
 	}
@@ -176,7 +182,7 @@ system サーバー as 外 {
 }
 system アプリ as 中 {
   leave { untested "テストの題材" }
-  entity 端末 {
+  entity 端末 exit keep {
     state ログイン: していない { describe "アプリでログインしていない" } | している { describe "アプリでログインしている" }
   }
   on 起動する by 利用者 {

@@ -64,7 +64,7 @@ on 閉じる by 利用者 {
 
 ### `entity` に、閉じたあとに残るかを書く
 
-`go exit` がある `system` では、`state` を持つ `entity` の名前のあとに、閉じたあとに `state` が残るか（`exit keep`)、初期値に戻るか（`exit reset`)を必ず書く。書いていなければ、furumoがエラーにする。画面の `state` は、閉じると画面ごと無くなるので、書かない。
+`go exit` か起動の操作がある `system` では、`state` を持つ `entity` の名前のあとに、アプリが終了して起動し直したあとに `state` が残るか（`exit keep`)、初期値に戻るか（`exit reset`)を必ず書く。書いていなければ、furumoがエラーにする。アプリは、`go exit` を書いた操作を通らずに終了することもある（利用者の強制終了、OSがプロセスを止める）。furumoは、使っている途中の起動の操作を、終了して起動し直したものとして読む。画面の `state` は、閉じると画面ごと無くなるので、書かない。
 
 ```furumospec excerpt
 entity 端末 exit keep {
