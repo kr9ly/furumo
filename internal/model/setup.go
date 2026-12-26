@@ -198,7 +198,7 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 	if ps == nil {
 		return nil
 	}
-	ck := setupKey{ps.scen, m.scopeID()}
+	ck := setupKey{ps.scen, scopeKey(m.scope)}
 	setupMu.Lock()
 	if c, ok := m.setupCache[ck]; ok {
 		setupMu.Unlock()

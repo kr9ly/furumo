@@ -1643,14 +1643,6 @@ func (m *Model) SetScope(names []string) error {
 	return nil
 }
 
-// テスト対象を区別する文字列。範囲を渡していなければ""。
-func (m *Model) scopeID() string {
-	if m.scope == nil {
-		return ""
-	}
-	return strings.Join(sortedKeys(m.scope), ",")
-}
-
 // systemが、テスト対象かどうかを返す。actorは、テスト対象外。
 func (m *Model) inScope(name string) bool {
 	return m.Systems[name] != nil && (m.scope == nil || m.scope[name])

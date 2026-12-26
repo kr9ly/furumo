@@ -468,7 +468,7 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 			return "", nil
 		}
 		e := &e2eCtx{m: m, start: start, free: true, ent: ent}
-		return fmt.Sprintf("%p\x00%s\x00%s\x00%s", sq.scen, setupID(p.setup), m.scopeID(), needsKey(ent)), e
+		return fmt.Sprintf("%p\x00%s\x00%s\x00%s", sq.scen, setupID(p.setup), scopeKey(m.scope), needsKey(ent)), e
 	}
 	if !r.ok && start == nil {
 		return "", nil
