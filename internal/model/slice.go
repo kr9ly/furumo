@@ -197,6 +197,21 @@ func (m *Model) slices() []*slice {
 			}
 			walk(ent.Items)
 		}
+		// 閉じると、待っている呼び出しはキャンセルされる。待つトリガーが exit keep のentityのstateを途中の値にしていれば、
+		// 起動し直しても、その値のまま残る。それを調べるため、同じsystemの、ほかのsystemを呼んで待ちうるトリガーが
+		// 変える exit keep のstateのスライスにも入れる。閉じるトリガーは読むstateがふつう無いので、スライスは広がらない
+		for _, x := range m.units {
+			if x.sc.sys != u.sc.sys || !waitsRemote(x.body) {
+				continue
+			}
+			for st := range x.writes {
+				if e := m.stateInfos()[st].entity; e != nil && e.Exit == syntax.ExitKeep {
+					if i, ok := idx[st]; ok {
+						writers[i] = append(writers[i], u)
+					}
+				}
+			}
+		}
 	}
 	// go push でトップレベルの画面を離れるトリガー。離れると、待っている呼び出しが止まり、leave to が state を変えるので、
 	// その画面のstateを持つスライスに入れる。leave to の書き落としを、グラフで調べるため。
@@ -662,6 +677,27 @@ func cancelStmts(items []syntax.Item) []*syntax.Cancel {
 	}
 	walk(items)
 	return out
+}
+
+// 文の並びに、ほかのsystemの呼び出し（応答を待ちうるもの）があるか。
+func waitsRemote(items []syntax.Item) bool {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Call:
+			if len(it.Target) == 2 || waitsRemote(it.Body) {
+				return true
+			}
+		case *syntax.When:
+			if waitsRemote(it.Body) {
+				return true
+			}
+		case *syntax.Tx:
+			if waitsRemote(it.Body) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // 文の並びに、go exit があるか。
