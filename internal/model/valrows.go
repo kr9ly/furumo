@@ -619,9 +619,11 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			*firstF = f
 		}
 		n0 := len(rows)
-		// 境界: 比べる式ごとの等号の点
+		// 境界: 比べる式ごとの等号の点。経路のほかの条件のもとで、いつも成り立つ or（priority で足した、前の分岐先の否定。
+		// クーポンが無しなら「クーポンが無し、または経過が残り日数以下」）の点は、この経路の境界ではない
 		var atoms []vAtom
-		for _, p := range parts {
+		rel := d.relevantParts(parts)
+		for _, p := range rel {
 			atoms = collectAtoms(p, -1, atoms)
 		}
 		// 割り算の端数の切り替わりの点（計算のつながりが持つ）
@@ -703,7 +705,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			}
 		}
 		// 範囲の端
-		for _, e := range d.ends(d.readsOf(f)) {
+		for _, e := range d.ends(d.readsOf(fAndOf(rel...))) {
 			key := atomKey(e.atom, true)
 			if d.seen[key] {
 				continue
@@ -1347,4 +1349,48 @@ func atomContexts(f *fNode, ctx *fNode, ctxs map[vAtomKey]*fNode) {
 // 行の値の組で、式 g が成り立つか（g の項目の値を、行の値に固めて解く）。
 func (d *rowDeriver) rowHolds(m *vModel, g *fNode) bool {
 	return d.solveQuiet(fAndOf(g, modelFix(d.k.b, m, nodeItems(g, nil)))).status == solveSat
+}
+
+// 境界の点を集める条件。条件の and の1つずつのうち、ほかの条件のもとでいつも成り立つ or を外す。
+// or の側の1つが、ほかの条件から導けるか（ほかの条件と、その側の否定が両立しないか）で調べる。
+func (d *rowDeriver) relevantParts(parts []*fNode) []*fNode {
+	var cs []*fNode
+	hasOr := false
+	for _, p := range parts {
+		for _, k := range fAndOf(p).kidsOrSelf() {
+			cs = append(cs, k)
+			hasOr = hasOr || k.op == fOr
+		}
+	}
+	if !hasOr {
+		return parts
+	}
+	var out []*fNode
+	for i, c := range cs {
+		if c.op == fOr {
+			rest := make([]*fNode, 0, len(cs)-1)
+			rest = append(rest, cs[:i]...)
+			rest = append(rest, cs[i+1:]...)
+			implied := false
+			for _, k := range c.kids {
+				if d.solveQuiet(fAndOf(append(append([]*fNode(nil), rest...), negNode(k, d.k.b))...)).status == solveUnsat {
+					implied = true
+					break
+				}
+			}
+			if implied {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// and なら子、ほかは自分だけ。
+func (n *fNode) kidsOrSelf() []*fNode {
+	if n.op == fAnd {
+		return n.kids
+	}
+	return []*fNode{n}
 }
