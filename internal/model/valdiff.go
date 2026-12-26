@@ -149,7 +149,17 @@ func diffValueRows(before, after []*view.Table, renum map[string]string) *view.T
 		n := newBy[id]
 		oid, ok := pair[id]
 		if !ok {
-			out.Rows = append(out.Rows, []string{id, "追加", "テスト条件: " + n.cells["テスト条件"]})
+			// 追加した行は、何を準備する行かが読めるように、テスト条件と値を全部書く
+			var cells []string
+			if c := n.cells["テスト条件"]; c != "" {
+				cells = append(cells, "テスト条件: "+c)
+			}
+			for _, c := range n.cols {
+				if v := n.cells[c]; v != "-" {
+					cells = append(cells, c+": "+v)
+				}
+			}
+			out.Rows = append(out.Rows, []string{id, "追加", strings.Join(cells, "\n")})
 			continue
 		}
 		o := oldBy[oid]

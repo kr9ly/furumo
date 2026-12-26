@@ -102,3 +102,20 @@ test data for "サーバー" 3-c: removed: 合計金額が1`
 		t.Errorf("説明:\n%s", got)
 	}
 }
+
+// 行の順が入れ替わっただけなら、値の変更とせず、前のIDと一緒に、動いたとだけ書く。
+func TestDiffDataLinesSwapped(t *testing.T) {
+	before := []string{
+		"test data サーバー 1-a 1-a\t金額が、最低金額と同じ\t金額=2000\t最低金額=2000",
+		"test data サーバー 1-b 1-b\t支払う日が、期限と同じ\t支払う日=2027-01-15\t期限=2027-01-15",
+	}
+	after := []string{before[1], before[0]}
+	after[0] = strings.Replace(after[0], "1-b 1-b", "1-a 1-a", 1)
+	after[1] = strings.Replace(after[1], "1-a 1-a", "1-b 1-b", 1)
+	got := strings.Join(DiffDataLines(before, after), "\n")
+	want := `test data for "サーバー" 1-a (was 1-b): moved
+test data for "サーバー" 1-b (was 1-a): moved`
+	if got != want {
+		t.Errorf("説明:\n%s", got)
+	}
+}

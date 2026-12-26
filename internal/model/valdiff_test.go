@@ -69,7 +69,7 @@ func TestDiffTestDataExample(t *testing.T) {
 func TestDiffTestDataShift(t *testing.T) {
 	got := couponDataDiff(t, strings.NewReplacer("item 最低の購入金額: int 0.. of", "item 最低の購入金額: int 0..10000 of").Replace)
 	for _, want := range []string{
-		"| 6-g | 追加 | テスト条件: 最低の購入金額が10000 |",
+		"| 6-g | 追加 | テスト条件: 最低の購入金額が10000<br>",
 		"| 6-h | 変更 | ID: 6-g → 6-h |",
 	} {
 		if !strings.Contains(got, want) {
@@ -93,7 +93,7 @@ func TestDiffTestDataRenumber(t *testing.T) {
 		"  サーバー.使えるかを確かめる is 期限が切れている when", "  サーバー.使えるかを確かめる is 止められている when 止めた is 止めている\n  サーバー.使えるかを確かめる is 期限が切れている when",
 		"priority サーバー.使えるかを確かめる: 期限が切れている,", "priority サーバー.使えるかを確かめる: 止められている, 期限が切れている,").Replace)
 	for _, want := range []string{
-		"| 3-a | 追加 | テスト条件: 止めたが止めている。今日が、有効期限より後 |",
+		"| 3-a | 追加 | テスト条件: 止めたが止めている。今日が、有効期限より後<br>今日: 2027-01-15<br>止めた: 止めている<br>有効期限: 2027-01-14 |",
 		"| 4-a | 変更 | ID: 3-a → 4-a<br>止めた: - → 止めていない |",
 		"| 7-g | 変更 | ID: 6-g → 7-g<br>止めた: - → 止めていない |",
 	} {
@@ -103,5 +103,19 @@ func TestDiffTestDataRenumber(t *testing.T) {
 	}
 	if strings.Contains(got, "| 削除 |") {
 		t.Errorf("番号がずれただけの行が、削除になっている:\n%s", got)
+	}
+}
+
+// 追加した行は、テスト条件だけでなく、準備する値も書く。テスト条件の無い行でも、何を足したかが読める。
+func TestDiffTestDataAddedValues(t *testing.T) {
+	before := []*view.Table{{Columns: []string{"テストケース", "ID", "テスト条件", "金額"}, Rows: [][]string{{"1", "1-a", "", "50"}}}}
+	after := []*view.Table{{Columns: []string{"テストケース", "ID", "テスト条件", "金額"}, Rows: [][]string{{"1", "1-a", "", "50"}, {"1", "1-b", "", "70"}}}}
+	tbl := diffValueRows(before, after, nil)
+	if tbl == nil || len(tbl.Rows) != 1 || tbl.Rows[0][2] != "金額: 70" {
+		t.Errorf("追加した行: %v", tbl)
+	}
+	got := strings.Join(DiffDataLines([]string{"test data サーバー 1-a 1-a\t\t金額=50"}, []string{"test data サーバー 1-a 1-a\t\t金額=50", "test data サーバー 1-b 1-b\t\t金額=70"}), "\n")
+	if got != `test data for "サーバー" 1-b: added: 金額: 70` {
+		t.Errorf("drift の説明: %s", got)
 	}
 }

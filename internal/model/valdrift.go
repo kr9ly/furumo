@@ -214,11 +214,64 @@ func DiffDataLines(before, after []string) []string {
 		}
 		return h + ": "
 	}
+	// 値の組が同じ行は、順が入れ替わっても同じ行として突き合わせる。同じ順の行を先に取り、残りを値の組で探す
+	same := func(a, b row) bool {
+		if a.sys != b.sys || a.conds != b.conds || len(a.vals) != len(b.vals) {
+			return false
+		}
+		for c, v := range a.vals {
+			if w, ok := b.vals[c]; !ok || w != v {
+				return false
+			}
+		}
+		return true
+	}
+	usedOld := map[string]bool{}
+	pair := map[string]string{} // 新しい行のキー → 突き合わせた前の行のキー
+	for _, k := range newKeys {
+		if o, ok := oldBy[k]; ok && same(o, newBy[k]) {
+			usedOld[k], pair[k] = true, k
+		}
+	}
+	for _, k := range newKeys {
+		if _, ok := pair[k]; ok {
+			continue
+		}
+		for _, ok2 := range oldKeys {
+			if !usedOld[ok2] && same(oldBy[ok2], newBy[k]) {
+				usedOld[ok2], pair[k] = true, ok2
+				break
+			}
+		}
+	}
+	for _, k := range newKeys {
+		if _, ok := pair[k]; ok {
+			continue
+		}
+		if _, ok := oldBy[k]; ok && !usedOld[k] {
+			usedOld[k], pair[k] = true, k
+		}
+	}
 	for _, k := range newKeys {
 		n := newBy[k]
-		o, ok := oldBy[k]
+		ok0, ok := pair[k]
 		if !ok {
-			out = append(out, head(n, "")+"added: "+n.conds)
+			// 追加した行は、テスト条件と値を全部書く
+			var parts []string
+			if n.conds != "" {
+				parts = append(parts, n.conds)
+			}
+			for _, c := range n.cols {
+				if v := n.vals[c]; v != "-" {
+					parts = append(parts, c+": "+v)
+				}
+			}
+			out = append(out, head(n, "")+"added: "+strings.Join(parts, "; "))
+			continue
+		}
+		o := oldBy[ok0]
+		if ok0 != k {
+			out = append(out, head(n, o.id)+"moved")
 			continue
 		}
 		var diff []string
@@ -258,7 +311,7 @@ func DiffDataLines(before, after []string) []string {
 	}
 	var gone []string
 	for _, k := range oldKeys {
-		if _, ok := newBy[k]; !ok {
+		if !usedOld[k] {
 			gone = append(gone, head(oldBy[k], "")+"removed: "+oldBy[k].conds)
 		}
 	}
