@@ -246,54 +246,18 @@ func (m *Model) returnable(sys *System, top *Screen) bool {
 		return r
 	}
 	m.mustNotPrepare(preparedFlows, "returnable")
-	infos := m.triggerInfos(sys)
-	byTop := map[*Screen][]*trigInfo{}
-	for _, t := range infos {
-		byTop[t.top] = append(byTop[t.top], t)
-	}
-	// near は、離れた画面のすぐ上にいる（go back 1回で戻る）こと。
-	type at struct {
-		scr  *Screen
-		near bool
-	}
-	var queue []at
-	for _, t := range infos {
-		if t.top != top && t.top != nil {
-			continue
-		}
-		for _, g := range t.gos {
-			if g.Mode == "push" && m.leavesTop(sys, top, g) {
-				queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), true})
-			}
-		}
-	}
-	seen := map[at]bool{}
+	// 離れたすぐあとの画面（topの画面のトリガーと、systemの直下のトリガーの go push の遷移先）から、
+	// go replace だけで go back に着くか、どれかの辺で、topへの go back 画面 に着けば、戻ってくる
+	idx := m.screenIndex(sys)
 	result := false
-	for len(queue) > 0 && !result {
-		a := queue[0]
-		queue = queue[1:]
-		if a.scr == nil || seen[a] {
-			continue
-		}
-		seen[a] = true
-		for _, t := range byTop[a.scr] {
-			for _, g := range t.backs {
-				if g.Screen == "" && a.near {
-					result = true
-				}
-				if g.Screen != "" && sys.Screens[g.Screen] != nil && sys.topOf(sys.Screens[g.Screen]) == top {
-					result = true
-				}
-			}
+	for _, infos := range [][]*trigInfo{idx.byTop[top], idx.byTop[nil]} {
+		for _, t := range infos {
 			for _, g := range t.gos {
-				if !m.leavesTop(sys, a.scr, g) {
+				if g.Mode != "push" || !m.leavesTop(sys, top, g) {
 					continue
 				}
-				switch g.Mode {
-				case "replace":
-					queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), a.near})
-				case "push":
-					queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), false})
+				if p := sys.topOf(sys.Screens[g.Screen]); p != nil && (idx.nearBack[p] || idx.reachBackTo(top)[p]) {
+					result = true
 				}
 			}
 		}

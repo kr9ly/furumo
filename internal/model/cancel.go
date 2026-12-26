@@ -264,23 +264,8 @@ func (m *Model) checkBacks() {
 		infos := m.triggerInfos(sys)
 		has := map[*Screen]bool{}
 		anyBelow := map[*Screen]bool{}
-		below := map[*Screen]map[*Screen]bool{}
 		none := map[*Screen]string{} // 下に画面が無い状態で表示されうる画面と、その元のトリガー
-		add := func(s, b *Screen) bool {
-			if below[s] == nil {
-				below[s] = map[*Screen]bool{}
-			}
-			if below[s][b] {
-				return false
-			}
-			below[s][b] = true
-			return true
-		}
-		type edge struct {
-			from, to *Screen
-			push     bool
-		}
-		var edges []edge
+		var edges []screenEdge
 		for _, t := range infos {
 			for _, g := range t.gos {
 				target := sys.Screens[g.Screen]
@@ -297,10 +282,9 @@ func (m *Model) checkBacks() {
 					has[to], anyBelow[to] = true, true
 				case g.Mode == "push":
 					has[to] = true
-					add(to, t.top)
-					edges = append(edges, edge{t.top, to, true})
+					edges = append(edges, screenEdge{t.top, to, true})
 				case g.Mode == "replace":
-					edges = append(edges, edge{t.top, to, false})
+					edges = append(edges, screenEdge{t.top, to, false})
 				}
 			}
 		}
@@ -316,13 +300,9 @@ func (m *Model) checkBacks() {
 				if !e.push && none[e.from] != "" && none[e.to] == "" {
 					none[e.to], changed = none[e.from], true
 				}
-				for b := range below[e.from] {
-					if add(e.to, b) {
-						changed = true
-					}
-				}
 			}
 		}
+		idx := m.screenIndex(sys)
 		reported := map[*syntax.Go]bool{}
 		for _, t := range infos {
 			if t.top == nil {
@@ -343,7 +323,7 @@ func (m *Model) checkBacks() {
 				if target == nil {
 					continue
 				}
-				if to := sys.topOf(target); !anyBelow[t.top] && !below[t.top][to] {
+				if to := sys.topOf(target); !anyBelow[t.top] && !idx.above(to)[t.top] {
 					m.errf(g, "go back %s in screen %q has no screen %q below it. screen %q is never left with go push on the way to screen %q", g.Screen, t.top.Def.Name, to.Def.Name, to.Def.Name, t.top.Def.Name)
 				}
 			}
