@@ -2,9 +2,9 @@ package model
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -46,41 +46,46 @@ func scaleSource(n int) string {
 	return b.String()
 }
 
-// 互いに依存しない機能を増やしても、検査とグラフの時間が、機能の数に比例して増えることを検証する。
-// 機能を4倍にして、時間が10倍を超えたら、どこかが2乗以上の手間になっている。
+// 互いに依存しない機能を増やしても、検査とグラフの手間が、機能の数に比例して増えることを検証する。
+// 手間は、グラフのノードとエッジの数と、割り当ての回数で見る。時間は、機械の負荷と -race で揺れるので使わない
+// （-race で負荷の高いときに、145msから1.63sになって落ちたことがある）。割り当ての回数は、負荷では変わらない。
+// 機能を4倍にして、割り当てが8倍を超えたら、どこかが2乗の手間になっている（2乗なら16倍）。いまは約5倍。
 func TestScalesLinearly(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
 	}
-	measure := func(n int) (time.Duration, int) {
+	measure := func(n int) (allocs uint64, graphs, nodes, edges int) {
 		f, errs := syntax.Parse("a.furumospec", scaleSource(n))
 		if len(errs) > 0 {
 			t.Fatalf("構文のエラー: %v", errs[0])
 		}
-		best := time.Duration(0)
-		graphs := 0
-		for i := 0; i < 3; i++ {
-			start := time.Now()
-			m, diags := Build([]*syntax.File{f})
-			for _, d := range diags {
-				if !d.Note {
-					t.Fatalf("エラー: %v", d)
-				}
-			}
-			graphs = len(m.Graphs())
-			if d := time.Since(start); best == 0 || d < best {
-				best = d
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		m, diags := Build([]*syntax.File{f})
+		runtime.ReadMemStats(&after)
+		for _, d := range diags {
+			if !d.Note {
+				t.Fatalf("エラー: %v", d)
 			}
 		}
-		return best, graphs
+		gs := m.Graphs()
+		for _, g := range gs {
+			nodes += g.Nodes
+			edges += g.Edges
+		}
+		return after.Mallocs - before.Mallocs, len(gs), nodes, edges
 	}
-	small, gs := measure(150)
-	large, gl := measure(600)
+	as, gs, ns, es := measure(150)
+	al, gl, nl, el := measure(600)
 	// スライスは、entityごとに1つと、screenごとに1つ。鍵は全部のentryが読むが、スライスをつながない。
 	if gs != 300 || gl != 1200 {
 		t.Errorf("グラフの数が、%d個と%d個。機能の数の2倍になるはず", gs, gl)
 	}
-	if large > small*10 {
-		t.Errorf("機能を4倍にしたら、時間が%vから%vになった", small, large)
+	if nl != ns*4 || el != es*4 {
+		t.Errorf("機能を4倍にしたら、ノードが%dから%d、エッジが%dから%dになった。4倍になるはず", ns, nl, es, el)
+	}
+	if al > as*8 {
+		t.Errorf("機能を4倍にしたら、割り当ての回数が%dから%dになった", as, al)
 	}
 }
