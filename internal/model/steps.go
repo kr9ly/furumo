@@ -1785,14 +1785,17 @@ func (m *Model) checkSteps() {
 			continue
 		}
 		// 画面のあるsystemでは、アプリの強制終了を手順に使っても探した（search）
-		ops := "no sequence of actor operations"
+		// 画面を持たないsystemには、起動もアプリも無い。手順は、entityの初期値から探す
+		from, ops := "from launching the app ", "no sequence of actor operations"
 		if len(sys.Screens) > 0 {
 			ops += ", with or without the app being terminated in between,"
+		} else {
+			from, ops = "", ops+", starting from the first values of the entities,"
 		}
-		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. %s was found that reaches the state in which %q starts. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, ops, strings.Join(sq.from.Path, "."))
+		msg := fmt.Sprintf("the steps %sto scenario %q could not be derived. %s was found that reaches the state in which %q starts. the scenario test spec shows only the trigger of the usecase", from, sq.scen.Name, ops, strings.Join(sq.from.Path, "."))
 		if r.capped > 0 {
 			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない
-			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
+			msg = fmt.Sprintf("the steps %sto scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", from, sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
 		}
 		// 起動の操作のシナリオで、exit reset のentityの初期値でない値を求めるなら、起きない。起動は終了のあとに起き、終了すると初期値に戻る
 		if needs := entityNeeds(sq, sys); len(sq.from.Path) == 2 && r.capped == 0 {

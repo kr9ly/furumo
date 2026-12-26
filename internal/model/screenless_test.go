@@ -281,3 +281,38 @@ func TestE2ESetupNeedMeetsTriggerData(t *testing.T) {
 		t.Errorf("「再読でも不明」のテストケースが%d件、want 7", cases)
 	}
 }
+
+// 画面を持たないsystemで手順を導けないときの警告は、起動を言わない。手順は、entityの初期値から探す。
+func TestUnderivedWarningInScreenlessSystem(t *testing.T) {
+	src := `
+actor 係員
+shape 中 { }
+system 端末 as 中 {
+  entity 機 { state 状況: 待機 { describe "待機" } | 停止 { describe "停止" } }
+  on 押す by 係員 {
+    given 機: 機 "この機械"
+    when 機.状況 is 待機 { show "押した" }
+    when 機.状況 is 停止 { show "止まっている" }
+  }
+}
+usecase 押す by 係員 {
+  from 端末.押す {
+    case 機.状況 is 待機 { scenario 押す }
+    case 機.状況 is 停止 { scenario 止まっている }
+  }
+}
+`
+	want := `the steps to scenario "止まっている" could not be derived. no sequence of actor operations, starting from the first values of the entities, was found that reaches the state in which "端末.押す" starts`
+	found := false
+	for _, d := range buildAll(t, src) {
+		if strings.Contains(d.Msg, "could not be derived") {
+			found = found || strings.Contains(d.Msg, want)
+			if strings.Contains(d.Msg, "launching the app") {
+				t.Errorf("起動を言った: %s", d.Msg)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("警告が無いか、文が違う。want %q", want)
+	}
+}

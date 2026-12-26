@@ -686,16 +686,10 @@ func (g *graph) expand(id int) {
 			// ここでは中の呼び出しを待たずに、1つのエッジで最後まで読む。
 			// 待ちながら読むと、その待ちと、このスライスの待ちの組み合わせが、掛け算で増える。
 			saved := g.w.remote
-			free := false
 			if e, ok := u.at.(*syntax.Entry); ok && g.m.called[e] && g.m.waited[e] {
 				g.w.remote = nil
-				// スライスの外のstateを読むなら、起きるたびに、どの値でもよいものとして読む。読んだあとは、組み合わせから外す。
-				free = g.readsOutside(u)
 			}
-			// go push で離れるだけのトリガーも、スライスの外のstateを、どの値でもよいものとして読む。
-			if g.sl.leavers[u] && g.readsOutside(u) {
-				free = true
-			}
+			free := g.readsFree(u)
 			if free {
 				g.f.free = func(v *fvar) bool { return !g.sl.states[v.st] }
 				g.freeing = true
@@ -862,6 +856,19 @@ func (g *graph) readsOutside(u *unit) bool {
 		}
 	}
 	return false
+}
+
+// トリガーが、スライスの外のstateを、どの値でもよいものとして読むか。読んだあとは、組み合わせから外す。
+// 呼び出し元がこのスライスの外にあるentryと、go push で離れるだけのトリガー。
+// 待っている呼び出しの続きでは、外のstateの食い違いを調べない（mismatch）。
+func (g *graph) readsFree(u *unit) bool {
+	if u == nil {
+		return false
+	}
+	if e, ok := u.at.(*syntax.Entry); ok && g.m.called[e] && g.m.waited[e] {
+		return g.readsOutside(u)
+	}
+	return g.sl.leavers[u] && g.readsOutside(u)
 }
 
 // 組み合わせから、スライスの外のstateを外す。
@@ -1451,6 +1458,15 @@ func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 	}
 	if g.replaying {
 		return
+	}
+	// スライスの外のstateを、どの値でもよいものとして読んでいる間は、そのstateの食い違いを調べない。
+	// 外のstateを持つスライスで調べる（invariantとneverと同じ）
+	// 待っている呼び出しの続きでは、外のstateは、待つあいだに組み合わせから外れていて、初期値で読まれる。
+	// トリガーが書いた値と合わないのは、読み方のせいなので、調べない
+	if g.freeing || g.resumed {
+		if v := g.f.vars[g.f.badKey]; v != nil && !g.sl.states[v.st] && (g.freeing || g.readsFree(g.cur)) {
+			return
+		}
 	}
 	if !g.resumed {
 		if g.cur == nil {
