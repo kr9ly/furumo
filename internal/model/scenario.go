@@ -534,7 +534,7 @@ type traceEvent struct {
 	on       *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
 }
 
-// 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう。
+// 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
 // usecaseが聞いていない分岐では、resultの側を通る経路が、scenarioの名前に合うことが多い。
 func betterTrace(a, b []traceEvent) bool {
 	count := func(t []traceEvent) int {
@@ -549,7 +549,17 @@ func betterTrace(a, b []traceEvent) bool {
 	if fa, fb := count(a), count(b); fa != fb {
 		return fa < fb
 	}
-	return len(a) < len(b)
+	// 次に、短いほう。見えるもの（show）の行は数えない。値の中の show が増えたかで、選ぶ経路が変わらないように
+	steps := func(t []traceEvent) int {
+		n := 0
+		for _, ev := range t {
+			if ev.kind != "show" {
+				n++
+			}
+		}
+		return n
+	}
+	return steps(a) < steps(b)
 }
 
 func (ev traceEvent) at(it syntax.Item) traceEvent {
@@ -776,6 +786,10 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 							st = st.traced(w, f.m.opened(fc.sc.sys, x.Name)...)
 							st.shown = append(append([]string(nil), st.shown...), x.Name)
 						}
+					}
+					// 値の中のstateの値（初期値か、move で決めた値）の show も見える
+					for _, text := range innerShows(v.st.Values[idx], it.Inits) {
+						st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: text, kind: "show", steady: true})
 					}
 				}
 			}
@@ -2186,6 +2200,33 @@ func (m *Model) opened(sys *System, name string) []traceEvent {
 	out := []traceEvent{{from: sys.Name, label: label, kind: "show"}}
 	for _, text := range initialShows(sys, name) {
 		out = append(out, traceEvent{from: sys.Name, label: text, kind: "show", steady: true})
+	}
+	return out
+}
+
+// 値に入った時点で見える、値の中のstateの show。中のstateは初期値か、move … to 値 { 中 = 値 } で決めた値。
+// さらに中のstateも、同じ順でたどる。
+func innerShows(v *syntax.Value, inits []syntax.Init) []string {
+	var out []string
+	for _, x := range v.Items {
+		inner, ok := x.(*syntax.State)
+		if !ok || len(inner.Values) == 0 {
+			continue
+		}
+		iv := inner.Values[0]
+		for _, in := range inits {
+			if in.Name == inner.Name {
+				if i := valueIndex(inner, in.Value); i != absent {
+					iv = inner.Values[i]
+				}
+			}
+		}
+		for _, y := range iv.Items {
+			if sh, ok := y.(*syntax.Show); ok {
+				out = append(out, sh.Text)
+			}
+		}
+		out = append(out, innerShows(iv, nil)...)
 	}
 	return out
 }

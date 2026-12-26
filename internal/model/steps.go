@@ -709,6 +709,9 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					}
 				}
 				sp.inits(top, sd.Values[idx], it.Inits)
+				if cur != it.To || len(it.Inits) > 0 {
+					st.show(innerShows(sd.Values[idx], it.Inits)...)
+				}
 			}
 			sp.dropHidden(&st)
 		case *syntax.Show:
