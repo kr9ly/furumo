@@ -229,12 +229,8 @@ func (m *Model) reshowText(sys *System, text string) bool {
 
 // 手順の終わりの状態からユースケースのトリガーを実行し直した結果と、経路の記録が、アプリのentityの値で合うか。
 // 合わなければ、最初に合わないものを、警告の文にして返す。経路の move の先の値と、実行し直したあとの値を比べる。
-// 実行し直せないテストケース（トリガーがdo、手順を導けない）は、比べない。
+// 実行し直せないテストケース（トリガーがdo、手順を導けない）と、経路がアプリのentityを動かさないテストケースは、比べない。
 func (m *Model) replayMismatch(sq sequence, p keptPath, sr stepResult) string {
-	cur, _, ok := m.replayTrigger(sq, p, sr)
-	if !ok {
-		return ""
-	}
 	sys := m.Systems[sq.from.Path[0]]
 	want := map[*syntax.State]string{}
 	var order []*syntax.State
@@ -248,6 +244,14 @@ func (m *Model) replayMismatch(sq sequence, p keptPath, sr stepResult) string {
 			}
 			want[v.st] = ev.moved
 		}
+	}
+	// 経路がアプリのentityを動かさなければ、比べるものが無いので、実行し直さない
+	if len(order) == 0 {
+		return ""
+	}
+	cur, _, ok := m.replayTrigger(sq, p, sr)
+	if !ok {
+		return ""
 	}
 	for _, st := range order {
 		for _, name := range sortedKeys(sys.Entities) {
