@@ -681,3 +681,63 @@ func TestRangePartitionExpect(t *testing.T) {
 		t.Errorf("範囲の行の期待結果が、1つのテストケースの期待結果になる:\n%s", doc)
 	}
 }
+
+// assume で範囲が狭まる項目は、値が1つに決まらなくても、値を出す。売上が記録済みなら、日計は金額以上（番号2）。
+// assume が縛らない経路（番号3。売上を読まない）では、「-」のまま。日計の列は、事後条件の値の条件が読むので出る。
+func TestNarrowedByAssume(t *testing.T) {
+	doc := renderTestData(t, loadRefundWith(t, narrowedSpec))
+	for _, want := range []string{
+		"| 2 | 2-a |  | 5000 | 100 | 600 | - |",
+		"| 3 | 3-a | 預かりが、金額より1小さい | - | 100 | 99 | - |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+const narrowedSpec = `
+actor 店員
+shape 中 { }
+system サーバー as 中 {
+  entity 営業日 { }
+  entity 売上 { state 記録: 無い { describe "売上がサーバーに無い" } | 有る { describe "売上がサーバーにある" } }
+  entry 記録する command(売上: 売上) by レジ {
+    when 売上.記録 is 無い { move 売上.記録: 無い to 有る; result 記録した }
+    when 売上.記録 is 有る { result 記録済みだった }
+  }
+}
+system レジ as 中 {
+  decision 確かめる() { result 足りる; fail 足りない }
+  on 確定する by 店員 {
+    given 売上: サーバー.売上 "その会計の売上"
+    call 確かめる() {
+      when result 足りる {
+        call サーバー.記録する(売上) {
+          when result 記録した { show "確定したと表示される" }
+          when result 記録済みだった { show "記録済みだったと表示される" }
+        }
+      }
+      when fail 足りない { show "足りないと表示される" }
+    }
+  }
+}
+usecase 確定 by 店員 {
+  from レジ.確定する {
+    case レジ.確かめる is 足りる {
+      case サーバー.記録する is 記録した { scenario 確定する { e2e } }
+      case サーバー.記録する is 記録済みだった { scenario 記録済みだった { e2e } }
+    }
+    case レジ.確かめる is 足りない { scenario 足りない { e2e } }
+  }
+}
+item 日計: int 0.. of サーバー.営業日 { example 5000 }
+item 金額: int 1..1000 by レジ { example 100; untested under "x"; untested over "x" }
+assume サーバー.売上.記録 is 有る implies 日計 >= 金額
+values 日計 {
+  item 預かり: int 0..2000 by 店員 { example 600; untested under "x"; untested over "x" }
+  レジ.確かめる is 足りる when 預かり >= 金額
+  レジ.確かめる is 足りない when 預かり < 金額
+  after サーバー.記録する is 記録した { 日計 to 日計 + 金額 }
+}
+`

@@ -434,8 +434,9 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		for _, i := range r.afterReads {
 			reads[root(i)] = true
 		}
+		// assume で決まるか範囲が狭まる項目は、列があれば値を出す（列は、節のどれかの行の経路か、事後条件の値の条件が読むときだけ）
 		for _, i := range r.assumed {
-			if read[i] {
+			if used[i] {
 				reads[i] = true
 			}
 		}

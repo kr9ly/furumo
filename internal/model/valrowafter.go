@@ -27,10 +27,45 @@ func (d *rowDeriver) assumedReads(r *vValRow) {
 		if ne == nil {
 			continue
 		}
-		if d.solveQuiet(fAndOf(g, fix, ne)).status == solveUnsat {
+		if d.solveQuiet(fAndOf(g, fix, ne)).status == solveUnsat || d.narrowed(g, fix, c) {
 			r.assumed = insertSorted(r.assumed, c)
 		}
 	}
+}
+
+// 行の値を固めたとき、assume で項目 c の範囲が狭まるか（値が1つに決まらなくても、準備する値に条件が付く）。
+// 整数は、範囲の定数の端の値で解けなければ、狭まる。列挙は、どれかの値で解けなければ、狭まる。
+func (d *rowDeriver) narrowed(g, fix *fNode, c int32) bool {
+	b := d.k.b
+	it := &b.items[c]
+	ref := vref{item: c, count: it.kind == vMany}
+	if it.kind == vEnum {
+		for v := range it.enum {
+			if d.solveQuiet(fAndOf(g, fix, leaf(lit{kind: lEnum, x: ref, set: 1 << uint(v)}))).status == solveUnsat {
+				return true
+			}
+		}
+		return false
+	}
+	for _, l := range b.prep.ranges[c] {
+		if l.kind != lDiff {
+			continue
+		}
+		var v int64
+		switch {
+		case l.x == ref && l.y == zeroRef:
+			v = l.c // c <= 上の端
+		case l.x == zeroRef && l.y == ref:
+			v = -l.c // c >= 下の端
+		default:
+			continue
+		}
+		eq := fAndOf(leaf(lit{kind: lDiff, x: ref, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: ref, c: -v}))
+		if d.solveQuiet(fAndOf(g, fix, eq)).status == solveUnsat {
+			return true
+		}
+	}
+	return false
 }
 
 func insertSorted(xs []int32, x int32) []int32 {
