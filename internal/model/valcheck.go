@@ -41,7 +41,13 @@ func (m *Model) compileValues() {
 		flush := func(at syntax.Item) {
 			// 式を葉の木に直せなかった（型の誤りなど）。残りで漏れや重なりを調べると、偽の報告になる
 			m.vals.broken = m.vals.broken || len(c.errs) > 0
+			// 同じ式から同じ文が何度も出る（範囲の端ごとに比べる式を作る）。1つの行に1回だけ出す
+			var seen []string
 			for _, msg := range c.errs {
+				if containsString(seen, msg) {
+					continue
+				}
+				seen = append(seen, msg)
 				m.errf(at, "%s", msg)
 			}
 			c.errs = nil
@@ -63,7 +69,7 @@ func (m *Model) compileValues() {
 				}
 			}
 		}
-		c.compileAfters()
+		c.compileAfters(flush)
 		flush(b.decl)
 		b.assumeF = nil
 		c.at = b.decl

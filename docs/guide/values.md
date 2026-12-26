@@ -135,7 +135,7 @@ library.furumospec:107: item "延ばす日数" is entered by "利用者" and can
 シナリオの経路が通る分岐の条件が、どの値の組でも同時に成り立たなければ、エラーになる。例では、借りている冊数の範囲を `0..貸し出しの上限 - 5` と書いたので、5冊まで借りても上限を超えなくなった。範囲か条件の誤りを直す。シナリオが要らないなら、`case` を見直す。
 
 ```
-library.furumospec:61: scenario "上限を超えて借りられない" has no values that reach it: "図書館.貸し出しを確かめる" returns 上限に達している cannot happen together under values "貸し出し"
+library.furumospec:61: scenario "上限を超えて借りられない" has no values that reach it: "図書館.貸し出しを確かめる" returns 上限に達している cannot happen under the ranges and assume of values "貸し出し", with the state values on the path
 ```
 
 ### 例の値がどの経路の結果にも到達しなければ、エラーにする

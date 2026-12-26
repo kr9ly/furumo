@@ -500,7 +500,7 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 			if st.unsat > 0 {
 				// 振る舞いの層は値を知らないので、値から見て起きない経路を作ることがある
 				ch := k.conflictHits(paths[st.firstUnsat].hits, ps.conds)
-				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s cannot happen together under %s", sq.scen.Name, st.unsat, k.hitsText(ch), k.blocksText(ch))
+				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s", sq.scen.Name, st.unsat, k.conflictText(ch))
 			}
 			continue
 		}
@@ -509,7 +509,7 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 			continue
 		}
 		ch := k.conflictHits(paths[st.first].hits, ps.conds)
-		k.errf(sq.scen, "scenario %q has no values that reach it: %s cannot happen together under %s", sq.scen.Name, k.hitsText(ch), k.blocksText(ch))
+		k.errf(sq.scen, "scenario %q has no values that reach it: %s", sq.scen.Name, k.conflictText(ch))
 	}
 	return k.out
 }
@@ -909,4 +909,13 @@ func (k *vChecker) solveOutside(f *fNode) (solveResult, bool) {
 		}
 	}
 	return solveResult{}, false
+}
+
+// 両立しない分岐の文。分岐が1つだけなら、相手は値のブロックの範囲と assume と、経路の state の値なので、そう書く
+// （「… cannot happen together」だけでは、何と両立しないかが読めない）。
+func (k *vChecker) conflictText(ch []pathHit) string {
+	if len(ch) == 1 {
+		return fmt.Sprintf("%s cannot happen under the ranges and assume of %s, with the state values on the path", k.hitsText(ch), k.blocksText(ch))
+	}
+	return fmt.Sprintf("%s cannot happen together under %s", k.hitsText(ch), k.blocksText(ch))
 }

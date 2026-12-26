@@ -533,7 +533,7 @@ usecase 押す {
   priority サーバー.入れる: external "数で決まる"
   assume 在庫数 >= 1
 }`)
-	want := `scenario "足りない" has 1 test case(s) that no values reach: "商品.在庫" is 無い cannot happen together under values "V"`
+	want := `scenario "足りない" has 1 test case(s) that no values reach: "商品.在庫" is 無い cannot happen under the ranges and assume of values "V", with the state values on the path`
 	if !containsString(got, want) {
 		t.Fatalf("diags = %q", got)
 	}

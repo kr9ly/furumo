@@ -39,7 +39,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `… has no upper end, and the condition calculates with it` | 和や積を含む条件を、上の端の無い項目のせいで決めきれなかった。名前の出た項目の範囲に、上の端を書く |
 | `the conditions of … and … of … overlap, for example when …` | テスト条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
 | `item … is entered by … and can be …, outside …, but no branch handles it` | 入れる値の範囲外の値を処理する分岐を足す。入れる画面が範囲外の値を入れさせないなら、`untested under` / `over` に理由を書く |
-| `scenario … has no values that reach it: … cannot happen together under …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
+| `scenario … has no values that reach it: … cannot happen …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
 | `after … is …, … can become …, outside …` | 事後条件の値が範囲を出る。到達する条件を狭めるか、範囲外の値を処理する分岐を足す |
 | `the examples of values … do not reach a result on any path` | `example` を、どれかの成功の経路の条件を満たす値にする |
 | `… is also written in values …` | 1つの分岐点の分岐先を、1つの値のブロックにまとめる |

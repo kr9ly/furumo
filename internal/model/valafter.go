@@ -13,13 +13,18 @@ import (
 // 「項目 is 定数 when 条件」は、同じ項目の行どうしの条件の、重なりと漏れを調べる（分岐点と同じ）。
 
 // after の式を葉の木に直す。並行でない処理（compileValues）から呼ぶ。
-func (c *compiler) compileAfters() {
+// flush は、after 1つごとに呼ぶ（式を直せなかった文を、その after の行に出す）。
+func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 	b := c.b
 	for _, a := range b.afters {
 		c.at = a.decl
 		for i := range a.tos {
 			t := &a.tos[i]
 			it := &b.items[t.item]
+			if it.kind == vMany {
+				c.errf("%q is a many. after cannot change a many or its count. keep the count in an int item, and change that item", it.name)
+				continue
+			}
 			unit := ""
 			switch it.kind {
 			case vMonth:
@@ -77,6 +82,7 @@ func (c *compiler) compileAfters() {
 			c.afterEq(&t, it, unit)
 			is.eqRef, is.eqC, is.eqOK = t.eqRef, t.eqC, t.eqOK
 		}
+		flush(a.decl)
 	}
 }
 
