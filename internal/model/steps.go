@@ -668,7 +668,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					if len(it.From) > 0 && !contains(it.From, cur) {
 						return
 					}
-					st.setEnt(ent, sd, it.To)
+					st.moveEnt(ent, sd, cur, it.To, it.Inits)
 				}
 				continue
 			}
@@ -2116,16 +2116,50 @@ func (s *stepState) setEnt(e *syntax.Entity, sd *syntax.State, v string) {
 	s.ents = ents
 }
 
-// 「given.state」が指す、画面を持つsystemのentityのstate。指していなければ、nil。
+// entityのstateを、curからtoへ変える。値が変わったら、前の値の中のstateを捨てる（入る値の中のstateは初期値から）。
+// move … to 値 { 中 = 値 } の中のstateは、フロー解析と同じく、値が変わらないmoveでも入れる。
+func (s *stepState) moveEnt(e *syntax.Entity, sd *syntax.State, cur, to string, inits []syntax.Init) {
+	if cur != to {
+		s.dropInner(e, sd, cur)
+	}
+	s.setEnt(e, sd, to)
+	idx := valueIndex(sd, to)
+	if idx == absent {
+		return
+	}
+	for _, in := range inits {
+		for _, x := range sd.Values[idx].Items {
+			if inner, ok := x.(*syntax.State); ok && inner.Name == in.Name && valueIndex(inner, in.Value) != absent {
+				s.moveEnt(e, inner, s.ent(e, inner), in.Value, nil)
+			}
+		}
+	}
+}
+
+// entityのstateの値vの中のstateを、持たない（初期値にする）。中の中も捨てる。
+func (s *stepState) dropInner(e *syntax.Entity, sd *syntax.State, v string) {
+	idx := valueIndex(sd, v)
+	if idx == absent {
+		return
+	}
+	for _, x := range sd.Values[idx].Items {
+		if inner, ok := x.(*syntax.State); ok && len(inner.Values) > 0 {
+			s.dropInner(e, inner, s.ent(e, inner))
+			if _, has := s.ents[entKey(e, inner.Name)]; has {
+				s.setEnt(e, inner, inner.Values[0].Name)
+			}
+		}
+	}
+}
+
+// 「given.state」が指す、画面を持つsystemのentityのstate（値の中のstateも含む）。指していなければ、nil。
 func (sp *stepper) entState(sc scope, path []string) (*syntax.Entity, *syntax.State) {
 	e := sc.givens[path[0]]
 	if e == nil || sp.sys.Entities[e.Name] != e {
 		return nil, nil
 	}
-	for _, it := range e.Items {
-		if sd, ok := it.(*syntax.State); ok && sd.Name == path[1] && len(sd.Values) > 0 {
-			return e, sd
-		}
+	if sd := findState(e.Items, path[1]); sd != nil && len(sd.Values) > 0 {
+		return e, sd
 	}
 	return nil, nil
 }
@@ -2179,12 +2213,19 @@ type entityNeed struct {
 // originNeedsと同じ決め方。どの値から始めても通るstateは返さない。
 func entityNeeds(sq sequence, sys *System) []entityNeed {
 	owner := map[*syntax.State]*syntax.Entity{}
-	for _, e := range sys.Entities {
-		for _, it := range e.Items {
+	var walk func(e *syntax.Entity, items []syntax.Item)
+	walk = func(e *syntax.Entity, items []syntax.Item) {
+		for _, it := range items {
 			if sd, ok := it.(*syntax.State); ok {
 				owner[sd] = e
+				for _, v := range sd.Values {
+					walk(e, v.Items)
+				}
 			}
 		}
+	}
+	for _, e := range sys.Entities {
+		walk(e, e.Items)
 	}
 	if len(owner) == 0 || len(sq.all) == 0 {
 		return nil
