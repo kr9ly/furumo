@@ -171,11 +171,34 @@ func (m *Model) slices() []*slice {
 			}
 		}
 	}
-	// go exit でアプリを閉じるトリガー。閉じると exit reset のentityのstateが初期値に戻るので、
-	// 同じsystemの exit reset のentityのstateを変えるものとして、そのスライスに入れる。
+	// go exit でアプリを閉じるトリガーと、起動の操作（終了して起動し直したものとして読む）。閉じると exit reset の
+	// entityのstateが初期値に戻るので、同じsystemの exit reset のentityのstateのスライスに入れる。
+	// 閉じるトリガーは、そのstateを変えるもの（writers）として入れる。読むstateがふつう無いので、スライスは広がらない。
+	// 起動の操作は、ログインしているかなど、多くのstateを読むので、go push で離れるトリガーと同じく、読むstateへは
+	// スライスを広げない（closersAt。グラフでは、スライスの外のstateを、どの値でもよいものとして読む）。
+	// 広げると、ネットショップの見本で、ログインのスライスと注文の手続きのスライスが1つになり、命令数が3.5倍になった。
+	// go exit の無いsystemだけ（下）。
+	closersAt := map[*syntax.State][]*unit{}
 	for _, u := range m.units {
-		if !exits(u.body) {
+		on, ok := u.at.(*syntax.On)
+		launch := ok && u.sc.screen == nil && m.trans.launcher[on]
+		// go exit のあるsystemでは、起動の操作をスライスに足さない。起動し直す経路は、閉じるトリガー（同じスライスに入る）と
+		// 起動の操作の2つのエッジで、同じ状態に着く。足すと、ネットショップの見本でエッジが1割、命令数が1割増えた
+		if launch && m.hasExit(u.sc.sys) {
+			launch = false
+			if !exits(u.body) {
+				continue
+			}
+		}
+		if !exits(u.body) && !launch {
 			continue
+		}
+		add := func(i int) {
+			if launch {
+				closersAt[m.states[i]] = append(closersAt[m.states[i]], u)
+			} else {
+				writers[i] = append(writers[i], u)
+			}
 		}
 		for _, en := range sortedKeys(u.sc.sys.Entities) {
 			ent := u.sc.sys.Entities[en]
@@ -187,7 +210,7 @@ func (m *Model) slices() []*slice {
 				for _, it := range items {
 					if st, ok := it.(*syntax.State); ok {
 						if i, ok := idx[st]; ok {
-							writers[i] = append(writers[i], u)
+							add(i)
 						}
 						for _, v := range st.Values {
 							walk(v.Items)
@@ -207,7 +230,7 @@ func (m *Model) slices() []*slice {
 			for st := range x.writes {
 				if e := m.stateInfos()[st].entity; e != nil && e.Exit == syntax.ExitKeep {
 					if i, ok := idx[st]; ok {
-						writers[i] = append(writers[i], u)
+						add(i)
 					}
 				}
 			}
@@ -234,6 +257,11 @@ func (m *Model) slices() []*slice {
 			if i, ok := idx[st]; ok && len(writers[i]) > 0 {
 				leaversAt[st] = append(leaversAt[st], u)
 			}
+		}
+	}
+	for st, us := range closersAt {
+		if i := idx[st]; len(writers[i]) > 0 {
+			leaversAt[st] = append(leaversAt[st], us...)
 		}
 	}
 	// 呼び出し元のあるentryのうち、stateを変えるトリガーから呼ばれるもの。そのトリガーのスライスに、entryと、entryが読むstateが入る。

@@ -85,18 +85,18 @@ func TestStepsTrackAppEntity(t *testing.T) {
 
 // 閉じる操作が無ければ、起動し直せない。起動する前に作る値が要るシナリオは、導けない。
 // 事前条件は残し、閉じる操作を書けば導けることを、警告に添える。
-// exit reset なら、閉じるとログインしていない値に戻るので、やはり導けない。閉じる操作はあるので、添えない。
+// exit reset なら、起動し直すとログインしていない値に戻るので、このシナリオは起きない。そう警告する（2026-12-26）。
 func TestStepsNeedRelaunch(t *testing.T) {
 	for _, tc := range []struct {
 		name, closeOp, exit string
-		hint                bool
+		hint, never         bool
 	}{
-		{"閉じる操作が無い", "", "", true},
-		{"閉じると初期値に戻る", appClose, "reset", false},
+		{"閉じる操作が無い", "", "", true, false},
+		{"閉じると初期値に戻る", appClose, "reset", false, true},
 	} {
 		var note string
 		for _, d := range buildAll(t, appEntitySrc(tc.closeOp, tc.exit)) {
-			if strings.Contains(d.Msg, `scenario "ログインしているときに起動する" could not be derived`) {
+			if strings.Contains(d.Msg, `scenario "ログインしているときに起動する" could not be derived`) || strings.Contains(d.Msg, `scenario "ログインしているときに起動する" never happens`) {
 				note = d.Msg
 			} else if strings.Contains(d.Msg, "could not be derived") {
 				t.Errorf("%s: ほかのシナリオが導けない: %s", tc.name, d.Msg)
@@ -107,6 +107,9 @@ func TestStepsNeedRelaunch(t *testing.T) {
 			continue
 		}
 		hint := strings.Contains(note, `it needs 端末.ログイン is している before it starts, and system "アプリ" has no go exit`)
+		if never := strings.Contains(note, "never happens"); never != tc.never {
+			t.Errorf("%s: 起きないと警告したか=%v: %s", tc.name, never, note)
+		}
 		if hint != tc.hint {
 			t.Errorf("%s: 閉じる操作を書けば導けることを、添えたか=%v: %s", tc.name, hint, note)
 		}

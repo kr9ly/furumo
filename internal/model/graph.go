@@ -666,13 +666,18 @@ func (g *graph) expand(id int) {
 			continue
 		}
 		binds := g.bindsOf(u)
+		// 起動の操作は、アプリが終了して起動し直したものとして読む。exit reset のstateを初期値に戻してから読む（待ちのキャンセルは arrive）
+		nenv := n.env
+		if g.launcher(u) {
+			nenv = g.dropReset(n.env, u.sc.sys)
+		}
 		for bi := range binds {
 			ub := &binds[bi]
 			b, label := ub.b, ub.label
 			// トリガーの名前の置き換え（alias）は、呼び出し先やprocessの中で、新しい対応を作って書く。
 			// トリガーの本体の対応は空のままなので、作らない（書けばpanicする）
 			fc := fctx{sc: u.sc, same: b}
-			if !g.canStart(u, n.env, fc) {
+			if !g.canStart(u, nenv, fc) {
 				continue
 			}
 			g.cur, g.resumed, g.busy, g.step = u, false, len(n.waits), label
@@ -699,12 +704,12 @@ func (g *graph) expand(id int) {
 				busy = 1
 			}
 			prefix := ub.key[busy]
-			res := g.memoRun(ub.mkey[busy], n.env, func() {
+			res := g.memoRun(ub.mkey[busy], nenv, func() {
 				// 始まりの組み合わせは、覚え書きが読んだキーに入るように、記録しながら作り直す。
 				// 入れ子の画面の親のstateとdoの条件を読み、組み合わせに無いstateを初期値で足す。
 				freeFn := g.f.free
 				g.f.free = nil
-				start := g.start(u, n.env, fc)
+				start := g.start(u, nenv, fc)
 				g.f.free = freeFn
 				var tracks []invTrack
 				if !free {
@@ -715,7 +720,7 @@ func (g *graph) expand(id int) {
 					s.name = name
 					g.w.end(s)
 				})
-			}, func() string { return prefix + n.env.encode() })
+			}, func() string { return prefix + nenv.encode() })
 			g.w.remote = saved
 			if free {
 				g.f.free, g.freeing = nil, false
@@ -1521,6 +1526,19 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 				hit = hit || (root.sc.sys == u.sc.sys && ((key == "*" && !entry) || key == triggerKey(root.sc.screen, root.name)))
 			}
 			if hit {
+				cancelled = append(cancelled, key)
+			} else {
+				keep = append(keep, key)
+			}
+		}
+		waits = keep
+	}
+	// 起動の操作は、アプリが終了して起動し直したもの。そのsystemのトリガーの待ちは、全部キャンセルされる（go exit と同じ）。
+	// 受け取りの続き（wait が0でない）は、起動の操作が始まったときに、もうキャンセルしてある
+	if wait == 0 && u != nil && g.launcher(u) {
+		var keep []int32
+		for _, key := range waits {
+			if root := g.rootOf(key); root != nil && root.sc.sys == u.sc.sys {
 				cancelled = append(cancelled, key)
 			} else {
 				keep = append(keep, key)
@@ -2615,4 +2633,10 @@ func (g *graph) callerKey(key int32) int32 {
 		}
 	}
 	return key
+}
+
+// systemの直下の、起動の操作か（go replace か go reset で画面を作り、go push しない）。
+func (g *graph) launcher(u *unit) bool {
+	on, ok := u.at.(*syntax.On)
+	return ok && u.sc.screen == nil && g.m.trans.launcher[on]
 }

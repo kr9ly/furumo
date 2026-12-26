@@ -1707,6 +1707,20 @@ func (m *Model) checkSteps() {
 			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない
 			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
 		}
+		// 起動の操作のシナリオで、exit reset のentityの初期値でない値を求めるなら、起きない。起動し直すと初期値に戻る
+		if needs := entityNeeds(sq, sys); len(sq.from.Path) == 2 && r.capped == 0 {
+			var texts []string
+			for _, en := range needs {
+				if en.e.Exit == syntax.ExitReset && !contains(en.values, en.sd.Values[0].Name) {
+					texts = append(texts, en.e.Name+"."+en.sd.Name+" is "+strings.Join(en.values, " | "))
+				}
+			}
+			if len(texts) > 0 {
+				msg = fmt.Sprintf("scenario %q never happens. it needs %s when %q starts, but %q launches the app, and launching the app again puts entities with exit reset back to their first values. the branch of the trigger for it does not run either. write never in that branch and remove the case", sq.scen.Name, strings.Join(texts, " and "), strings.Join(sq.from.Path, "."), strings.Join(sq.from.Path, "."))
+				m.notef(sq.scen, "%s", msg)
+				continue
+			}
+		}
 		// 起動し直さないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
 		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) {
 			var texts []string
