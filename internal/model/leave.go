@@ -82,21 +82,25 @@ func (m *Model) checkLeaveTos() {
 // 状態遷移グラフから、leave to の書き落としと、使われない leave to を報告する。
 func (m *Model) checkLeaves() {
 	m.buildGraphs()
-	missing := map[*syntax.Value]*syntax.Go{}
+	missing := map[*syntax.Value]leaveSite{}
 	left := map[*syntax.Value]bool{}
+	hid := map[*syntax.Value]bool{}     // 入れ子の画面が隠れたときの値
 	covered := map[*syntax.State]bool{} // 打ち切らずに作ったグラフのstate
 	for _, sl := range m.slices() {
 		g := m.graphs[sl]
 		if g == nil {
 			continue
 		}
-		for v, gs := range g.missing {
-			if missing[v] == nil || before(gs, missing[v]) {
-				missing[v] = gs
+		for v, site := range g.missing {
+			if site.before(missing[v]) {
+				missing[v] = site
 			}
 		}
 		for v := range g.leftVals {
 			left[v] = true
+		}
+		for v := range g.hidVals {
+			hid[v] = true
 		}
 		// systemの直下のトリガーの go push のうち、このスライスで読んでいないもの。どの値からでも離れる。
 		in := map[syntax.Item]bool{}
@@ -117,8 +121,8 @@ func (m *Model) checkLeaves() {
 					continue
 				}
 				for v := range vals {
-					if leaveToOf(v) == nil && (missing[v] == nil || before(gs, missing[v])) {
-						missing[v] = gs
+					if site := (leaveSite{gs: gs}); leaveToOf(v) == nil && site.before(missing[v]) {
+						missing[v] = site
 					}
 				}
 			}
@@ -145,9 +149,13 @@ func (m *Model) checkLeaves() {
 				top := sys.topOf(m.screenOfState(sys, vst))
 				back := top != nil && m.returnable(sys, top)
 				outer := m.outerLeave(vst)
-				if gs := missing[v]; gs != nil && sys.Leave == nil && back && outer == nil {
-					path, line := gs.Pos()
+				switch site := missing[v]; {
+				case sys.Leave != nil || outer != nil:
+				case site.gs != nil && back:
+					path, line := site.gs.Pos()
 					m.errf(v, "%q may be %q when go push at %s:%d leaves the screen, while a call is waiting. leaving the screen stops the call, so write \"leave to <value>\" in %q to say what %q becomes", vst.Name, v.Name, path, line, v.Name, vst.Name)
+				case site.screen != nil:
+					m.errf(v, "%q may be %q when screen %q is hidden by %s, while a call is waiting. hiding the screen stops the call, so write \"leave to <value>\" in %q to say what %q becomes when the screen is shown again", vst.Name, v.Name, site.screen.Def.Name, m.hiderText(site.by), v.Name, vst.Name)
 				}
 				lt := leaveToOf(v)
 				switch {
@@ -155,7 +163,7 @@ func (m *Model) checkLeaves() {
 				case outer != nil:
 					sl := m.nest[vst]
 					m.notef(lt, "leave to in %q is never used. %q is inside value %q of %q, which has leave to %s, so %q disappears when the screen is left", v.Name, vst.Name, sl.Value, sl.State.Name, leaveToOf(outer).To, vst.Name)
-				case top != nil && !back:
+				case top != nil && !back && !hid[v]:
 					m.notef(lt, "leave to in %q is never used. no go back returns to screen %q", v.Name, top.Def.Name)
 				case covered[vst] && !left[v] && !anywhere:
 					m.notef(lt, "leave to in %q is never used. the screen is not left with go push while %q is %q", v.Name, vst.Name, v.Name)

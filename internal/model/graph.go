@@ -160,7 +160,9 @@ type graph struct {
 	// go push で画面を離れたときの値。leftValsは、離れたことのある値。missingは、呼び出しを待っているあいだの値のまま
 	// 離れたのに leave to が無い値と、その go の文。
 	leftVals map[*syntax.Value]bool
-	missing  map[*syntax.Value]*syntax.Go
+	hidVals  map[*syntax.Value]bool // 入れ子の画面が隠れたときの値（hide.go）
+	missing  map[*syntax.Value]leaveSite
+	nested   map[*Screen][]*Screen // トップレベルの画面の中の入れ子の画面（hide.go）
 	roots    map[int32]*unit
 	// 待っている呼び出しのキーから、呼び出し先があとで処理を実行する場合のキーへ。
 	// あとのキーは、呼び出し先と、渡したentityだけで決まる。呼び出し先がstateを変えないなら""。
@@ -323,7 +325,8 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		callOf:   map[int32]*syntax.Call{},
 		stopped:  map[*syntax.Call]map[string]bool{},
 		leftVals: map[*syntax.Value]bool{},
-		missing:  map[*syntax.Value]*syntax.Go{},
+		hidVals:  map[*syntax.Value]bool{},
+		missing:  map[*syntax.Value]leaveSite{},
 		pendOf:   map[int32]int32{},
 		anyLate:  map[int32]int{},
 		roots:    map[int32]*unit{},
@@ -1728,6 +1731,11 @@ func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label
 		}
 	}
 	n.waits = keep
+	// 同じトップレベルの画面の中で、入れ子の画面が隠れた（タブを替えた）。値は残し、leave to があればその先にする。
+	// トップレベルの画面を開き直した（stayがnil）なら、隠れたのではなく、作り直した
+	if fn := g.nodes[from]; n.active != nil && fn.active == n.active && stay == n.active {
+		n.env = g.hide(fn.env, n.env, n.active, cancelled, label)
+	}
 	// entryの処理の途中でキャンセルした呼び出しは、entryの残りを最後まで読んだノードへ張る。あとで実行する処理にはしない
 	var inner, outer []int32
 	for _, key := range cancelled {
@@ -2461,8 +2469,8 @@ func (g *graph) pushLeave(active *Screen, e env, waits []int32, own int32, gs *s
 			continue
 		}
 		for _, v := range g.waitingIn(key, active, e) {
-			if leaveToOf(v) == nil && g.missing[v] == nil {
-				g.missing[v] = gs
+			if site := (leaveSite{gs: gs}); leaveToOf(v) == nil && (!g.missing[v].set() || site.before(g.missing[v])) {
+				g.missing[v] = site
 			}
 		}
 	}
@@ -2476,10 +2484,18 @@ func (g *graph) waitingIn(key int32, active *Screen, e env) []*syntax.Value {
 		return nil
 	}
 	from := map[string]map[string]bool{} // stateの名前から、遷移元の値へ
+	// 結果を受け取るブロックから呼ぶ process の中の move も数える（失敗したら読み込み直す、など）
+	root := g.rootOf(key)
+	seen := map[*syntax.Process]bool{}
 	var walk func(items []syntax.Item)
 	walk = func(items []syntax.Item) {
 		for _, it := range items {
 			switch it := it.(type) {
+			case *syntax.Call:
+				if p := g.processOf(root, it); p != nil && !seen[p] {
+					seen[p] = true
+					walk(p.Body)
+				}
 			case *syntax.Move:
 				if len(it.Target) == 1 {
 					if from[it.Target[0]] == nil {
@@ -2541,4 +2557,17 @@ func (g *graph) waitingValues() map[*Screen]map[*syntax.Value]bool {
 		}
 	}
 	return out
+}
+
+// トリガーの中の call が、同じsystemのprocessを呼ぶなら、そのprocess。トリガーの画面から外側の画面、systemの順に探す。
+func (g *graph) processOf(u *unit, c *syntax.Call) *syntax.Process {
+	if u == nil || c.Self || len(c.Target) != 1 {
+		return nil
+	}
+	for _, scr := range u.sc.sys.chain(u.sc.screen) {
+		if p := scr.Processes[c.Target[0]]; p != nil {
+			return p
+		}
+	}
+	return u.sc.sys.Processes[c.Target[0]]
 }
