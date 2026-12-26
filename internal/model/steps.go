@@ -1999,7 +1999,8 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		if e2e != nil && e2e.start != nil {
 			initial = e2e.start.clone()
 		}
-		if entityNeedsMet(needs, initial) && (initial.wait == nil || len(sys.Screens) == 0) {
+		// setupが終わった状態で、アプリが画面を表示していれば、先に閉じる
+		if entityNeedsMet(needs, initial) && (initial.wait == nil || len(sys.Screens) == 0) && (initial.top() == nil || len(sys.Screens) == 0) {
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
 		screenless := len(sys.Screens) == 0

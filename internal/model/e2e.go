@@ -37,6 +37,8 @@ type e2eCtx struct {
 	start *stepState
 	// 手順の探索の上限。0なら、ふだんの上限（maxStepPops）。検証モードが、上限を変えて探すのに使う
 	limit int
+	// 範囲を渡した仕様書で、setupの続きから手順を導くとき。テスト対象外のsystemの結果は、データから決めず、どれでも選べる
+	free bool
 }
 
 // entryを通る経路1本。返す結果と、事前条件のデータと、経路で起きたこと。
@@ -160,7 +162,7 @@ func (m *Model) entryCall(c *syntax.Call) bool {
 // 結果の行（Silent）。passedは、entryの中でカバーしたつながり（最初の階層の呼び出しと、その成功の結果）。
 func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, handled bool, notes []stepLine, passed []string, writes map[*syntax.State]int) {
 	m := e.m
-	if !m.entryCall(c) {
+	if e.free || !m.entryCall(c) {
 		return true, false, nil, nil, nil
 	}
 	best, returns := e.pick(c, wn)
@@ -419,6 +421,9 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 // 判定は本体を歩くので、先に判定していたときは、使い回すテストケースのたびに歩いていた。検証のモード（VerifyE2ECannot）では、
 // 使い回したときも判定して、実行不可能と判定しないことを確かめる。
 func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
+	if e.free {
+		return m.computeStepsWith(sq, e)
+	}
 	if e.start == nil {
 		if got, ok := m.reuse(r, e); ok {
 			if verifyE2ECannot && m.e2eCannot(sq, e) {
@@ -437,12 +442,24 @@ func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
 
 // 導き直す手順を区別する鍵と、手順の探索に渡すもの。導き直さないテストケースなら、2つ目がnil。
 func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) {
-	if m.scope != nil || !m.inScope(sq.system) || !r.ok {
+	if !m.inScope(sq.system) {
 		return "", nil
 	}
-	// systemの直下の操作から始まるシナリオは、画面を持たないsystemのときだけ導き直す。画面のあるsystemの起動の操作は、
-	// 終了のあとに起きるので、setupが終わった状態から続けない
-	if path := sq.from.Path; len(path) < 3 && (len(path) != 2 || m.Systems[path[0]] == nil || len(m.Systems[path[0]].Screens) > 0) {
+	start := setupStart(p.setup, sq.system)
+	// 範囲を渡した仕様書では、テスト対象外のsystemの結果をデータから決めないので、setupの続きから導くときだけ導き直す
+	if m.scope != nil {
+		if start == nil {
+			return "", nil
+		}
+		e := &e2eCtx{m: m, start: start, free: true}
+		return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), m.scopeID()), e
+	}
+	if !r.ok && start == nil {
+		return "", nil
+	}
+	// systemの直下の操作から始まるシナリオは、画面を持たないsystemか、setupの続きから導くときだけ導き直す。画面のあるsystemの
+	// 起動の操作は、終了のあとに起きるので、setupが無ければ、手順はデータに依らない
+	if path := sq.from.Path; len(path) < 3 && (len(path) != 2 || m.Systems[path[0]] == nil || len(m.Systems[path[0]].Screens) > 0 && start == nil) {
 		return "", nil
 	}
 	// meanwhileで指したscenarioが作るstateは、手順のあと、ユースケースのトリガーの直前にできる。手順の中の読み込みは、その前の値を読む。
@@ -454,7 +471,7 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 			}
 		}
 	}
-	e := &e2eCtx{m: m, origin: originByState(p, skip), start: setupStart(p.setup, sq.system)}
+	e := &e2eCtx{m: m, origin: originByState(p, skip), start: start}
 	return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), e.signature()), e
 }
 

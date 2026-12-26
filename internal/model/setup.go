@@ -21,7 +21,9 @@ import (
 //   - 手順は、最後に画面を動かしたsetupのシナリオが終わった状態から、ユースケースのトリガーまで導く。起動したままのアプリを、
 //     もう1度起動する手順にしない
 //
-// アプリのテストとサーバーのテストの仕様書では、いままでどおり（performs、madeKeys）。
+// 範囲を渡した仕様書（アプリのテスト、サーバーのテスト）でも、scenario の直下のsetupは、同じに読む。指したシナリオの、その範囲の
+// テストケースを選び、手順は、それが終わった状態から導く。テスト対象外のsystemの結果は、データから決めない（e2eCtx.free）。
+// 指したシナリオがテスト対象外のstateを変えるなら、行わない（performs）。そのときは、作る値を事前条件から外すだけ（madeKeys）。
 
 // setupで行う、指したシナリオのテストケース1つ。
 type setupCase struct {
@@ -40,12 +42,15 @@ type setupCase struct {
 
 var setupMu sync.Mutex
 
-// E2Eテストで、手順の一部として読むsetup。scenario の直下のものと、b番目（1から）の e2e のブロックの中のもの。
-// bが0なら、直下のものだけ。
+// setupで指されたシナリオのテストケースを持っておく鍵。テストケースは、テスト対象（範囲）ごとに違う。
+type setupKey struct {
+	scen  *syntax.Scenario
+	scope string
+}
+
+// 手順の一部として読むsetup。scenario の直下のものと、b番目（1から）の e2e のブロックの中のもの。bが0なら、直下のものだけ。
+// 範囲を渡した仕様書では、e2e のブロックの中のものは読まない（performs）。
 func (m *Model) setupsPerformed(sq sequence, b int) []*syntax.Prior {
-	if m.scope != nil {
-		return nil
-	}
 	var out []*syntax.Prior
 	for _, pr := range sq.scen.Priors {
 		if pr.Kind == "setup" && (!pr.InE2E || pr.Block == b) && m.performs(sq, pr) {
@@ -193,15 +198,16 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 	if ps == nil {
 		return nil
 	}
+	ck := setupKey{ps.scen, m.scopeID()}
 	setupMu.Lock()
-	if c, ok := m.setupCache[ps.scen]; ok {
+	if c, ok := m.setupCache[ck]; ok {
 		setupMu.Unlock()
 		return c
 	}
 	if m.setupCache == nil {
-		m.setupCache = map[*syntax.Scenario][]setupCase{}
+		m.setupCache = map[setupKey][]setupCase{}
 	}
-	m.setupCache[ps.scen] = nil // たどっている途中
+	m.setupCache[ck] = nil // たどっている途中
 	setupMu.Unlock()
 	var out []setupCase
 	for i, c := range m.casesOf(*ps) {
@@ -239,7 +245,7 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 		out = append(out, setupCase{ps: ps, c: caseOf{p, c.conds, c.cells, c.trig}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)})
 	}
 	setupMu.Lock()
-	m.setupCache[ps.scen] = out
+	m.setupCache[ck] = out
 	setupMu.Unlock()
 	return out
 }

@@ -178,3 +178,43 @@ func TestAlwaysConditionNotPrecondition(t *testing.T) {
 		}
 	}
 }
+
+// scenarioの直下のsetupは、範囲を渡した仕様書でも、指したシナリオが終わった状態から手順を続ける。起動したままのアプリを
+// もう1度起動する手順にしない。起動の操作から始まるシナリオは、setupが終わった画面を閉じてから起動する。E2Eテストでも同じ。
+const setupScopeSrc = `
+actor 利用者
+shape 中 { }
+system アプリ as 中 {
+  entity メモ exit keep { state 有無: 無い { describe "メモが無い" } | 有る { describe "メモがある" } }
+  on 起動する by 利用者 { given メモ: メモ "端末のメモ"
+    when メモ.有無 is 無い { go replace 主 } when メモ.有無 is 有る { show "前のメモが残っていると表示される"; go replace 主 } }
+  screen 主 { given メモ: メモ "端末のメモ"; show "メモの画面"
+    on 書く by 利用者 { when メモ.有無 is 無い { move メモ.有無: 無い to 有る; show "書けた" } when メモ.有無 is 有る { ignore } }
+    on 閉じる by 利用者 { go exit } }
+}
+usecase 起動する by 利用者 { from アプリ.起動する { case メモ.有無 is 無い { scenario 初めて起動する E2E } case メモ.有無 is 有る { scenario 起動し直す { E2E SETUP } } } }
+usecase 書く by 利用者 { from アプリ.主.書く { case メモ.有無 is 無い { scenario 書く E2E } case メモ.有無 is 有る { scenario 2回書く { E2E SETUP } } } }
+usecase 閉じる by 利用者 { from アプリ.主.閉じる; scenario 閉じる }
+`
+
+func TestSetupContinuesInScope(t *testing.T) {
+	want := []string{
+		"| 2 | 起動し直す |  | 1. 「書く」を行う |  |  |\n|  |  |  | 2. 閉じる | アプリを終了する |  |\n|  |  |  | 3. 起動する | 1. 前のメモが残っていると表示される",
+		"| 2 | 2回書く |  | 1. 「書く」を行う |  |  |\n|  |  |  | 2. 書く | 表示は変わらない | 変わらない |",
+	}
+	check := func(name, doc string) {
+		for _, w := range want {
+			if !strings.Contains(doc, w) {
+				t.Errorf("%s: %q が無い:\n%s", name, w, doc)
+			}
+		}
+	}
+	src := strings.NewReplacer("E2E SETUP", "setup 書く.書く", " E2E }", " }").Replace(setupScopeSrc)
+	m := buildE2E(t, src)
+	if err := m.SetScope([]string{"アプリ"}); err != nil {
+		t.Fatal(err)
+	}
+	check("アプリのテスト", testsText(t, m))
+	src = strings.NewReplacer("E2E SETUP", "e2e { setup 書く.書く }", " E2E }", " { e2e } }").Replace(setupScopeSrc)
+	check("E2Eテスト", testsText(t, buildE2E(t, src)))
+}

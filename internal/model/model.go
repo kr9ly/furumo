@@ -56,7 +56,7 @@ type Model struct {
 	// 探索の数（サーバーのデータが違うテストケースごとに1つ）と、その上限
 	e2eCapped   map[*syntax.Scenario]int
 	e2eCapLimit int
-	setupCache  map[*syntax.Scenario][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
+	setupCache  map[setupKey][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
 	// 1回だけ作る覚え書きを、どこまで作ったか（prepare.go）。作ったあとに、同じ覚え書きを作ろうとしたらpanicする
 	prepared prepareLevel
 	// 件の入れ替えをまとめない。テストで、まとめた場合と結果を比べるのに使う。
