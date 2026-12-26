@@ -39,6 +39,9 @@ func TestRunArguments(t *testing.T) {
 		{[]string{"reference", "x"}, 2, `reference takes no arguments. found "x"`, "usage: furumo reference"},
 		// driftの-code。
 		{[]string{"drift", spec}, 2, "drift needs -code, the source code directory to search for markers", "usage: furumo drift "},
+		// 変更の前のfurumospecは、どちらか1つから読む。
+		{[]string{"views", "scenario-test-changes", spec, "-since", "HEAD", "-before", spec}, 2, "write either -since or -before, not both", "usage: furumo views "},
+		{[]string{"drift", spec, "-code", ".", "-since", "HEAD", "-before", spec}, 2, "write either -since or -before, not both", "usage: furumo drift "},
 		// 知らない名前。近い名前を勧める。
 		{[]string{"views", "scenario-test", spec}, 2, `unknown kind "scenario-test". did you mean: scenario-tests. kinds: `, "usage: furumo views "},
 		{[]string{"guide", "scren"}, 2, `no topic "scren". topics: `, "usage: furumo guide [<topic>]"},

@@ -268,6 +268,9 @@ func run(args []string, out, errOut io.Writer) int {
 	if name == "drift" && len(o.codeDirs) == 0 {
 		return misuse(c.usage, "drift needs -code, the source code directory to search for markers")
 	}
+	if o.since != "" && o.before != "" {
+		return misuse(c.usage, "write either -since or -before, not both. both read the previous furumospec")
+	}
 	return c.run(o, pos)
 }
 
