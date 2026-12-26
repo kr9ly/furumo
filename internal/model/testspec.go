@@ -1327,6 +1327,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		if first != "" {
 			final = first
 		}
+		base := len(actions)
 		for _, l := range prior {
 			if l.Silent {
 				continue
@@ -1339,6 +1340,34 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 				continue
 			}
 			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
+		}
+		// 導いた手順の行で、テスト対象の判断の結果を選んだなら、その結果になる、入れる値のテスト条件を、その行の文の後ろに書く。
+		// ユースケースのトリガーの行と同じ文。行の番号は、導いた手順の中の番号で、setup の行を数えない。
+		// テスト対象のsystemに判断が無ければ、経路を作らない（作る手間を省く）
+		hasDecision := false
+		for name, sys := range m.Systems {
+			hasDecision = hasDecision || len(sys.Decisions) > 0 && m.inScope(name)
+		}
+		var paths []stepPath
+		if hasDecision {
+			paths = m.derivedStepPaths(sq, p, sr)
+		}
+		for _, sp := range paths {
+			i := base + sp.num - 1
+			if i < base || i >= len(actions) {
+				continue
+			}
+			for _, ev := range sp.trace {
+				if ev.kind != "decision" || ev.inner || !m.inScope(ev.from) {
+					continue
+				}
+				texts, _ := m.decisionTexts(ev.from, ev.callee, ev.label)
+				for _, t := range texts {
+					if t.step && !strings.Contains(actions[i], t.text) {
+						actions[i] += "。" + t.text
+					}
+				}
+			}
 		}
 	} else if m.underived(sq) {
 		// 起動からの手順を導けなかった。黙ってユースケースのトリガーだけを載せると、実施できない行に見えない。
