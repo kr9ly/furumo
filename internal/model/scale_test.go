@@ -51,9 +51,12 @@ func scaleSource(n int) string {
 // 手間は、グラフのノードとエッジの数と、割り当ての回数で見る。時間は、機械の負荷と -race で揺れるので使わない
 // （-race で負荷の高いときに、145msから1.63sになって落ちたことがある）。割り当ての回数は、負荷では変わらない。
 // 機能を4倍にして、割り当てが8倍を超えたら、どこかが2乗の手間になっている（2乗なら16倍）。いまは約5倍。
-// 割り当てを伴わない、計算だけの2乗の手間を見張るため、-race でないときだけ、時間も比べる（10倍以内）。
+// 割り当てを伴わない、計算だけの2乗の手間を見張るため、-race でないときだけ、時間も比べる（7倍以内。いまは約5倍）。
 // 時間は、壁時計でなく、プロセスのCPU時間（ユーザー時間とシステム時間の和）で比べる。壁時計は、ほかのプロセスに
 // CPUを取られると延びる（load averageが20前後のときに、40msから549msになって落ちたことがある）。
+// 測るあいだは GOMAXPROCS を1にする。並列に動かすと、並列にできる部分だけが速くなり、2乗の部分の割合が隠れる
+// （画面が go push の輪でつながっているときの checkBacks の2乗の手間は、並列では5倍から6倍に見え、1にすると8倍を超えた）。
+// このパッケージのテストは、並行に走らない（t.Parallel を使わない）ので、変えても、ほかのテストに影響しない。
 func TestScalesLinearly(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
@@ -80,6 +83,8 @@ func TestScalesLinearly(t *testing.T) {
 		}
 		// 時間は、3回の中でいちばん短いもの。割り当ての回数は、1回目で数えた
 		if !raceEnabled {
+			prev := runtime.GOMAXPROCS(1)
+			defer runtime.GOMAXPROCS(prev)
 			for i := 0; i < 3; i++ {
 				runtime.GC()
 				start := cpuTime(t)
@@ -103,7 +108,7 @@ func TestScalesLinearly(t *testing.T) {
 	if al > as*8 {
 		t.Errorf("機能を4倍にしたら、割り当ての回数が%dから%dになった", as, al)
 	}
-	if !raceEnabled && tl > ts*10 {
+	if !raceEnabled && tl > ts*7 {
 		t.Errorf("機能を4倍にしたら、CPU時間が%vから%vになった", ts, tl)
 	}
 }
