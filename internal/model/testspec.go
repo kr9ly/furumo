@@ -978,6 +978,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			}
 			text := ev.label
 			fromOrigin := false
+			afterChange := false // 経路の途中でstateを変えたあとに見た条件
 			if ev.key != "" {
 				if written[ev.key] {
 					continue
@@ -993,6 +994,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 				} else if moved[ev.key] {
 					// 事前条件のデータの条件に直せなかった。経路の途中でstateを変えたあとに見た条件は、そう書く。
 					text = "ここまでの変更のあとで、" + text
+					afterChange = true
 				}
 			}
 			about := ev.key
@@ -1003,10 +1005,12 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			if fromOrigin && e2eFirst && !externalOnly(p.vars[ev.key], p.origin[ev.key]) {
 				originRow = 0
 			}
-			// 外からの呼び出しごとに行を分けたときは、始める前のデータは1行目に、途中で変えたあとの条件は、その行に書く
+			// 外からの呼び出しごとに行を分けたときは、始める前のデータの条件は、経路のどこで見たかによらず1行目に、
+			// 途中で変えたあとに見た条件だけを、その行に書く。事前条件のデータに直せなかった条件（2つのstateを and でつないだもの、
+			// 範囲を渡した仕様書で条件の文のまま書くもの）も、始める前のデータについての条件なので、1行目
 			if firstIn >= 0 {
 				originRow = 0
-				if !fromOrigin {
+				if afterChange {
 					originRow = len(ops)
 				}
 			}
