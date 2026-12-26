@@ -2,9 +2,11 @@ package model
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
@@ -343,7 +345,56 @@ func (m *Model) casesOf(sq sequence) []caseOf {
 }
 
 // casesOf と同じ。テストケースごとに、まとめた経路の全部も返す（値の表が読む）。
+//
+// シナリオと範囲ごとに1回だけ求めて持っておく。返す並びは共有するので、呼ぶ側は書き換えない。
+// coverage は、check の検査が求めたものを、E2Eテストの報告でもう1度求めていた（samples/shop で、1503回のうち725回）。
+// 検証モード（VerifyStepLog）では、持っておいたものを使うたびに求め直して比べる。
 func (m *Model) casesWithPaths(sq sequence) ([]caseOf, [][]keptPath) {
+	key := casesKey{sq.scen, sq.from, scopeKey(m.scope)}
+	casesMu.Lock()
+	got, ok := m.casesCache[key]
+	casesMu.Unlock()
+	if ok {
+		if verifyStepLog {
+			rows, merged := m.computeCases(sq)
+			if !reflect.DeepEqual(rows, got.rows) || !reflect.DeepEqual(merged, got.merged) {
+				panic(fmt.Sprintf("the kept test cases of scenario %q differ from fresh ones", sq.scen.Name))
+			}
+		}
+		return got.rows, got.merged
+	}
+	rows, merged := m.computeCases(sq)
+	casesMu.Lock()
+	if m.casesCache == nil {
+		m.casesCache = map[casesKey]keptCases{}
+	}
+	m.casesCache[key] = keptCases{rows, merged}
+	casesMu.Unlock()
+	return rows, merged
+}
+
+var casesMu sync.Mutex
+
+// テストケースを持っておく鍵。範囲は、見ているsystemの名前を並べたもの（範囲を渡さなければ""）。
+type casesKey struct {
+	scen  *syntax.Scenario
+	from  *syntax.From
+	scope string
+}
+
+type keptCases struct {
+	rows   []caseOf
+	merged [][]keptPath
+}
+
+func scopeKey(scope map[string]bool) string {
+	if scope == nil {
+		return ""
+	}
+	return "scope:" + strings.Join(sortedKeys(scope), "\x00")
+}
+
+func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 	var rows []caseOf
 	var merged [][]keptPath
 	dup := map[string]int{}
