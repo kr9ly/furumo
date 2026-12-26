@@ -128,17 +128,17 @@ func TestMoveEntDropsInner(t *testing.T) {
 	e := m.Systems["アプリ"].Entities["下書き"]
 	outer, inner := findState(e.Items, "段階"), findState(e.Items, "方法")
 	var s stepState
-	s.moveEnt(e, outer, "空", "選んだ", []syntax.Init{{Name: "方法", Value: "カード"}})
+	s.moveEnt(&m.trans, e, outer, "空", "選んだ", []syntax.Init{{Name: "方法", Value: "カード"}})
 	if got := s.ent(e, inner); got != "カード" {
 		t.Fatalf("決めた中の値=%q、want カード", got)
 	}
-	s.moveEnt(e, outer, "選んだ", "空", nil)
+	s.moveEnt(&m.trans, e, outer, "選んだ", "空", nil)
 	if len(s.ents) != 0 {
 		t.Fatalf("初期値に戻した状態が値を持つ: %v", s.ents)
 	}
-	s.moveEnt(e, outer, "空", "選んだ", nil)
-	s.moveEnt(e, inner, "未", "カード", nil)
-	s.moveEnt(e, outer, "選んだ", "選んだ", []syntax.Init{{Name: "方法", Value: "未"}})
+	s.moveEnt(&m.trans, e, outer, "空", "選んだ", nil)
+	s.moveEnt(&m.trans, e, inner, "未", "カード", nil)
+	s.moveEnt(&m.trans, e, outer, "選んだ", "選んだ", []syntax.Init{{Name: "方法", Value: "未"}})
 	if got := s.ent(e, inner); got != "未" {
 		t.Fatalf("値が変わらないmoveで決めた中の値=%q、want 未", got)
 	}

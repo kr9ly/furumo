@@ -124,6 +124,9 @@ var allowedEnvAccess = map[string]string{
 		"入れ子のstateを消すのは、memoRunが差分を当てる側で同じように消す（fromMemo）。報告の文は、記録を止めて作る（quietRead）",
 	"env.encode envData.v": "組み合わせを文字列にする。集合の重なりを除くのと、結果を並べる順に使う。同じ経路の組み合わせどうしは、" +
 		"読んだか書いたキーでしか違わないので、重なりと並びは読んだ値で決まる。memoRunは、差分を当てたあとで同じ順に並べ直す（applyLeaf）",
+	"graphStore.value envData.v": "graph.set と flow.move が、値の変わったstateの中のキーを外すときに、中のstateの値を引く。外すのは入っているキーだけで、" +
+		"結果は、外さない場合と、入っているキーの集まりでしか違わない（前の実装は keys で全部のキーを見ていた）。経路を読むあいだにも、flow.move が同じように外す。env.keys と同じく、memoRunが差分を当てる側で同じように消す（fromMemo）",
+	"graphStore.value vartab.ids": "graphStore.value と同じ",
 	// 経路を読む前に使うもの
 	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）

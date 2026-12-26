@@ -390,38 +390,24 @@ func (sp *stepper) enter(f *stepFrame, name string) {
 // stateの値が持つ入れ子のscreenを、表示するか、表示をやめる。やめるときは、その中の入れ子のscreenも、やめる。
 // 値の中のstate（一覧の中の「続き」など）も、その値になったときに初期値にし、値を離れたときに捨てる。
 func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show bool) {
+	defer sp.checkFrame(f, func(c *stepFrame) { sp.oldNested(c, st, value, show) })()
 	idx := valueIndex(st, value)
 	if idx == absent {
 		return
 	}
 	f.mut()
-	for _, x := range sp.m.trans.inner[st.Values[idx]] {
-		if inner := x.st; inner != nil {
-			owner := sp.screenOfState(inner)
-			if owner == "" {
-				continue
-			}
-			key := valKey(owner, inner.Name)
-			if show {
-				f.vals[key] = inner.Values[0].Name
-				sp.nested(f, inner, inner.Values[0].Name, true)
-			} else {
-				sp.nested(f, inner, f.vals[key], false)
-				delete(f.vals, key)
-			}
-			continue
-		}
-		if show {
-			sp.reshow(f, x.scr)
-			continue
-		}
-		sp.hideScreen(f, x.scr)
+	fs := frameStore{sp, f}
+	if show {
+		enterValue(&sp.m.trans, fs, st, idx, fs.screens)
+	} else {
+		leaveValue(&sp.m.trans, fs, st, idx, fs.screens)
 	}
 }
 
 // 入れ子の画面が隠れた。画面は履歴の並びに残り、stateの値は残る。値に leave to があれば、その先の値にする。
 // 中の入れ子の画面も隠れる。
 func (sp *stepper) hideScreen(f *stepFrame, name string) {
+	defer sp.checkFrame(f, func(c *stepFrame) { sp.oldHideScreen(c, name) })()
 	f.mut()
 	delete(f.on, name)
 	scr := sp.sys.Screens[name]
@@ -433,31 +419,19 @@ func (sp *stepper) hideScreen(f *stepFrame, name string) {
 }
 
 // 隠れた画面のstate（itemsにあるもの）に leave to を当てる。値の中のstateにも当てる。中の入れ子の画面も隠す。
-func (sp *stepper) hideStates(f *stepFrame, name string, items []syntax.Item) {
-	for _, it := range items {
-		sd, ok := it.(*syntax.State)
-		if !ok {
-			continue
-		}
-		key := valKey(name, sd.Name)
-		cur, has := f.vals[key]
-		idx := valueIndex(sd, cur)
-		if !has || idx == absent {
-			continue
-		}
-		for _, x := range sd.Values[idx].Items {
-			if in, ok := x.(*syntax.Screen); ok {
-				sp.hideScreen(f, in.Name)
+func (sp *stepper) hideStates(f *stepFrame, name string, _ []syntax.Item) {
+	scr := sp.sys.Screens[name]
+	fs := frameStore{sp, f}
+	for _, st := range sp.m.trans.byDepth[scr] {
+		if cur, ok := fs.value(st); ok && cur != absent {
+			for _, x := range sp.m.trans.inner[st.Values[cur]] {
+				if x.st == nil {
+					sp.hideScreen(f, x.scr)
+				}
 			}
 		}
-		if to := leftValue(sd, idx); to != idx {
-			sp.nested(f, sd, cur, false)
-			f.vals[key] = sd.Values[to].Name
-			sp.innerInit(f, sd.Values[to])
-			continue
-		}
-		sp.hideStates(f, name, sd.Values[idx].Items)
 	}
+	applyLeave(&sp.m.trans, fs, scr)
 }
 
 // 隠れた画面の値が、どれも初期値なら、値を持たない。表示し直すと初期値から始まるので、意味は同じ。
@@ -485,11 +459,10 @@ func (sp *stepper) forgetInitial(f *stepFrame, name string) {
 // 隠れた画面のstateが、leave to で別の値になった。その値の中のstateを初期値にする。中の入れ子の画面は、隠れたまま。
 func (sp *stepper) innerInit(f *stepFrame, v *syntax.Value) {
 	for _, x := range sp.m.trans.inner[v] {
-		if inner := x.st; inner != nil {
-			if owner := sp.screenOfState(inner); owner != "" {
-				f.vals[valKey(owner, inner.Name)] = inner.Values[0].Name
-				sp.innerInit(f, inner.Values[0])
-			}
+		if x.st != nil {
+			fs := frameStore{sp, f}
+			fs.set(x.st, 0)
+			enterValue(&sp.m.trans, fs, x.st, 0, nil)
 		}
 	}
 }
@@ -542,26 +515,103 @@ func (sp *stepper) dropHidden(st *stepState) {
 
 // move … to 値 { 中 = 値 } で、入る値の中のstateに決めた値を入れる。フロー解析と同じく、値が変わらないmoveでも入れる。
 // 中のstateの値が変わるので、前の値の入れ子を捨て、決めた値の入れ子を初期値にする。
-func (sp *stepper) inits(f *stepFrame, v *syntax.Value, inits []syntax.Init) {
-	for _, in := range inits {
-		for _, x := range v.Items {
-			inner, ok := x.(*syntax.State)
-			if !ok || inner.Name != in.Name || valueIndex(inner, in.Value) == absent {
-				continue
-			}
-			owner := sp.screenOfState(inner)
-			if owner == "" {
-				continue
-			}
-			key := valKey(owner, inner.Name)
-			if cur := f.vals[key]; cur != in.Value {
-				sp.nested(f, inner, cur, false)
-				f.mut()
-				f.vals[key] = in.Value
-				sp.nested(f, inner, in.Value, true)
-			}
+func (sp *stepper) inits(f *stepFrame, sd *syntax.State, to int, inits []syntax.Init) {
+	if len(inits) == 0 {
+		return
+	}
+	defer sp.checkFrame(f, func(c *stepFrame) { sp.oldInits(c, sd.Values[to], inits) })()
+	f.mut()
+	fs := frameStore{sp, f}
+	changeValue(&sp.m.trans, fs, sd, to, to, inits, fs.screens)
+}
+
+// 手順の探索の、画面の値の置き場。画面のstateの値を、値の名前で持つ。値に入ると、中のstateの初期値を書く。
+// 書く前に、呼ぶ側が f.mut() を呼んでおく。
+type frameStore struct {
+	sp *stepper
+	f  *stepFrame
+}
+
+func (s frameStore) value(st *syntax.State) (int, bool) {
+	owner := s.sp.screenOfState(st)
+	if owner == "" {
+		return 0, false
+	}
+	v, ok := s.f.vals[valKey(owner, st.Name)]
+	if !ok {
+		return 0, false
+	}
+	return valueIndex(st, v), true
+}
+
+func (s frameStore) set(st *syntax.State, v int) {
+	if owner := s.sp.screenOfState(st); owner != "" {
+		s.f.mut()
+		s.f.vals[valKey(owner, st.Name)] = st.Values[v].Name
+	}
+}
+
+func (s frameStore) drop(st *syntax.State) {
+	if owner := s.sp.screenOfState(st); owner != "" {
+		s.f.mut()
+		delete(s.f.vals, valKey(owner, st.Name))
+	}
+}
+
+func (frameStore) keepsInitial() bool { return true }
+
+// 値の中の入れ子の画面が、隠れたか、表示された。
+func (s frameStore) screens(scr string, shown bool) {
+	if shown {
+		s.sp.reshow(s.f, scr)
+	} else {
+		s.sp.hideScreen(s.f, scr)
+	}
+}
+
+// 検証モードで、前の実装（old）を写した画面の上で動かし、あとで新しい結果と比べる関数を返す。defer で呼ぶ。
+func (sp *stepper) checkFrame(f *stepFrame, old func(*stepFrame)) func() {
+	if !verifyTransition {
+		return func() {}
+	}
+	c := stepFrame{scr: f.scr, vals: make(map[string]string, len(f.vals)), on: make(map[string]bool, len(f.on)), own: true}
+	for k, v := range f.vals {
+		c.vals[k] = v
+	}
+	for k := range f.on {
+		c.on[k] = true
+	}
+	return func() {
+		old(&c)
+		transitionCompared.Add(1)
+		if !sameStringMap(f.vals, c.vals) || !sameBools(f.on, c.on) {
+			panic(fmt.Sprintf("the transition differs from the previous implementation in system %q:\n  new: %v %v\n  old: %v %v", sp.sys.Name, f.vals, f.on, c.vals, c.on))
 		}
 	}
+}
+
+func sameStringMap(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
+}
+
+func sameBools(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
 }
 
 // stateの名前を、いまの文を書いたscreenから、外側のscreenへ順に探す。見つかったscreenの名前を返す。
@@ -661,7 +711,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					if len(it.From) > 0 && !contains(it.From, cur) {
 						return
 					}
-					st.moveEnt(ent, sd, cur, it.To, it.Inits)
+					st.moveEnt(&sp.m.trans, ent, sd, cur, it.To, it.Inits)
 				}
 				continue
 			}
@@ -701,7 +751,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 						}
 					}
 				}
-				sp.inits(top, sd.Values[idx], it.Inits)
+				sp.inits(top, sd, idx, it.Inits)
 				if cur != it.To || len(it.Inits) > 0 {
 					st.show(innerShows(sd.Values[idx], it.Inits)...)
 				}
@@ -2111,39 +2161,48 @@ func (s *stepState) setEnt(e *syntax.Entity, sd *syntax.State, v string) {
 
 // entityのstateを、curからtoへ変える。値が変わったら、前の値の中のstateを捨てる（入る値の中のstateは初期値から）。
 // move … to 値 { 中 = 値 } の中のstateは、フロー解析と同じく、値が変わらないmoveでも入れる。
-func (s *stepState) moveEnt(e *syntax.Entity, sd *syntax.State, cur, to string, inits []syntax.Init) {
-	if cur != to {
-		s.dropInner(e, sd, cur)
+func (s *stepState) moveEnt(t *transDecls, e *syntax.Entity, sd *syntax.State, cur, to string, inits []syntax.Init) {
+	if verifyTransition {
+		c := stepState{ents: s.ents}
+		defer func() {
+			c.oldMoveEnt(e, sd, cur, to, inits)
+			transitionCompared.Add(1)
+			if !sameStringMap(s.ents, c.ents) && !(len(s.ents) == 0 && len(c.ents) == 0) {
+				panic(fmt.Sprintf("the entity transition differs from the previous implementation:\n  new: %v\n  old: %v", s.ents, c.ents))
+			}
+		}()
 	}
-	s.setEnt(e, sd, to)
-	idx := valueIndex(sd, to)
+	from, idx := valueIndex(sd, cur), valueIndex(sd, to)
 	if idx == absent {
+		s.setEnt(e, sd, to)
 		return
 	}
-	for _, in := range inits {
-		for _, x := range sd.Values[idx].Items {
-			if inner, ok := x.(*syntax.State); ok && inner.Name == in.Name && valueIndex(inner, in.Value) != absent {
-				s.moveEnt(e, inner, s.ent(e, inner), in.Value, nil)
-			}
-		}
+	changeValue(t, entStore{s, e}, sd, from, idx, inits, nil)
+}
+
+// 手順の探索の、アプリのentityの値の置き場。初期値の値は持たない（setEnt）。
+type entStore struct {
+	s *stepState
+	e *syntax.Entity
+}
+
+func (x entStore) value(st *syntax.State) (int, bool) {
+	v, ok := x.s.ents[entKey(x.e, st.Name)]
+	if !ok {
+		return 0, false
+	}
+	return valueIndex(st, v), true
+}
+
+func (x entStore) set(st *syntax.State, v int) { x.s.setEnt(x.e, st, st.Values[v].Name) }
+
+func (x entStore) drop(st *syntax.State) {
+	if _, has := x.s.ents[entKey(x.e, st.Name)]; has {
+		x.s.setEnt(x.e, st, st.Values[0].Name)
 	}
 }
 
-// entityのstateの値vの中のstateを、持たない（初期値にする）。中の中も捨てる。
-func (s *stepState) dropInner(e *syntax.Entity, sd *syntax.State, v string) {
-	idx := valueIndex(sd, v)
-	if idx == absent {
-		return
-	}
-	for _, x := range sd.Values[idx].Items {
-		if inner, ok := x.(*syntax.State); ok && len(inner.Values) > 0 {
-			s.dropInner(e, inner, s.ent(e, inner))
-			if _, has := s.ents[entKey(e, inner.Name)]; has {
-				s.setEnt(e, inner, inner.Values[0].Name)
-			}
-		}
-	}
-}
+func (entStore) keepsInitial() bool { return false }
 
 // 「given.state」が指す、画面を持つsystemのentityのstate（値の中のstateも含む）。指していなければ、nil。
 func (sp *stepper) entState(sc scope, path []string) (*syntax.Entity, *syntax.State) {

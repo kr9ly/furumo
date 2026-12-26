@@ -1934,17 +1934,54 @@ func (g *graph) statesOf(n gnode) []*syntax.State {
 // stateの値を変える。値が変わると、元の値の中のstateは無くなる。
 func (g *graph) set(e env, key string, value int) env {
 	e = g.f.ensure(e, key)[0]
-	if e.val(key) == value {
+	cur := e.val(key)
+	if cur == value {
 		return e
 	}
 	ne := e.with(key, value)
-	for _, k := range ne.keys() {
-		if g.f.inside(k, key) {
-			ne.del(k)
+	if v := g.f.vars[key]; v != nil && !v.many {
+		leaveValue(&g.m.trans, graphStore{g.f, ne, v.prefix}, v.st, cur, nil)
+	}
+	if verifyTransition {
+		want := g.oldSet(e, key, value)
+		transitionCompared.Add(1)
+		if want.encode() != ne.encode() {
+			panic(fmt.Sprintf("the graph transition of %q differs from the previous implementation:\n  new: %v\n  old: %v", key, ne.sortedKeys(), want.sortedKeys()))
 		}
 	}
 	return ne
 }
+
+// 状態遷移グラフの、値の置き場。組み合わせのキーと値の番号。初期値は持たない（normalize）。
+// 読んだことにしない（覚え書きが、読んだキーに数えない）。前の実装は、キーを全部見て、中のキーを外していた。
+type graphStore struct {
+	f      *flow
+	e      env
+	prefix string
+}
+
+func (s graphStore) key(st *syntax.State) string {
+	if s.prefix == "" {
+		if q, ok := s.f.qualify[st]; ok {
+			return q
+		}
+	}
+	return s.prefix + st.Name
+}
+
+func (s graphStore) value(st *syntax.State) (int, bool) {
+	i, ok := s.e.tab.ids[s.key(st)]
+	if !ok || i >= len(s.e.v) || s.e.v[i] == unset {
+		return 0, false
+	}
+	return int(s.e.v[i]), true
+}
+
+func (s graphStore) set(st *syntax.State, v int) { s.e.put(s.key(st), v) }
+
+func (s graphStore) drop(st *syntax.State) { s.e.del(s.key(st)) }
+
+func (graphStore) keepsInitial() bool { return false }
 
 // screenのstateを、全部無くす。アクティブなscreenが変わるときに使う。
 func (g *graph) dropScreen(e env) env {

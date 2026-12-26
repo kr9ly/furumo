@@ -1,0 +1,127 @@
+package model
+
+import (
+	"sync/atomic"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 遷移で、値と画面に何が起きるか。状態遷移グラフと手順の探索が、同じ手順を使う。
+//
+// 値の置き場は、使う側ごとに違う（グラフは組み合わせのキーと値の番号、手順の探索は画面の値の表とアプリのentityの表）。
+// ここの手順は、置き場を valueStore として受け取り、宣言の表（transDecls）を引いて、値を変える。
+// 履歴の並びと、待っている呼び出しは、使う側ごとに持ち方が違うので、ここでは扱わない。
+
+// 値の置き場。
+type valueStore interface {
+	// stの値の番号。持っていなければ false。持っていない値は、親の値がその中を持つなら、初期値
+	value(st *syntax.State) (int, bool)
+	set(st *syntax.State, v int)
+	drop(st *syntax.State)
+	// 値に入ったとき、中のstateの初期値を書くか。書かない置き場では、持っていないことが初期値を表す
+	keepsInitial() bool
+}
+
+// 入れ子の画面が、隠れたか（shown が false）、表示されたか。nil なら、画面のことは読まない。
+type screenChange func(scr string, shown bool)
+
+// stの値を from から to へ変える。値が変わると、前の値の中のstateは無くなり（中の入れ子の画面は隠れる）、
+// 入る値の中のstateは初期値になる（中の入れ子の画面は表示される）。inits は move … to 値 { 中 = 値 } の決めた値で、
+// 値が変わらない move でも入れる。from が absent なら、前の値の中は持っていない。
+func changeValue[S valueStore](t *transDecls, s S, st *syntax.State, from, to int, inits []syntax.Init, screens screenChange) {
+	if from != to {
+		leaveValue(t, s, st, from, screens)
+	}
+	s.set(st, to)
+	if from != to {
+		enterValue(t, s, st, to, screens)
+	}
+	if len(inits) == 0 || to < 0 || to >= len(st.Values) {
+		return
+	}
+	for _, in := range inits {
+		for _, x := range t.inner[st.Values[to]] {
+			if x.st == nil || x.st.Name != in.Name {
+				continue
+			}
+			idx := valueIndex(x.st, in.Value)
+			if idx == absent {
+				continue
+			}
+			cur, ok := s.value(x.st)
+			if !ok {
+				cur = 0
+			}
+			if cur != idx {
+				changeValue(t, s, x.st, cur, idx, nil, screens)
+			}
+		}
+	}
+}
+
+// 値vの中のstateを持たなくする。中の中も。中の入れ子の画面は隠れる。
+func leaveValue[S valueStore](t *transDecls, s S, st *syntax.State, v int, screens screenChange) {
+	if v < 0 || v >= len(st.Values) {
+		return
+	}
+	for _, x := range t.inner[st.Values[v]] {
+		if x.st == nil {
+			if screens != nil {
+				screens(x.scr, false)
+			}
+			continue
+		}
+		cur, ok := s.value(x.st)
+		if !ok {
+			cur = 0
+		}
+		leaveValue(t, s, x.st, cur, screens)
+		s.drop(x.st)
+	}
+}
+
+// 値vに入った。中のstateを初期値にする（初期値を書く置き場だけ）。中の入れ子の画面は表示される。
+func enterValue[S valueStore](t *transDecls, s S, st *syntax.State, v int, screens screenChange) {
+	if v < 0 || v >= len(st.Values) {
+		return
+	}
+	for _, x := range t.inner[st.Values[v]] {
+		if x.st == nil {
+			if screens != nil {
+				screens(x.scr, true)
+			}
+			continue
+		}
+		if s.keepsInitial() {
+			s.set(x.st, 0)
+			enterValue(t, s, x.st, 0, screens)
+		}
+	}
+}
+
+// 画面が隠れた。画面のstateの値は残し、leave to があれば、その先の値にする。親のstateを先に読む（byDepth）。
+// 親が別の値になれば、中のstateは無くなっているので、読まない。leave to の先の値の中の入れ子の画面は、隠れたまま。
+func applyLeave[S valueStore](t *transDecls, s S, scr *Screen) {
+	for _, st := range t.byDepth[scr] {
+		cur, ok := s.value(st)
+		if !ok || cur < 0 || cur >= len(st.Values) {
+			continue
+		}
+		if to := leftValue(st, cur); to != cur {
+			changeValue(t, s, st, cur, to, nil, nil)
+		}
+	}
+}
+
+// 検証モード。新しい手順で変えるたびに、前の実装でも変え、結果が同じかを比べる。
+// 前の実装は、比べる期間のあいだだけ残す（transold.go）。
+var (
+	verifyTransition   bool
+	transitionCompared atomic.Int64
+)
+
+// VerifyTransition は、テストが立てる。比べた数は TransitionChecks で読む。
+func VerifyTransition(on bool) { verifyTransition = on }
+
+// TransitionChecks は、検証モードで比べた遷移の数を返す。
+func TransitionChecks() int64 { return transitionCompared.Load() }
