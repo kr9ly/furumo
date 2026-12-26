@@ -251,3 +251,33 @@ func TestE2EStepsFromSetupInScreenlessSystem(t *testing.T) {
 		}
 	}
 }
+
+// E2Eテストで、setupのテストケースが始める前に要る値のうち、setupが変えない値は、ユースケースのトリガーの時点でも同じ。
+// 「読み直しを促す」の、使用済みの入場券で終わるテストケースは、未使用の入場券を求めるトリガーの経路と組まない。
+// 前は、setupが書いた値だけを突き合わせ、事前条件に「未使用の入場券」と「使用済みの入場券」が両方出た。
+func TestE2ESetupNeedMeetsTriggerData(t *testing.T) {
+	old := e2eAll
+	e2eAll = false
+	t.Cleanup(func() { e2eAll = old })
+	src := strings.Replace(ticketSrc, "scenario 再読でも不明 }", "scenario 再読でも不明 { e2e { setup 読み直しを促す } } }", 1)
+	var doc string
+	for _, d := range buildSrc(t, src).ViewsOf("scenario-tests") {
+		_, data, err := view.Render(d, view.Options{Table: "md", Graph: "text", Seq: "steps"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc += string(data)
+	}
+	cases := 0
+	for _, l := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(l, "| 4-") {
+			cases++
+		}
+		if strings.Contains(l, "未使用の入場券<br>- 使用済みの入場券") {
+			t.Errorf("事前条件が矛盾する: %s", l)
+		}
+	}
+	if cases != 7 {
+		t.Errorf("「再読でも不明」のテストケースが%d件、want 7", cases)
+	}
+}

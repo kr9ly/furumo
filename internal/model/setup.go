@@ -113,16 +113,23 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 		}
 		cands = append(cands, withPr)
 	}
+	// required は、まだどのsetupも書いていないstateについて、選んだsetupが始める前に要る値の共通部分。書いていないstateは、
+	// 始める前のデータのまま、トリガーの時点まで変わらない。setupが要る値と、トリガーの経路の事前条件のデータが重ならなければ、
+	// 1つのデータでは両方を満たせない
 	var out [][]setupCase
-	var walk func(k int, chosen []setupCase, written map[*syntax.State]int)
-	walk = func(k int, chosen []setupCase, written map[*syntax.State]int) {
+	var walk func(k int, chosen []setupCase, written map[*syntax.State]int, required map[*syntax.State]map[int]bool)
+	walk = func(k int, chosen []setupCase, written map[*syntax.State]int, required map[*syntax.State]map[int]bool) {
 		if k == len(cands) {
 			for key, set := range p.origin {
 				v := p.vars[key]
 				if v == nil || v.many || v.prefix == "" {
 					continue
 				}
-				if i, ok := written[v.st]; ok && !set[i] {
+				if i, ok := written[v.st]; ok {
+					if !set[i] {
+						return
+					}
+				} else if req, ok := required[v.st]; ok && !overlaps(req, set) {
 					return
 				}
 			}
@@ -131,11 +138,36 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 		}
 		for _, c := range cands[k] {
 			fits := true
+			nextReq, copied := required, false
 			for st, need := range c.need {
-				if i, ok := written[st]; ok && !need[i] {
+				if i, ok := written[st]; ok {
+					if !need[i] {
+						fits = false
+						break
+					}
+					continue
+				}
+				both := need
+				if req, ok := nextReq[st]; ok {
+					both = map[int]bool{}
+					for i := range need {
+						if req[i] {
+							both[i] = true
+						}
+					}
+				}
+				if len(both) == 0 {
 					fits = false
 					break
 				}
+				if !copied {
+					copied = true
+					nextReq = make(map[*syntax.State]map[int]bool, len(required)+len(c.need))
+					for st, set := range required {
+						nextReq[st] = set
+					}
+				}
+				nextReq[st] = both
 			}
 			if !fits {
 				continue
@@ -147,10 +179,10 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 			for st, i := range c.writes {
 				next[st] = i
 			}
-			walk(k+1, append(chosen, c), next)
+			walk(k+1, append(chosen, c), next, nextReq)
 		}
 	}
-	walk(0, nil, map[*syntax.State]int{})
+	walk(0, nil, map[*syntax.State]int{}, nil)
 	return out
 }
 
@@ -361,4 +393,14 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) (*stepState, []
 	out.lines, out.choices, out.passed = nil, nil, nil
 	out.acts, out.fails, out.races = 0, 0, 0
 	return &out, shows
+}
+
+// 2つの値の集合に、共通の値があるか。
+func overlaps(a, b map[int]bool) bool {
+	for i := range a {
+		if b[i] {
+			return true
+		}
+	}
+	return false
 }
