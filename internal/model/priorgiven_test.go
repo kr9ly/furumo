@@ -98,3 +98,31 @@ usecase 見る by 利用者 { from S.見る { case 写真.状況 is 済み { sce
 		}
 	}
 }
+
+// 別々のwhenで受けたstateの値を、caseの | で1つのテストにまとめる。呼び出しの結果の名前と同じく、どちらの経路もそのcaseに入る。
+func TestCaseJoinsSeparateWhens(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system S as 中 {
+  entity 写真 { state 状況: 無い { describe "写真が無い" } | 仮 { describe "写真が仮"; external "ほかの処理" } | 済み { describe "写真を保存した" } }
+  entry 送る command by 利用者 {
+    given 写真: 写真 "送る写真"
+    when 写真.状況 is 済み { fail 済みだった }
+    when 写真.状況 is 仮 { move 写真.状況: 仮 to 済み; result 直した }
+    when 写真.状況 is 無い { move 写真.状況: 無い to 済み; result 送れた }
+  }
+}
+usecase 送る by 利用者 { from S.送る { case 写真.状況 is 無い | 仮 { scenario 送る }; case 写真.状況 is 済み { scenario 送れない } } }
+`
+	for _, d := range build(t, src) {
+		if !d.Note {
+			t.Errorf("エラーが出た: %v", d)
+		}
+	}
+	m := buildSrc(t, src)
+	for _, sq := range m.seqs {
+		if sq.scen.Name == "送る" && len(sq.all) != 2 {
+			t.Errorf("「送る」の経路が %d 本。2本（無いと仮）のはず", len(sq.all))
+		}
+	}
+}

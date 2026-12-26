@@ -994,7 +994,7 @@ func (w *walker) atomEvent(s pstate, wn *syntax.When, a *syntax.Atom, fc fctx, a
 	text, missing := w.describeCond(a, fc)
 	w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, at
 	return w.event(s, wn, nil, strings.Join(path, "."), value, text, func(c *syntax.Case) bool {
-		return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && sameChoice(c.Cond, a)
+		return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && (sameChoice(c.Cond, a) || coversChoice(c.Cond, a))
 	})
 }
 
@@ -1068,6 +1068,20 @@ func (w *walker) atomFor(st pstate, atoms []*syntax.Atom, fc fctx) int {
 
 // caseの条件が、whenの条件と同じ分岐先を参照しているかどうかを返す。
 // manyについての条件は、値の並びが同じとき。そうでなければ、caseの値が、whenの値に含まれるとき。
+// caseの値が、whenの値を全部含むか。別々のwhenで受けた値を、caseの | で1つのテストにまとめる（呼び出しの結果の名前と同じ）。
+// 否定と件数の条件は、値の集合で比べられないので、含めない。
+func coversChoice(c, w *syntax.Atom) bool {
+	if c.Not || c.Quant != "" || w.Not || w.Quant != "" {
+		return false
+	}
+	for _, v := range w.Values {
+		if !contains(c.Values, v) {
+			return false
+		}
+	}
+	return true
+}
+
 func sameChoice(c, w *syntax.Atom) bool {
 	for _, v := range c.Values {
 		if !contains(w.Values, v) {
