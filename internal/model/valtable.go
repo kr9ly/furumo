@@ -114,6 +114,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
+					hits = m.hitsInScope(hits)
 					ci.hits = append(ci.hits, hits)
 					ci.pins = append(ci.pins, m.statePins(&merged[k][pi]))
 					ci.afters = append(ci.afters, reached)
@@ -439,4 +440,36 @@ func destHasCond(pt *vPoint, dests uint64) bool {
 		}
 	}
 	return false
+}
+
+// 見る範囲があるとき、テストで準備できない値の分岐を外す。テスト対象でない system の decision、テスト対象外どうしの
+// 呼び出し、テスト対象でない system の entity の state。テスト対象からテスト対象外を呼ぶ呼び出しの結果と、テスト対象の
+// entry の結果は残す。見る範囲が無ければ（E2Eのテストデータ）、そのまま返す。
+func (m *Model) hitsInScope(hits []pathHit) []pathHit {
+	if m.scope == nil {
+		return hits
+	}
+	vl := m.vals
+	out := hits[:0:0]
+	for _, h := range hits {
+		pt := vl.points[h.point]
+		keep := true
+		switch {
+		case pt.state != nil:
+			keep = pt.sys == "" || m.inScope(pt.sys)
+		case pt.decision:
+			keep = m.inScope(pt.call[0])
+		default:
+			keep = m.inScope(pt.call[0])
+			if c := vl.callers[pt.call]; !keep && c != nil {
+				for _, f := range c.from {
+					keep = keep || m.inScope(f)
+				}
+			}
+		}
+		if keep {
+			out = append(out, h)
+		}
+	}
+	return out
 }

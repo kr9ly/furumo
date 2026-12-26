@@ -1145,6 +1145,10 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	}
 	// decisionの結果は、手順にも矢印にも出さない。その結果になるテスト条件を、呼び出しの結果と同じく書く。
 	for _, ev := range decided {
+		// テスト対象でない system の判断の条件は、そのテストで準備する値ではない
+		if !m.inScope(ev.from) {
+			continue
+		}
 		texts, ok := m.decisionTexts(ev.from, ev.callee, ev.label)
 		if !ok {
 			continue

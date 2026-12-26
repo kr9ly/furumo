@@ -200,3 +200,140 @@ values 金額 {
 		t.Errorf("前の手順の期待結果が出ている:\n%s", doc)
 	}
 }
+
+func renderScoped(t *testing.T, src string, scope string, docs ...func(*Model) view.Doc) string {
+	t.Helper()
+	f, errs := syntax.Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if err := m.SetScope([]string{scope}); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	for _, d := range docs {
+		_, data, err := view.Render(d(m), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Write(data)
+	}
+	return out.String()
+}
+
+// -system を付けた文書に、テスト対象でない system の decision の条件を書かない（そのテストで準備する値ではない）。
+func TestScopedDecisionOutOfScope(t *testing.T) {
+	// レジの判断（預かりと合計）は、サーバーのテストの手順、テストデータ、テスト設計仕様書に出ない
+	doc := renderScoped(t, `actor 店員
+shape 中 { }
+system サーバー as 中 {
+  entity 営業日 { }
+  entry 記録する command by レジ { result 記録した }
+}
+system レジ as 中 {
+  entity 会計 { }
+  decision 確かめる() { result 足りる; fail 足りない }
+  on 確定する by 店員 {
+    call 確かめる() {
+      when result 足りる { }
+      when fail 足りない { show "足りないと表示される" }
+    }
+    call サーバー.記録する() { when result 記録した { show "確定したと表示される" } }
+  }
+}
+usecase 確定 by 店員 {
+  from レジ.確定する {
+    case レジ.確かめる is 足りる { scenario 確定する { e2e } }
+    case レジ.確かめる is 足りない { scenario 足りない }
+  }
+}
+usecase サーバーで記録 { from サーバー.記録する { scenario 記録する } }
+values 金額 {
+  item 合計: int 1..1000 of レジ.会計 { example 500 }
+  item 預かり: int 0..2000 by 店員 { example 600; untested under "下の理由"; untested over "上の理由" }
+  item 日計: int 0.. of サーバー.営業日 { example 5000 }
+  レジ.確かめる is 足りる when 預かり >= 合計
+  レジ.確かめる is 足りない when 預かり < 合計
+  after サーバー.記録する is 記録した { 日計 to 日計 + 合計 }
+}
+`, "サーバー", (*Model).testsDoc, (*Model).valueTestsDoc, (*Model).testDesignDoc)
+	if strings.Contains(doc, "預かり") {
+		t.Errorf("レジの判断の条件が出ている:\n%s", doc)
+	}
+	if !strings.Contains(doc, "1. レジが記録する |") {
+		t.Errorf("サーバーのテストケースが無い:\n%s", doc)
+	}
+	// サーバーの判断（読んだ版）は、アプリのテストの手順に出ない。文だけで分かれていたテストケースは1つになる
+	doc = renderScoped(t, `actor 利用者
+shape 網 { fail 切れた not applied; fail 返事が無い maybe applied }
+shape 端末 { }
+system サーバー as 網 {
+  entity メモ { state 内容: 元 { describe "元の内容" } | 直した { describe "直した内容" } }
+  decision 版を比べる() { describe "版を比べる"; result 同じ版; fail 版が違う }
+  entry 保存する command(メモ: メモ) by アプリ {
+    call 版を比べる() {
+      when result 同じ版 { }
+      when fail 版が違う { fail 競合した }
+    }
+    move メモ.内容: 元 | 直した to 直した
+    result 保存した
+  }
+}
+system アプリ as 端末 {
+  on 起動する by 利用者 { go replace 編集 }
+  screen 編集 {
+    given メモ: サーバー.メモ "メモ"
+    state 表示: 入力中 { describe "入力中"; show "入力欄が表示される" } | 保存中 { describe "保存中"; show "保存中と表示される"; transient }
+    on 保存を押す by 利用者 {
+      when 表示 is 保存中 { ignore }
+      when 表示 is 入力中 {
+        move 表示: 入力中 to 保存中
+        call サーバー.保存する(メモ) {
+          when result 保存した { move 表示: 保存中 to 入力中; show "保存したと表示される" }
+          when fail 競合した { go replace 競合 }
+          when fail 切れた { move 表示: 保存中 to 入力中; show "失敗と表示される" }
+          when fail 返事が無い { move 表示: 保存中 to 入力中; show "失敗と表示される" }
+        }
+      }
+    }
+    on 閉じる by 利用者 { go exit }
+  }
+  screen 競合 {
+    show "どちらを残すかを聞かれる"
+    on やめる by 利用者 { go exit }
+  }
+}
+values 版 {
+  item サーバーの版: int 1..9 of サーバー.メモ { example 3 }
+  item 読んだ版: int 1..サーバーの版 by アプリ { example 3; untested under "x"; untested over "x" }
+  サーバー.版を比べる is 同じ版 when 読んだ版 is サーバーの版
+  サーバー.版を比べる is 版が違う when 読んだ版 < サーバーの版
+}
+usecase 使う by 利用者 {
+  from アプリ.編集.保存を押す {
+    case 表示 is 入力中 {
+      case サーバー.保存する is 保存した { scenario 保存する { e2e } }
+      case サーバー.保存する is 競合した { scenario 競合する { e2e } }
+      case サーバー.保存する is 切れた { scenario 切れた }
+      case サーバー.保存する is 返事が無い { scenario 返事が無い }
+    }
+    case 表示 is 保存中 { scenario 保存中に押す }
+  }
+  from アプリ.競合.やめる { scenario 競合をやめる { e2e } }
+  from アプリ.編集.閉じる { scenario 閉じる }
+}
+usecase サーバーで保存する {
+  from サーバー.保存する {
+    case サーバー.版を比べる is 同じ版 { scenario サーバーが保存する }
+    case サーバー.版を比べる is 版が違う { scenario サーバーが断る }
+  }
+}
+`, "アプリ", (*Model).testsDoc)
+	if strings.Contains(doc, "読んだ版") {
+		t.Errorf("サーバーの判断の条件が出ている:\n%s", doc)
+	}
+	if strings.Contains(doc, "| 4-2 |") {
+		t.Errorf("テストケースが分かれている:\n%s", doc)
+	}
+}
