@@ -48,10 +48,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		return i
 	}
 	type shaped struct {
-		cols  []vCol
-		heads []string
+		cols  []vCol // 表の行の全部の列を合わせたもの
 		text  string
-		rows  [][]string
+		rows  [][]string        // 番号、ID、テスト条件
+		cells []map[vCol]string // 行ごとの、列の値。無い列は「-」
 		exps  []map[int32]string
 		// 期待値の列の項目
 		expects []int32
@@ -70,6 +70,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		}
 		tm := ch.times
 		b := vl.all
+		// 前の手順の条件と after の式が読む項目（一覧の中の項目と、一覧の件数は、一覧の項目として数える）
+		chReads := map[[2]int32]bool{}
+		chRead := map[int32]bool{}
+		for ref := range ch.reads {
+			chReads[[2]int32{root(ref.item), int32(ref.at)}] = true
+			chRead[root(ref.item)] = true
+		}
 		// 行が読む項目（トリガーの時点）
 		reads := map[int32]bool{}
 		for _, i := range r.reads {
@@ -113,11 +120,14 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				}
 				switch tm.kind(b, i) {
 				case timeConst:
-					addCol(vCol{kind: colPlain, item: i})
+					// environment の項目と bound は、行か前の手順が読むものだけ（例の値に固めた bound は、どの値の組にもある）
+					if reads[i] || chRead[i] {
+						addCol(vCol{kind: colPlain, item: i})
+					}
 				case timeState:
 					// 最初の値は、前の手順の条件か after の式が読むものだけ（範囲の式だけで出てきた値は、読まない）。
 					// トリガーの時点で読む値は、下で足す
-					if !tm.derived(b, vref{item: i, at: a.ref.at}) && a.ref.at == tm.ref(b, vref{item: i}, tm.first).at && ch.reads[vref{item: i, at: a.ref.at}] {
+					if !tm.derived(b, vref{item: i, at: a.ref.at}) && a.ref.at == tm.ref(b, vref{item: i}, tm.first).at && chReads[[2]int32{i, int32(a.ref.at)}] {
 						addCol(vCol{kind: colInit, item: i})
 					}
 				case timeStep:
@@ -152,41 +162,20 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				addCol(vCol{kind: colInit, item: i})
 			}
 		}
-		sort.SliceStable(cols, func(x, y int) bool {
-			a, c := cols[x], cols[y]
-			ka, kc := colOrder(a, ch.trig), colOrder(c, ch.trig)
-			if ka != kc {
-				return ka < kc
-			}
-			if a.kind == colPlain {
-				if ra, rc := m.roleOf(&vl.items[a.item]), m.roleOf(&vl.items[c.item]); ra != rc {
-					return ra < rc
-				}
-			}
-			if a.item != c.item {
-				return a.item < c.item
-			}
-			return a.nth < c.nth
-		})
-		var heads []string
-		for _, c := range cols {
-			heads = append(heads, colHead(vl, c))
-			if !containsInt32(shownItems, c.item) {
-				shownItems = append(shownItems, c.item)
-			}
-		}
 		text := chainStepsText(ch)
-		key := text + "\x00" + strings.Join(heads, "\x00")
-		t := byKey[key]
+		t := byKey[text]
 		if t == nil {
-			t = &shaped{cols: cols, heads: heads, text: text}
-			byKey[key] = t
+			t = &shaped{text: text}
+			byKey[text] = t
 			tables = append(tables, t)
 		}
 		num := s.cases[r.tcase].num
 		row := []string{num, "", rw.rowCondition(&r)}
+		cells := map[vCol]string{}
+		var cellKey []string
 		for _, c := range cols {
-			row = append(row, m.chainCell(vl, b, &r, c, reads))
+			cells[c] = m.chainCell(vl, b, &r, c, reads)
+			cellKey = append(cellKey, fmt.Sprint(c), cells[c])
 		}
 		// 期待値の列は、表の行の全部を合わせた列にする（期待値の無い行は「-」）
 		exp := map[int32]string{}
@@ -198,7 +187,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				}
 			}
 		}
-		ckey := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00") + "\x00" + fmt.Sprint(r.afters)
+		ckey := fmt.Sprint(r.tcase) + "\x00" + row[2] + "\x00" + strings.Join(cellKey, "\x00") + "\x00" + fmt.Sprint(r.afters)
 		if seen[ckey] {
 			continue
 		}
@@ -206,7 +195,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[r.tcase])
 		nth[r.tcase]++
 		t.rows = append(t.rows, row)
+		t.cells = append(t.cells, cells)
 		t.exps = append(t.exps, exp)
+		for _, c := range cols {
+			if indexCol(t.cols, c) < 0 {
+				t.cols = append(t.cols, c)
+			}
+		}
 		if !containsInt(t.cases, r.tcase) {
 			t.cases = append(t.cases, r.tcase)
 		}
@@ -227,7 +222,38 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			nums = append(nums, s.cases[c].num)
 		}
 		sort.Slice(t.expects, func(i, j int) bool { return t.expects[i] < t.expects[j] })
-		heads := append([]string{"番号", "ID", "テスト条件"}, t.heads...)
+		sort.SliceStable(t.cols, func(x, y int) bool {
+			a, c := t.cols[x], t.cols[y]
+			ka, kc := colOrder(a, 0), colOrder(c, 0)
+			if ka != kc {
+				return ka < kc
+			}
+			if a.kind == colPlain {
+				if ra, rc := m.roleOf(&vl.items[a.item]), m.roleOf(&vl.items[c.item]); ra != rc {
+					return ra < rc
+				}
+			}
+			if a.item != c.item {
+				return a.item < c.item
+			}
+			return a.nth < c.nth
+		})
+		heads := []string{"番号", "ID", "テスト条件"}
+		for _, c := range t.cols {
+			heads = append(heads, colHead(vl, c))
+			if !containsInt32(shownItems, c.item) {
+				shownItems = append(shownItems, c.item)
+			}
+		}
+		for i := range t.rows {
+			for _, c := range t.cols {
+				v, ok := t.cells[i][c]
+				if !ok {
+					v = "-"
+				}
+				t.rows[i] = append(t.rows[i], v)
+			}
+		}
 		for _, e := range t.expects {
 			heads = append(heads, "期待値: "+vl.items[e].name)
 		}
@@ -291,6 +317,14 @@ func indexCol(cols []vCol, c vCol) int {
 
 func colHead(vl *valueLayer, c vCol) string {
 	name := vl.items[c.item].name
+	// 一覧は、中の項目の名前を添える（つながない表と同じ）
+	if ks := listKids(vl, c.item); len(ks) > 0 {
+		var ns []string
+		for _, k := range ks {
+			ns = append(ns, strings.TrimPrefix(vl.items[k].name, name+"."))
+		}
+		name += "（" + strings.Join(ns, ", ") + "）"
+	}
 	switch c.kind {
 	case colInit:
 		return "最初: " + name
@@ -363,9 +397,23 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads m
 		return "-"
 	}
 	if at == 0 {
-		return modelValue(vl, r.model, c.item, nil)
+		return modelValue(vl, r.model, c.item, listKids(vl, c.item))
 	}
-	return modelValue(vl, modelAt(md, at), c.item, nil)
+	return modelValue(vl, modelAt(md, at), c.item, listKids(vl, c.item))
+}
+
+// 一覧の中の項目（補助の項目を除く）。一覧でなければ空。
+func listKids(vl *valueLayer, item int32) []int32 {
+	if vl.items[item].kind != vMany {
+		return nil
+	}
+	var out []int32
+	for i := range vl.items {
+		if vl.items[i].parent == item && vl.items[i].aux == 0 {
+			out = append(out, int32(i))
+		}
+	}
+	return out
 }
 
 func hasAt(md *vModel, item int32, at int8) bool {

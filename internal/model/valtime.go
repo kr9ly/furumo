@@ -34,6 +34,8 @@ type vTimes struct {
 	ends map[int32][]int8
 	// 手順ごとに別の変数にする entity の項目（同じ種類の entity の記録が決まらないもの）
 	stepItems map[int32]bool
+	// 同じ操作の経路の時点を、その操作の最初の経路の時点に寄せる表（入れる値は、操作1つで1回入れる）。無ければ寄せない
+	opAt map[int8]int8
 }
 
 // 項目の時点の種類。
@@ -61,14 +63,27 @@ func (tm *vTimes) kind(b *vBlock, item int32) uint8 {
 	return timeState
 }
 
+// 入れる値（by）の項目か。一覧の中の項目は、一覧のデータソースに従う。
+func (tm *vTimes) input(b *vBlock, item int32) bool {
+	if p := b.items[item].parent; p >= 0 {
+		item = p
+	}
+	return !tm.stepItems[item] && b.items[item].src == srcBy
+}
+
 // 時点0で書いた参照 r を、時点 at の値の変数にする。
 func (tm *vTimes) ref(b *vBlock, r vref, at int8) vref {
 	if r.item < 0 {
 		return r
 	}
 	switch tm.kind(b, r.item) {
-	case timeAux, timeStep:
+	case timeAux:
 		r.at = at
+	case timeStep:
+		r.at = at
+		if a, ok := tm.opAt[at]; ok && tm.input(b, r.item) {
+			r.at = a
+		}
 	case timeConst:
 		r.at = 0
 	default:

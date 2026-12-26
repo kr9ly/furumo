@@ -381,74 +381,7 @@ func TestValueTablesAcrossSteps(t *testing.T) {
 
 // このシナリオの導いた手順で呼んだ entry が値を変えるときは、その値を、あとの手順の値につなぐ。
 func TestValueTablesDerivedSteps(t *testing.T) {
-	f, errs := syntax.Parse("a.furumospec", `actor 店員
-shape 中 { }
-system サーバー as 中 {
-  entity 営業日 { }
-  entity 売上 { state 記録: 無い { describe "売上がサーバーに無い" } | 有る { describe "売上がサーバーにある" } | 取消済み { describe "売上がサーバーで取り消されている" } }
-  entry 記録する command(売上: 売上) by レジ {
-    when 売上.記録 is 無い { move 売上.記録: 無い to 有る; result 記録した }
-    when 売上.記録 is 有る | 取消済み { result 記録済みだった }
-  }
-  entry 取り消す command(売上: 売上) by レジ {
-    result 取り消した
-  }
-}
-system レジ as 中 {
-  entity 会計 exit keep { state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
-  on 起動する by 店員 { go replace 主画面 }
-  screen 主画面 {
-  show "主画面が表示される"
-  on 確定する by 店員 {
-    given 会計: 会計 "扱う会計"
-    given 売上: サーバー.売上 "その会計の売上"
-    when 会計.状況 is 未確定 {
-      move 会計.状況: 未確定 to 記録中
-      call サーバー.記録する(売上) {
-        when result 記録した { move 会計.状況: 記録中 to 済み; show "確定したと表示される" }
-        when result 記録済みだった { move 会計.状況: 記録中 to 済み; show "記録済みだったと表示される" }
-      }
-    }
-    when 会計.状況 is 記録中 | 済み | 取消中 | 取消済み { ignore }
-  }
-  on 取り消す by 店員 {
-    given 会計: 会計 "扱う会計"
-    given 売上: サーバー.売上 "その会計の売上"
-    when 会計.状況 is 済み {
-      move 会計.状況: 済み to 取消中
-      call サーバー.取り消す(売上) {
-        when result 取り消した { move 会計.状況: 取消中 to 取消済み; show "取り消したと表示される" }
-      }
-    }
-    when 会計.状況 is 未確定 | 記録中 | 取消中 | 取消済み { ignore }
-  }
-}
-}
-usecase 確定 by 店員 {
-  from レジ.主画面.確定する {
-    case 会計.状況 is 未確定 {
-      case サーバー.記録する is 記録した { scenario 確定する { e2e } }
-      case サーバー.記録する is 記録済みだった { scenario 記録済みだった }
-    }
-    case 会計.状況 is 記録中 | 済み | 取消中 | 取消済み { untested "例では省く" }
-  }
-}
-usecase 取り消し by 店員 {
-  from レジ.主画面.取り消す {
-    case 会計.状況 is 済み {
-      case サーバー.取り消す is 取り消した { scenario 取り消す { e2e } }
-    }
-    case 会計.状況 is 未確定 | 記録中 | 取消中 | 取消済み { untested "例では省く" }
-  }
-}
-values 日計 {
-  item 金額: int 1..1000 of サーバー.売上 { example 100 }
-  item 日計: int 0.. of サーバー.営業日 { example 5000 }
-  assume 日計 >= 金額
-  after サーバー.記録する is 記録した { 日計 to 日計 + 金額 }
-  after サーバー.取り消す is 取り消した { 日計 to 日計 - 金額 }
-}
-`)
+	f, errs := syntax.Parse("a.furumospec", derivedStepsSpec)
 	if len(errs) > 0 {
 		t.Fatal(errs[0])
 	}
@@ -458,7 +391,7 @@ values 日計 {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestData(t, m)
 	// 導いた手順の2（確定する）が日計を増やし、取り消すが、その値から引く
-	want := "| 番号 | ID | テスト条件 | 最初: 金額 | 最初: 日計 | 手順2のあと: 日計 | 期待値: 日計 |\n|---|---|---|---|---|---|---|\n| 1 | 1-a |  | 100 | 5000 | 5100 | 5000 |"
+	want := "番号1: 手順2で「確定する」を行う\n\n| 番号 | ID | テスト条件 | 最初: 金額 | 最初: 日計 | 手順2のあと: 日計 | 期待値: 日計 |\n|---|---|---|---|---|---|---|\n| 1 | 1-a |  | 100 | 5000 | 5100 | 5000 |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("導いた手順の値をつないだ表が無い:\n%s", doc)
 	}
@@ -508,6 +441,19 @@ func TestValueTablesDerivedDecisions(t *testing.T) {
 		if !strings.Contains(doc, c.want) {
 			t.Errorf("%s: 前の手順の判断の条件を満たす行が無い:\n%s", c.name, doc)
 		}
+	}
+}
+
+// 導いた手順の1行の中で、判断を2つ続けて行う。2つの判断は、同じ操作で入れた預かりを読むので、1つの値にする。
+func TestValueTablesDerivedSameOperation(t *testing.T) {
+	two := strings.NewReplacer(
+		"when result 足りる { move", "when result 足りる { call 数える() { when result 多い { } when fail 少ない { show \"少ないと表示される\" } }\n move",
+		"decision 確かめる() { result 足りる; fail 足りない }", "decision 確かめる() { result 足りる; fail 足りない }\n  decision 数える() { result 多い; fail 少ない }",
+		"レジ.確かめる is 足りない when 預かり < 合計", "レジ.確かめる is 足りない when 預かり < 合計\n  レジ.数える is 多い when 預かり <= 1500\n  レジ.数える is 少ない when 預かり > 1500",
+		"case レジ.確かめる is 足りる { scenario 確定する { e2e } }", "case レジ.確かめる is 足りる { case レジ.数える is 多い { scenario 確定する { e2e } } case レジ.数える is 少ない { scenario 少ない } }",
+	).Replace(posDecisionSpec)
+	if doc := renderTestData(t, loadRefundWith(t, two)); strings.Contains(doc, "回目") || !strings.Contains(doc, "| 最初: 合計 | 手順1: 預かり |") {
+		t.Errorf("同じ操作の入れる値が、別の列になる:\n%s", doc)
 	}
 }
 
@@ -618,3 +564,72 @@ usecase サーバーで保存する {
     case サーバー.版を比べる is 版が違う { scenario サーバーが断る }
   }
 }`
+
+const derivedStepsSpec = `actor 店員
+shape 中 { }
+system サーバー as 中 {
+  entity 営業日 { }
+  entity 売上 { state 記録: 無い { describe "売上がサーバーに無い" } | 有る { describe "売上がサーバーにある" } | 取消済み { describe "売上がサーバーで取り消されている" } }
+  entry 記録する command(売上: 売上) by レジ {
+    when 売上.記録 is 無い { move 売上.記録: 無い to 有る; result 記録した }
+    when 売上.記録 is 有る | 取消済み { result 記録済みだった }
+  }
+  entry 取り消す command(売上: 売上) by レジ {
+    result 取り消した
+  }
+}
+system レジ as 中 {
+  entity 会計 exit keep { state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
+  on 起動する by 店員 { go replace 主画面 }
+  screen 主画面 {
+  show "主画面が表示される"
+  on 確定する by 店員 {
+    given 会計: 会計 "扱う会計"
+    given 売上: サーバー.売上 "その会計の売上"
+    when 会計.状況 is 未確定 {
+      move 会計.状況: 未確定 to 記録中
+      call サーバー.記録する(売上) {
+        when result 記録した { move 会計.状況: 記録中 to 済み; show "確定したと表示される" }
+        when result 記録済みだった { move 会計.状況: 記録中 to 済み; show "記録済みだったと表示される" }
+      }
+    }
+    when 会計.状況 is 記録中 | 済み | 取消中 | 取消済み { ignore }
+  }
+  on 取り消す by 店員 {
+    given 会計: 会計 "扱う会計"
+    given 売上: サーバー.売上 "その会計の売上"
+    when 会計.状況 is 済み {
+      move 会計.状況: 済み to 取消中
+      call サーバー.取り消す(売上) {
+        when result 取り消した { move 会計.状況: 取消中 to 取消済み; show "取り消したと表示される" }
+      }
+    }
+    when 会計.状況 is 未確定 | 記録中 | 取消中 | 取消済み { ignore }
+  }
+}
+}
+usecase 確定 by 店員 {
+  from レジ.主画面.確定する {
+    case 会計.状況 is 未確定 {
+      case サーバー.記録する is 記録した { scenario 確定する { e2e } }
+      case サーバー.記録する is 記録済みだった { scenario 記録済みだった }
+    }
+    case 会計.状況 is 記録中 | 済み | 取消中 | 取消済み { untested "例では省く" }
+  }
+}
+usecase 取り消し by 店員 {
+  from レジ.主画面.取り消す {
+    case 会計.状況 is 済み {
+      case サーバー.取り消す is 取り消した { scenario 取り消す { e2e } }
+    }
+    case 会計.状況 is 未確定 | 記録中 | 取消中 | 取消済み { untested "例では省く" }
+  }
+}
+values 日計 {
+  item 金額: int 1..1000 of サーバー.売上 { example 100 }
+  item 日計: int 0.. of サーバー.営業日 { example 5000 }
+  assume 日計 >= 金額
+  after サーバー.記録する is 記録した { 日計 to 日計 + 金額 }
+  after サーバー.取り消す is 取り消した { 日計 to 日計 - 金額 }
+}
+`

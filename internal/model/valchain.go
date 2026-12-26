@@ -27,6 +27,8 @@ type stepPath struct {
 	num   int    // テスト仕様書の手順の番号（1から）
 	label string // setup なら指したシナリオの名前。ほかは空
 	trace []traceEvent
+	// 操作の番号。同じ操作の経路（導いた手順の1行の、判断と呼び出し）は同じ番号で、入れる値を共有する。0なら、ほかと共有しない
+	op    int
 	seq   *sequence // 経路のユースケースのトリガー（呼び出し先の名前が無い、最初の呼び出しを読む）。無ければ nil
 	state *keptPath // state の事前条件のデータ。無ければ nil（state の事前条件の分岐と、固める state の値が取れない）
 	// 呼んだ entry の given の、entity の種類（system と entity の名前）ごとの数
@@ -40,20 +42,27 @@ type stepGap struct {
 }
 
 // テストケースの経路 p の手順の並び。trig は、テスト仕様書のユースケースのトリガーの行の番号（1から）。
-// E2Eのテストデータのときだけ呼ぶ（見る範囲があれば、setup を行わない）。
+// 見る範囲があれば、setup を行わないので、導いた手順だけになる。
 //
 // 導いた手順の経路は derivedStepPaths が作る（呼び出し1つか、自分の system の判断1つごと）。
 func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 	var cs caseSteps
+	ops := 0 // 振った操作の番号の最大
 	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）
 	var add func(s *setupCase, num int, label string)
 	add = func(s *setupCase, num int, label string) {
 		for i := range s.c.p.setup {
 			add(&s.c.p.setup[i], num, label)
 		}
-		// 指したシナリオの導いた手順の経路は、全部、その setup の行の番号
-		if q, sr, ok := m.casePath(*s.ps, s.c.p); ok {
+		// 指したシナリオの導いた手順の経路は、全部、その setup の行の番号。テスト仕様書と同じに、見る範囲の外の system の手順は導かない
+		if q, sr, ok := m.casePath(*s.ps, s.c.p); ok && m.inScope(s.ps.system) {
+			base := ops
 			for _, sp := range m.derivedStepPaths(*s.ps, q, sr) {
+				if sp.num == 0 {
+					continue
+				}
+				sp.op = base + sp.num
+				ops = max(ops, sp.op)
 				sp.num, sp.label = num, label
 				cs.prior = append(cs.prior, sp)
 			}
@@ -64,8 +73,16 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 		add(&p.setup[i], i+1, p.setup[i].pr.Scenario)
 	}
 	// このシナリオの導いた手順。行の番号は、setup の行のあとから数える
-	if q, sr, ok := m.casePath(*sq, *p); ok {
+	if !m.inScope(sq.system) {
+		// 見る範囲の外の system から始まるシナリオ（サーバーのテストの、アプリの操作から始まるシナリオ）には、導いた手順が無い
+	} else if q, sr, ok := m.casePath(*sq, *p); ok {
+		base := ops
 		for _, sp := range m.derivedStepPaths(*sq, q, sr) {
+			if sp.num == 0 {
+				// アクターの操作より前の記録は、setup を行ったときの判断。setup の経路が持つので、重ねない
+				continue
+			}
+			sp.op = base + sp.num
 			sp.num += len(p.setup)
 			cs.prior = append(cs.prior, sp)
 		}
@@ -132,6 +149,7 @@ func (m *Model) traceGivens(sq *sequence, trace []traceEvent) map[[2]string]int 
 // 前の手順1つの、まとまり1つの材料。
 type chainStep struct {
 	at     int8
+	op     int // stepPath.op
 	num    int
 	label  string
 	hits   []pathHit
@@ -173,6 +191,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			kp = &keptPath{trace: sp.trace}
 		}
 		hits, afters, _ := m.pathHitsOf(pm, seq, kp)
+		hits = m.hitsInScope(hits)
 		var pins []vPin
 		if sp.state != nil {
 			pins = m.statePins(sp.state)
@@ -193,7 +212,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		var steps []chainStep
 		writes := false
 		for _, r := range rs {
-			st := chainStep{num: r.sp.num, label: r.sp.label, hits: groupHits(vl, r.hits, gi), pins: r.pins}
+			st := chainStep{num: r.sp.num, op: r.sp.op, label: r.sp.label, hits: groupHits(vl, r.hits, gi), pins: r.pins}
 			for _, ar := range r.afters {
 				if vl.groupOf[ar.block] == int32(gi) {
 					st.afters = append(st.afters, ar)
@@ -217,8 +236,19 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		ch := &vChain{steps: steps, trig: cs.trigger.num}
 		n := len(steps)
 		tm := &vTimes{first: int8(-n), ends: map[int32][]int8{}, stepItems: map[int32]bool{}}
+		first := map[int]int8{}
 		for i := range steps {
 			steps[i].at = int8(i - n)
+			if op := steps[i].op; op != 0 {
+				if a, ok := first[op]; ok {
+					if tm.opAt == nil {
+						tm.opAt = map[int8]int8{}
+					}
+					tm.opAt[steps[i].at] = a
+				} else {
+					first[op] = steps[i].at
+				}
+			}
 		}
 		g := vl.groups[gi]
 		for _, it := range g.use {
