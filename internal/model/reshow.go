@@ -255,7 +255,7 @@ func (m *Model) replayMismatch(sq sequence, p keptPath, sr stepResult) string {
 			for _, it := range e.Items {
 				if sd, ok := it.(*syntax.State); ok && sd == st {
 					if got := cur.ent(e, sd); got != want[st] {
-						return fmt.Sprintf("scenario %q: the trigger of the usecase, run again from the end of the derived steps, does not match the path: entity %q state %q is %q on the path but %q when run again. the test spec shows the path", sq.scen.Name, e.Name, sd.Name, want[st], got)
+						return fmt.Sprintf("scenario %q: the steps derived for it and its path disagree. on the path, entity %q state %q becomes %q, but running the trigger after the steps leaves it %q. the scenario test spec shows the path, so its postcondition may not hold after the steps", sq.scen.Name, e.Name, sd.Name, want[st], got)
 					}
 				}
 			}

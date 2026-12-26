@@ -198,7 +198,7 @@ usecase 送る by 利用者 { from アプリ.主.書いて送る {
 `
 
 func TestReplayMismatchWarning(t *testing.T) {
-	want := `entity "未送信" state "一覧" is "有る" on the path but "空" when run again`
+	want := `on the path, entity "未送信" state "一覧" becomes "有る", but running the trigger after the steps leaves it "空"`
 	found := false
 	for _, d := range buildAll(t, replayMismatchSrc) {
 		found = found || strings.Contains(d.Msg, want)
