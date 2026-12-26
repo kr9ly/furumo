@@ -19,8 +19,9 @@ type Model struct {
 	Groups []*Group
 
 	groupOf    map[*syntax.Usecase]*Group
-	entryWrite map[*syntax.Entry]bool  // entryがstateを変えうるか（entryWrites）
-	entryUnit  map[*syntax.Entry]*unit // entryのフロー解析のunit（entryMoves）
+	entryWrite map[*syntax.Entry]bool        // entryがstateを変えうるか（entryWrites）
+	entryUnit  map[*syntax.Entry]*unit       // entryのフロー解析のunit（entryMoves）
+	soles      map[*syntax.Call]*syntax.When // when を書かない呼び出しの、受け取る結果（soleWhen）
 	// usecaseのfromに書いたトリガー（「system.名前」など）。E2Eのテスト仕様書で、呼び出し先のentryの中の経路をまとめるかを決める
 	fromEntries map[string]bool
 	// cancelの文が止めるトリガーの鍵（triggerKey）。名前の解決で決める。決められなければ""

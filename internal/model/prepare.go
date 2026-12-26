@@ -42,6 +42,7 @@ func (m *Model) prepareFlows() {
 	m.navTargets()
 	m.slices()
 	m.closerTable()
+	m.soleWhens()
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		// systemの直下のトリガーの go push。1回の呼び出しで、そのsystemの全部のトリガーについて作る

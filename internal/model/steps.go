@@ -926,8 +926,13 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 		}
 		st.pass(callKey(c))
 		if len(whens) == 0 {
-			next(st)
-			return
+			if st.wait != nil {
+				next(st) // 応答を待つ呼び出しが2つ重なる場合は、待たずに進む
+				return
+			}
+			// when を書かない呼び出しも、応答を待つ。受け取ったら、次の文へ進む（状態のグラフと同じ）
+			whens = []*syntax.When{sp.m.soleWhen(c)}
+			outcome = func(_ *syntax.When, s stepState) { next(s) }
 		}
 		scr := ""
 		if sc.screen != nil && sc.screen.Def != nil {
