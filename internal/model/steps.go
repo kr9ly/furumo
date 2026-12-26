@@ -101,6 +101,10 @@ type stepState struct {
 	choices []stepChoice
 	// go exit でアプリを閉じた。画面が無く、systemの直下の操作（起動する）で、また起動できる
 	exited bool
+	// 画面が無いときに、画面を作らないsystemの直下の操作（通知から同期する）で始まり、まだ画面が無い。
+	// systemの直下の操作を、続けて起こせる。go back で画面が無くなった状態とは分ける（閉じる操作ではないので、起動へつながない）。
+	// 画面のある状態を待ち行列に入れるときに消す（push）
+	headless bool
 	// E2Eテストで、手順の中で呼んだentryが書いた、サーバーのデータの値（e2e.goのat）。書き換えないで、写して足す
 	srv map[*syntax.State]int
 	// 探索が見つからずに終わった状態でだけ使う。上限で打ち切ったなら、その上限（探し尽くしていない）。0なら探し尽くした。
@@ -246,6 +250,9 @@ func (s stepState) keyWith(left bool, ignore, hidden map[string]bool) string {
 	}
 	if s.exited {
 		b.WriteString("|exited")
+	}
+	if s.headless {
+		b.WriteString("|headless")
 	}
 	if len(s.srv) > 0 {
 		keys := make([]string, 0, len(s.srv))
@@ -1143,7 +1150,12 @@ func (sp *stepper) launches(cur stepState) []stepState {
 			continue
 		}
 		st := cur.clone()
-		st.exited = false
+		// 起動の操作は、終了している状態から起きる。閉じずに画面が無いだけなら、先に終了したものとして読む（relaunch と同じ）
+		if !cur.exited && sp.launcher(on) {
+			st.wait = nil
+			sp.closeApp(&st)
+		}
+		st.exited, st.headless = false, true
 		st.acts++
 		st.lines = st.lines.add(sp.act(on, false))
 		out = append(out, sp.fire(on.Name, on.Body, st, scope{sys: sp.sys})...)
@@ -1179,7 +1191,7 @@ func (sp *stepper) terminateApp(cur stepState) stepState {
 		text = "応答が届く前に、" + text
 	}
 	st.lines = st.lines.add(stepLine{Text: text, Label: text})
-	st.stack, st.wait, st.exited = nil, nil, true
+	st.stack, st.wait, st.exited, st.headless = nil, nil, true, false
 	sp.closeApp(&st)
 	return st
 }
@@ -1331,6 +1343,9 @@ func (x *stepSearch) push(s stepState) {
 	if p := x.parent; verifyStepKey && p != nil && (s.acts < p.acts || s.races < p.races || s.fails < p.fails) {
 		panic(fmt.Sprintf("a step search state has a smaller order than the state it came from (acts %d<-%d, races %d<-%d, fails %d<-%d). leaving states out of the key assumes it never does", s.acts, p.acts, s.races, p.races, s.fails, p.fails))
 	}
+	if len(s.stack) > 0 {
+		s.headless = false
+	}
 	key := s.keyWith(x.sp.returning, x.ignore, x.hidden)
 	if m := x.keys[key]; m != nil {
 		if m.taken || !takenBefore(s, m) {
@@ -1395,8 +1410,15 @@ func (x *stepSearch) expand(cur stepState) {
 		x.push(sp.terminateApp(cur))
 	}
 	if top == nil {
-		// go exit で閉じたアプリを、systemの直下の操作でまた起動する。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
-		if cur.exited && cur.wait == nil {
+		// 画面が無いまま、systemの直下の操作（通知から同期する）が呼び出しを待っている。応答を受け取り、続きを読む。
+		// 待っているあいだのアクターの操作は足さない
+		if cur.wait != nil {
+			sp.successors(cur, nil, x.push)
+			return
+		}
+		// go exit で閉じたアプリか、画面を作らないsystemの直下の操作が終わったアプリで、systemの直下の操作を起こす。
+		// furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
+		if cur.exited || cur.headless {
 			for _, s := range sp.launches(cur) {
 				x.push(s)
 			}
@@ -1762,7 +1784,12 @@ func (m *Model) checkSteps() {
 		if _, bad := m.underBadBy(sq.from.Items, sq.scen); bad {
 			continue
 		}
-		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. no sequence of actor operations was found that reaches the state in which %q starts. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."))
+		// 画面のあるsystemでは、アプリの強制終了を手順に使っても探した（search）
+		ops := "no sequence of actor operations"
+		if len(sys.Screens) > 0 {
+			ops += ", with or without the app being terminated in between,"
+		}
+		msg := fmt.Sprintf("the steps from launching the app to scenario %q could not be derived. %s was found that reaches the state in which %q starts. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, ops, strings.Join(sq.from.Path, "."))
 		if r.capped > 0 {
 			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない
 			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
@@ -1961,9 +1988,10 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
 		screenless := len(sys.Screens) == 0
+		// 画面が無く、呼び出しを待っていない状態を探す（go exit で閉じたあと、強制終了のあと、画面を作らない直下の操作のあと）。
 		// 画面を持たないsystemは、閉じない。entityの初期値から、systemの直下の操作を並べて、その値を取る状態を探す
 		st, found := sp.search(func(s stepState) bool {
-			return (s.exited || screenless) && s.wait == nil && entityNeedsMet(needs, s)
+			return s.top() == nil && (s.exited || s.headless || screenless) && s.wait == nil && entityNeedsMet(needs, s)
 		})
 		if !found {
 			return nil, "", nil, nil, false, stepState{capped: sp.capped}
