@@ -944,6 +944,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	}
 	var outs []returned
 	var decided []traceEvent // decisionの結果。経路の順。テスト条件の文を、事前条件と手順の文の後ろに書く
+	var decidedAt []int      // decisionの結果を出した時点の、挟まる操作の行の数
 	moved := map[string]bool{}
 	last := map[string]int{} // stateごとに、最後の変更を書いた位置
 	// 結果を待っている呼び出し。外側から順。colは、呼び出しの表の列になる呼び出し。
@@ -973,6 +974,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		switch ev.kind {
 		case "decision":
 			decided = append(decided, ev)
+			decidedAt = append(decidedAt, len(ops))
 		case "given":
 			// stateの全部の値を並べた条件（when 注文.出荷依頼 is まだ | 頼んだ）は、どの値でも成り立つ。事前条件ではない。
 			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、事前条件のデータに直せず、
@@ -1185,6 +1187,10 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		nth[about]++
 		if firstIn >= 0 {
 			originRow = o.row // 外からの呼び出しごとに行を分けたときは、その結果を受けた行に書く
+		} else if len(ops) > 0 {
+			// ユースケースのトリガーのあとに操作の行があるときは、その結果を受けた時点の行（トリガーの行か、挟まる操作の行）に書く。
+			// 前は最後の行に書いていて、キャンセルする操作の行に、トリガーを受けたサーバーの呼び出しの結果が載った
+			originRow = trigRow(o.row)
 		}
 		// values のブロックに条件があれば、結果の代わりに、その結果に入るテスト条件を書く（成功の結果も）
 		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
@@ -1209,10 +1215,14 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	}
 	originRow = -1
 	// decisionの結果は、手順にも矢印にも出さない。その結果になるテスト条件を、呼び出しの結果と同じく書く。
-	for _, ev := range decided {
+	for di, ev := range decided {
 		// テスト対象でない system の判断の条件は、そのテストで準備する値ではない
 		if !m.inScope(ev.from) {
 			continue
+		}
+		// 呼び出しの結果と同じく、その判断をした時点の行に書く（firstIn のときは、いままでどおり最後の行）
+		if firstIn < 0 && len(ops) > 0 {
+			originRow = trigRow(decidedAt[di])
 		}
 		texts, ok := m.decisionTexts(ev.from, ev.callee, ev.label)
 		if !ok {
@@ -1225,6 +1235,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 				addPre("decision\x00"+ev.from+"."+ev.callee, afterStep(t))
 			}
 		}
+		originRow = -1
 	}
 	// assume から来る条件（読んだ state の値のもとで成り立つ、項目の関係）。値の層が文を返す。
 	// E2Eテストで、前の行の setup が書いた state の値から来るものは、書かない（前の行の手順が作る値で、準備するものではない）
@@ -1412,7 +1423,9 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		pre = append(pre, preCond{"値の条件", t, len(actions) - 1, false})
 	}
 	for i := range pre {
-		if pre[i].row < 0 {
+		if k, ok := opRowIndex(pre[i].row); ok {
+			pre[i].row = trig + k
+		} else if pre[i].row < 0 {
 			pre[i].row = len(actions) - 1
 		}
 	}
@@ -1717,3 +1730,16 @@ func sameStateGivens(p keptPath) map[*syntax.State]bool {
 	}
 	return out
 }
+
+// ユースケースのトリガーの行から数えてk番目の行（0がトリガーの行、1からが挟まる操作の行）を、行の番号が決まる前に表す。
+// 行の番号は、導いた手順の行の数が決まってから、トリガーの行の番号に足す。
+func trigRow(k int) int { return opRowBase - k }
+
+func opRowIndex(row int) (int, bool) {
+	if row > opRowBase {
+		return 0, false
+	}
+	return opRowBase - row, true
+}
+
+const opRowBase = -1000

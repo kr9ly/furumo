@@ -379,6 +379,10 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 		if ev.kind == "move" || ev.kind == "given" || ev.kind == "decision" {
 			continue
 		}
+		// 待つのをやめた呼び出しの、呼び出し先が処理を終えて返した結果。呼び出し元には届かないので、矢印を描かない
+		if ev.kind == "return" && ev.cancelled {
+			continue
+		}
 		switch {
 		case ev.kind == "note":
 			shown = ""
