@@ -130,6 +130,7 @@ var allowedEnvAccess = map[string]string{
 	"graph.intern envData.v":        "ノードの表を、組み合わせの値の並びで引く",
 	"graph.normalizeVals envData.v": "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
 	"Model.summarize vartab.ids":    "グラフを作り終えたあとの要約。入っていないstateに、名前の番号がもうあるかを見る（無ければ前と同じくensureで振る）",
+	"graph.valueAt vartab.ids":      "グラフを作り終えたあとに、transient の値のまま止まるノードを探す（reportTransients）。summarize と同じ求め方",
 	// 覚え書きそのもの
 	"rawAt envData.v":               "記録したキーの値を、木の枝と差分に、そのまま使う",
 	"memoNode.value vartab.ids":     "木の枝の、番号の無い名前の値を引く",

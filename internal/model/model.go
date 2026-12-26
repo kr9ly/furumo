@@ -219,6 +219,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkEntryEffects()
 	m.reportFlow()
 	m.reportGraphs()
+	m.reportTransients()
 	m.reportStartBads()
 	m.checkCancels()
 	m.checkLeaves()

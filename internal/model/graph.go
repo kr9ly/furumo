@@ -131,6 +131,8 @@ type graph struct {
 	lateStart bool
 	dupOnly   bool
 	edges     []gedge // テストだけが使う（recordEdges）
+	// transient の値のまま止まるノードを探すための記録（transient.go）。スライスに transient の値が無ければnil
+	trans *transientTrack
 	// 待っている呼び出しのキーと、エッジのラベルは、長い文字列になる。番号を振って、番号で扱う。0は使わない。
 	ids     map[string]int32
 	names   []string
@@ -327,6 +329,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		nevers:   map[*syntax.When]map[string]string{},
 		idem:     map[*syntax.Entry]string{},
 		invs:     map[*unit][]unitInv{},
+		trans:    newTransientTrack(sl),
 	}
 	facts := newFlowFacts()
 	g.f = &flow{m: m, vars: map[string]*fvar{}, quiet: 1, initial: true, qualify: labels, graph: g, facts: &facts}
@@ -812,6 +815,9 @@ func (g *graph) bindsOf(u *unit) []unitBind {
 		label := u.label
 		if many && len(b) > 0 {
 			label += " [" + text + "]"
+		}
+		if g.trans != nil && g.m.userLike(u.at) {
+			g.trans.user[label] = true
 		}
 		bs = append(bs, unitBind{b: b, label: label, key: [2]string{fmt.Sprintf("t%p|%s|%v|", u, text, false), fmt.Sprintf("t%p|%s|%v|", u, text, true)},
 			mkey: [2]memoPrefix{{kind: 't', u: u, bind: text}, {kind: 't', u: u, bind: text, busy: true}}})
@@ -2042,6 +2048,9 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 		if g.in[e.to].from < 0 {
 			g.in[e.to] = inEdge{e, g.arriving}
 		}
+	}
+	if g.trans != nil {
+		g.trans.observe(g, from, e.to, label)
 	}
 	if recordEdges {
 		g.edges = append(g.edges, e)
