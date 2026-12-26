@@ -253,10 +253,16 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		}
 	}
 	// 入れる値の範囲の外を、テストしないと書いた項目
+	// 成功のテストケースの期待結果が2つ以上なら、範囲の中の値の期待結果は、範囲だけでは決まらない
 	succExpect := ""
 	for _, c := range s.cases {
-		if c.succ {
+		if !c.succ {
+			continue
+		}
+		if succExpect == "" {
 			succExpect = c.expect
+		} else if c.expect != succExpect {
+			succExpect = "値の範囲だけでは決まらない。ほかのテスト条件による"
 			break
 		}
 	}
