@@ -35,6 +35,7 @@ type Model struct {
 	states      []*syntax.State // furumospecの全部のstate。書いた順
 	units       []*unit         // トリガーごとの、読むstateと変えるstate
 	infos       map[*syntax.State]stateInfo
+	trans       transDecls // 遷移の扱いに使う、宣言だけで決まる表（transdecl.go）
 	sliceCache  []*slice
 	undescribed map[*syntax.Value]bool          // describeが無いことを、すでに警告した値
 	files       []*syntax.File                  // 読み込んだファイル。アノテーションを集めるのに使う

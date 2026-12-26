@@ -2,7 +2,6 @@ package model
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -38,26 +37,6 @@ func (s leaveSite) before(o leaveSite) bool {
 	return s.by < o.by
 }
 
-// トップレベルの画面topの中の、入れ子の画面。トップレベルの画面ごとに1回求める。
-func (g *graph) nestedIn(sys *System, top *Screen) []*Screen {
-	if g.nested == nil {
-		g.nested = map[*Screen][]*Screen{}
-	}
-	if out, ok := g.nested[top]; ok {
-		return out
-	}
-	var out []*Screen
-	if sys != nil {
-		for _, name := range sortedKeys(sys.Screens) {
-			if scr := sys.Screens[name]; scr != top && scr.Def != nil && sys.topOf(scr) == top {
-				out = append(out, scr)
-			}
-		}
-	}
-	g.nested[top] = out
-	return out
-}
-
 // 入れ子の画面が、その組み合わせで表示されているか。親のstateが、その画面を含む値のときだけ。
 func (g *graph) shownScreen(sys *System, scr *Screen, e env) bool {
 	for _, s := range sys.chain(scr) {
@@ -78,7 +57,7 @@ func (g *graph) hide(from, to env, top *Screen, cancelled []int32, label int32) 
 	if sys == nil {
 		return to
 	}
-	for _, scr := range g.nestedIn(sys, top) {
+	for _, scr := range g.m.trans.nested[top] {
 		if !g.shownScreen(sys, scr, from) || g.shownScreen(sys, scr, to) {
 			continue
 		}
@@ -95,19 +74,7 @@ func (g *graph) hide(from, to env, top *Screen, cancelled []int32, label int32) 
 			}
 		}
 		// 値の中のstateは、親のstateのあとに読む。親が leave to で別の値になれば、値の中のstateは無くなっている
-		states := make([]*syntax.State, 0, len(scr.States))
-		for _, name := range sortedKeys(scr.States) {
-			states = append(states, scr.States[name])
-		}
-		depth := func(st *syntax.State) int {
-			d := 0
-			for sl, ok := g.m.nest[st]; ok; sl, ok = g.m.nest[sl.State] {
-				d++
-			}
-			return d
-		}
-		sort.SliceStable(states, func(i, j int) bool { return depth(states[i]) < depth(states[j]) })
-		for _, st := range states {
+		for _, st := range g.m.trans.byDepth[scr] {
 			key, _ := g.f.register("", st, false)
 			cur := g.f.ensure(to, key)[0].val(key)
 			if cur < 0 || cur >= len(st.Values) {

@@ -28,6 +28,7 @@ func (m *Model) prepareDecls() {
 	m.screenOfState(nil, nil)
 	m.systemOf(nil)
 	m.returnCases()
+	m.transTables()
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		m.topStates(sys)
@@ -40,6 +41,7 @@ func (m *Model) prepareDecls() {
 func (m *Model) prepareFlows() {
 	m.navTargets()
 	m.slices()
+	m.closerTable()
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		// systemの直下のトリガーの go push。1回の呼び出しで、そのsystemの全部のトリガーについて作る

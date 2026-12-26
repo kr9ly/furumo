@@ -162,8 +162,6 @@ type graph struct {
 	leftVals map[*syntax.Value]bool
 	hidVals  map[*syntax.Value]bool // 入れ子の画面が隠れたときの値（hide.go）
 	missing  map[*syntax.Value]leaveSite
-	nested   map[*Screen][]*Screen              // トップレベルの画面の中の入れ子の画面（hide.go）
-	resets   map[*System]map[*syntax.State]bool // systemの exit reset のentityのstate（dropReset）。systemごとに1回求める
 	roots    map[int32]*unit
 	// 待っている呼び出しのキーから、呼び出し先があとで処理を実行する場合のキーへ。
 	// あとのキーは、呼び出し先と、渡したentityだけで決まる。呼び出し先がstateを変えないなら""。
@@ -1642,14 +1640,7 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 
 // go exit でアプリを閉じたとき、exit reset のentityのstateを落とす（初期値に戻す）。exit keep のものは残す。
 func (g *graph) dropReset(e env, sys *System) env {
-	reset, ok := g.resets[sys]
-	if !ok {
-		reset = g.resetStates(sys)
-		if g.resets == nil {
-			g.resets = map[*System]map[*syntax.State]bool{}
-		}
-		g.resets[sys] = reset
-	}
+	reset := g.m.trans.resets[sys]
 	if len(reset) == 0 {
 		return e
 	}
@@ -1661,29 +1652,6 @@ func (g *graph) dropReset(e env, sys *System) env {
 		ne.put(k, e.val(k))
 	}
 	return ne
-}
-
-// systemの exit reset のentityのstate（値の中のstateも）。
-func (g *graph) resetStates(sys *System) map[*syntax.State]bool {
-	reset := map[*syntax.State]bool{}
-	for _, ent := range sys.Entities {
-		if ent.Exit != syntax.ExitReset {
-			continue
-		}
-		var walk func(items []syntax.Item)
-		walk = func(items []syntax.Item) {
-			for _, it := range items {
-				if st, ok := it.(*syntax.State); ok {
-					reset[st] = true
-					for _, v := range st.Values {
-						walk(v.Items)
-					}
-				}
-			}
-		}
-		walk(ent.Items)
-	}
-	return reset
 }
 
 // systemのどこかに、go backがあるかどうか。フロー解析が到達したgoの文から、グラフを作る前に求めておく。

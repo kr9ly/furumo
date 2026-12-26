@@ -1388,15 +1388,11 @@ func (m *Model) reportFlow() {
 func (m *Model) reportEdges() {
 	infos := m.stateInfos()
 	// go exit のあるsystemの、exit reset のentity
-	resets := map[*syntax.Entity]bool{}
+	resets := map[*syntax.State]bool{}
 	for _, name := range sortedKeys(m.Systems) {
-		sys := m.Systems[name]
-		if !m.hasExit(sys) {
-			continue
-		}
-		for _, e := range sys.Entities {
-			if e.Exit == syntax.ExitReset {
-				resets[e] = true
+		if sys := m.Systems[name]; m.hasExit(sys) {
+			for st := range m.trans.resets[sys] {
+				resets[st] = true
 			}
 		}
 	}
@@ -1418,7 +1414,7 @@ func (m *Model) reportEdges() {
 			}
 			switch {
 			case m.leaves(st, v.Name):
-			case i > 0 && !many && resets[infos[st].entity]:
+			case i > 0 && !many && resets[st]:
 				// アプリを閉じると、exit reset のentityのstateは初期値に戻る。閉じることを、出る遷移に数える
 			case isTransient(v):
 				// 止まっていてはいけないと宣言したのに、出る遷移が無い。leave to は、画面を離れたときだけの遷移なので、数えない

@@ -309,9 +309,6 @@ type stepper struct {
 	returning bool
 	// E2Eテストで、テスト対象のentryが返す結果を、テストケースのサーバーのデータから決める。nilなら、結果を選べるものとして扱う
 	e2e *e2eCtx
-	// systemの直下の操作が、アプリを閉じるものか（closes）、起動の操作か（launcher）。stepperごとに覚える
-	closers   map[*syntax.On]bool
-	launchers map[*syntax.On]bool
 	// 起動から探すふつうの探索の記録（steplog.go）。nilなら、記録を使わずに探す
 	logs *stepLogs
 	// 最後の探索が、見つからずに、上限で打ち切って終わったなら、その上限。そうでなければ0
@@ -398,8 +395,8 @@ func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show boo
 		return
 	}
 	f.mut()
-	for _, x := range st.Values[idx].Items {
-		if inner, ok := x.(*syntax.State); ok && len(inner.Values) > 0 {
+	for _, x := range sp.m.trans.inner[st.Values[idx]] {
+		if inner := x.st; inner != nil {
 			owner := sp.screenOfState(inner)
 			if owner == "" {
 				continue
@@ -414,15 +411,11 @@ func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show boo
 			}
 			continue
 		}
-		in, ok := x.(*syntax.Screen)
-		if !ok {
-			continue
-		}
 		if show {
-			sp.reshow(f, in.Name)
+			sp.reshow(f, x.scr)
 			continue
 		}
-		sp.hideScreen(f, in.Name)
+		sp.hideScreen(f, x.scr)
 	}
 }
 
@@ -491,8 +484,8 @@ func (sp *stepper) forgetInitial(f *stepFrame, name string) {
 
 // 隠れた画面のstateが、leave to で別の値になった。その値の中のstateを初期値にする。中の入れ子の画面は、隠れたまま。
 func (sp *stepper) innerInit(f *stepFrame, v *syntax.Value) {
-	for _, x := range v.Items {
-		if inner, ok := x.(*syntax.State); ok && len(inner.Values) > 0 {
+	for _, x := range sp.m.trans.inner[v] {
+		if inner := x.st; inner != nil {
 			if owner := sp.screenOfState(inner); owner != "" {
 				f.vals[valKey(owner, inner.Name)] = inner.Values[0].Name
 				sp.innerInit(f, inner.Values[0])
@@ -2354,59 +2347,11 @@ func (sp *stepper) relaunch(on *syntax.On, st *stepState) {
 
 // systemの直下の操作が、起動の操作か。本体が go push で画面を積まず、go replace か go reset で画面を作るもの。
 // go push は、画面がある途中にだけ行える（プッシュ通知を開く、など）。閉じる操作（go exit）は、起動の操作ではない。
-func (sp *stepper) launcher(on *syntax.On) bool {
-	if v, ok := sp.launchers[on]; ok {
-		return v
-	}
-	push, creates := false, false
-	var walk func(items []syntax.Item)
-	walk = func(items []syntax.Item) {
-		for _, it := range items {
-			switch it := it.(type) {
-			case *syntax.Go:
-				if it.To == "screen" {
-					push = push || it.Mode == "push"
-					creates = creates || it.Mode == "replace" || it.Mode == "reset"
-				}
-			case *syntax.When:
-				walk(it.Body)
-			case *syntax.Call:
-				walk(it.Body)
-			case *syntax.Tx:
-				walk(it.Body)
-			}
-		}
-	}
-	walk(on.Body)
-	v := creates && !push
-	if sp.launchers == nil {
-		sp.launchers = map[*syntax.On]bool{}
-	}
-	sp.launchers[on] = v
-	return v
-}
+func (sp *stepper) launcher(on *syntax.On) bool { return sp.m.trans.launcher[on] }
 
 // systemの直下の操作が、アプリを閉じるものか。本体の経路が、全部 go exit で終わる（画面が無くなる）もの。
 // 閉じる操作は、アプリを開いているときだけ行える。開いていないときの起動の操作とは、読み分ける（2026-12-24）。
-func (sp *stepper) closes(on *syntax.On) bool {
-	if v, ok := sp.closers[on]; ok {
-		return v
-	}
-	// 画面が1つあるものとして本体を読み、全部の分岐先が、閉じたあとの状態かを見る。
-	probe := stepState{stack: []stepFrame{{scr: "", vals: map[string]string{}, on: map[string]bool{}}}, lines: (*lineList)(nil).add(stepLine{})}
-	saved := sp.sink
-	outs := sp.fire(on.Name, on.Body, probe, scope{sys: sp.sys})
-	sp.sink = saved
-	v := len(outs) > 0
-	for _, s := range outs {
-		v = v && s.exited && len(s.stack) == 0
-	}
-	if sp.closers == nil {
-		sp.closers = map[*syntax.On]bool{}
-	}
-	sp.closers[on] = v
-	return v
-}
+func (sp *stepper) closes(on *syntax.On) bool { return sp.m.trans.closer[on] }
 
 // 画面が表示された時点で見えるもの（initialShows と同じ順）。stateの値は、frameにある値（隠れていた画面なら残した値）。
 // frameに無ければ初期値。
