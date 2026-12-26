@@ -790,18 +790,6 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 		if cur != to {
 			// 値が変わると、元の値の入れ子のstateは無くなる。新しい値の入れ子のstateは、初期値になる。
 			leaveValue(&f.m.trans, graphStore{f, ne, v.prefix}, v.st, cur, nil)
-			if verifyTransition {
-				want := e.with(key, to)
-				for _, k := range want.keys() {
-					if f.inside(k, key) {
-						want.del(k)
-					}
-				}
-				transitionCompared.Add(1)
-				if want.encode() != ne.encode() {
-					panic(fmt.Sprintf("the flow transition of %q differs from the previous implementation:\n  new: %v\n  old: %v", key, ne.sortedKeys(), want.sortedKeys()))
-				}
-			}
 		}
 		for _, it := range v.st.Values[to].Items {
 			inner, ok := it.(*syntax.State)
@@ -818,6 +806,18 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 							mark(facts.entered, inner, in.Value)
 						}
 					}
+				}
+			}
+			if cur == to && given {
+				// 値が変わらない move で中のstateを決めた値にするとき、中のstateの前の値の中は無くなる
+				gs := graphStore{f, ne, v.prefix}
+				// 持っていなければ、初期値（親の値は変わらないので、中のstateは存在する）
+				old, ok := gs.value(inner)
+				if !ok {
+					old = 0
+				}
+				if old != init {
+					leaveValue(&f.m.trans, gs, inner, old, nil)
 				}
 			}
 			if cur != to || given {

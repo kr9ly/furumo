@@ -390,7 +390,6 @@ func (sp *stepper) enter(f *stepFrame, name string) {
 // stateの値が持つ入れ子のscreenを、表示するか、表示をやめる。やめるときは、その中の入れ子のscreenも、やめる。
 // 値の中のstate（一覧の中の「続き」など）も、その値になったときに初期値にし、値を離れたときに捨てる。
 func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show bool) {
-	defer sp.checkFrame(f, func(c *stepFrame) { sp.oldNested(c, st, value, show) })()
 	idx := valueIndex(st, value)
 	if idx == absent {
 		return
@@ -407,7 +406,6 @@ func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show boo
 // 入れ子の画面が隠れた。画面は履歴の並びに残り、stateの値は残る。値に leave to があれば、その先の値にする。
 // 中の入れ子の画面も隠れる。
 func (sp *stepper) hideScreen(f *stepFrame, name string) {
-	defer sp.checkFrame(f, func(c *stepFrame) { sp.oldHideScreen(c, name) })()
 	f.mut()
 	delete(f.on, name)
 	scr := sp.sys.Screens[name]
@@ -519,7 +517,6 @@ func (sp *stepper) inits(f *stepFrame, sd *syntax.State, to int, inits []syntax.
 	if len(inits) == 0 {
 		return
 	}
-	defer sp.checkFrame(f, func(c *stepFrame) { sp.oldInits(c, sd.Values[to], inits) })()
 	f.mut()
 	fs := frameStore{sp, f}
 	changeValue(&sp.m.trans, fs, sd, to, to, inits, fs.screens)
@@ -567,51 +564,6 @@ func (s frameStore) screens(scr string, shown bool) {
 	} else {
 		s.sp.hideScreen(s.f, scr)
 	}
-}
-
-// 検証モードで、前の実装（old）を写した画面の上で動かし、あとで新しい結果と比べる関数を返す。defer で呼ぶ。
-func (sp *stepper) checkFrame(f *stepFrame, old func(*stepFrame)) func() {
-	if !verifyTransition {
-		return func() {}
-	}
-	c := stepFrame{scr: f.scr, vals: make(map[string]string, len(f.vals)), on: make(map[string]bool, len(f.on)), own: true}
-	for k, v := range f.vals {
-		c.vals[k] = v
-	}
-	for k := range f.on {
-		c.on[k] = true
-	}
-	return func() {
-		old(&c)
-		transitionCompared.Add(1)
-		if !sameStringMap(f.vals, c.vals) || !sameBools(f.on, c.on) {
-			panic(fmt.Sprintf("the transition differs from the previous implementation in system %q:\n  new: %v %v\n  old: %v %v", sp.sys.Name, f.vals, f.on, c.vals, c.on))
-		}
-	}
-}
-
-func sameStringMap(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if w, ok := b[k]; !ok || w != v {
-			return false
-		}
-	}
-	return true
-}
-
-func sameBools(a, b map[string]bool) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k := range a {
-		if !b[k] {
-			return false
-		}
-	}
-	return true
 }
 
 // stateの名前を、いまの文を書いたscreenから、外側のscreenへ順に探す。見つかったscreenの名前を返す。
@@ -2162,16 +2114,6 @@ func (s *stepState) setEnt(e *syntax.Entity, sd *syntax.State, v string) {
 // entityのstateを、curからtoへ変える。値が変わったら、前の値の中のstateを捨てる（入る値の中のstateは初期値から）。
 // move … to 値 { 中 = 値 } の中のstateは、フロー解析と同じく、値が変わらないmoveでも入れる。
 func (s *stepState) moveEnt(t *transDecls, e *syntax.Entity, sd *syntax.State, cur, to string, inits []syntax.Init) {
-	if verifyTransition {
-		c := stepState{ents: s.ents}
-		defer func() {
-			c.oldMoveEnt(e, sd, cur, to, inits)
-			transitionCompared.Add(1)
-			if !sameStringMap(s.ents, c.ents) && !(len(s.ents) == 0 && len(c.ents) == 0) {
-				panic(fmt.Sprintf("the entity transition differs from the previous implementation:\n  new: %v\n  old: %v", s.ents, c.ents))
-			}
-		}()
-	}
 	from, idx := valueIndex(sd, cur), valueIndex(sd, to)
 	if idx == absent {
 		s.setEnt(e, sd, to)

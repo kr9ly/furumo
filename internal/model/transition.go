@@ -1,16 +1,19 @@
 package model
 
-import (
-	"sync/atomic"
-
-	"github.com/kr9ly/furumo/internal/syntax"
-)
+import "github.com/kr9ly/furumo/internal/syntax"
 
 // 遷移で、値と画面に何が起きるか。状態遷移グラフと手順の探索が、同じ手順を使う。
 //
 // 値の置き場は、使う側ごとに違う（グラフは組み合わせのキーと値の番号、手順の探索は画面の値の表とアプリのentityの表）。
 // ここの手順は、置き場を valueStore として受け取り、宣言の表（transDecls）を引いて、値を変える。
 // 履歴の並びと、待っている呼び出しは、使う側ごとに持ち方が違うので、ここでは扱わない。
+//
+// 同じ決まりを、ここを通さずに書いている箇所が4つある。決まりを直すときは、そちらも見る。
+//   - グラフの hide（hide.go）: 隠れた画面の leave to を、深さの順にループで当てる（applyLeave と同じ決まり）。
+//     値を ensure で読み、覚え書きが読んだキーに数えるので、applyLeave（数えない読み方）にしていない
+//   - フロー解析の move の入る側（flow.go）: 中のstateを1段だけ書く。changeValue は中の中も書くので、組み合わせが変わる
+//   - グラフの dropReset（graph.go）: exit reset のstateを、件ごとのキーを全部見て外す。valueStore は1件ずつなので
+//   - 待ちのキャンセル: グラフの settle と、手順の探索の dropHidden と go の分岐。待ちの持ち方が違う
 
 // 値の置き場。
 type valueStore interface {
@@ -112,16 +115,3 @@ func applyLeave[S valueStore](t *transDecls, s S, scr *Screen) {
 		}
 	}
 }
-
-// 検証モード。新しい手順で変えるたびに、前の実装でも変え、結果が同じかを比べる。
-// 前の実装は、比べる期間のあいだだけ残す（transold.go）。
-var (
-	verifyTransition   bool
-	transitionCompared atomic.Int64
-)
-
-// VerifyTransition は、テストが立てる。比べた数は TransitionChecks で読む。
-func VerifyTransition(on bool) { verifyTransition = on }
-
-// TransitionChecks は、検証モードで比べた遷移の数を返す。
-func TransitionChecks() int64 { return transitionCompared.Load() }

@@ -1942,13 +1942,6 @@ func (g *graph) set(e env, key string, value int) env {
 	if v := g.f.vars[key]; v != nil && !v.many {
 		leaveValue(&g.m.trans, graphStore{g.f, ne, v.prefix}, v.st, cur, nil)
 	}
-	if verifyTransition {
-		want := g.oldSet(e, key, value)
-		transitionCompared.Add(1)
-		if want.encode() != ne.encode() {
-			panic(fmt.Sprintf("the graph transition of %q differs from the previous implementation:\n  new: %v\n  old: %v", key, ne.sortedKeys(), want.sortedKeys()))
-		}
-	}
 	return ne
 }
 
