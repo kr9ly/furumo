@@ -411,6 +411,30 @@ func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show boo
 	}
 }
 
+// move … to 値 { 中 = 値 } で、入る値の中のstateに決めた値を入れる。フロー解析と同じく、値が変わらないmoveでも入れる。
+// 中のstateの値が変わるので、前の値の入れ子を捨て、決めた値の入れ子を初期値にする。
+func (sp *stepper) inits(f *stepFrame, v *syntax.Value, inits []syntax.Init) {
+	for _, in := range inits {
+		for _, x := range v.Items {
+			inner, ok := x.(*syntax.State)
+			if !ok || inner.Name != in.Name || valueIndex(inner, in.Value) == absent {
+				continue
+			}
+			owner := sp.screenOfState(inner)
+			if owner == "" {
+				continue
+			}
+			key := valKey(owner, inner.Name)
+			if cur := f.vals[key]; cur != in.Value {
+				sp.nested(f, inner, cur, false)
+				f.mut()
+				f.vals[key] = in.Value
+				sp.nested(f, inner, in.Value, true)
+			}
+		}
+	}
+}
+
 // stateの名前を、いまの文を書いたscreenから、外側のscreenへ順に探す。見つかったscreenの名前を返す。
 func (sp *stepper) owner(f *stepFrame, sc scope, state string) (string, bool) {
 	if f == nil {
@@ -549,6 +573,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				if cur != it.To {
 					sp.nested(top, sd, it.To, true)
 				}
+				sp.inits(top, sd.Values[idx], it.Inits)
 			}
 		case *syntax.Show:
 			st.show(it.Text)

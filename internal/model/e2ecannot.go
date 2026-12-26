@@ -143,6 +143,16 @@ func (c *e2eReach) collect() {
 					if s.Def != nil && s.States[it.Target[0]] != nil {
 						st := s.States[it.Target[0]]
 						c.moves[st] = append(c.moves[st], reachMove{it.From, it.To})
+						// move … to 値 { 中 = 値 } は、中のstateのその値も作る
+						if idx := valueIndex(st, it.To); idx != absent {
+							for _, in := range it.Inits {
+								for _, x := range st.Values[idx].Items {
+									if inner, ok := x.(*syntax.State); ok && inner.Name == in.Name {
+										c.moves[inner] = append(c.moves[inner], reachMove{nil, in.Value})
+									}
+								}
+							}
+						}
 						return
 					}
 				}
