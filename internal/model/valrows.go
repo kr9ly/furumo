@@ -423,12 +423,11 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 					continue
 				}
 				r := d.solve(fAndOf(g, side.f))
-				cite := vCite{kind: citeAfterEnd, item: t.item, end: side.end}
 				if r.status != solveSat {
-					d.noteBlocked(ci, fAndOf(g, side.f), cite)
 					continue
 				}
 				d.seenText[key] = true
+				cite := vCite{kind: citeAfterEnd, item: t.item, end: side.end}
 				// 代表値の行と同じ値なら、代表値の行に重ねる
 				if sameOn(rows[first].model, r.model, reads) {
 					rows[first].aim = aimEnd

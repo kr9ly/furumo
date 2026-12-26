@@ -115,6 +115,8 @@ type stepState struct {
 	ents map[string]string
 	// トリガーの中で読んだ cancel の文。トリガーが終わったあとに、前から待っていた呼び出しに当てる（fire）。キーに入らない
 	cancels []*syntax.Cancel
+	// 自分のsystemの中の判断で選んだ結果（callは判断の呼び出し、whenは選んだ結果、rowは手順の行の番号）。値の層が読む。キーに入らない
+	decided []stepChoice
 }
 
 // entityのstateを、手順の探索で区別するキー。
@@ -128,6 +130,7 @@ type stepChoice struct {
 	at      int
 	notes   int
 	passed  int // そのときのpassedの数
+	row     int // 手順の行の番号（1から）。そのときまでのアクターの操作の数。E2Eテストで行を書き直しても変わらない
 }
 
 // カバーしたつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
@@ -898,7 +901,9 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 			return
 		}
 		for _, wn := range whens {
-			outcome(wn, st.clone())
+			s := st.clone()
+			s.decided = append(s.decided[:len(s.decided):len(s.decided)], stepChoice{call: c, when: wn, row: st.acts, at: st.lines.len()})
+			outcome(wn, s)
 		}
 	case len(c.Target) == 1:
 		var p *syntax.Process
@@ -1461,7 +1466,7 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 			}
 			s.pass(passed...)
 			before := s.lines.len()
-			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed)}
+			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed), row: cur.acts}
 			// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
 			if handled {
 				s.lines = s.lines.add(notes...)
@@ -1767,6 +1772,7 @@ type stepResult struct {
 // 手順が無いと、テスト仕様書には、ユースケースのトリガーの1行しか載らない。その操作をする状態を、どう作るかが分からない。
 func (m *Model) checkSteps() {
 	m.deriveAllSteps()
+	defer m.checkReplays()
 	for _, sq := range m.seqs {
 		sys := m.Systems[sq.from.Path[0]]
 		if sys == nil || len(sq.from.Path) < 2 {

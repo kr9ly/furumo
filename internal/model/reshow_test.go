@@ -163,3 +163,47 @@ func TestReshowExpect(t *testing.T) {
 		}
 	}
 }
+
+// 手順の終わりの状態からユースケースのトリガーを実行し直した結果が、経路のアプリのentityの値と合わなければ、警告する。
+// 画面の引数でentityを渡す題材で、手順の探索が、渡したentityを画面のgivenと同じものとして読まず、合わない。
+const replayMismatchSrc = `
+actor 利用者
+shape 遠く { fail 届かない not applied }
+shape 中 { }
+system サーバー as 遠く { operation 届ける command { result 届いた } }
+system アプリ as 中 {
+  entity 未送信 exit keep {
+    state 一覧: 空 { describe "未送信の一覧が空" } | 有る { describe "未送信の一覧にメッセージがある" }
+  }
+  on 起動する by 利用者 { given 未送信: 未送信 "未送信の一覧"; go replace 主(未送信) }
+  screen 主(未送信: 未送信) {
+    state 送信: していない { describe "送っていない"; show "主" } | 送信中 { describe "送っている"; show "送信中"; transient } | 失敗 { describe "送れなかった"; show "送れなかった" }
+    do 送り直す while 未送信.一覧 is 有る and 送信 is していない {
+      move 送信: していない to 送信中
+      call サーバー.届ける() { when result 届いた { } when fail 届かない { move 送信: 送信中 to 失敗 } }
+      move 未送信.一覧: 有る to 空
+      move 送信: 送信中 to していない
+    }
+    on 書いて送る by 利用者 {
+      when 未送信.一覧 is 有る { ignore }
+      when 未送信.一覧 is 空 { move 未送信.一覧: 空 to 有る } }
+    on 閉じる by 利用者 { go exit }
+  }
+}
+usecase 起動する by 利用者 { from アプリ.起動する { scenario 起動する } }
+usecase 送る by 利用者 { from アプリ.主.書いて送る {
+  case 未送信.一覧 is 有る { scenario 送れない }
+  case 未送信.一覧 is 空 { case サーバー.届ける is 届いた { scenario 送る }
+   case サーバー.届ける is 届かない { scenario 未送信に残る } } } }
+`
+
+func TestReplayMismatchWarning(t *testing.T) {
+	want := `entity "未送信" state "一覧" is "有る" on the path but "空" when run again`
+	found := false
+	for _, d := range buildAll(t, replayMismatchSrc) {
+		found = found || strings.Contains(d.Msg, want)
+	}
+	if !found {
+		t.Errorf("警告が無い: %q", want)
+	}
+}

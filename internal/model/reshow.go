@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -99,17 +100,8 @@ func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, b
 // （タブを戻すと初期値の show を書き、戻った画面のほかのstateを、どの値でもよいものとして読む）。手順の探索は、その値を持っている。
 // 経路の分岐と事前条件は、経路のまま。実行し直した結果が、表示し直すところまで経路と同じ文でなければ、置き換えない。
 func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []string) []string {
-	path := sq.from.Path
-	sys := m.Systems[path[0]]
-	if sys == nil || len(path) < 3 || !sr.ok || len(sys.Screens) == 0 {
-		return expect
-	}
-	scr := sys.Screens[path[len(path)-2]]
-	if scr == nil {
-		return expect
-	}
-	on, ok := scr.Triggers[path[len(path)-1]].(*syntax.On)
-	if !ok {
+	sys := m.Systems[sq.from.Path[0]]
+	if sys == nil {
 		return expect
 	}
 	at := -1 // 表示し直す文の、expectの中の位置
@@ -122,23 +114,11 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 	if at < 0 {
 		return expect
 	}
-	sp := &stepper{m: m, sys: sys}
-	st := sr.end.clone()
-	st.lines = nil
-	st.lines = st.lines.add(stepLine{Text: "\x00"})
-	sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
-	states := sp.fire(on.Name, on.Body, st, sc)
-	if len(states) == 0 {
+	cur, shows, ok := m.replayTrigger(sq, p, sr)
+	if !ok {
 		return expect
 	}
-	cur := sp.runOut(states[0], receivedResults(p.trace, sys.Name), true, nil)
-	var shows []string
-	for l := cur.lines; l != nil; l = l.prev {
-		if l.n == 1 {
-			shows = l.l.Shows
-			break
-		}
-	}
+	sp := &stepper{m: m, sys: sys}
 	// 表示し直す文までは、経路と同じであること
 	j := -1
 	for i, text := range shows {
@@ -181,6 +161,43 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 	return out
 }
 
+// 手順の終わりの状態から、ユースケースのトリガー（画面の on）を実行し直す。応答には経路が受け取った結果を順に返し、
+// 画面が自分で始める処理が止まるまで進める。経路に無い呼び出しで、失敗でない結果が2つ以上あれば、応答を待つところで止める。
+// 返すのは、終わった状態と、トリガーの行に見えるもの。トリガーが分岐を2つ以上たどりうるときは、最初のもの。
+func (m *Model) replayTrigger(sq sequence, p keptPath, sr stepResult) (stepState, []string, bool) {
+	path := sq.from.Path
+	sys := m.Systems[path[0]]
+	if sys == nil || len(path) < 3 || !sr.ok || len(sys.Screens) == 0 {
+		return stepState{}, nil, false
+	}
+	scr := sys.Screens[path[len(path)-2]]
+	if scr == nil {
+		return stepState{}, nil, false
+	}
+	on, ok := scr.Triggers[path[len(path)-1]].(*syntax.On)
+	if !ok {
+		return stepState{}, nil, false
+	}
+	sp := &stepper{m: m, sys: sys}
+	st := sr.end.clone()
+	st.lines = nil
+	st.lines = st.lines.add(stepLine{Text: "\x00"})
+	sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
+	states := sp.fire(on.Name, on.Body, st, sc)
+	if len(states) == 0 {
+		return stepState{}, nil, false
+	}
+	cur := sp.runOut(states[0], receivedResults(p.trace, sys.Name), true, nil)
+	var shows []string
+	for l := cur.lines; l != nil; l = l.prev {
+		if l.n == 1 {
+			shows = l.l.Shows
+			break
+		}
+	}
+	return cur, shows, true
+}
+
 // 期待結果の文が、前に表示していた画面を表示し直す文か。戻る文（「…へ戻る」）と、入れ子の画面への遷移の文。
 func (m *Model) reshowText(sys *System, text string) bool {
 	if text == backUnknown {
@@ -208,4 +225,61 @@ func (m *Model) reshowText(sys *System, text string) bool {
 		}
 	}
 	return false
+}
+
+// 手順の終わりの状態からユースケースのトリガーを実行し直した結果と、経路の記録が、アプリのentityの値で合うか。
+// 合わなければ、最初に合わないものを、警告の文にして返す。経路の move の先の値と、実行し直したあとの値を比べる。
+// 実行し直せないテストケース（トリガーがdo、手順を導けない）は、比べない。
+func (m *Model) replayMismatch(sq sequence, p keptPath, sr stepResult) string {
+	cur, _, ok := m.replayTrigger(sq, p, sr)
+	if !ok {
+		return ""
+	}
+	sys := m.Systems[sq.from.Path[0]]
+	want := map[*syntax.State]string{}
+	var order []*syntax.State
+	for _, ev := range p.trace {
+		if ev.kind != "move" || ev.from != sys.Name || ev.key == "" || ev.moved == "" || ev.many {
+			continue
+		}
+		if v := p.vars[ev.key]; v != nil {
+			if _, seen := want[v.st]; !seen {
+				order = append(order, v.st)
+			}
+			want[v.st] = ev.moved
+		}
+	}
+	for _, st := range order {
+		for _, name := range sortedKeys(sys.Entities) {
+			e := sys.Entities[name]
+			for _, it := range e.Items {
+				if sd, ok := it.(*syntax.State); ok && sd == st {
+					if got := cur.ent(e, sd); got != want[st] {
+						return fmt.Sprintf("scenario %q: the trigger of the usecase, run again from the end of the derived steps, does not match the path: entity %q state %q is %q on the path but %q when run again. the test spec shows the path", sq.scen.Name, e.Name, sd.Name, want[st], got)
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// アプリのテストのテストケースごとに、経路とトリガーを実行し直した結果が合うかを調べ、合わなければ、シナリオごとに1回警告する。
+func (m *Model) checkReplays() {
+	for _, sq := range m.seqs {
+		sys := m.Systems[sq.from.Path[0]]
+		if sys == nil || len(sys.Screens) == 0 || len(sq.from.Path) < 3 {
+			continue
+		}
+		sr := m.stepResultOf(sq)
+		if !sr.ok {
+			continue
+		}
+		for _, p := range sq.all {
+			if msg := m.replayMismatch(sq, p, sr); msg != "" {
+				m.notef(sq.scen, "%s", msg)
+				break
+			}
+		}
+	}
 }
