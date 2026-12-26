@@ -582,6 +582,48 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 		return vBoundVal{}, false
 	}
+	// 無効同値パーティション q を満たす、範囲の1つ外の値の行
+	outsideVal := func(q *vPartition) (vBoundVal, bool) {
+		for _, rf := range refs {
+			r := &s.blocks[rf.g].rows[rf.i]
+			if r.model == nil || s.cases[r.tcase].succ || s.cases[r.tcase].expect != q.expect {
+				continue
+			}
+			for _, c := range r.cites {
+				if c.kind != citeEnd || c.end != "under" && c.end != "over" {
+					continue
+				}
+				if h, ok := m.simpleHolds(q.expr, r.model); ok && h {
+					return vBoundVal{text: rw.outsideSentence(r, c), id: ids[[2]int{rf.g, rf.i}]}, true
+				}
+			}
+		}
+		return vBoundVal{}, false
+	}
+	// 項目 item の範囲の1つ外（out）の値の行と、その値を受ける無効同値パーティション（範囲のものを除く）
+	outsideOf := func(item int32, out string, ps []vPartition) (vBoundVal, *vPartition, bool) {
+		for _, rf := range refs {
+			r := &s.blocks[rf.g].rows[rf.i]
+			if r.model == nil || s.cases[r.tcase].succ {
+				continue
+			}
+			for _, c := range r.cites {
+				if c.kind != citeEnd || c.item != item || c.end != out {
+					continue
+				}
+				for qi := range ps {
+					q := &ps[qi]
+					if q.valid || q.rng >= 0 || q.expr == nil || q.expect != s.cases[r.tcase].expect {
+						continue
+					}
+					if h, ok := m.simpleHolds(q.expr, r.model); ok && h {
+						return vBoundVal{text: rw.outsideSentence(r, c), id: ids[[2]int{rf.g, rf.i}]}, q, true
+					}
+				}
+			}
+		}
+		return vBoundVal{}, nil, false
+	}
 	idOf := func(v vBoundVal, ok bool) string {
 		if !ok || v.id == "" {
 			return "-"
@@ -620,9 +662,24 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 		if p.rng >= 0 {
 			it := &vl.items[p.rng]
+			// テストしないと書いた側だけ。書いていない側の1つ外は、その値を受ける分岐の条件の同値パーティションにある
+			untestedSide := map[string]bool{}
+			for _, u := range it.untested {
+				untestedSide[u.Aspect] = true
+			}
 			for _, side := range []struct{ end, out, title string }{{"min", "under", "の下限"}, {"max", "over", "の上限"}} {
 				v, ok := endVal(p.rng, side.end)
 				if !ok {
+					continue
+				}
+				if inv.skip != nil && !untestedSide[side.out] {
+					// テストしないと書いていない側。1つ外の値は、それを受ける分岐の無効同値パーティションと組にする。
+					// 条件の境界と同じ値の組（範囲の端が、分岐の条件の境目）なら、条件の行で足りる
+					o, q, ook := outsideOf(p.rng, side.out, parts)
+					if !ook || hasPair(t.Rows, textOf(v, ok), o.text) {
+						continue
+					}
+					t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), o.text, q.label(), idOf(v, ok) + "、" + idOf(o, ook)})
 					continue
 				}
 				o, ook := endVal(p.rng, side.out)
@@ -667,11 +724,24 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			o, ook := vBoundVal{}, pr[1] < len(os)
 			if ook {
 				o = os[pr[1]]
+			} else if !inv.valid && inv.expr != nil {
+				// 無効の側が範囲の1つ外だけのとき、その値は境界値の行でなく、範囲の外の値の行にある
+				o, ook = outsideVal(inv)
 			}
 			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "、" + idOf(o, ook)})
 		}
 	}
 	return t
+}
+
+// 境界値分析の表に、2つの境界値の組が同じ行があるか。
+func hasPair(rows [][]string, a, b string) bool {
+	for _, r := range rows {
+		if len(r) > 3 && r[1] == a && r[3] == b {
+			return true
+		}
+	}
+	return false
 }
 
 // 葉の項目の集まりの鍵。補助の項目は、たどれる元の項目。
