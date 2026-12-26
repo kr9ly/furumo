@@ -297,8 +297,15 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			name, subj, unit = it.name+"の文字数", it.name+"の文字数が", ""
 		}
 		key := refKey([]vref{{item: i}})
+		// 端の無い側は書かない（上の端が無ければ「1以上」）
+		text := subj + endWord(vl, it.low) + unit + "から" + endWord(vl, it.high) + unit + "まで"
+		if it.high == nil {
+			text = subj + endWord(vl, it.low) + unit + "以上"
+		} else if it.low == nil {
+			text = subj + endWord(vl, it.high) + unit + "以下"
+		}
 		valid := vPartition{valid: true, key: key + "\x00範囲", name: name, items: []vref{{item: i}}, rng: i, point: -1,
-			text: subj + endWord(vl, it.low) + unit + "から" + endWord(vl, it.high) + unit + "まで", expect: succExpect}
+			text: text, expect: succExpect}
 		list = append(list, valid)
 		var outs []string
 		var reason, overReason *string
