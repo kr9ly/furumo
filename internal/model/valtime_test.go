@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"github.com/kr9ly/furumo/internal/view"
 	"strings"
 	"testing"
 
@@ -147,6 +148,10 @@ values 返金 {
 
 func loadRefund(t *testing.T) *Model {
 	t.Helper()
+	// e2e を付けたシナリオだけを載せる（テストの既定では、全部のシナリオに e2e があるものとして扱う）
+	old := e2eAll
+	e2eAll = false
+	t.Cleanup(func() { e2eAll = old })
 	f, errs := syntax.Parse("refund.furumospec", refundSpec)
 	if len(errs) > 0 {
 		t.Fatalf("構文のエラー: %v", errs[0])
@@ -333,5 +338,121 @@ func TestValueRowsAcrossSteps(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func renderTestData(t *testing.T, m *Model) string {
+	t.Helper()
+	if err := m.SetScope(nil); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// E2Eのテストデータの表: 列は時点の順（最初の値、手順の入れる値、手順のあとの値、トリガーの入れる値、期待値）。
+// 手順の形が違うテストケースは、別の表にし、表の前に、どの手順を行うかを書く。
+func TestValueTablesAcrossSteps(t *testing.T) {
+	doc := renderTestData(t, loadRefund(t))
+	for _, want := range []string{
+		"番号1、3: 手順1で「ポイントで払う」を行う",
+		"| 番号 | ID | テスト条件 | 最初: 残高 | 最初: 返金した額 | 手順1: 注文の金額 | 手順1のあと: 支払った額 | 手順2: 返金する額 | 期待値: 残高 | 期待値: 返金した額 |",
+		"| 1 | 1-a | 返金した額に返金する額を足した数が、支払った額と同じ。返金した額が0 | 8000 | 0 | 5000 | 5000 | 5000 | 8000 | 5000 |",
+		"| 3 | 3-a | 返金した額に返金する額を足した数が、支払った額より1大きい | 8000 | 0 | 5000 | 5000 | 5001 | - | - |",
+		"番号2: 手順1で「払った代金を返金する」を行う",
+		"| 2 | 2-a |  | 8000 | 0 | 5000 | 2000 | 5000 | 2000 | 2000 | 7000 | 4000 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%s が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "支払った額が0") {
+		t.Errorf("手順1のあとでは作れない行が出ている:\n%s", doc)
+	}
+}
+
+// このシナリオの導いた手順で呼んだ entry が値を変えるときは、つながず、表の下で言う。
+func TestValueTablesDerivedStepNote(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", `actor 店員
+shape 中 { }
+system サーバー as 中 {
+  entity 営業日 { }
+  entity 売上 { state 記録: 無い { describe "売上がサーバーに無い" } | 有る { describe "売上がサーバーにある" } | 取消済み { describe "売上がサーバーで取り消されている" } }
+  entry 記録する command(売上: 売上) by レジ {
+    when 売上.記録 is 無い { move 売上.記録: 無い to 有る; result 記録した }
+    when 売上.記録 is 有る | 取消済み { result 記録済みだった }
+  }
+  entry 取り消す command(売上: 売上) by レジ {
+    result 取り消した
+  }
+}
+system レジ as 中 {
+  entity 会計 exit keep { state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
+  on 起動する by 店員 { go replace 主画面 }
+  screen 主画面 {
+  show "主画面が表示される"
+  on 確定する by 店員 {
+    given 会計: 会計 "扱う会計"
+    given 売上: サーバー.売上 "その会計の売上"
+    when 会計.状況 is 未確定 {
+      move 会計.状況: 未確定 to 記録中
+      call サーバー.記録する(売上) {
+        when result 記録した { move 会計.状況: 記録中 to 済み; show "確定したと表示される" }
+        when result 記録済みだった { move 会計.状況: 記録中 to 済み; show "記録済みだったと表示される" }
+      }
+    }
+    when 会計.状況 is 記録中 | 済み | 取消中 | 取消済み { ignore }
+  }
+  on 取り消す by 店員 {
+    given 会計: 会計 "扱う会計"
+    given 売上: サーバー.売上 "その会計の売上"
+    when 会計.状況 is 済み {
+      move 会計.状況: 済み to 取消中
+      call サーバー.取り消す(売上) {
+        when result 取り消した { move 会計.状況: 取消中 to 取消済み; show "取り消したと表示される" }
+      }
+    }
+    when 会計.状況 is 未確定 | 記録中 | 取消中 | 取消済み { ignore }
+  }
+}
+}
+usecase 確定 by 店員 {
+  from レジ.主画面.確定する {
+    case 会計.状況 is 未確定 {
+      case サーバー.記録する is 記録した { scenario 確定する { e2e } }
+      case サーバー.記録する is 記録済みだった { scenario 記録済みだった }
+    }
+    case 会計.状況 is 記録中 | 済み | 取消中 | 取消済み { untested "例では省く" }
+  }
+}
+usecase 取り消し by 店員 {
+  from レジ.主画面.取り消す {
+    case 会計.状況 is 済み {
+      case サーバー.取り消す is 取り消した { scenario 取り消す { e2e } }
+    }
+    case 会計.状況 is 未確定 | 記録中 | 取消中 | 取消済み { untested "例では省く" }
+  }
+}
+values 日計 {
+  item 金額: int 1..1000 of サーバー.売上 { example 100 }
+  item 日計: int 0.. of サーバー.営業日 { example 5000 }
+  assume 日計 >= 金額
+  after サーバー.記録する is 記録した { 日計 to 日計 + 金額 }
+  after サーバー.取り消す is 取り消した { 日計 to 日計 - 金額 }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	old := e2eAll
+	e2eAll = false
+	t.Cleanup(func() { e2eAll = old })
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestData(t, m)
+	if !strings.Contains(doc, "番号1: 手順3より前の手順で呼ぶ「記録する」が変える値を、この表の値に入れていない") {
+		t.Errorf("取れなかった手順の文が無い:\n%s", doc)
 	}
 }

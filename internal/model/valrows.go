@@ -101,6 +101,9 @@ type vValRow struct {
 	// 起きない行（aimNever）で、つながなければ起きる（前の手順のあとでは、どの値でも分岐に入れない）なら、
 	// 値を書いた、いちばん後ろの前の手順の番号。ほかは0
 	never int
+	// 前の手順の値をつないで解いた行の、つないだ材料と、全部の時点の値の組。つながなければ nil
+	chain *vChain
+	full  *vModel
 	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
 	rels     []vRel
 	premises []vPremise
@@ -175,7 +178,7 @@ func blockConds(vl *valueLayer, b *vBlock) [][]vDestCond {
 }
 
 func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool, conds [][]vDestCond) vRowsOut {
-	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}, chainF: map[*vChain]*fNode{}, chainEx: map[*vChain]bool{}, fullOf: map[*vModel]*vModel{}}
+	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}, chainF: map[*vChain]*fNode{}, chainEx: map[*vChain]bool{}, fullOf: map[*vModel]chainModel{}}
 	// 例のある境界は、その値に固めて解く（境界は、テストする環境で決まっていて、動かせない）
 	var fixed []*fNode
 	for _, i := range b.use {
@@ -218,6 +221,9 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 		for i := range rows {
 			rows[i].keys = d.rowKeys(&rows[i])
 			d.assumedReads(&rows[i])
+			if cm, ok := d.fullOf[rows[i].model]; ok {
+				rows[i].chain, rows[i].full = cm.ch, cm.full
+			}
 			if rows[i].at < len(c.afters) {
 				rows[i].afters = d.afterVals(&rows[i], c.afters[rows[i].at])
 			}
@@ -257,8 +263,8 @@ type rowDeriver struct {
 	cur     *vChain
 	chainF  map[*vChain]*fNode
 	chainEx map[*vChain]bool // 外した条件を、例の値が満たさない材料
-	// つないで解いた値の組（全部の時点）。キーは、トリガーの時点の値だけにした組（行の model）
-	fullOf  map[*vModel]*vModel
+	// つないで解いた値の組（全部の時点）と、つないだ材料。キーは、トリガーの時点の値だけにした組（行の model）
+	fullOf  map[*vModel]chainModel
 	blocked []vBlocked
 	shifted map[[2]int32]bool // 足し引きして比べる項目の組（shiftedPair）
 }
@@ -529,7 +535,8 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	}
 	d.cur = nil
 	if anyCond && !anySat {
-		return []vValRow{{tcase: ci, path: -1, aim: aimNever, never: d.neverAfter(c)}}
+		n, ch := d.neverAfter(c)
+		return []vValRow{{tcase: ci, path: -1, aim: aimNever, never: n, chain: ch}}
 	}
 	if firstPi >= 0 {
 		d.cur = c.chainAt(firstPi)

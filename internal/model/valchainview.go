@@ -1,0 +1,467 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/view"
+)
+
+// E2Eのテストデータの、前の手順の値をつないだ行の表。
+//
+// 列は、時点の順に並べる。準備する最初の値（「最初: 残高」）、手順ごとの入れる値（「手順1: 注文の金額」）、furumoが導いた
+// 手順のあとの値（「手順1のあと: 支払った額」。準備しない）、ユースケースのトリガーの入れる値、期待値。
+// environment の項目と bound は、テストケースの中で変わらないので、時点を付けない。
+// 列の組が同じ行を1つの表にし、表の前に、どの手順を行うテストケースかを1文で書く。
+
+// 表1つと、その前の文と、表の下の文。
+type vShapedTable struct {
+	text  string
+	table *view.Table
+	notes []string
+}
+
+// 列の種類。
+const (
+	colPlain  uint8 = iota // 時点を付けない（environment、bound）
+	colInit                // 最初の値
+	colStep                // 手順の入れる値（ユースケースのトリガーの手順を含む）
+	colAfter               // 手順のあとの値（トリガーの時点の値）
+	colExpect              // 期待値
+)
+
+type vCol struct {
+	kind uint8
+	item int32
+	num  int // colStep、colAfter: 手順の番号
+	nth  int // colStep: 同じ手順の中で、同じ項目を何回目に入れたか（1から。1回だけなら0）
+}
+
+// 前の手順の値をつないだ行の表。rows は、同じ節の、つないだ行（chain が nil でない行と、起きない行）。
+func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string) ([]vShapedTable, []int32) {
+	vl := m.vals
+	root := func(i int32) int32 {
+		if p := vl.items[i].parent; p >= 0 {
+			return p
+		}
+		return i
+	}
+	type shaped struct {
+		cols  []vCol
+		heads []string
+		text  string
+		rows  [][]string
+		exps  []map[int32]string
+		// 期待値の列の項目
+		expects []int32
+		cases   []int
+		notes   []string
+	}
+	var tables []*shaped
+	byKey := map[string]*shaped{}
+	var shownItems []int32
+	nth := map[int]int{}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		ch := r.chain
+		if ch == nil {
+			continue
+		}
+		tm := ch.times
+		b := vl.all
+		// 行が読む項目（トリガーの時点）
+		reads := map[int32]bool{}
+		for _, i := range r.reads {
+			reads[root(i)] = true
+		}
+		for _, i := range r.afterReads {
+			reads[root(i)] = true
+		}
+		for _, i := range r.assumed {
+			reads[root(i)] = true
+		}
+		var cols []vCol
+		has := map[vCol]bool{}
+		addCol := func(c vCol) {
+			if !has[c] {
+				has[c] = true
+				cols = append(cols, c)
+			}
+		}
+		ok := func(i int32) bool { return near[i] && m.providable(&vl.items[i], calls) && vl.items[i].aux == 0 }
+		// 最初の値と、手順の入れる値は、全部の時点の値の組から
+		lastWrite := func(item int32) int {
+			es := tm.ends[item]
+			n := 0
+			for _, e := range es {
+				for _, st := range ch.steps {
+					if st.at == e && e < 0 && st.num > n {
+						n = st.num
+					}
+				}
+			}
+			return n
+		}
+		count := map[[2]int]int{}
+		var steps []vCol
+		if r.full != nil {
+			for _, a := range append(append([]vAssign(nil), r.full.ints...), r.full.enums...) {
+				i := root(a.ref.item)
+				if a.ref.count && vl.items[a.ref.item].kind != vMany || !ok(i) {
+					continue
+				}
+				switch tm.kind(b, i) {
+				case timeConst:
+					addCol(vCol{kind: colPlain, item: i})
+				case timeState:
+					// 最初の値は、前の手順の条件か after の式が読むものだけ（範囲の式だけで出てきた値は、読まない）。
+					// トリガーの時点で読む値は、下で足す
+					if !tm.derived(b, vref{item: i, at: a.ref.at}) && a.ref.at == tm.ref(b, vref{item: i}, tm.first).at && ch.reads[vref{item: i, at: a.ref.at}] {
+						addCol(vCol{kind: colInit, item: i})
+					}
+				case timeStep:
+					if a.ref.at == 0 {
+						addCol(vCol{kind: colStep, item: i, num: ch.trig})
+						continue
+					}
+					for _, st := range ch.steps {
+						if st.at == a.ref.at {
+							k := [2]int{st.num, int(i)}
+							count[k]++
+							steps = append(steps, vCol{kind: colStep, item: i, num: st.num, nth: count[k]})
+						}
+					}
+				}
+			}
+		}
+		for _, c := range steps {
+			if count[[2]int{c.num, int(c.item)}] == 1 {
+				c.nth = 0
+			}
+			addCol(c)
+		}
+		// トリガーの時点で読む、前の手順が書いた値
+		for i := range reads {
+			if !ok(i) || tm.kind(b, i) != timeState {
+				continue
+			}
+			if tm.derived(b, vref{item: i}) {
+				addCol(vCol{kind: colAfter, item: i, num: lastWrite(i)})
+			} else {
+				addCol(vCol{kind: colInit, item: i})
+			}
+		}
+		sort.SliceStable(cols, func(x, y int) bool {
+			a, c := cols[x], cols[y]
+			ka, kc := colOrder(a, ch.trig), colOrder(c, ch.trig)
+			if ka != kc {
+				return ka < kc
+			}
+			if a.kind == colPlain {
+				if ra, rc := m.roleOf(&vl.items[a.item]), m.roleOf(&vl.items[c.item]); ra != rc {
+					return ra < rc
+				}
+			}
+			if a.item != c.item {
+				return a.item < c.item
+			}
+			return a.nth < c.nth
+		})
+		var heads []string
+		for _, c := range cols {
+			heads = append(heads, colHead(vl, c))
+			if !containsInt32(shownItems, c.item) {
+				shownItems = append(shownItems, c.item)
+			}
+		}
+		text := chainStepsText(ch)
+		key := text + "\x00" + strings.Join(heads, "\x00")
+		t := byKey[key]
+		if t == nil {
+			t = &shaped{cols: cols, heads: heads, text: text}
+			byKey[key] = t
+			tables = append(tables, t)
+		}
+		num := s.cases[r.tcase].num
+		row := []string{num, "", rw.rowCondition(&r)}
+		for _, c := range cols {
+			row = append(row, m.chainCell(vl, b, &r, c, reads))
+		}
+		// 期待値の列は、表の行の全部を合わせた列にする（期待値の無い行は「-」）
+		exp := map[int32]string{}
+		for _, a := range r.afters {
+			if m.afterShown(a.item, calls, near) {
+				exp[a.item] = formatValue(&vl.items[a.item], a.v)
+				if !containsInt32(t.expects, a.item) {
+					t.expects = append(t.expects, a.item)
+				}
+			}
+		}
+		ckey := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00") + "\x00" + fmt.Sprint(r.afters)
+		if seen[ckey] {
+			continue
+		}
+		seen[ckey] = true
+		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[r.tcase])
+		nth[r.tcase]++
+		t.rows = append(t.rows, row)
+		t.exps = append(t.exps, exp)
+		if !containsInt(t.cases, r.tcase) {
+			t.cases = append(t.cases, r.tcase)
+		}
+		for _, n := range ch.notes {
+			t.notes = appendUniqueString(t.notes, n)
+		}
+		for _, n := range notes[r.tcase] {
+			t.notes = appendUniqueString(t.notes, "番号"+num+": "+n)
+		}
+		if r.aim == aimNever && r.never > 0 {
+			t.notes = appendUniqueString(t.notes, fmt.Sprintf("番号%sは、手順%dのあとの値では、このテストケースの分岐に到達しない", num, r.never))
+		}
+	}
+	var out []vShapedTable
+	for _, t := range tables {
+		var nums []string
+		for _, c := range t.cases {
+			nums = append(nums, s.cases[c].num)
+		}
+		sort.Slice(t.expects, func(i, j int) bool { return t.expects[i] < t.expects[j] })
+		heads := append([]string{"番号", "ID", "テスト条件"}, t.heads...)
+		for _, e := range t.expects {
+			heads = append(heads, "期待値: "+vl.items[e].name)
+		}
+		for i := range t.rows {
+			for _, e := range t.expects {
+				v, ok := t.exps[i][e]
+				if !ok {
+					v = "-"
+				}
+				t.rows[i] = append(t.rows[i], v)
+			}
+		}
+		out = append(out, vShapedTable{text: "番号" + strings.Join(nums, "、") + ": " + t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
+	}
+	return out, shownItems
+}
+
+func containsInt(xs []int, x int) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+func appendUniqueString(xs []string, x string) []string {
+	if contains(xs, x) {
+		return xs
+	}
+	return append(xs, x)
+}
+
+// 列の並びの順。時点を付けない列、最初の値、手順ごとに入れる値と手順のあとの値、ユースケースのトリガーの入れる値。
+func colOrder(c vCol, trig int) int {
+	switch c.kind {
+	case colPlain:
+		return 0
+	case colInit:
+		return 1
+	case colStep:
+		return 2 + 2*c.num
+	case colExpect:
+		return 1 << 20
+	}
+	return 3 + 2*c.num
+}
+
+func indexCol(cols []vCol, c vCol) int {
+	for i, x := range cols {
+		if x == c {
+			return i
+		}
+	}
+	return -1
+}
+
+func colHead(vl *valueLayer, c vCol) string {
+	name := vl.items[c.item].name
+	switch c.kind {
+	case colInit:
+		return "最初: " + name
+	case colStep:
+		if c.nth > 0 {
+			return fmt.Sprintf("手順%d: %s（%d回目）", c.num, name, c.nth)
+		}
+		return fmt.Sprintf("手順%d: %s", c.num, name)
+	case colAfter:
+		return fmt.Sprintf("手順%dのあと: %s", c.num, name)
+	case colExpect:
+		return "期待値: " + name
+	}
+	return name
+}
+
+// 表の前の文の、行う手順の部分。「手順1で「ポイントで払う」を行う」。
+func chainStepsText(ch *vChain) string {
+	var parts []string
+	last := 0
+	for _, st := range ch.steps {
+		if st.num == last || st.label == "" {
+			continue
+		}
+		last = st.num
+		parts = append(parts, fmt.Sprintf("手順%dで「%s」を行う", st.num, st.label))
+	}
+	return strings.Join(parts, "、")
+}
+
+// つないだ行の、列 c の値。
+func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads map[int32]bool) string {
+	if r.model == nil || c.kind == colExpect {
+		return "-"
+	}
+	tm := r.chain.times
+	at := int8(0)
+	switch c.kind {
+	case colInit:
+		at = tm.ref(b, vref{item: c.item}, tm.first).at
+	case colStep:
+		if c.num != r.chain.trig {
+			n := 0
+			found := false
+			for _, st := range r.chain.steps {
+				if st.num == c.num && hasAt(r.full, c.item, st.at) {
+					n++
+					if c.nth == 0 || n == c.nth {
+						at, found = st.at, true
+						break
+					}
+				}
+			}
+			if !found {
+				return "-"
+			}
+		} else if !reads[c.item] {
+			return "-"
+		}
+	case colAfter, colPlain:
+		if !reads[c.item] && !hasAt(r.full, c.item, 0) {
+			return "-"
+		}
+	}
+	md := r.full
+	if md == nil {
+		md = r.model
+	}
+	if !hasAt(md, c.item, at) {
+		return "-"
+	}
+	if at == 0 {
+		return modelValue(vl, r.model, c.item, nil)
+	}
+	return modelValue(vl, modelAt(md, at), c.item, nil)
+}
+
+func hasAt(md *vModel, item int32, at int8) bool {
+	if md == nil {
+		return false
+	}
+	for _, a := range md.ints {
+		if a.ref.item == item && a.ref.at == at {
+			return true
+		}
+	}
+	for _, a := range md.enums {
+		if a.ref.item == item && a.ref.at == at {
+			return true
+		}
+	}
+	return false
+}
+
+// 値の組のうち、時点 at の値だけを、時点0の値として並べ直したもの（文に出す処理は、時点0の値を読む）。
+func modelAt(md *vModel, at int8) *vModel {
+	out := &vModel{texts: md.texts, opaque: md.opaque}
+	for _, a := range md.ints {
+		if a.ref.at == at {
+			a.ref.at = 0
+			out.ints = append(out.ints, a)
+		}
+	}
+	for _, a := range md.enums {
+		if a.ref.at == at {
+			a.ref.at = 0
+			out.enums = append(out.enums, a)
+		}
+	}
+	return out
+}
+
+// 節の行を、前の手順の値をつながない行と、つないだ行（起きない行で、つながなければ起きるものを含む）に分ける。
+func splitChained(s vSectionRows) (vSectionRows, []vValRow) {
+	var chained []vValRow
+	plain := s
+	plain.blocks = make([]vRowsOut, len(s.blocks))
+	for bi, bo := range s.blocks {
+		plain.blocks[bi] = bo
+		plain.blocks[bi].rows = nil
+		for _, r := range bo.rows {
+			if r.chain != nil {
+				chained = append(chained, r)
+				continue
+			}
+			plain.blocks[bi].rows = append(plain.blocks[bi].rows, r)
+		}
+	}
+	sort.SliceStable(chained, func(i, j int) bool {
+		if chained[i].tcase != chained[j].tcase {
+			return chained[i].tcase < chained[j].tcase
+		}
+		return chained[i].sub < chained[j].sub
+	})
+	return plain, chained
+}
+
+// 前の手順が値を書かないテストケースの表の前の文。
+func plainTableText(sec valueTestSection) string {
+	var nums []string
+	for _, r := range sec.data.Rows {
+		if len(nums) == 0 || nums[len(nums)-1] != r[0] {
+			nums = append(nums, r[0])
+		}
+	}
+	return "番号" + strings.Join(nums, "、") + ": 前の手順は値を変えない"
+}
+
+// データ項目の表に、つないだ行の表の列に出る項目を足す。
+func (m *Model) addItemRows(items *view.Table, shown []int32) *view.Table {
+	vl := m.vals
+	if items == nil {
+		items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
+	}
+	for _, c := range shown {
+		it := &vl.items[c]
+		dup := false
+		for _, r := range items.Rows {
+			dup = dup || r[0] == it.name
+		}
+		if !dup {
+			items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
+		}
+	}
+	return items
+}
+
+// 節のテストデータの表の全部（つながない行の表と、つないだ行の表）。
+func (sec valueTestSection) tables() []*view.Table {
+	var out []*view.Table
+	if sec.data != nil {
+		out = append(out, sec.data)
+	}
+	for _, x := range sec.extra {
+		out = append(out, x.table)
+	}
+	return out
+}

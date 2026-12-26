@@ -26,6 +26,8 @@ type vTestCase struct {
 	expect string
 	conds  []preCond
 	trig   int
+	// E2Eのテストデータで、値に入れていない前の手順の文（表の下に書く）
+	notes []string
 }
 
 // 節1つのテストデータの行。
@@ -68,6 +70,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		byFrom[sq.from] = append(byFrom[sq.from], sq)
 	}
 	pm := m.newPathMaps()
+	afters := m.anyAfter()
 	rank, hint := m.valueRanks()
 	vl.shifted = vl.shiftedPairs()
 	type job struct {
@@ -116,8 +119,15 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					ci.afters = append(ci.afters, reached)
 					// E2Eのテストデータ: 前の手順が値を書くなら、まとまりごとに、その値をつなぐ材料
 					var chains []*vChain
-					if m.scope == nil && len(merged[k][pi].setup) > 0 {
-						chains = m.chainsOf(pm, m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1))
+					if m.scope == nil && (len(merged[k][pi].setup) > 0 || afters) {
+						cs := m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1)
+						tc := &sec.cases[len(sec.cases)-1]
+						for _, g := range cs.missing {
+							tc.notes = appendUniqueString(tc.notes, g.text())
+						}
+						if len(cs.prior) > 0 {
+							chains = m.chainsOf(pm, cs)
+						}
 					}
 					ci.chains = append(ci.chains, chains)
 					if pi == 0 {

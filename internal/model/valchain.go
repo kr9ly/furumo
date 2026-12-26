@@ -36,35 +36,43 @@ type stepPath struct {
 // 経路を取れなかった手順。what は文に出す。
 type stepGap struct {
 	num  int
-	what string
+	what string // 値を変える呼び出し（「「記録する」」）
 }
 
 // テストケースの経路 p の手順の並び。trig は、テスト仕様書のユースケースのトリガーの行の番号（1から）。
 // E2Eのテストデータのときだけ呼ぶ（見る範囲があれば、setup を行わない）。
 func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 	var cs caseSteps
-	var add func(s *setupCase, num int)
-	add = func(s *setupCase, num int) {
+	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）
+	var add func(s *setupCase, num int, label string)
+	add = func(s *setupCase, num int, label string) {
 		for i := range s.c.p.setup {
-			add(&s.c.p.setup[i], num)
+			add(&s.c.p.setup[i], num, label)
 		}
-		for _, tr := range s.traces {
-			cs.prior = append(cs.prior, stepPath{num: num, label: s.ps.scen.Name, trace: tr, givens: m.traceGivens(nil, tr)})
+		// 指したシナリオの導いた手順の中で呼んだ entry の経路（setupCase.traces は、呼び出しと返りの記録を持たないので使わない）
+		if q, sr, ok := m.casePath(*s.ps, s.c.p); ok {
+			for _, tr := range m.stepEntryTraces(*s.ps, q, sr) {
+				cs.prior = append(cs.prior, stepPath{num: num, label: label, trace: tr, givens: m.traceGivens(nil, tr)})
+			}
 		}
-		cs.prior = append(cs.prior, stepPath{num: num, label: s.ps.scen.Name, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
+		cs.prior = append(cs.prior, stepPath{num: num, label: label, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
 	}
 	for i := range p.setup {
-		add(&p.setup[i], i+1)
+		add(&p.setup[i], i+1, p.setup[i].pr.Scenario)
 	}
 	// このシナリオの導いた手順の中で呼んだ entry の経路は、手順の番号を記録から決められないので、つながない。
 	// after に着く経路があれば、取れなかった手順として言う
 	if m.vals != nil && m.anyAfter() {
 		if q, sr, ok := m.casePath(*sq, *p); ok {
-			for _, tr := range m.stepTraces(*sq, q, sr) {
-				reached := false
-				m.walkAfters(nil, tr, func(*vAfter) { reached = true })
-				if reached {
-					cs.missing = append(cs.missing, stepGap{num: trig, what: "ユースケースのトリガーより前の手順で呼んだ entry が値を変えること"})
+			for _, tr := range m.stepEntryTraces(*sq, q, sr) {
+				var callee string
+				m.walkAfters(nil, tr, func(a *vAfter) {
+					if callee == "" {
+						callee = a.call[1]
+					}
+				})
+				if callee != "" {
+					cs.missing = append(cs.missing, stepGap{num: trig, what: "「" + callee + "」"})
 					break
 				}
 			}
@@ -148,6 +156,9 @@ type vChain struct {
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
 	broken bool
+	// 前の手順の条件と after の式が読む変数（時点つき）。表の最初の値の列は、読む値だけを出す。
+	// つなぐ式を作るとき（行の導出。まとまりごとに1つの処理）に書く
+	reads map[vref]bool
 }
 
 // 手順の並びから、まとまりごとの材料を作る。並行でない処理（pathHitsOf が pm に書く）。
@@ -262,9 +273,6 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 			tm.ends[it] = append(uniq, 0)
 		}
-		for _, gap := range cs.missing {
-			ch.notes = append(ch.notes, fmt.Sprintf("手順%dの前の、%sを、値に入れていない", gap.num, gap.what))
-		}
 		for _, sp := range cs.prior {
 			if sp.state == nil && len(sp.trace) > 0 {
 				ch.notes = append(ch.notes, fmt.Sprintf("手順%dの中の、導いた手順で呼んだ entry が読む state の値の条件を、値に入れていない", sp.num))
@@ -305,6 +313,7 @@ func (d *rowDeriver) chain() *vChain {
 func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 	b := d.k.b
 	tm := ch.times
+	ch.reads = map[vref]bool{}
 	var all []*fNode
 	for _, st := range ch.steps {
 		var parts []*fNode
@@ -322,6 +331,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 				continue
 			}
 			parts = append(parts, f)
+			markReads(b, tm, ch, tm.shiftNode(b, f, st.at))
 		}
 		if pn := d.k.pinNode(st.pins); pn != nil {
 			parts = append(parts, pn)
@@ -332,6 +342,11 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 			for i := range a.tos {
 				t := &a.tos[i]
 				parts = append(parts, mentionItems(b, d.k.vl, t)...)
+				walkOperands(d.k.vl, &vExpr{kind: exCompare, l: t.val, r: vOperand{item: -1}}, func(o vOperand) {
+					if o.item >= 0 {
+						ch.reads[tm.ref(b, vref{item: o.item}, st.at)] = true
+					}
+				})
 				if tm.kind(b, t.item) != timeState {
 					continue
 				}
@@ -425,8 +440,9 @@ func (d *rowDeriver) noteBlocked(ci int, f *fNode, cite vCite) {
 	}
 }
 
-// どの経路でも分岐に入れないテストケースで、つながなければ入れる経路があれば、値を書いた、いちばん後ろの前の手順の番号。
-func (d *rowDeriver) neverAfter(c vRowCase) int {
+// どの経路でも分岐に入れないテストケースで、つながなければ入れる経路があれば、値を書いた、いちばん後ろの前の手順の番号と、
+// その経路のつなぐ材料。
+func (d *rowDeriver) neverAfter(c vRowCase) (int, *vChain) {
 	for pi, hits := range c.paths {
 		ch := c.chainAt(pi)
 		if ch == nil || ch.broken {
@@ -442,10 +458,15 @@ func (d *rowDeriver) neverAfter(c vRowCase) int {
 			g = fAndOf(g, d.fixed)
 		}
 		if solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank).status == solveSat {
-			return ch.lastWrite()
+			return ch.lastWrite(), ch
 		}
 	}
-	return 0
+	return 0, nil
+}
+
+// 取れなかった手順の文。
+func (g stepGap) text() string {
+	return fmt.Sprintf("手順%dより前の手順で呼ぶ%sが変える値を、この表の値に入れていない", g.num, g.what)
 }
 
 // つないで解いた結果の値の組を、ユースケースのトリガーの時点の値だけにする（行の導出と表は、トリガーの時点の値を読む）。
@@ -467,6 +488,66 @@ func (d *rowDeriver) atTrigger(r solveResult) solveResult {
 		}
 	}
 	r.model = m
-	d.fullOf[m] = full
+	d.fullOf[m] = chainModel{full, d.cur}
 	return r
+}
+
+// つないで解いた値の組と、つないだ材料。
+type chainModel struct {
+	full *vModel
+	ch   *vChain
+}
+
+// 式 f（時点を置いたもの）が読む変数を、ch.reads に足す。補助の項目は、つながりの項の変数を足す。
+func markReads(b *vBlock, tm *vTimes, ch *vChain, f *fNode) {
+	var add func(r vref, depth int)
+	add = func(r vref, depth int) {
+		if r.item < 0 || depth > 8 {
+			return
+		}
+		it := &b.items[r.item]
+		if it.aux == 0 {
+			r.copy = 0
+			ch.reads[r] = true
+			return
+		}
+		for _, t := range b.links[it.aux-1].ts {
+			add(tm.ref(b, t.ref, r.at), depth+1)
+		}
+	}
+	for _, l := range leaves(f) {
+		switch l.kind {
+		case lDiff, lEnum:
+			add(l.x, 0)
+			add(l.y, 0)
+		}
+	}
+}
+
+// 手順の中で呼んだ entry の経路と、手順が直接受け取った、外部システムの結果。stepTraces と同じものを選び、entry の経路を、
+// 呼び出しと返りの記録で囲む（値の側は、返りの記録から after と呼び出しの結果を読む）。
+func (m *Model) stepEntryTraces(sq sequence, p keptPath, sr stepResult) [][]traceEvent {
+	_, e := m.e2eKey(sq, p, sr)
+	if e == nil {
+		return nil
+	}
+	var out [][]traceEvent
+	var srv map[*syntax.State]int
+	for _, ch := range sr.choices {
+		if len(ch.call.Target) != 2 {
+			continue
+		}
+		call := traceEvent{kind: "call", from: sq.system, to: ch.call.Target[0], callee: ch.call.Target[1]}
+		ret := traceEvent{kind: "return", from: ch.call.Target[0], to: sq.system, label: ch.when.Name, fail: ch.when.Outcome == "fail"}
+		if !m.entryCall(ch.call) {
+			out = append(out, []traceEvent{call, ret})
+			continue
+		}
+		if best, _ := e.at(srv).pick(ch.call, ch.when); best != nil {
+			srv = mergeWrites(srv, best.writes)
+			tr := append([]traceEvent{call}, best.trace...)
+			out = append(out, append(tr, ret))
+		}
+	}
+	return out
 }

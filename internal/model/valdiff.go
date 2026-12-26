@@ -47,17 +47,17 @@ func diffValueTests(before, after *Model, block func(string) *view.Block) {
 	}
 	for _, s := range newSecs {
 		seen[s.key] = true
-		var old *view.Table
+		var old []*view.Table
 		if o, ok := oldBy[s.key]; ok {
-			old = o.data
+			old = o.tables()
 		}
-		if tbl := diffValueRows(old, s.data, renum(s.key)); tbl != nil {
+		if tbl := diffValueRows(old, s.tables(), renum(s.key)); tbl != nil {
 			emit(s, tbl)
 		}
 	}
 	for _, s := range oldSecs {
 		if !seen[s.key] {
-			if tbl := diffValueRows(s.data, nil, nil); tbl != nil {
+			if tbl := diffValueRows(s.tables(), nil, nil); tbl != nil {
 				emit(s, tbl)
 			}
 		}
@@ -66,40 +66,41 @@ func diffValueTests(before, after *Model, block func(string) *view.Block) {
 
 // テストデータの表の、前と後の差分の表。変わった行が無ければ nil。
 // renum は、前のテストケースの番号 → 後のテストケースの番号。nil なら読み替えない。
-func diffValueRows(before, after *view.Table, renum map[string]string) *view.Table {
+func diffValueRows(before, after []*view.Table, renum map[string]string) *view.Table {
 	type row struct {
 		num   string // テストケースの番号（前の行は、後の番号に読み替えたもの）
 		orig  string // 表に書いてあるID
 		cells map[string]string
 		cols  []string
 	}
-	index := func(t *view.Table, renum map[string]string) (ids []string, by map[string]row) {
+	index := func(ts []*view.Table, renum map[string]string) (ids []string, by map[string]row) {
 		by = map[string]row{}
-		if t == nil {
-			return nil, by
-		}
-		for _, r := range t.Rows {
-			if len(r) < 3 {
-				continue
-			}
-			cells := map[string]string{}
-			var cols []string
-			for i := 3; i < len(r) && i < len(t.Columns); i++ {
-				cells[t.Columns[i]] = r[i]
-				cols = append(cols, t.Columns[i])
-			}
-			cells["テスト条件"] = r[2]
-			num, id := r[0], r[1]
-			if renum != nil {
-				// 組にならなかったテストケースの行は、後のどのIDとも組にしない
-				if nn, ok := renum[num]; ok && strings.HasPrefix(id, num+"-") {
-					num, id = nn, nn+strings.TrimPrefix(id, num)
-				} else {
-					num, id = "\x00"+num, "\x00"+id
+		for _, t := range ts {
+			for _, r := range t.Rows {
+				if len(r) < 3 {
+					continue
 				}
+				cells := map[string]string{}
+				var cols []string
+				for i := 3; i < len(r) && i < len(t.Columns); i++ {
+					// 前の手順の値をつないだ表の「最初: 残高」は、つながない表の「残高」と同じ、準備する値
+					c := strings.TrimPrefix(t.Columns[i], "最初: ")
+					cells[c] = r[i]
+					cols = append(cols, c)
+				}
+				cells["テスト条件"] = r[2]
+				num, id := r[0], r[1]
+				if renum != nil {
+					// 組にならなかったテストケースの行は、後のどのIDとも組にしない
+					if nn, ok := renum[num]; ok && strings.HasPrefix(id, num+"-") {
+						num, id = nn, nn+strings.TrimPrefix(id, num)
+					} else {
+						num, id = "\x00"+num, "\x00"+id
+					}
+				}
+				ids = append(ids, id)
+				by[id] = row{num, r[1], cells, cols}
 			}
-			ids = append(ids, id)
-			by[id] = row{num, r[1], cells, cols}
 		}
 		return ids, by
 	}

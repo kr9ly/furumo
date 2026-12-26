@@ -53,10 +53,28 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 			blocks = append(blocks, view.Block{Title: "データ項目", Table: sec.items})
 		}
 		// 値の探索が上限で止まったテストケースは、節を消さずに言う。行があれば表の下に、無ければ表の代わりに
-		t := unsolvedText(sec.unsolved, sec.data != nil)
-		if sec.data != nil {
-			rows += len(sec.data.Rows)
-			blocks = append(blocks, view.Block{Title: "テストデータ", Table: sec.data})
+		t := unsolvedText(sec.unsolved, sec.data != nil || len(sec.extra) > 0)
+		if sec.data != nil || len(sec.extra) > 0 {
+			data := view.Block{Title: "テストデータ"}
+			if sec.data != nil {
+				rows += len(sec.data.Rows)
+				data.Table = sec.data
+				if len(sec.extra) > 0 {
+					// 前の手順が値を書かないテストケースの表にも、どのテストケースかを書く（表が2つ以上になる）
+					data.Text = []string{plainTableText(sec)}
+				}
+			}
+			blocks = append(blocks, data)
+			if sec.data != nil && len(sec.plainNotes) > 0 {
+				blocks = append(blocks, view.Block{Text: sec.plainNotes})
+			}
+			for _, x := range sec.extra {
+				rows += len(x.table.Rows)
+				blocks = append(blocks, view.Block{Text: []string{x.text}, Table: x.table})
+				if len(x.notes) > 0 {
+					blocks = append(blocks, view.Block{Text: x.notes})
+				}
+			}
 			if t != "" {
 				blocks = append(blocks, view.Block{Text: []string{t}})
 			}
@@ -88,9 +106,12 @@ type valueTestSection struct {
 	trigger     string
 	hasBlock    bool
 	items, data *view.Table
-	scens       []*syntax.Scenario
-	unsolved    []string    // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
-	cases       []vTestCase // 節のテストケース。表の番号の列は、cases の num
+	// 前の手順の値をつないだ行の表（E2Eのテストデータ）。手順の形ごとに1つ
+	extra      []vShapedTable
+	plainNotes []string // つながない行の表の下の文
+	scens      []*syntax.Scenario
+	unsolved   []string    // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
+	cases      []vTestCase // 節のテストケース。表の番号の列は、cases の num
 }
 
 // group の usecase だけの、テストデータの節。g が nil なら、全部の usecase。行の無い節は入れない。
@@ -114,15 +135,36 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 		if sq == nil {
 			continue
 		}
-		items, tbl := m.valueTable(s, rw, calls, near, nil)
+		// 前の手順の値をつないだ行（E2Eのテストデータ）は、別の表にする
+		plain, chained := splitChained(s)
+		items, tbl := m.valueTable(plain, rw, calls, near, nil)
+		var extra []vShapedTable
+		if len(chained) > 0 {
+			notes := map[int][]string{}
+			for ci, c := range s.cases {
+				notes[ci] = c.notes
+			}
+			var shown []int32
+			extra, shown = m.chainTables(s, chained, rw, calls, near, notes)
+			items = m.addItemRows(items, shown)
+		}
+		// つながない行のテストケースの、値に入れていない前の手順の文
+		var plainNotes []string
+		for _, bo := range plain.blocks {
+			for _, r := range bo.rows {
+				for _, n := range s.cases[r.tcase].notes {
+					plainNotes = appendUniqueString(plainNotes, "番号"+s.cases[r.tcase].num+": "+n)
+				}
+			}
+		}
 		unsolved := s.unsolvedNums()
-		if (tbl == nil || len(tbl.Rows) == 0) && len(unsolved) == 0 {
+		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 {
 			continue
 		}
 		if tbl != nil && len(tbl.Rows) == 0 {
 			tbl = nil
 		}
-		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, unsolved: unsolved}
+		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved}
 		for _, c := range s.cases {
 			sec.scens = append(sec.scens, c.scen)
 		}
