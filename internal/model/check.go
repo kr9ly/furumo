@@ -19,7 +19,7 @@ const (
 
 // 処理の単位1つだけを見て判定できる検査を行う。
 func (m *Model) checkUnit(kind unitKind, at syntax.Item, label string, body []syntax.Item, sc scope) {
-	m.checkBlock(body, sc, kind, false)
+	m.checkBlock(body, sc, kind, false, nil)
 	if kind != unitReturns {
 		return
 	}
@@ -54,7 +54,8 @@ func statements(items []syntax.Item) []syntax.Item {
 }
 
 // inCallは、itemsがcallの{ }の中身であること。
-func (m *Model) checkBlock(items []syntax.Item, sc scope, kind unitKind, inCall bool) {
+// outerは、itemsを囲むwhenの条件。入れ子のwhenは「両方」の意味なので、分岐の組み合わせのうち、囲むwhenで除いたものは調べない。
+func (m *Model) checkBlock(items []syntax.Item, sc scope, kind unitKind, inCall bool, outer []syntax.Expr) {
 	stmts := statements(items)
 	for i, it := range stmts {
 		last := i == len(stmts)-1
@@ -83,19 +84,24 @@ func (m *Model) checkBlock(items []syntax.Item, sc scope, kind unitKind, inCall 
 			if it.Outcome == "fail" && kind == unitReturns && !m.terminates(it.Body, sc) {
 				m.errf(it, "the block of when fail %s does not end with a result or fail statement. write the name even when returning the received fail as is", it.Name)
 			}
-			m.checkBlock(it.Body, sc, kind, false)
+			inner := outer
+			if it.Cond != nil {
+				inner = append(outer[:len(outer):len(outer)], it.Cond)
+			}
+			m.checkBlock(it.Body, sc, kind, false, keepOuter(inner, it.Body, sc))
 		case *syntax.Call:
 			if it.Self && !last {
 				m.errf(stmts[i+1], "no statement can follow call self. make it the last statement in the block")
 			}
 			m.checkCall(it, sc, kind)
-			m.checkBlock(it.Body, sc, kind, true)
+			m.checkBlock(it.Body, sc, kind, true, keepOuter(outer, it.Body, sc))
 		case *syntax.Tx:
-			m.checkBlock(it.Body, sc, kind, false)
+			m.checkBlock(it.Body, sc, kind, false, keepOuter(outer, it.Body, sc))
 		}
 	}
+	outer = keepOuter(outer, stmts, sc)
 	for _, fork := range forks(stmts) {
-		m.checkFork(fork, sc)
+		m.checkFork(fork, sc, outer)
 	}
 }
 
@@ -450,7 +456,7 @@ func (ax axis) absent(point int) bool { return ax.outer >= 0 && point == len(ax.
 const maxCombos = 1 << 16
 
 // 分岐のwhenが、重複せず、すべての組み合わせに一致するかを検査する。
-func (m *Model) checkFork(fork []*syntax.When, sc scope) {
+func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 	var axes []axis
 	total := 1
 	var all []*syntax.Atom
@@ -527,6 +533,15 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope) {
 		if !valid {
 			continue
 		}
+		// 囲むwhenで除いた組み合わせは、この分岐に来ない
+		for _, o := range outer {
+			if v, known := evalKnown(o, axes, point); known && !v {
+				valid = false
+			}
+		}
+		if !valid {
+			continue
+		}
 		var hit []int
 		for i, w := range fork {
 			if eval(w.Cond, axes, point) {
@@ -596,6 +611,80 @@ func describe(axes []axis, point []int) string {
 		}
 	}
 	return strings.Join(parts, ", and ")
+}
+
+// 囲むwhenの条件を、分岐の組み合わせで評価する。andでつないだstateの条件だけを読む。この分岐に現れないstateを読むか、
+// ほかの形の条件なら、分からない（2つ目がfalse）。
+func evalKnown(e syntax.Expr, axes []axis, point []int) (bool, bool) {
+	switch e := e.(type) {
+	case *syntax.Binary:
+		if e.Kind != "and" {
+			return false, false
+		}
+		l, lk := evalKnown(e.Left, axes, point)
+		r, rk := evalKnown(e.Right, axes, point)
+		switch {
+		case lk && !l || rk && !r:
+			return false, true
+		case lk && rk:
+			return true, true
+		}
+		return false, false
+	case *syntax.Atom:
+		if e.Quant != "" || e.Not {
+			return false, false
+		}
+		path := strings.Join(e.Path, ".")
+		for _, ax := range axes {
+			if ax.path == path && ax.pair == nil && !ax.many {
+				return eval(e, axes, point), true
+			}
+		}
+	}
+	return false, false
+}
+
+// 囲むwhenの条件のうち、itemsの中で値が変わりうるstateを読むものを外す。moveで変えるstateと、
+// 同じsystemのprocessを呼ぶとき（中で変えうる）の全部。
+func keepOuter(outer []syntax.Expr, items []syntax.Item, sc scope) []syntax.Expr {
+	if len(outer) == 0 {
+		return nil
+	}
+	moved := map[string]bool{}
+	all := false
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Move:
+				moved[strings.Join(it.Target, ".")] = true
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			case *syntax.Call:
+				if len(it.Target) == 1 && !it.Inline && sc.sys.decisionFor(it.Target[0], sc.screen) == nil {
+					all = true
+				}
+				walk(it.Body)
+			}
+		}
+	}
+	walk(items)
+	if all {
+		return nil
+	}
+	var out []syntax.Expr
+	for _, o := range outer {
+		keep := true
+		for _, a := range atoms(o) {
+			keep = keep && !moved[strings.Join(a.Path, ".")]
+		}
+		if keep {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 func eval(e syntax.Expr, axes []axis, point []int) bool {
@@ -749,7 +838,7 @@ func (m *Model) checkCancelWhen(w *syntax.When, sc scope, kind unitKind, inCall 
 			}
 		}
 		for _, fork := range forks(stmts) {
-			m.checkFork(fork, sc)
+			m.checkFork(fork, sc, nil)
 		}
 	}
 	walk(w.Body)

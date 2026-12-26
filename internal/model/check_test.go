@@ -194,6 +194,13 @@ func TestCheckPasses(t *testing.T) {
 			usecase v by 利用者 { from B.S.x
 				case s is p { scenario 同じ }
 				case s is q { untested "理由" } }`,
+		// 入れ子のwhenは「両方」の意味。外側のwhenで除いた値（r）を、内側のwhenに求めない
+		"外側のwhenで絞った値を、内側のwhenで分ける": `system A as 端末の中 { screen S { state s: p | q | r
+			on x by 利用者 {
+				when s is r { ignore }
+				when s is p | q {
+					when s is p { ignore }
+					when s is q { ignore } } } } }`,
 		"systemの直下のonの、画面のための文": `system A as 端末の中 { leave { untested "テストの題材" }
 			on 起動する by 利用者 { cancel all; go replace S }
 			screen S { show "x"; on 閉じる by 利用者 { go exit } } }`,
@@ -258,5 +265,23 @@ system アプリ as 中 { leave { untested "テストの題材" }
 	}
 	if got := strings.Join(writers, ", "); got != "アプリ.カート画面.探すへ, アプリ.探す画面.カートへ" {
 		t.Errorf("タブを変えるトリガー = %q", got)
+	}
+}
+
+// 外側のwhenと内側のwhenのあいだで、そのstateを変えるなら、外側の条件では絞らない。内側に来るときの値は、変えたあとの値。
+func TestCheckOuterWhenMoved(t *testing.T) {
+	src := `system A as 端末の中 { screen S { state s: p | q | r
+		on x by 利用者 {
+			when s is r { ignore }
+			when s is p | q {
+				move s: p | q to r
+				when s is p { ignore }
+				when s is q { ignore } } } } }`
+	found := false
+	for _, d := range build(t, world+src) {
+		found = found || strings.Contains(d.Msg, "no when matches this combination")
+	}
+	if !found {
+		t.Error("あいだで変えたstateを、外側のwhenの条件で絞った")
 	}
 }
