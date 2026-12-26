@@ -1417,7 +1417,7 @@ func (x *stepSearch) expand(cur stepState) {
 			return
 		}
 		// go exit で閉じたアプリか、画面を作らないsystemの直下の操作が終わったアプリで、systemの直下の操作を起こす。
-		// furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
+		// furumoは、閉じる操作を足さない（2026-12-24）。
 		if cur.exited || cur.headless {
 			for _, s := range sp.launches(cur) {
 				x.push(s)
@@ -2430,7 +2430,7 @@ func (m *Model) hasExit(sys *System) bool {
 	return false
 }
 
-// entityの exit keep / exit reset を検査する（2026-12-24、ユーザーが決めた）。
+// entityの exit keep / exit reset を検査する（2026-12-24）。
 // go exit がある system の、stateを持つentityには、閉じたあとにstateが残るかを書かせる。furumoは、残るとも、消えるとも読まない。
 // 画面を持たない system（サーバー）は閉じないので、書けない。go exit が無い system に書いてあっても、エラーにしない
 // （あとで閉じる操作を足すことがある）。画面のstateは、閉じると画面ごと無くなるので、書かせない。

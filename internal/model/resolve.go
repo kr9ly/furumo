@@ -130,7 +130,7 @@ func (m *Model) resolveProcess(p *syntax.Process, sc scope, kind unitKind) {
 
 func (m *Model) resolveOperation(op *syntax.Operation, sc scope) {
 	// 相手のstateを変える呼び出しは、テスト仕様書の期待結果に「…に『…』を頼む」と載る。書き落とすと、頼んだことが
-	// 黙って仕様書から消えるので、省略を許さない（2026-12-24、ユーザーが決めた）。
+	// 黙って仕様書から消えるので、省略を許さない（2026-12-24）。
 	switch op.Effect {
 	case "":
 		m.errf(op, "operation %q needs %s or %s after its name. write %s if the call changes something in the other system, or %s if it only reads", op.Name, syntax.OpCommand, syntax.OpQuery, syntax.OpCommand, syntax.OpQuery)
@@ -687,7 +687,7 @@ func outcomeWord(o *syntax.Outcome) string {
 	return "result"
 }
 
-// entryに、commandかqueryが書いてあるかを検査する（2026-12-24、ユーザーが決めた）。operationと同じ決まり。
+// entryに、commandかqueryが書いてあるかを検査する（2026-12-24）。operationと同じ決まり。
 // queryのentryは、moveを持てない（呼ぶprocessと、その中のtxも数える）。commandのoperationやentryを呼べない。
 // 相手のstateを変えることを頼むentryは、読むだけではない。idempotentは、commandのentryにだけ意味がある。
 func (m *Model) checkEntryEffects() {

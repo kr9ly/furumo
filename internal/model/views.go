@@ -310,7 +310,7 @@ func (m *Model) scenariosDocOf(g *Group) view.Doc {
 			d.Blocks = append(d.Blocks, top)
 		}
 		// 目次は、見出しの全部を、見出しの番号（2.1.3.）で載せる。テスト仕様書の番号と合わなくてよい。
-		// 文書の中で、目次と見出しが合うことを先にする（2026-12-24、ユーザーが決めた）。
+		// 文書の中で、目次と見出しが合うことを先にする（2026-12-24）。
 		// ユースケースのトリガーを複数持つユースケースは、トリガーごとに、もう1階層まとめる。
 		if !sq.from.HasBlock {
 			d.Blocks[i].Sub = append(d.Blocks[i].Sub, blk)

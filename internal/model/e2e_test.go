@@ -266,7 +266,7 @@ func TestE2ENumbering(t *testing.T) {
 	}
 }
 
-// E2Eテストでは、テストケースをまとめない（2026-12-24、ユーザーが決めた）。利用者に見える違いが無くても、事前条件
+// E2Eテストでは、テストケースをまとめない（2026-12-24）。利用者に見える違いが無くても、事前条件
 // （カードで払った注文か、コンビニで払った注文か）が違う経路は、別のテストケースとして載る。呼ぶentryにusecaseがあっても無くても同じ。
 func TestE2ENoMerge(t *testing.T) {
 	src := strings.Replace(e2eSrc, "entity 注文 { state 状況:", "entity 注文 { state 方法: カード { describe \"カードで払った注文\" } | コンビニ { describe \"コンビニで払った注文\" }\n    state 状況:", 1)

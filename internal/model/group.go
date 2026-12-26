@@ -210,7 +210,7 @@ func (m *Model) usecaseTitle(u *syntax.Usecase) string {
 // entryが、stateを変えうるか。呼び出すentryの中も含める。フロー解析が集めた、トリガーごとの変えるstateで決める。
 // usecaseの検査（直列）だけが呼ぶ。
 func (m *Model) entryWrites(e *syntax.Entry) bool {
-	// 書いた語で決める（2026-12-24、ユーザーが決めた）。前は、moveがあるかどうか（entryMoves）で、furumoが決めていた。
+	// 書いた語で決める（2026-12-24）。前は、moveがあるかどうか（entryMoves）で、furumoが決めていた。
 	// furumospecには、場合分けに効く値だけをstateとして書くので、変えるデータの全部がstateになっているとは限らない
 	// （カートの数を変える、届け先を直す）。moveで決めると、そういうentryが、読むだけのものとして扱われた。
 	if e == nil {

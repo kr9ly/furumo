@@ -28,11 +28,11 @@ func (m *Model) testsDoc() view.Doc {
 // groupのusecaseだけのテスト仕様書を作る。gがnilなら、全部のusecase。
 // 載せたscenarioと、テストケースの数も返す。
 //
-// 目次のいちばん下の階層は、シナリオの名前にする（2026-12-24、ユーザーが決めた）。前は「テストケース」「事前条件」で、
+// 目次のいちばん下の階層は、シナリオの名前にする（2026-12-24）。前は「テストケース」「事前条件」で、
 // どの操作でも同じ見出しなので、目次から何も読めなかった。シナリオの名前は、そのシナリオのテストケースがある表の、
 // すぐ上の見出し（「テストケース」）へのリンク。同じ表のシナリオは、同じ見出しを指す。
 // 前は、テストケースの行へのリンクにして、番号のセルの先頭に <a id> を置いていた。Markdownのまま読むと、
-// 番号のセルにHTMLが文字として見えた（2026-12-24、ユーザーの指摘）。生成する仕様書には、HTMLを入れない。
+// 番号のセルにHTMLが文字として見えた（2026-12-24）。生成する仕様書には、HTMLを入れない。
 // 番号は、テストケースの番号。枝番に分かれるもの（3-1、3-2）は「3. 名前」の1行にする。
 // untestedは、番号の付いたシナリオのあとに「テストしない: 理由」と並べる。テストケースは無いので、リンクにしない。
 func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) {
@@ -47,7 +47,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		Purpose: "テストを書く前に、どのテストケースを書くか、テストケースごとの事前条件と期待結果と事後条件を読み取る。設計のレビューでは、設計に書いた場合を、事前条件と期待結果の組として見渡して、考えていなかった場合や、結果が想定と違う場合を見つける",
 	}
 	if m.scope == nil && !m.anyE2E() {
-		// E2Eテストで実行するシナリオは、書く側がe2eの指定で選ぶ。指定が無ければ、全部を載せることはしない（2026-12-24、ユーザーが決めた）。
+		// E2Eテストで実行するシナリオは、書く側がe2eの指定で選ぶ。指定が無ければ、全部を載せることはしない（2026-12-24）。
 		d.Intro = append(d.Intro, noE2EText)
 		return d, links, cases
 	}
@@ -101,7 +101,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 			}
 		}
 		// シナリオの名前は、テストケースの見出しの下に、番号なしで並べる。見出しの番号と、テストケースの番号が、
-		// 同じ形で並ばないようにする（2026-12-24、ユーザーが決めた）。
+		// 同じ形で並ばないようにする（2026-12-24）。
 		tables[len(tables)-1].Toc = toc
 		u := seqs[0].usecase
 		i, ok := group[u]
@@ -169,7 +169,7 @@ func externalOnly(v *fvar, set map[int]bool) bool {
 
 // テスト仕様書の種類の名前と、冒頭の文。見る範囲（SetScope）で決まる。
 //
-// テスト仕様書は、見る範囲によって3種類ある（2026-12-24、ユーザーが決めた）。
+// テスト仕様書は、見る範囲によって3種類ある（2026-12-24）。
 //   - 範囲を渡さない: E2Eテスト。利用者の操作と、テスト対象外から呼ばれるentryをユースケースのトリガーにする。外部システム
 //     （決済、配送など、自分たちが作らないもの）が返す結果だけを、事前条件に書く。テストケースはまとめない
 //   - 範囲を渡す: そのsystemだけのテスト。テスト対象外のsystemが返す結果を、事前条件に書く。テスト対象の分岐ごとに分ける
@@ -416,7 +416,7 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 		}
 		if i, ok := dup[key]; ok {
 			// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
-			// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24、ユーザーが決めた。docs/views.md）。
+			// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
 			if betterTrace(p.trace, rows[i].p.trace) {
 				rows[i] = caseOf{p, conds, cells}
 			}
@@ -628,7 +628,7 @@ func callText(party, op string, nth int, result string, fail, applied bool) stri
 
 // 送信の事後条件の文。「通知のサービスに「予約を知らせる」を送ってある」。
 // 相手のstateを変える呼び出し（commandText）と、文の形を揃える。
-// 前は期待結果に「…に「…」を送る」と書いた。テスト対象外へ送ったことは、操作をした人には、その場で見えない（2026-12-24、ユーザーが決めた）。
+// 前は期待結果に「…に「…」を送る」と書いた。テスト対象外へ送ったことは、操作をした人には、その場で見えない（2026-12-24）。
 func sendText(party, op string) string { return party + "に「" + op + "」を送ってある" }
 
 // 相手のstateを変える呼び出しの事後条件の文。「決済のサービスの「払われた代金を返金する」を呼び出してある」。
@@ -642,7 +642,7 @@ func commandText(party, op string) string {
 // 呼び出しが、テスト対象外の、相手のstateを変えるものかどうか。テスト仕様書の事後条件に載せるのに使う。
 // operationは、commandと書いたもの。テスト対象外の、外部システムでないsystemのentry（アプリの側から見たサーバー）は、
 // moveがあるもの（entryWrites）。アプリだけを書いたfurumospecと、サーバーも書いてアプリのテストの仕様書で、
-// 頼んだことが載ったり載らなかったりしないようにする（2026-12-24、ユーザーが決めた）。
+// 頼んだことが載ったり載らなかったりしないようにする（2026-12-24）。
 func (m *Model) commandCall(ev traceEvent) bool {
 	if sys := m.Systems[ev.to]; sys != nil && ev.entry && !m.inScope(ev.to) {
 		return m.entryWrites(sys.Entries[ev.callee])
@@ -983,7 +983,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 			stack = append(stack, openCall{ev, m.external(ev) && i != start, i == start})
 			// 相手のstateを変える呼び出しは、操作のあとで成り立っていること。事後条件に、経路で起きた順に書く。
 			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確認するので、期待結果には書かない
-			// （2026-12-24、ユーザーが決めた）。結果を準備する事前条件は、いままでどおり書く。
+			// （2026-12-24）。結果を準備する事前条件は、いままでどおり書く。
 			if i != start && m.external(ev) && m.commandCall(ev) {
 				outward = uniq(outward, commandText(m.partyText(ev.to), ev.label))
 			}

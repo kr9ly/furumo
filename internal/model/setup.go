@@ -58,7 +58,7 @@ func (m *Model) setupsPerformed(sq sequence, b int) []*syntax.Prior {
 // シナリオのテストケースにする経路を、並べる。E2Eテストでsetupを行うなら、経路ごとに、setupで選べるテストケースの組だけ
 // 写しを作る。選べる組が無い経路は、入れない。
 // E2Eテストで、e2e のブロックがあれば、ブロックごとに、そのsetupで経路を作り、その条件に合わないものを外して、書いた順に並べる。
-// ブロックどうしは「または」。同じsetupの組の同じ経路は、1回だけ（2026-12-24、ユーザーが決めた）。
+// ブロックどうしは「または」。同じsetupの組の同じ経路は、1回だけ（2026-12-24）。
 func (m *Model) casePaths(sq sequence) []keptPath {
 	if m.scope != nil || len(sq.scen.E2EBlocks) == 0 {
 		return m.unfilteredPaths(sq, 0)
