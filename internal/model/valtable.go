@@ -117,9 +117,9 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					ci.hits = append(ci.hits, hits)
 					ci.pins = append(ci.pins, m.statePins(&merged[k][pi]))
 					ci.afters = append(ci.afters, reached)
-					// E2Eのテストデータ: 前の手順が値を書くなら、まとまりごとに、その値をつなぐ材料
+					// 前の手順が値を書くか値の分岐を通るなら、まとまりごとに、その値をつなぐ材料。-system でも同じ
 					var chains []*vChain
-					if m.scope == nil {
+					{
 						cs := m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1)
 						tc := &sec.cases[len(sec.cases)-1]
 						for _, g := range cs.missing {

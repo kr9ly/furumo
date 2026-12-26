@@ -444,6 +444,34 @@ func TestValueTablesDerivedDecisions(t *testing.T) {
 	}
 }
 
+// -system を付けたテストデータも、導いた手順の判断の条件をつなぐ。
+// 見る範囲の外の system から始まるシナリオ（サーバーのテストの、レジの操作から始まるシナリオ）には、導いた手順が無い。
+func TestValueTablesDerivedStepsInScope(t *testing.T) {
+	render := func(m *Model, sys string) string {
+		t.Helper()
+		if err := m.SetScope([]string{sys}); err != nil {
+			t.Fatal(err)
+		}
+		_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	doc := render(loadRefundWith(t, posDecisionSpec), "レジ")
+	for _, want := range []string{
+		"番号3: 手順1で「確定する」を行う\n\n| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 3 | 3-a |  | 500 | 600 |",
+		"番号1: 手順1で「確定する」を行う\n\n| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 1 | 1-a |  | 500 | 600 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("前の手順の判断の条件を満たす行が無い:\n%s", doc)
+		}
+	}
+	if doc := render(loadRefundWith(t, derivedStepsSpec), "サーバー"); strings.Contains(doc, "手順2") {
+		t.Errorf("サーバーのテストに、レジの導いた手順がある:\n%s", doc)
+	}
+}
+
 // 導いた手順の1行の中で、判断を2つ続けて行う。2つの判断は、同じ操作で入れた預かりを読むので、1つの値にする。
 func TestValueTablesDerivedSameOperation(t *testing.T) {
 	two := strings.NewReplacer(

@@ -42,7 +42,7 @@ type stepGap struct {
 }
 
 // テストケースの経路 p の手順の並び。trig は、テスト仕様書のユースケースのトリガーの行の番号（1から）。
-// 見る範囲があれば、setup を行わないので、導いた手順だけになる。
+// 見る範囲があれば、見る範囲の外の system の導いた手順は使わない（テスト仕様書と同じ）。
 //
 // 導いた手順の経路は derivedStepPaths が作る（呼び出し1つか、自分の system の判断1つごと）。
 func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
