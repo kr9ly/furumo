@@ -79,6 +79,8 @@ func TestDriftHashes(t *testing.T) {
 		{"経路の上の値のdescribeを書き換える", replace(`describe "予約を送信している"`, `describe "送信の途中"`), nil},
 		{"同じ結果を返す文を足す", replace("when 枠.状況 is 予約済み {", "when 枠.状況 is 予約済み {\n      fail 予約済みだった\n    }\n    when 枠.状況 is 予約済み {"), []string{"予約サーバー.予約する"}},
 		{"「|」で並べた値を並べ替える", replace("確認 | 失敗", "失敗 | 確認"), nil},
+		// transient は、その値の振る舞い（遷移、見せるもの）を変えない。足しても外しても、コードを見直す必要は無い
+		{"値のtransientを外す", replace(`予約するボタンは押せない"; transient }`, `予約するボタンは押せない" }`), nil},
 		{"同じ分岐のwhenを並べ替える", replace(
 			"when 表示 is 一覧 { go push 予約の確認 }\n      when 表示 is 開いたところ | 読み込み中 | 読み込めない { ignore }",
 			"when 表示 is 開いたところ | 読み込み中 | 読み込めない { ignore }\n      when 表示 is 一覧 { go push 予約の確認 }"), nil},

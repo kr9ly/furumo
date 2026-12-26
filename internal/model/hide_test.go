@@ -120,3 +120,90 @@ func TestHideKeepsValues(t *testing.T) {
 		t.Fatal("読み込み中に新着へ替えるエッジが無い")
 	}
 }
+
+// 値の中のstate（一覧の中の続き）にも、隠れたときに leave to を当てる。グラフと手順の探索の両方。
+const hideInnerSrc = `actor 利用者
+shape ネットワーク越し { fail 届かない }
+shape 端末の中 { }
+system サーバー as ネットワーク越し {
+  operation 続きを読む query { result 読めた }
+}
+system アプリ as 端末の中 {
+  on 起動する by 利用者 { describe "アプリを起動する"; go replace 一覧 }
+  screen 一覧 {
+    describe "一覧の画面"
+    state 表示タブ: 新着 { show "新着タブ" } | おすすめ { screen おすすめ一覧 }
+    on おすすめへ by 利用者 {
+      describe "おすすめタブを押す"
+      when 表示タブ is 新着 { go おすすめ一覧 }
+      when 表示タブ is おすすめ { ignore }
+    }
+  }
+  screen おすすめ一覧 {
+    describe "おすすめの画面"
+    state 表示: 一覧 {
+                describe "一覧"; show "おすすめの一覧"
+                state 続き: 有る { describe "続きがある"; show "続きがある" }
+                          | 続き中 { describe "続きを読んでいる"; show "続きを読んでいる"; leave to 有る }
+                          | 最後 { describe "最後まで読んだ"; show "最後まで" }
+              }
+    on 続きを読む by 利用者 {
+      describe "下までスクロールする"
+      when 続き is 有る {
+        move 続き: 有る to 続き中
+        call サーバー.続きを読む() {
+          when result 読めた { move 続き: 続き中 to 最後 }
+          when fail 届かない { move 続き: 続き中 to 有る }
+        }
+      }
+      when 続き is 続き中 | 最後 { ignore }
+    }
+    on 新着へ by 利用者 {
+      describe "新着タブを押す"
+      move 表示タブ: おすすめ to 新着
+    }
+  }
+}
+`
+
+func TestHideAppliesLeaveToInsideValue(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", hideInnerSrc)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	recordEdges = true
+	defer func() { recordEdges = false }()
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("エラー: %v", d)
+		}
+	}
+	m.buildGraphs()
+	// グラフ: 続きを読んでいるあいだに新着へ替えると、続きは「続きがある」になって隠れる
+	hidden := false
+	for _, g := range m.graphs {
+		for _, e := range g.edges {
+			if g.names[e.label] != "アプリ.おすすめ一覧.新着へ" || len(g.nodes[e.from].waits) == 0 {
+				continue
+			}
+			text := g.describe(g.nodes[e.to])
+			if strings.Contains(text, `"続き中"`) {
+				t.Errorf("隠れた続きに leave to が当たっていない: %s", text)
+			}
+			hidden = true
+		}
+	}
+	if !hidden {
+		t.Fatal("続きを読んでいるあいだに新着へ替えるエッジが無い")
+	}
+	// 手順の探索: 隠すと、値の中の続きにも leave to が当たる
+	sp := &stepper{m: m, sys: m.Systems["アプリ"]}
+	fr := sp.open("一覧")
+	sp.nested(&fr, m.Systems["アプリ"].Screens["一覧"].States["表示タブ"], "おすすめ", true)
+	fr.vals[valKey("おすすめ一覧", "続き")] = "続き中"
+	sp.hideScreen(&fr, "おすすめ一覧")
+	if got := fr.vals[valKey("おすすめ一覧", "続き")]; got != "" && got != "有る" {
+		t.Errorf("手順の探索で、隠れた続きが %q", got)
+	}
+}

@@ -358,7 +358,7 @@ func unordered(label string) string {
 
 // 構文木を、振る舞いに関わる内容だけの文字列にする。
 //
-// 含めないもの。行の位置、アノテーション、describe、invariant、値の中に書いたscreen。
+// 含めないもの。行の位置、アノテーション、describe、invariant、値の中に書いたscreen、transient。
 // 並べ方に意味の無いものは、並べ直す。同じ分岐のwhen、「|」で並べた値。
 // policyは、使っている場所に内容を展開する。呼び出しには、呼び出し先が返しうるものの一覧を足す。
 func (d *drifter) text(v any, sc scope) string {
@@ -472,7 +472,7 @@ func (d *drifter) writeItems(b *strings.Builder, items []syntax.Item, sc scope, 
 	b.WriteString("[")
 	for _, it := range items {
 		switch it.(type) {
-		case *syntax.Annotation, *syntax.Describe, *syntax.Invariant, *syntax.Screen:
+		case *syntax.Annotation, *syntax.Describe, *syntax.Invariant, *syntax.Screen, *syntax.Transient:
 			continue
 		}
 		var ib strings.Builder
