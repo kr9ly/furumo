@@ -32,7 +32,10 @@ type setupCase struct {
 	writes map[*syntax.State]int          // テストケースが終わったときに、変えてあるstateの値（手順の中で書いたものを含む）
 	need   map[*syntax.State]map[int]bool // テストケースが、始める前に要る値。自分の手順の中で書くものは除く
 	end    *stepState                     // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
-	traces [][]traceEvent                 // 手順の中で呼んだ entry の経路。e2e の条件（外の結果）を調べるのに使う
+	// テストケースの手順が終わったあとに、見えるもの。テストケースが、応答を待つあいだの操作で終わったときの、その応答の続き
+	// （setupEnd）。setupの行の期待結果に書く
+	shows  []string
+	traces [][]traceEvent // 手順の中で呼んだ entry の経路。e2e の条件（外の結果）を調べるのに使う
 }
 
 var setupMu sync.Mutex
@@ -200,7 +203,8 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 				need[st] = set
 			}
 		}
-		out = append(out, setupCase{ps: ps, c: caseOf{p, c.conds, c.cells}, num: i, writes: writes, need: need, end: m.setupEnd(*ps, p, sr), traces: m.stepTraces(*ps, p, sr)})
+		end, shows := m.setupEnd(*ps, p, sr)
+		out = append(out, setupCase{ps: ps, c: caseOf{p, c.conds, c.cells}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)})
 	}
 	setupMu.Lock()
 	m.setupCache[ps.scen] = out
@@ -231,28 +235,34 @@ func setupID(cs []setupCase) string {
 // テストケースが終わったときの、アプリの状態を求める。ユースケースのトリガーをする直前の状態（手順の終わり）から、トリガーを起こし、
 // 応答を待つ呼び出しには、経路が受け取った結果を返して、画面が自分で始める処理が止まるまで進める。
 // 経路に無い呼び出し（着いたあとの読み込み）は、失敗の無い結果を受け取る。画面を持たないsystemのシナリオならnil。
-func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
+//
+// 2つ目の戻り値は、テストケースが応答を待つあいだの操作で終わったときに、その応答が届いてから見えるもの（結果の表示、画面の遷移）。
+// テストケースの手順には無いので、setupの行の期待結果に書く。setupを使わないテストケースで、応答の結果を、直前の操作の行の
+// 期待結果に書くのと揃える。応答を待つ行は足さない。
+func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) (*stepState, []string) {
 	path := ps.from.Path
 	sys := m.Systems[path[0]]
 	if sys == nil || len(sys.Screens) == 0 || !sr.ok {
-		return nil
+		return nil, nil
 	}
 	sp := &stepper{m: m, sys: sys}
 	st := sr.end.clone()
 	st.exited = false
+	pending := st.wait // ユースケースのトリガーの前から待っている応答。その続きから、見えるものを集める
+	mark := -1         // 集める行の番号。集めていなければ-1
 	var states []stepState
 	switch {
 	case len(path) == 2:
 		on, ok := sys.Triggers[path[1]].(*syntax.On)
 		if !ok {
-			return nil
+			return nil, nil
 		}
 		sp.relaunch(on, &st) // 使っている途中の起動は、終了させて起動し直す
 		states = sp.fire(on.Name, on.Body, st, scope{sys: sys})
 	default:
 		scr := sys.Screens[path[len(path)-2]]
 		if scr == nil {
-			return nil
+			return nil, nil
 		}
 		sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
 		switch t := scr.Triggers[path[len(path)-1]].(type) {
@@ -261,7 +271,7 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 		case *syntax.Do:
 			states = sp.fire(t.Name, t.Body, st, sc)
 		default:
-			return nil
+			return nil, nil
 		}
 	}
 	// 経路が受け取った結果。呼び出しの文ごとに、受け取った順。
@@ -273,7 +283,7 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 		}
 	}
 	if len(states) == 0 {
-		return nil
+		return nil, nil
 	}
 	cur := states[0]
 	for n := 0; n < 50; n++ {
@@ -299,6 +309,11 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 			}
 			s := cur.clone()
 			s.wait = nil
+			if pending != nil && w == pending && mark < 0 {
+				// 見えるものは、最後の操作の行に付く（show）。集めるための、文の無い行を足して、そこに付ける
+				s.lines = s.lines.add(stepLine{})
+				mark = s.lines.len()
+			}
 			next := sp.resume(w, pick, s)
 			if len(next) == 0 {
 				break
@@ -332,10 +347,17 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) *stepState {
 		}
 	}
 	if cur.wait != nil {
-		return nil
+		return nil, nil
+	}
+	var shows []string
+	for l := cur.lines; mark > 0 && l != nil; l = l.prev {
+		if l.n == mark {
+			shows = l.l.Shows
+			break
+		}
 	}
 	out := cur.clone()
 	out.lines, out.choices, out.passed = nil, nil, nil
 	out.acts, out.fails, out.races = 0, 0, 0
-	return &out
+	return &out, shows
 }

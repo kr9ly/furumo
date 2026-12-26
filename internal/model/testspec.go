@@ -1202,7 +1202,7 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 		// E2Eテストでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
 		if kind == "setup" && p.setup != nil {
 			for _, s := range p.setup {
-				actions, expects = append(actions, m.priorText(s.pr)), append(expects, "")
+				actions, expects = append(actions, m.priorText(s.pr)), append(expects, numbered(s.shows))
 			}
 			return
 		}

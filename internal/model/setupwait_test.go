@@ -8,6 +8,7 @@ import (
 // setupで指したシナリオが、応答を待っているあいだの操作で終わる。E2Eテストの手順は、その続き（応答が届いて、詳細の画面へ
 // 遷移する）から進む。前は、応答待ちの続きを、作った stepper でない stepper で読んで、続きの状態を受け取れず、
 // アプリの起動からやり直していた。
+// 続きで見えるもの（済み、詳細の画面への遷移）は、setupの行の期待結果に書く。
 const setupWaitSrc = `
 actor 人
 shape 端末の中 { }
@@ -72,5 +73,8 @@ func TestSetupEndingWhileWaitingContinues(t *testing.T) {
 	}
 	if !strings.Contains(rest, "| 2. 確かめる |") || strings.Contains(rest, "アプリを起動する") {
 		t.Errorf("setupのシナリオの続きから進んでいない:\n%s", rest)
+	}
+	if want := "| 1. 「読み込み中に飾る」を行う | 1. 済み<br>2. 詳細の画面へ遷移する |  |"; !strings.Contains(rest, want) {
+		t.Errorf("setupの行の期待結果に、応答の続きが無い。%q が欲しい:\n%s", want, rest)
 	}
 }
