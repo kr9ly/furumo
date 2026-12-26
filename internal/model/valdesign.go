@@ -772,13 +772,12 @@ func (m *Model) decisionTable(s vSectionRows, parts []vPartition, order []int32)
 		}
 		return prioAt(conds[a]) < prioAt(conds[b])
 	})
-	succ := -1
-	for ci, c := range s.cases {
-		if c.succ {
-			succ = ci
-			break
-		}
+	// どの条件もNのルールは、条件の分岐点を全部通る成功のテストケース（判断を通らないテストケースは、そのルールを確かめない）
+	var pts []int32
+	for _, c := range conds {
+		pts = append(pts, c.point)
 	}
+	succ := succThrough(s, pts)
 	t := &view.Table{Columns: []string{""}}
 	rows := make([][]string, len(conds))
 	for i, c := range conds {
@@ -973,16 +972,18 @@ func (m *Model) infeasibleCombos(s vSectionRows, parts []vPartition) []infeasibl
 // 値で決まる分岐の state の値、assume から来る条件、decision の結果を除く）。
 func (m *Model) designPreconds(s vSectionRows, parts []vPartition) []string {
 	vl := m.vals
-	var c *vTestCase
-	for i := range s.cases {
-		if s.cases[i].succ {
-			c = &s.cases[i]
-			break
+	// 同値パーティションの分岐点を通る成功のテストケースの事前条件（保存済みなら大きさを見ないテストケースは、この操作のテスト条件を確かめない）
+	var pts []int32
+	for _, p := range parts {
+		if p.point >= 0 && !containsInt32(pts, p.point) {
+			pts = append(pts, p.point)
 		}
 	}
-	if c == nil {
+	ci := succThrough(s, pts)
+	if ci < 0 {
 		return nil
 	}
+	c := &s.cases[ci]
 	skip := map[string]bool{}
 	for _, p := range parts {
 		skip[p.text] = true
@@ -1203,4 +1204,31 @@ func (m *Model) designBlocks(blocks []view.Block, s vSectionRows, parts []vParti
 		}
 	}
 	return blocks
+}
+
+// 分岐点 pts を全部通る、最初の成功のテストケース。無ければ、分岐点を1つでも通る最初の成功のテストケース。それも無ければ、最初の成功のテストケース。
+// 成功のテストケースが無ければ -1。
+func succThrough(s vSectionRows, pts []int32) int {
+	best, bestN := -1, -1
+	for ci, c := range s.cases {
+		if !c.succ {
+			continue
+		}
+		n := 0
+		for _, p := range pts {
+			for _, h := range c.hits {
+				if h.point == p {
+					n++
+					break
+				}
+			}
+		}
+		if n == len(pts) {
+			return ci
+		}
+		if n > bestN {
+			best, bestN = ci, n
+		}
+	}
+	return best
 }
