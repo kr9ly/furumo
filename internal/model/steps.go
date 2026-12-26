@@ -1133,6 +1133,23 @@ func (sp *stepper) launches(cur stepState) []stepState {
 	return out
 }
 
+// 画面を持たないsystemの、systemの直下のアクターの操作。
+func (sp *stepper) systemTrigs() []stepTrig {
+	if trigs, ok := sp.trigCache[""]; ok {
+		return trigs
+	}
+	var trigs []stepTrig
+	ons, _ := sp.triggers("")
+	for _, on := range ons {
+		trigs = append(trigs, stepTrig{sc: scope{sys: sp.sys}, on: on})
+	}
+	if sp.trigCache == nil {
+		sp.trigCache = map[string][]stepTrig{}
+	}
+	sp.trigCache[""] = trigs
+	return trigs
+}
+
 // 画面のトリガー1つ。
 type stepTrig struct {
 	sc scope
@@ -1334,6 +1351,12 @@ func (x *stepSearch) next() (stepState, bool) {
 func (x *stepSearch) expand(cur stepState) {
 	sp := x.sp
 	top := cur.top()
+	if top == nil && len(sp.sys.Screens) == 0 {
+		// 画面を持たないsystem（サーバーだけのfurumospecの呼び出し側）。起動も閉じるも無く、systemの直下のアクターの操作を、
+		// いつでも起こせる操作として並べる
+		sp.successors(cur, sp.systemTrigs(), x.push)
+		return
+	}
 	if top == nil {
 		// go exit で閉じたアプリを、systemの直下の操作でまた起動する。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
 		if cur.exited && cur.wait == nil {
@@ -1722,7 +1745,7 @@ func (m *Model) checkSteps() {
 			}
 		}
 		// 閉じてまた起動しないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
-		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) {
+		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) && len(sys.Screens) > 0 {
 			var texts []string
 			for _, en := range needs {
 				texts = append(texts, en.e.Name+"."+en.sd.Name+" is "+strings.Join(en.values, " | "))
@@ -1908,11 +1931,13 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		if entityNeedsMet(needs, initial) {
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
-		if !m.hasExit(sys) {
+		screenless := len(sys.Screens) == 0
+		if !screenless && !m.hasExit(sys) {
 			return nil, "", nil, nil, false, stepState{} // 閉じる操作が無ければ、また起動できない。探さない
 		}
+		// 画面を持たないsystemは、閉じない。entityの初期値から、systemの直下の操作を並べて、その値を取る状態を探す
 		st, found := sp.search(func(s stepState) bool {
-			return s.exited && s.wait == nil && entityNeedsMet(needs, s)
+			return (s.exited || screenless) && s.wait == nil && entityNeedsMet(needs, s)
 		})
 		if !found {
 			return nil, "", nil, nil, false, stepState{capped: sp.capped}
