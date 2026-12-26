@@ -96,6 +96,8 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	vl := d.k.vl
 	b := d.k.b
 	p := b.prep
+	// 式が読む項目のうち、行の値の組に無く、例の値で計算したもの。行に足して、列に出す
+	var fromEx []int32
 	var val func(it *vItem, o vOperand) (int64, bool)
 	val = func(it *vItem, o vOperand) (int64, bool) {
 		var v int64
@@ -151,6 +153,9 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 			}
 			if !ok && p.exHas[o.item] {
 				x, ok = p.ex[o.item], true
+				if !containsInt32(fromEx, o.item) {
+					fromEx = append(fromEx, o.item)
+				}
 			}
 			if !ok {
 				return 0, false
@@ -220,6 +225,18 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 				fix = nil
 			}
 		}
+	}
+	// 例の値で計算した項目を、行の値の組に足す。足さないと、事後条件の値がどの値から来たかを、表から読めない
+	// （返金で残高が増えるとき、返金の条件は残高を読まない）
+	for _, it := range fromEx {
+		if r.model.has(it) || b.items[it].kind == vEnum {
+			continue
+		}
+		c := *r.model
+		c.ints = append(append([]vAssign(nil), r.model.ints...), vAssign{ref: vref{item: it}, v: p.ex[it]})
+		d.formulas[&c] = d.formulas[r.model]
+		r.model = &c
+		r.afterReads = insertSorted(r.afterReads, it)
 	}
 	return out
 }

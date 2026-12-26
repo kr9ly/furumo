@@ -113,3 +113,57 @@ func TestOutgoingCallsMatchesScan(t *testing.T) {
 		}
 	}
 }
+
+// after の「項目 to 式」が、分岐の条件が読まない項目を読むとき（返金で残高が増える）、その項目も列に出す。
+// 出さないと、期待値の残高がどの値から来たかを、表から読めない。
+func TestValueTestsAfterToReadsItemOutsideConditions(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", `
+shape 中 { }
+system アプリ as 中 { @exclude "呼ぶ側としてだけ置く" }
+system 店 as 中 {
+  entity 会員 { }
+  entity 注文 { }
+  decision 返金を確かめる() { result 返金できる; fail 超えている }
+  entry 返金する command by アプリ {
+    call 返金を確かめる() {
+      when result 返金できる { result 返金した }
+      when fail 超えている { fail 超えている }
+    }
+  }
+}
+usecase 返金する {
+  from 店.返金する {
+    case 店.返金を確かめる is 返金できる { scenario 返金する }
+    case 店.返金を確かめる is 超えている { scenario 超えて返金できない }
+  }
+}
+values 返金 {
+  item 残高: int 0.. of 店.会員 { example 8000 }
+  item 支払った額: int 0.. of 店.注文 { example 5000 }
+  item 返金する額: int 1.. by アプリ { example 2000; untested under "アプリは1以上だけを送る" }
+  店.返金を確かめる is 返金できる when 返金する額 <= 支払った額
+  店.返金を確かめる is 超えている when 返金する額 > 支払った額
+  after 店.返金する is 返金した { 残高 to 残高 + 返金する額 }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if err := m.SetScope([]string{"店"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 残高 | 支払った額 | 返金する額 | 期待値: 残高 |",
+		"| 1 | 1-a | 返金する額が、支払った額と同じ | 8000 | 5000 | 5000 | 13000 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}
