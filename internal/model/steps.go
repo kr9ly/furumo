@@ -1994,6 +1994,9 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		// トリガーの経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、また起動する。
 		// 画面が無く、その値を取る状態を探して、ユースケースのトリガーをつなぐ。見つからなければ、導けない。
 		needs := entityNeeds(sq, sys)
+		if e2e != nil && e2e.ent != nil {
+			needs = e2e.ent
+		}
 		initial := stepState{}
 		// E2Eテストで、setupで指したシナリオを事前に実行するときは、そのシナリオが終わった状態から始める
 		if e2e != nil && e2e.start != nil {
@@ -2020,6 +2023,9 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		return nil, "", nil, nil, false, stepState{}
 	}
 	g := m.stepGoalOf(sq, sys)
+	if e2e != nil && e2e.ent != nil {
+		g.ent = e2e.ent
+	}
 	return m.stepsTo(path, g.need, g.ent, g.ret, e2e, logs)
 }
 
@@ -2395,6 +2401,11 @@ type entityNeed struct {
 // scenarioに流れ込む経路の、事前条件のデータから、画面を持つsystemのentityのstateごとに、取っている必要のある値を求める。
 // originNeedsと同じ決め方。どの値から始めても通るstateは返さない。
 func entityNeeds(sq sequence, sys *System) []entityNeed {
+	return entityNeedsOf(sq.all, sys)
+}
+
+// entityNeedsと同じ。経路の並びを渡す。テストケース1つの経路だけを渡せば、そのテストケースが要る値。
+func entityNeedsOf(paths []keptPath, sys *System) []entityNeed {
 	owner := map[*syntax.State]*syntax.Entity{}
 	var walk func(e *syntax.Entity, items []syntax.Item)
 	walk = func(e *syntax.Entity, items []syntax.Item) {
@@ -2410,13 +2421,13 @@ func entityNeeds(sq sequence, sys *System) []entityNeed {
 	for _, e := range sys.Entities {
 		walk(e, e.Items)
 	}
-	if len(owner) == 0 || len(sq.all) == 0 {
+	if len(owner) == 0 || len(paths) == 0 {
 		return nil
 	}
 	sets := map[*syntax.State]map[int]bool{}
 	open := map[*syntax.State]bool{}
 	var order []*syntax.State
-	for _, p := range sq.all {
+	for _, p := range paths {
 		seen := map[*syntax.State]bool{}
 		for key, set := range p.origin {
 			v := p.vars[key]

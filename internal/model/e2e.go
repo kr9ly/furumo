@@ -39,6 +39,9 @@ type e2eCtx struct {
 	limit int
 	// 範囲を渡した仕様書で、setupの続きから手順を導くとき。テスト対象外のsystemの結果は、データから決めず、どれでも選べる
 	free bool
+	// テストケースの経路が要るアプリのentityの値。シナリオの経路の全部から決めた値（entityNeeds）を、手順が満たさないときに、
+	// テストケースごとに導き直す。nilなら、シナリオの値
+	ent []entityNeed
 }
 
 // entryを通る経路1本。返す結果と、事前条件のデータと、経路で起きたこと。
@@ -455,13 +458,17 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 		return "", nil
 	}
 	start := setupStart(p.setup, sq.system)
-	// 範囲を渡した仕様書では、テスト対象外のsystemの結果をデータから決めないので、setupの続きから導くときだけ導き直す
+	// テストケースの経路が要るアプリのentityの値（続きの中で読むものも含む）を、シナリオの手順が満たさなければ、
+	// その値を作る手順を導き直す（2026-12-26）。シナリオの経路の全部で値が分かれると、シナリオの手順は値を作らない
+	ent := m.caseEntityNeeds(sq, p, r, start)
+	// 範囲を渡した仕様書では、テスト対象外のsystemの結果をデータから決めないので、setupの続きから導くときと、
+	// テストケースの値を作るときだけ導き直す
 	if m.scope != nil {
-		if start == nil {
+		if start == nil && ent == nil {
 			return "", nil
 		}
-		e := &e2eCtx{m: m, start: start, free: true}
-		return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), m.scopeID()), e
+		e := &e2eCtx{m: m, start: start, free: true, ent: ent}
+		return fmt.Sprintf("%p\x00%s\x00%s\x00%s", sq.scen, setupID(p.setup), m.scopeID(), needsKey(ent)), e
 	}
 	if !r.ok && start == nil {
 		return "", nil
@@ -480,8 +487,60 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 			}
 		}
 	}
-	e := &e2eCtx{m: m, origin: originByState(p, skip), start: start}
-	return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), e.signature()), e
+	e := &e2eCtx{m: m, origin: originByState(p, skip), start: start, ent: ent}
+	return fmt.Sprintf("%p\x00%s\x00%s\x00%s", sq.scen, setupID(p.setup), e.signature(), needsKey(ent)), e
+}
+
+// テストケースの経路が要るアプリのentityの値。シナリオの手順の終わり（setupの続きから導くときは、setupの終わり）が満たしていれば、nil。
+func (m *Model) caseEntityNeeds(sq sequence, p keptPath, r stepResult, start *stepState) []entityNeed {
+	sys := m.Systems[sq.system]
+	if sys == nil || len(sys.Screens) == 0 {
+		return nil
+	}
+	// 画面が自分で始めたdoの中で初めて読む値だけ。トリガーの中の分岐で読む値は、シナリオの経路の全部から決める（entityNeeds）。
+	// トリガーの中で値ごとに分かれても、見えるものが同じならテストケースは1つにまとまり、値を作る手順は要らない
+	inDo := map[string]bool{}
+	readBefore := map[string]bool{}
+	self := false
+	for _, ev := range p.trace {
+		switch {
+		case ev.kind == "self":
+			self = true
+		case ev.kind == "given" && ev.key != "" && ev.key != "*":
+			if self && !readBefore[ev.key] {
+				inDo[ev.key] = true
+			} else if !self {
+				readBefore[ev.key] = true
+			}
+		}
+	}
+	if len(inDo) == 0 {
+		return nil
+	}
+	q := p
+	q.origin = map[string]map[int]bool{}
+	for k, set := range p.origin {
+		if inDo[k] {
+			q.origin[k] = set
+		}
+	}
+	needs := entityNeedsOf([]keptPath{q}, sys)
+	if len(needs) == 0 {
+		return nil
+	}
+	if start == nil && r.ok && entityNeedsMet(needs, r.end) {
+		return nil
+	}
+	return needs
+}
+
+// アプリのentityの値を区別する文字列。手順を持っておく鍵に入れる。
+func needsKey(needs []entityNeed) string {
+	var parts []string
+	for _, n := range needs {
+		parts = append(parts, n.e.Name+"."+n.sd.Name+"="+strings.Join(n.values, "|"))
+	}
+	return strings.Join(parts, ",")
 }
 
 // E2Eテストのテストケースの手順を、全部、並列に求めて持っておく。手順の探索は、テストケースどうしで独立。
