@@ -258,7 +258,24 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		}
 		return a.Msg < b.Msg
 	})
+	m.diags = dropSameDiags(m.diags)
 	return m.diags
+}
+
+// 同じ行の同じ文（エラーか警告か、経路の例も同じもの）は、1つにする。検査が同じものを2回見つけることがある
+// （usecaseの case 1つを、経路ごとに照合する。同じ setup を何度も書く、など）。
+func dropSameDiags(diags []*syntax.Error) []*syntax.Error {
+	seen := map[string]bool{}
+	out := diags[:0]
+	for _, d := range diags {
+		key := fmt.Sprintf("%s\x00%d\x00%d\x00%v\x00%s\x00%s", d.Path, d.Line, d.Col, d.Note, d.Msg, strings.Join(d.Trail, "\x00"))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, d)
+	}
+	return out
 }
 
 // errfとnotefは、diagsに書き足す。並行に動く処理（フロー解析、グラフ、手順の探索）からは呼ばない。
