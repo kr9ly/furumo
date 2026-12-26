@@ -531,10 +531,12 @@ func (sec valueTestSection) tables() []*view.Table {
 
 // E2Eのテストデータの、前の手順のあとでは作れなかったもの。テストケースの全部の行か、境界値か範囲の端の点1つ。
 type E2EValueGap struct {
+	// テストの system。E2Eのテストデータなら空
+	System   string
 	File     string
 	Line     int
 	Scenario string
-	Case     string // テストケースの番号（E2Eのシナリオテスト仕様書の番号）
+	Case     string // テストケースの番号（シナリオテスト仕様書の番号。System があれば、その system のもの）
 	Step     int    // 値を書いた、いちばん後ろの前の手順の番号
 	// 作れなかった点の文。空なら、テストケースのどの値も、分岐に到達しない
 	Value string
@@ -549,12 +551,24 @@ func (m *Model) E2EValueGaps() []E2EValueGap {
 	saved := m.scope
 	defer func() { m.scope = saved }()
 	m.scope = nil
+	return m.stepValueGaps("", m.valueRows(nil))
+}
+
+// SystemValueGaps は、E2EValueGaps と同じものを、system ごとのテスト（-system）のテストデータについて返す。
+// system の名前の順、system の中はテストケースの順。見る範囲（SetScope）は、終わったら元に戻す。
+func (m *Model) SystemValueGaps() []E2EValueGap {
+	_, gaps := m.ValueCoverageAndGaps()
+	return gaps
+}
+
+// いまの見る範囲のテストデータで、前の手順のあとでは作れなかったもの。
+func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap {
 	rw := newRowWriter(m.vals)
 	var out []E2EValueGap
-	for _, s := range m.valueRows(nil) {
+	for _, s := range secs {
 		gap := func(ci, step int, value string) {
 			tc := s.cases[ci]
-			g := E2EValueGap{Case: tc.num, Step: step, Value: value}
+			g := E2EValueGap{System: system, Case: tc.num, Step: step, Value: value}
 			if tc.scen != nil {
 				g.File, g.Line = tc.scen.Pos()
 				g.Scenario = tc.scen.Name

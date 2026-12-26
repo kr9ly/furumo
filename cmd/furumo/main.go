@@ -364,7 +364,8 @@ func coverage(root string) int {
 	m, _ := model.Build(files)
 	// テスト条件のカバレッジ。usecase とトリガーごとに、分岐のカバレッジの下に出す
 	vcov := map[string][]model.ValueCoverage{}
-	for _, v := range m.ValueCoverage() {
+	vcovs, sysGaps := m.ValueCoverageAndGaps()
+	for _, v := range vcovs {
 		k := v.Usecase + "\x00" + v.From
 		vcov[k] = append(vcov[k], v)
 	}
@@ -434,6 +435,28 @@ func coverage(root string) int {
 		code = 1
 		fmt.Fprintf(stdout, "e2e test data that cannot be made after the steps before the trigger of the usecase: %d\n", len(gaps))
 		for _, g := range gaps {
+			if g.Value == "" {
+				fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values reach the test case\n", g.File, g.Line, g.Scenario, g.Case, g.Step)
+				continue
+			}
+			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values make %q\n", g.File, g.Line, g.Scenario, g.Case, g.Step, g.Value)
+		}
+	}
+	// system ごとのテストのテストデータで、前の手順のあとでは作れない値
+	if gaps := sysGaps; len(gaps) > 0 {
+		code = 1
+		sys := ""
+		for _, g := range gaps {
+			if g.System != sys {
+				sys = g.System
+				n := 0
+				for _, x := range gaps {
+					if x.System == sys {
+						n++
+					}
+				}
+				fmt.Fprintf(stdout, "test data for the tests of %q that cannot be made after the steps before the trigger of the usecase: %d\n", sys, n)
+			}
 			if g.Value == "" {
 				fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values reach the test case\n", g.File, g.Line, g.Scenario, g.Case, g.Step)
 				continue

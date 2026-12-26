@@ -40,25 +40,33 @@ type ValueGap struct {
 
 // ValueCoverage は、テスト条件のある system ごとに、テスト条件のカバレッジを返す。見る範囲（SetScope）は、終わったら元に戻す。
 func (m *Model) ValueCoverage() []ValueCoverage {
+	out, _ := m.ValueCoverageAndGaps()
+	return out
+}
+
+// ValueCoverageAndGaps は、ValueCoverage と、SystemValueGaps を返す。テストデータの行を、system ごとに1回だけ導く。
+func (m *Model) ValueCoverageAndGaps() ([]ValueCoverage, []E2EValueGap) {
 	if m.vals == nil || len(m.vals.blocks) == 0 {
-		return nil
+		return nil, nil
 	}
 	saved := m.scope
 	defer func() { m.scope = saved }()
 	var out []ValueCoverage
+	var gaps []E2EValueGap
 	for _, name := range sortedKeys(m.Systems) {
 		if !m.hasContent(m.Systems[name]) {
 			continue
 		}
 		m.scope = map[string]bool{name: true}
-		out = append(out, m.valueCoverageIn(name)...)
+		secs := m.valueRows(nil)
+		out = append(out, m.valueCoverageIn(name, secs)...)
+		gaps = append(gaps, m.stepValueGaps(name, secs)...)
 	}
-	return out
+	return out, gaps
 }
 
-func (m *Model) valueCoverageIn(system string) []ValueCoverage {
+func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCoverage {
 	vl := m.vals
-	secs := m.valueRows(nil)
 	rw := newRowWriter(vl)
 	calls := m.outgoingCalls()
 	near := m.nearItems(calls)

@@ -400,6 +400,18 @@ func TestValueTablesDerivedSteps(t *testing.T) {
 	}
 }
 
+// system ごとのテストでも、前の手順のあとでは作れない点を報告する。setup を e2e の外に書くと、サーバーのテストでも行う。
+func TestSystemValueGaps(t *testing.T) {
+	src := strings.ReplaceAll(refundSpec, "{ e2e { setup ポイントで払う } }", "{ e2e; setup ポイントで払う }")
+	var got []string
+	for _, g := range loadRefundWith(t, src).SystemValueGaps() {
+		got = append(got, fmt.Sprintf("%s %s %s 手順%d %q", g.System, g.Scenario, g.Case, g.Step, g.Value))
+	}
+	if want := `サーバー 支払った額を超えて返金できない 4 手順1 "支払った額が0"`; strings.Join(got, "\n") != want {
+		t.Errorf("作れない点: %v", got)
+	}
+}
+
 // coverage の報告: 前の手順のあとでは作れない点と、どの値でも分岐に到達しないテストケース。
 func TestE2EValueGaps(t *testing.T) {
 	text := func(gs []E2EValueGap) string {
