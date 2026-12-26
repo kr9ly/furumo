@@ -142,6 +142,11 @@ func (m *Model) valueCoverageIn(system string) []ValueCoverage {
 			}
 			g := gap(aspect(p, false), "untested", *p.skip)
 			g.Partitions = append(g.Partitions, p.label())
+			if p.skipOver != nil {
+				// 下と上で理由が違う範囲の外は、上の外の行にも同値パーティションを書く
+				g := gap(aspect(p, true), "untested", *p.skipOver)
+				g.Partitions = append(g.Partitions, p.label())
+			}
 		}
 		var bt [][]string
 		if len(parts) > 0 {
@@ -172,7 +177,12 @@ func (m *Model) valueCoverageIn(system string) []ValueCoverage {
 				if p == nil || p.skip == nil {
 					continue
 				}
-				g := gap(aspect(p, strings.HasSuffix(r[0], "の上限")), "untested", *p.skip)
+				over := strings.HasSuffix(r[0], "の上限")
+				reason := *p.skip
+				if over && p.skipOver != nil {
+					reason = *p.skipOver
+				}
+				g := gap(aspect(p, over), "untested", reason)
 				g.Values = append(g.Values, val)
 			}
 		}

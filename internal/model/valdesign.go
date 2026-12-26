@@ -112,6 +112,8 @@ type vPartition struct {
 	expect string  // 期待結果
 	rng    int32   // 範囲の組なら、その項目。ほかは -1
 	skip   *string // テストしない理由（範囲の外）
+	// 範囲の上の外をテストしない理由が、下の外の理由（skip）と違うとき、その理由。同じか、下の外が無ければ nil
+	skipOver *string
 	// 条件の行の分岐点と分岐先、期待結果を取ったテストケース。範囲の組は point が -1
 	point, dest int32
 	tcase       int
@@ -283,25 +285,32 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			text: subj + endWord(vl, it.low) + unit + "から" + endWord(vl, it.high) + unit + "まで", expect: succExpect}
 		list = append(list, valid)
 		var outs []string
-		reason := ""
+		var reason, overReason *string
 		if under != nil && it.low != nil {
 			outs = append(outs, outsideWord(vl, it, it.low, false))
-			reason = *under
+			reason = under
 		}
 		if over != nil && it.high != nil {
 			outs = append(outs, outsideWord(vl, it, it.high, true))
-			if reason == "" {
-				reason = *over
+			if reason == nil {
+				reason = over
+			} else {
+				overReason = over
 			}
-		}
-		if len(outs) > 0 {
-			outs[0] = subj + outs[0]
 		}
 		if len(outs) == 0 {
 			continue
 		}
+		expect := "テスト対象外: " + *reason
+		if overReason != nil && *overReason != *reason {
+			// 下と上で理由が違えば、範囲の外の側ごとに書く
+			expect = "テスト対象外。" + outs[0] + ": " + *reason + "。" + outs[1] + ": " + *overReason
+		} else {
+			overReason = nil
+		}
+		outs[0] = subj + outs[0]
 		inv := vPartition{key: valid.key, name: name, items: valid.items, rng: i, point: -1, text: strings.Join(outs, "か、"),
-			expect: "テスト対象外: " + reason, skip: &reason}
+			expect: expect, skip: reason, skipOver: overReason}
 		list = append(list, inv)
 	}
 	list = groupPartitions(list)

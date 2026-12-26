@@ -126,3 +126,29 @@ func TestUnsolvedSectionsInDocs(t *testing.T) {
 		t.Errorf("行のある節の文: %s", got)
 	}
 }
+
+// 範囲の下の外と上の外に、別の理由で untested を書いたら、それぞれの行に、その理由を書く。
+// テスト設計仕様書の無効同値パーティションの期待結果も、側ごとに理由を書く。
+func TestValueCoverageUntestedReasons(t *testing.T) {
+	m := loadRowsShop(t, func(src string) string {
+		return strings.Replace(src, `untested over "欄"`, `untested over "上限より大きい数は、アプリが送らない"`, 1)
+	})
+	c := findValueCoverage(t, m.ValueCoverage(), "変える", "サーバー.変える")
+	var gaps []string
+	for _, g := range c.Gaps {
+		if g.Kind == "untested" {
+			gaps = append(gaps, fmt.Sprintf("%s %s %v %v", g.Aspect, g.Reason, g.Partitions, g.Values))
+		}
+	}
+	want := []string{
+		"under 欄 [無効: 新しい数（テスト対象外）] [新しい数が0]",
+		"over 上限より大きい数は、アプリが送らない [無効: 新しい数（テスト対象外）] [新しい数が100]",
+	}
+	if strings.Join(gaps, "\n") != strings.Join(want, "\n") {
+		t.Errorf("テスト対象外の行:\n%s", strings.Join(gaps, "\n"))
+	}
+	doc := renderTestDesign(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "テスト対象外。0以下: 欄。100以上: 上限より大きい数は、アプリが送らない") {
+		t.Errorf("期待結果に、側ごとの理由が無い:\n%s", doc)
+	}
+}
