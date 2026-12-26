@@ -76,6 +76,11 @@ func TestTransientSyntax(t *testing.T) {
 	if got := diagLines(t, transientSource("transient \"送っている\"; ", "")); !strings.Contains(got, "transient takes no reason") {
 		t.Errorf("理由を書いたのに、エラーにならない:\n%s", got)
 	}
+	// 出る遷移が無い値への宣言は、宣言と両立しない。leave to は数えない
+	noOut := strings.Replace(transientSource("transient; ", ""), `when result 外した { move 表示: 外し中 to 通常; show "外した" }`, `when result 外した { show "外した" }`, 1)
+	if got := diagLines(t, noOut); !strings.Contains(got, `"外し中" is declared transient, but "表示" has no outgoing transition from "外し中"`) {
+		t.Errorf("出る遷移の無い値への宣言が、エラーにならない:\n%s", got)
+	}
 	src := strings.Replace(transientSource("", ""), "screen 詳細 {", "screen 詳細 {\n    transient", 1)
 	if got := diagLines(t, src); !strings.Contains(got, "transient") {
 		t.Errorf("値の外に書いたのに、エラーにならない:\n%s", got)

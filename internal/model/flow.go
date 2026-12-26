@@ -1382,6 +1382,7 @@ func (m *Model) reportFlow() {
 //
 // leave to は、画面を離れたときの遷移。leave to の先の値へは、入る遷移があるものとする。
 // leave to のほかに出る遷移の無い値は、画面を表示しているあいだは出られないので、そのことを書いて警告する。
+// transient を書いた値に出る遷移が無ければ、宣言と両立しないので、エラーにする。
 func (m *Model) reportEdges() {
 	infos := m.stateInfos()
 	for _, st := range m.states {
@@ -1402,6 +1403,9 @@ func (m *Model) reportEdges() {
 			}
 			switch {
 			case m.leaves(st, v.Name):
+			case isTransient(v):
+				// 止まっていてはいけないと宣言したのに、出る遷移が無い。leave to は、画面を離れたときだけの遷移なので、数えない
+				m.errf(transientOf(v), "%q is declared transient, but %q has no outgoing transition from %q", v.Name, st.Name, v.Name)
 			case leaveToOf(v) != nil:
 				m.notef(v, "%q has no outgoing transition from %q other than leave to. while the screen is shown, %q stays %q", st.Name, v.Name, st.Name, v.Name)
 			default:
