@@ -70,6 +70,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		byFrom[sq.from] = append(byFrom[sq.from], sq)
 	}
 	pm := m.newPathMaps()
+	afters := m.anyAfter()
 	rank, hint := m.valueRanks()
 	vl.shifted = vl.shiftedPairs()
 	type job struct {
@@ -119,7 +120,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					ci.afters = append(ci.afters, reached)
 					// E2Eのテストデータ: 前の手順が値を書くなら、まとまりごとに、その値をつなぐ材料
 					var chains []*vChain
-					if m.scope == nil {
+					if m.scope == nil && (len(merged[k][pi].setup) > 0 || afters) {
 						cs := m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1)
 						tc := &sec.cases[len(sec.cases)-1]
 						for _, g := range cs.missing {

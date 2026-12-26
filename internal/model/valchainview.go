@@ -240,11 +240,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				t.rows[i] = append(t.rows[i], v)
 			}
 		}
-		text := "番号" + strings.Join(nums, "、")
-		if t.text != "" {
-			text += ": " + t.text
-		}
-		out = append(out, vShapedTable{text: text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
+		out = append(out, vShapedTable{text: "番号" + strings.Join(nums, "、") + ": " + t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
 	}
 	return out, shownItems
 }

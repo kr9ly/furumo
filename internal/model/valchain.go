@@ -41,8 +41,6 @@ type stepGap struct {
 
 // テストケースの経路 p の手順の並び。trig は、テスト仕様書のユースケースのトリガーの行の番号（1から）。
 // E2Eのテストデータのときだけ呼ぶ（見る範囲があれば、setup を行わない）。
-//
-// 導いた手順の経路は derivedStepPaths が作る（呼び出し1つか、自分の system の判断1つごと）。
 func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 	var cs caseSteps
 	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）
@@ -51,11 +49,10 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 		for i := range s.c.p.setup {
 			add(&s.c.p.setup[i], num, label)
 		}
-		// 指したシナリオの導いた手順の経路は、全部、その setup の行の番号
+		// 指したシナリオの導いた手順の中で呼んだ entry の経路（setupCase.traces は、呼び出しと返りの記録を持たないので使わない）
 		if q, sr, ok := m.casePath(*s.ps, s.c.p); ok {
-			for _, sp := range m.derivedStepPaths(*s.ps, q, sr) {
-				sp.num, sp.label = num, label
-				cs.prior = append(cs.prior, sp)
+			for _, tr := range m.stepEntryTraces(*s.ps, q, sr) {
+				cs.prior = append(cs.prior, stepPath{num: num, label: label, trace: tr, givens: m.traceGivens(nil, tr)})
 			}
 		}
 		cs.prior = append(cs.prior, stepPath{num: num, label: label, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
@@ -63,11 +60,22 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 	for i := range p.setup {
 		add(&p.setup[i], i+1, p.setup[i].pr.Scenario)
 	}
-	// このシナリオの導いた手順。行の番号は、setup の行のあとから数える
-	if q, sr, ok := m.casePath(*sq, *p); ok {
-		for _, sp := range m.derivedStepPaths(*sq, q, sr) {
-			sp.num += len(p.setup)
-			cs.prior = append(cs.prior, sp)
+	// このシナリオの導いた手順の中で呼んだ entry の経路は、手順の番号を記録から決められないので、つながない。
+	// after に着く経路があれば、取れなかった手順として言う
+	if m.vals != nil && m.anyAfter() {
+		if q, sr, ok := m.casePath(*sq, *p); ok {
+			for _, tr := range m.stepEntryTraces(*sq, q, sr) {
+				var callee string
+				m.walkAfters(nil, tr, func(a *vAfter) {
+					if callee == "" {
+						callee = a.call[1]
+					}
+				})
+				if callee != "" {
+					cs.missing = append(cs.missing, stepGap{num: trig, what: "「" + callee + "」"})
+					break
+				}
+			}
 		}
 	}
 	cs.trigger = stepPath{num: trig, trace: p.trace, seq: sq, state: p, givens: m.traceGivens(sq, p.trace)}
@@ -206,8 +214,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 			steps = append(steps, st)
 		}
-		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
-		if !writes && len(steps) == 0 {
+		if !writes {
 			continue
 		}
 		if len(steps) > 120 {
@@ -267,9 +274,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			tm.ends[it] = append(uniq, 0)
 		}
 		for _, sp := range cs.prior {
-			// 呼び出しと返りの記録のあいだに、entry の経路があるもの（判断1つと、外部システムの呼び出しは、state を読まない）。
-			// まとまりが state の値を読まなければ、言わない
-			if sp.state == nil && len(sp.trace) > 2 && groupReadsState(vl, gi) {
+			if sp.state == nil && len(sp.trace) > 0 {
 				ch.notes = append(ch.notes, fmt.Sprintf("手順%dの中の、導いた手順で呼んだ entry が読む state の値の条件を、値に入れていない", sp.num))
 				break
 			}
@@ -278,22 +283,6 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		out[gi] = ch
 	}
 	return out
-}
-
-// まとまり gi が、state の値を読むか（state の分岐点か、assume に書いた state）。
-func groupReadsState(vl *valueLayer, gi int) bool {
-	for _, pt := range vl.points {
-		if pt.state != nil && vl.groupOf[pt.block] == int32(gi) {
-			return true
-		}
-	}
-	g := vl.groups[gi]
-	for _, id := range vl.stateOf {
-		if containsInt32(g.use, id) {
-			return true
-		}
-	}
-	return false
 }
 
 // まとめた経路 pi の、つなぐ材料。無ければ nil。
@@ -475,41 +464,6 @@ func (d *rowDeriver) neverAfter(c vRowCase) (int, *vChain) {
 	return 0, nil
 }
 
-// ユースケースのトリガーが値の分岐を通らず、前の手順だけが通るテストケースの行。まとめた経路ごとに、
-// 前の手順の条件を満たす代表値の1行（前の手順の境界値は、その手順をトリガーにするテストケースで調べる）。
-// 前の手順の条件を満たす値が無ければ、導けなかったとする。前の手順の分岐が値の条件にならなければ、行を出さない。
-func (d *rowDeriver) chainOnlyRows(ci int, c vRowCase) []vValRow {
-	var rows []vValRow
-	for pi := range c.paths {
-		ch := c.chainAt(pi)
-		if ch == nil || ch.broken || !ch.anyHits() {
-			continue
-		}
-		d.cur = ch
-		r := d.solve(nTrue)
-		if len(ch.reads) == 0 {
-			// 前の手順の分岐が、どれも値の条件にならない（state のどの値でもよい分岐など）
-			continue
-		}
-		if r.status != solveSat {
-			d.unknown = true
-			continue
-		}
-		rows = append(rows, vValRow{tcase: ci, path: -1, at: pi, aim: aimRep, model: r.model})
-	}
-	return rows
-}
-
-// 前の手順のどれかが、値の分岐を通るか。
-func (ch *vChain) anyHits() bool {
-	for _, st := range ch.steps {
-		if len(st.hits) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // 取れなかった手順の文。
 func (g stepGap) text() string {
 	return fmt.Sprintf("手順%dより前の手順で呼ぶ%sが変える値を、この表の値に入れていない", g.num, g.what)
@@ -568,4 +522,32 @@ func markReads(b *vBlock, tm *vTimes, ch *vChain, f *fNode) {
 			add(l.y, 0)
 		}
 	}
+}
+
+// 手順の中で呼んだ entry の経路と、手順が直接受け取った、外部システムの結果。stepTraces と同じものを選び、entry の経路を、
+// 呼び出しと返りの記録で囲む（値の側は、返りの記録から after と呼び出しの結果を読む）。
+func (m *Model) stepEntryTraces(sq sequence, p keptPath, sr stepResult) [][]traceEvent {
+	_, e := m.e2eKey(sq, p, sr)
+	if e == nil {
+		return nil
+	}
+	var out [][]traceEvent
+	var srv map[*syntax.State]int
+	for _, ch := range sr.choices {
+		if len(ch.call.Target) != 2 {
+			continue
+		}
+		call := traceEvent{kind: "call", from: sq.system, to: ch.call.Target[0], callee: ch.call.Target[1]}
+		ret := traceEvent{kind: "return", from: ch.call.Target[0], to: sq.system, label: ch.when.Name, fail: ch.when.Outcome == "fail"}
+		if !m.entryCall(ch.call) {
+			out = append(out, []traceEvent{call, ret})
+			continue
+		}
+		if best, _ := e.at(srv).pick(ch.call, ch.when); best != nil {
+			srv = mergeWrites(srv, best.writes)
+			tr := append([]traceEvent{call}, best.trace...)
+			out = append(out, append(tr, ret))
+		}
+	}
+	return out
 }
