@@ -379,8 +379,8 @@ func TestValueTablesAcrossSteps(t *testing.T) {
 	}
 }
 
-// このシナリオの導いた手順で呼んだ entry が値を変えるときは、つながず、表の下で言う。
-func TestValueTablesDerivedStepNote(t *testing.T) {
+// このシナリオの導いた手順で呼んだ entry が値を変えるときは、その値を、あとの手順の値につなぐ。
+func TestValueTablesDerivedSteps(t *testing.T) {
 	f, errs := syntax.Parse("a.furumospec", `actor 店員
 shape 中 { }
 system サーバー as 中 {
@@ -457,8 +457,13 @@ values 日計 {
 	t.Cleanup(func() { e2eAll = old })
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestData(t, m)
-	if !strings.Contains(doc, "番号1: 手順3より前の手順で呼ぶ「記録する」が変える値を、この表の値に入れていない") {
-		t.Errorf("取れなかった手順の文が無い:\n%s", doc)
+	// 導いた手順の2（確定する）が日計を増やし、取り消すが、その値から引く
+	want := "| 番号 | ID | テスト条件 | 最初: 金額 | 最初: 日計 | 手順2のあと: 日計 | 期待値: 日計 |\n|---|---|---|---|---|---|---|\n| 1 | 1-a |  | 100 | 5000 | 5100 | 5000 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("導いた手順の値をつないだ表が無い:\n%s", doc)
+	}
+	if strings.Contains(doc, "この表の値に入れていない") {
+		t.Errorf("つないだテストケースに、取れなかった手順の文がある:\n%s", doc)
 	}
 }
 
@@ -491,3 +496,125 @@ func TestE2EValueGaps(t *testing.T) {
 		t.Errorf("表の下の文が無い:\n%s", doc)
 	}
 }
+
+// 導いた手順の中の判断の条件を、その手順で入れる値の条件にする。自分の system の decision（確定するの預かり）と、
+// 呼んだ entry の中の判断（保存するの版を比べる）。ユースケースのトリガーは値の分岐を通らないので、代表値の1行。
+func TestValueTablesDerivedDecisions(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"decision", posDecisionSpec, "| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 1 | 1-a |  | 500 | 600 |"},
+		{"entry", memoDecisionSpec, "| 番号 | ID | テスト条件 | 最初: サーバーの版 | 手順2: 読んだ版 |\n|---|---|---|---|---|\n| 1 | 1-a |  | 4 | 3 |"},
+	} {
+		doc := renderTestData(t, loadRefundWith(t, c.src))
+		if !strings.Contains(doc, c.want) {
+			t.Errorf("%s: 前の手順の判断の条件を満たす行が無い:\n%s", c.name, doc)
+		}
+	}
+}
+
+const posDecisionSpec = `actor 店員
+shape 中 { }
+system レジ as 中 {
+  entity 会計 { state 状況: 未確定 { describe "会計が確定していない" } | 済み { describe "会計が確定している" } | 取消済み { describe "会計を取り消してある" } }
+  decision 確かめる() { result 足りる; fail 足りない }
+  on 確定する by 店員 {
+    given 会計: 会計 "扱う会計"
+    when 会計.状況 is 未確定 {
+      call 確かめる() {
+        when result 足りる { move 会計.状況: 未確定 to 済み; show "確定したと表示される" }
+        when fail 足りない { show "足りないと表示される" }
+      }
+    }
+    when 会計.状況 is 済み | 取消済み { ignore }
+  }
+  on 取り消す by 店員 {
+    given 会計: 会計 "扱う会計"
+    when 会計.状況 is 済み { move 会計.状況: 済み to 取消済み; show "取り消したと表示される" }
+    when 会計.状況 is 未確定 | 取消済み { ignore }
+  }
+}
+usecase 確定 by 店員 {
+  from レジ.確定する {
+    case 会計.状況 is 未確定 {
+      case レジ.確かめる is 足りる { scenario 確定する { e2e } }
+      case レジ.確かめる is 足りない { scenario 足りない }
+    }
+    case 会計.状況 is 済み | 取消済み { scenario もう1度確定しても変わらない }
+  }
+}
+usecase 取り消し by 店員 {
+  from レジ.取り消す {
+    case 会計.状況 is 済み { scenario 取り消す { e2e } }
+    case 会計.状況 is 未確定 | 取消済み { scenario 取り消せない }
+  }
+}
+values 金額 {
+  item 合計: int 1..1000 of レジ.会計 { example 500 }
+  item 預かり: int 0..2000 by 店員 { example 600; untested under "下の理由"; untested over "上の理由" }
+  レジ.確かめる is 足りる when 預かり >= 合計
+  レジ.確かめる is 足りない when 預かり < 合計
+}`
+
+const memoDecisionSpec = `actor 利用者
+shape 網 { fail 切れた not applied; fail 返事が無い maybe applied }
+shape 端末 { }
+system サーバー as 網 {
+  entity メモ { state 内容: 元 { describe "元の内容" } | 直した { describe "直した内容" } }
+  decision 版を比べる() { describe "版を比べる"; result 同じ版; fail 版が違う }
+  entry 保存する command(メモ: メモ) by アプリ {
+    call 版を比べる() {
+      when result 同じ版 { }
+      when fail 版が違う { fail 競合した }
+    }
+    move メモ.内容: 元 | 直した to 直した
+    result 保存した
+  }
+}
+system アプリ as 端末 {
+  on 起動する by 利用者 { go replace 編集 }
+  screen 編集 {
+    given メモ: サーバー.メモ "メモ"
+    state 表示: 入力中 { describe "入力中"; show "入力欄が表示される" } | 保存中 { describe "保存中"; show "保存中と表示される"; transient }
+    on 保存を押す by 利用者 {
+      when 表示 is 保存中 { ignore }
+      when 表示 is 入力中 {
+        move 表示: 入力中 to 保存中
+        call サーバー.保存する(メモ) {
+          when result 保存した { move 表示: 保存中 to 入力中; show "保存したと表示される" }
+          when fail 競合した { go replace 競合 }
+          when fail 切れた { move 表示: 保存中 to 入力中; show "失敗と表示される" }
+          when fail 返事が無い { move 表示: 保存中 to 入力中; show "失敗と表示される" }
+        }
+      }
+    }
+    on 閉じる by 利用者 { go exit }
+  }
+  screen 競合 {
+    show "どちらを残すかを聞かれる"
+    on やめる by 利用者 { go exit }
+  }
+}
+values 版 {
+  item サーバーの版: int 1..9 of サーバー.メモ { example 3 }
+  item 読んだ版: int 1..サーバーの版 by アプリ { example 3; untested under "x"; untested over "x" }
+  サーバー.版を比べる is 同じ版 when 読んだ版 is サーバーの版
+  サーバー.版を比べる is 版が違う when 読んだ版 < サーバーの版
+}
+usecase 使う by 利用者 {
+  from アプリ.編集.保存を押す {
+    case 表示 is 入力中 {
+      case サーバー.保存する is 保存した { scenario 保存する { e2e } }
+      case サーバー.保存する is 競合した { scenario 競合する { e2e } }
+      case サーバー.保存する is 切れた { scenario 切れた }
+      case サーバー.保存する is 返事が無い { scenario 返事が無い }
+    }
+    case 表示 is 保存中 { scenario 保存中に押す }
+  }
+  from アプリ.競合.やめる { scenario 競合をやめる { e2e } }
+  from アプリ.編集.閉じる { scenario 閉じる }
+}
+usecase サーバーで保存する {
+  from サーバー.保存する {
+    case サーバー.版を比べる is 同じ版 { scenario サーバーが保存する }
+    case サーバー.版を比べる is 版が違う { scenario サーバーが断る }
+  }
+}`

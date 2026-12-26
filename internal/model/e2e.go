@@ -49,8 +49,6 @@ type entryPath struct {
 	trace  []traceEvent
 	// 経路が、終わったときに変えてあるstateと、その値の番号。同じstateを続けて変えたときは、最後の値
 	writes map[*syntax.State]int
-	// 経路の記録と、stateの事前条件のデータ（stateのキーごと）。値の層に、導いた手順の中で呼んだentryの経路として渡す
-	kept *keptPath
 }
 
 var entryPathsMu sync.Mutex
@@ -90,13 +88,7 @@ func (m *Model) entryPaths(sysName, entry string) []entryPath {
 			return
 		}
 		origin := map[*syntax.State]map[int]bool{}
-		byKey := map[string]map[int]bool{}
 		for k, vals := range w.origins(s) {
-			set := make(map[int]bool, len(vals))
-			for x := range vals {
-				set[x] = true
-			}
-			byKey[k] = set
 			v := f.vars[k]
 			if v == nil || v.many {
 				continue
@@ -108,8 +100,7 @@ func (m *Model) entryPaths(sysName, entry string) []entryPath {
 				origin[v.st][x] = true
 			}
 		}
-		out = append(out, entryPath{name: name, fail: s.failed, origin: origin, trace: s.trace, writes: traceWrites(s.trace, f.vars),
-			kept: &keptPath{trace: s.trace, origin: byKey, vars: f.vars}})
+		out = append(out, entryPath{name: name, fail: s.failed, origin: origin, trace: s.trace, writes: traceWrites(s.trace, f.vars)})
 	})
 	m.entryPathCache[key] = out
 	return out
