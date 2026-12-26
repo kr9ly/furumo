@@ -429,6 +429,18 @@ func coverage(root string) int {
 		}
 	}
 	printE2E(m.E2E())
+	// E2Eのテストデータで、前の手順のあとでは作れない値。テストデータは、その行を出していない
+	if gaps := m.E2EValueGaps(); len(gaps) > 0 {
+		code = 1
+		fmt.Fprintf(stdout, "e2e test data that cannot be made after the steps before the trigger of the usecase: %d\n", len(gaps))
+		for _, g := range gaps {
+			if g.Value == "" {
+				fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values reach the test case\n", g.File, g.Line, g.Scenario, g.Case, g.Step)
+				continue
+			}
+			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values make %q\n", g.File, g.Line, g.Scenario, g.Case, g.Step, g.Value)
+		}
+	}
 	return code
 }
 

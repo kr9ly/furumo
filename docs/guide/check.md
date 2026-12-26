@@ -125,6 +125,7 @@ usecase カートを見て変える / from アプリ.カート.数を変える
 
 - `untested` の行は、人が決めたテスト対象外。`infeasible by assume` の行は、`assume` が除いた組み合わせ。起きないことを、人に確認してもらう。`no integer values meet the boundary exactly` は、境界にちょうど当たる整数の組が無く、テストデータがいちばん近い値を使ったこと
 - `the search for values stopped at its limit` が出ると、終了コードが1になる。そのテストケースのテストデータの行が欠けている。1つの条件で比べる項目を減らすか、条件を分ける
+- `e2e test data that cannot be made after the steps before the trigger of the usecase` が出ると、終了コードが1になる。E2Eテストで、`setup` で行ったシナリオが `after` で値を変えたあとでは、その値（`no values make`）か、テストケースのどの値（`no values reach the test case`）も作れない。テストデータには、その行が無い。`setup` で指すシナリオか、`assume` と項目の範囲が、要件どおりかを人に確認する
 - `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作をユースケースのトリガーにした `usecase` を書く
 - 最後の節（「E2Eテストのカバレッジ」）は、E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオについての節。エラーではない
   - `e2e` の指定（`{ e2e }`）を付けたシナリオがカバーしない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それをユースケースのトリガーでカバーするシナリオが、3つまで添えられる
