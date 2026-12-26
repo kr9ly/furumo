@@ -464,3 +464,43 @@ usecase 確定 { from 倉庫.確定する { scenario 確定する } }
 		t.Errorf("事後条件が describe で書かれていない:\n%s", doc)
 	}
 }
+
+// 外からの呼び出しごとに行を分けた仕様書で、判断の条件（始める前のデータの条件）は、1行目に書く。
+// 前は最後の行に書いていて、1つ目の呼び出しの中の判断の条件が、2つ目の呼び出しの時点の条件に読めた。
+func TestDecisionCondOnFirstRow(t *testing.T) {
+	m := buildSrc(t, `shape 中 { }
+system 係 as 中 { }
+system 倉庫 as 中 {
+  entity 棚 { }
+  decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
+  entry 一つ減らす command by 倉庫窓口 { describe "一つ減らす"; given 棚: 棚 "減らす棚"
+    call 出せるかを確かめる() { when result 出せる { result 減らした } when fail 物が無い { fail 物が無い } }
+  }
+  entry 残りを見る query by 倉庫窓口 { describe "残りを見る"; given 棚: 棚 "見る棚"; result 見た }
+}
+system 倉庫窓口 as 中 {
+  entry 出す command by 係 { describe "一つ出す"
+    call 倉庫.一つ減らす() { when result 減らした { } when fail 物が無い { fail 出せない } }
+    call 倉庫.残りを見る() { when result 見た { result 出した } }
+  }
+}
+values 数 {
+  item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
+  倉庫.出せるかを確かめる is 出せる when 数 >= 1
+  倉庫.出せるかを確かめる is 物が無い when 数 is 0
+}
+usecase 出す {
+  from 倉庫窓口.出す {
+    case 倉庫.一つ減らす is 減らした { scenario 出す }
+    case 倉庫.一つ減らす is 物が無い { scenario 出せない }
+  }
+}
+`)
+	if err := m.SetScope([]string{"倉庫"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := renderDoc(m, "scenario-tests")
+	if !strings.Contains(doc, "| 1 | 出す | 数が1以上 | 1. 倉庫窓口が一つ減らす |") {
+		t.Errorf("判断の条件が1行目に無い:\n%s", doc)
+	}
+}

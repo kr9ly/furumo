@@ -1220,8 +1220,13 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		if !m.inScope(ev.from) {
 			continue
 		}
-		// 呼び出しの結果と同じく、その判断をした時点の行に書く（firstIn のときは、いままでどおり最後の行）
-		if firstIn < 0 && len(ops) > 0 {
+		// 呼び出しの結果と同じく、その判断をした時点の行に書く。
+		// 外からの呼び出しごとに行を分けたとき（firstIn）は、判断の条件は始める前のデータの条件なので、データの条件と同じく1行目に書く。
+		// 前は最後の行に書いていて、1つ目の呼び出しの中の判断の条件が、2つ目の呼び出しの時点の条件に読めた
+		switch {
+		case firstIn >= 0:
+			originRow = 0
+		case len(ops) > 0:
 			originRow = trigRow(decidedAt[di])
 		}
 		texts, ok := m.decisionTexts(ev.from, ev.callee, ev.label)
@@ -1420,7 +1425,12 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
 	}
 	if t := m.unreachableText(sq, p); t != "" {
-		pre = append(pre, preCond{"値の条件", t, len(actions) - 1, false})
+		// 両立しない条件は、始める前のデータの条件。外からの呼び出しごとに行を分けたときは、その条件と同じ1行目に書く
+		row := len(actions) - 1
+		if firstIn >= 0 {
+			row = 0
+		}
+		pre = append(pre, preCond{"値の条件", t, row, false})
 	}
 	for i := range pre {
 		if k, ok := opRowIndex(pre[i].row); ok {
