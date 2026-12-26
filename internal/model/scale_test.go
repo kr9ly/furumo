@@ -81,11 +81,11 @@ func TestScalesLinearly(t *testing.T) {
 			nodes += g.Nodes
 			edges += g.Edges
 		}
-		// 時間は、3回の中でいちばん短いもの。割り当ての回数は、1回目で数えた
+		// 時間は、5回の中でいちばん短いもの。割り当ての回数は、1回目で数えた
 		if !raceEnabled {
 			prev := runtime.GOMAXPROCS(1)
 			defer runtime.GOMAXPROCS(prev)
-			for i := 0; i < 3; i++ {
+			for i := 0; i < 5; i++ {
 				runtime.GC()
 				start := cpuTime(t)
 				Build([]*syntax.File{f})
@@ -96,10 +96,11 @@ func TestScalesLinearly(t *testing.T) {
 		}
 		return after.Mallocs - before.Mallocs, len(gs), nodes, edges, best
 	}
-	as, gs, ns, es, ts := measure(150)
-	al, gl, nl, el, tl := measure(600)
+	// 小さいほうを300個にする。150個（1回が約40ms）では、負荷で時間が揺れ、上限を越えたことがある（39.76msから305.655ms）
+	as, gs, ns, es, ts := measure(300)
+	al, gl, nl, el, tl := measure(1200)
 	// スライスは、entityごとに1つと、screenごとに1つ。鍵は全部のentryが読むが、スライスをつながない。
-	if gs != 300 || gl != 1200 {
+	if gs != 600 || gl != 2400 {
 		t.Errorf("グラフの数が、%d個と%d個。機能の数の2倍になるはず", gs, gl)
 	}
 	if nl != ns*4 || el != es*4 {
