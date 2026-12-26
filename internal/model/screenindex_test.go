@@ -28,7 +28,7 @@ func returnableByWalk(m *Model, sys *System, top *Screen) bool {
 			continue
 		}
 		for _, g := range t.gos {
-			if g.Mode == "push" && m.leavesTop(sys, top, g) {
+			if g.Mode == "push" && m.leavesTop(sys, t.top, g) {
 				queue = append(queue, at{sys.topOf(sys.Screens[g.Screen]), true})
 			}
 		}

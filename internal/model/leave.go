@@ -237,7 +237,7 @@ func (m *Model) screenOfState(sys *System, st *syntax.State) *Screen {
 // トップレベルの画面へ、go back で戻ってくることがあるか。
 // その画面を go push で離れた先（go replace でつながった画面も含む）に、go back がある画面があれば、戻ってくる。
 // go back 画面 は、その画面へ戻るものなら、さらに go push で進んだ先にあっても数える。
-// systemの直下のトリガーの go push は、どの画面からでも離れるので、その遷移先も数える。
+// systemの直下のトリガーの go push は、どの画面からでも離れるので、その遷移先も数える。遷移先が同じ画面でも、離れたものとして数える。
 func (m *Model) returnable(sys *System, top *Screen) bool {
 	if m.backTo == nil {
 		m.backTo = map[*Screen]bool{}
@@ -253,7 +253,8 @@ func (m *Model) returnable(sys *System, top *Screen) bool {
 	for _, infos := range [][]*trigInfo{idx.byTop[top], idx.byTop[nil]} {
 		for _, t := range infos {
 			for _, g := range t.gos {
-				if g.Mode != "push" || !m.leavesTop(sys, top, g) {
+				// systemの直下のトリガーの go push は、遷移先が同じ画面でも、いまの画面を残して上に積む（通知から、開いているトークを開く）
+				if g.Mode != "push" || !m.leavesTop(sys, t.top, g) {
 					continue
 				}
 				if p := sys.topOf(sys.Screens[g.Screen]); p != nil && (idx.nearBack[p] || idx.reachBackTo(top)[p]) {
