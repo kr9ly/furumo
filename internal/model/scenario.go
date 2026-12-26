@@ -176,6 +176,7 @@ type pstate struct {
 	pend   []int32      // 呼び出し先が、あとで処理を実行するかもしれない呼び出し。番号で持つ
 	cancel []string     // 通ったcancelの文。トリガーの名前か、allなら"*"
 	acted  bool         // トリガーの中で、stateを変えたか、呼び出しの結果を受け取った
+	moved  []string     // 経路の記録を取るとき、経路が変えたstateのキー（画面のstateを含む）。続きで、条件が成り立つようになったdoを選ぶ
 	shown  []string     // トリガーの中で、stateを変えて表示した、入れ子のscreen
 	fin    func(pstate) // トリガーが終わったときに呼ぶ。invariantを調べる
 	tracks []invTrack   // 調べているinvariant
@@ -774,6 +775,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			// 変更した先の値にshowがあれば、その時点で見えるものが変わるので、それを記録する。
 			if w.tracing {
 				st = st.traced(w, w.moveEvent(it, fc))
+				if k, _ := f.key(it.Target, fc); k != "" && !contains(st.moved, k) {
+					st.moved = append(st.moved[:len(st.moved):len(st.moved)], k)
+				}
 			}
 			if _, v := f.key(it.Target, fc); v != nil {
 				if idx := valueIndex(v.st, it.To); idx != absent {
@@ -1552,6 +1556,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 		env envSet
 	}
 	var nexts []next
+	opened := false // 画面を表示した時点で始まるdo（遷移した先、表示した入れ子の画面）
 	if st.back != nil {
 		for _, sname := range sortedKeys(sys.Screens) {
 			scr := sys.Screens[sname]
@@ -1572,6 +1577,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 			}
 		}
 	} else if g := st.went; g != nil {
+		opened = true
 		// 遷移先の画面と、その画面のstateの初期値が表示する入れ子の画面（タブ）の、表示した時点で始まるdo。
 		// 前は、遷移先の画面の直下のdoだけを続けていた。ホームへ遷移すると、初期値の探すのタブが開いて読み込みを始めるが、
 		// その読み込みの結果を、usecaseのcaseに書けなかった（2026-12-24）。
@@ -1587,6 +1593,7 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 			}
 		}
 	} else if len(st.shown) > 0 {
+		opened = true
 		// stateを変えて表示した入れ子のscreenと、その初期値が表示する入れ子のscreenの、表示した時点で始まるdo。
 		var shown []string
 		for _, name := range st.shown {
@@ -1609,9 +1616,19 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 			}
 		}
 	} else if fc.sc.screen != nil && st.acted {
+		// 条件が成り立つようになったdoだけ。経路が変えたstateを、条件が読むもの。経路が変えていないstateだけを読む条件は、
+		// トリガーの前から成り立っていたなら、doはトリガーの前に始まっている（2026-12-26）。前は、経路が見ていない画面の
+		// stateをどの値でもよいものとして読み、関係の無い読み込みのdoが、トリガーの続きに入った
+		moved := map[string]bool{}
+		for _, k := range st.moved {
+			moved[k] = true
+		}
 		for _, scr := range sys.chain(fc.sc.screen) {
 			for _, name := range sortedKeys(scr.Triggers) {
 				if do, ok := scr.Triggers[name].(*syntax.Do); ok && do.While != nil {
+					if !w.f.readsAny(do.While, fc, moved) {
+						continue
+					}
 					if env := w.f.filter(st.env, do.While, fc); len(env) > 0 {
 						nexts = append(nexts, next{do, fc.sc, env})
 					}
@@ -1623,8 +1640,20 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 		w.end(st)
 		return
 	}
+	// 表示した時点で始まるdoは、どれも始まる。1つ目が終わったあとの続きで、残りのdoの条件を、成り立つようになったものとして読む
+	var openKeys []string
+	if opened {
+		for _, n := range nexts {
+			openKeys = append(openKeys, w.f.readKeys(n.do.While, fctx{sc: n.sc, alias: map[string]string{}, same: fc.same})...)
+		}
+	}
 	for _, n := range nexts {
 		s := st
+		for _, k := range openKeys {
+			if !contains(s.moved, k) {
+				s.moved = append(s.moved[:len(s.moved):len(s.moved)], k)
+			}
+		}
 		if (st.back != nil || st.scen != nil) && s.tailAt == 0 {
 			s.tailAt = len(s.trace)
 		}
@@ -1636,6 +1665,48 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 		fc2 := fctx{sc: n.sc, alias: map[string]string{}, same: fc.same}
 		w.walk(statements(n.do.Body), 0, s, fc2, nil, func(s2 pstate) { m.continueDo(w, s2, fc2, depth+1) }, func(string, pstate) {})
 	}
+}
+
+// 条件が読むstateのキー。
+func (f *flow) readKeys(e syntax.Expr, fc fctx) []string {
+	var out []string
+	var walk func(e syntax.Expr)
+	walk = func(e syntax.Expr) {
+		switch e := e.(type) {
+		case *syntax.Atom:
+			if k, _ := f.key(e.Path, fc); k != "" {
+				out = append(out, k)
+			}
+		case *syntax.Binary:
+			walk(e.Left)
+			walk(e.Right)
+		}
+	}
+	walk(e)
+	return out
+}
+
+// 条件が、keysのstateを1つでも読むか。stateを読まない条件（値の比較だけ）は、読むものとする。
+func (f *flow) readsAny(e syntax.Expr, fc fctx, keys map[string]bool) bool {
+	found, atoms := false, 0
+	var walk func(e syntax.Expr)
+	walk = func(e syntax.Expr) {
+		switch e := e.(type) {
+		case *syntax.Atom:
+			atoms++
+			if k, _ := f.key(e.Path, fc); k != "" && keys[k] {
+				found = true
+			}
+		case *syntax.Binary:
+			walk(e.Left)
+			walk(e.Right)
+		default:
+			atoms++
+			found = true
+		}
+	}
+	walk(e)
+	return found || atoms == 0
 }
 
 // 経路の集合から、最も短いものを例として文にする。
