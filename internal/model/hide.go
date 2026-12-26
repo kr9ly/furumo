@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -93,11 +94,20 @@ func (g *graph) hide(from, to env, top *Screen, cancelled []int32, label int32) 
 				}
 			}
 		}
+		// 値の中のstateは、親のstateのあとに読む。親が leave to で別の値になれば、値の中のstateは無くなっている
+		states := make([]*syntax.State, 0, len(scr.States))
 		for _, name := range sortedKeys(scr.States) {
-			st := scr.States[name]
-			if _, inValue := g.m.nest[st]; inValue {
-				continue // 値の中のstateは、親の値と一緒に決まる
+			states = append(states, scr.States[name])
+		}
+		depth := func(st *syntax.State) int {
+			d := 0
+			for sl, ok := g.m.nest[st]; ok; sl, ok = g.m.nest[sl.State] {
+				d++
 			}
+			return d
+		}
+		sort.SliceStable(states, func(i, j int) bool { return depth(states[i]) < depth(states[j]) })
+		for _, st := range states {
 			key, _ := g.f.register("", st, false)
 			cur := g.f.ensure(to, key)[0].val(key)
 			if cur < 0 || cur >= len(st.Values) {

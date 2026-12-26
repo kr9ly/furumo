@@ -435,7 +435,13 @@ func (sp *stepper) hideScreen(f *stepFrame, name string) {
 	if scr == nil || scr.Def == nil {
 		return
 	}
-	for _, it := range scr.Def.Items {
+	sp.hideStates(f, name, scr.Def.Items)
+	sp.forgetInitial(f, name)
+}
+
+// 隠れた画面のstate（itemsにあるもの）に leave to を当てる。値の中のstateにも当てる。中の入れ子の画面も隠す。
+func (sp *stepper) hideStates(f *stepFrame, name string, items []syntax.Item) {
+	for _, it := range items {
 		sd, ok := it.(*syntax.State)
 		if !ok {
 			continue
@@ -455,9 +461,10 @@ func (sp *stepper) hideScreen(f *stepFrame, name string) {
 			sp.nested(f, sd, cur, false)
 			f.vals[key] = sd.Values[to].Name
 			sp.innerInit(f, sd.Values[to])
+			continue
 		}
+		sp.hideStates(f, name, sd.Values[idx].Items)
 	}
-	sp.forgetInitial(f, name)
 }
 
 // 隠れた画面の値が、どれも初期値なら、値を持たない。表示し直すと初期値から始まるので、意味は同じ。

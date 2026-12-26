@@ -16,6 +16,7 @@ system アプリ as 端末の中 {
                 show "読み込み中と表示される"
               }
               | 読み込み中 {
+                transient
                 leave to まだ
                 describe "届け先の一覧を読み込んでいる"
                 show "読み込み中と表示される"
@@ -131,6 +132,7 @@ system アプリ as 端末の中 {
                 show "注文を確定するボタンが表示される"
               }
               | 確定中 {
+                transient
                 leave to 確認中
                 describe "注文を確定している途中"
                 show "注文を確定している途中と表示される。注文を確定するボタンは押せない"
