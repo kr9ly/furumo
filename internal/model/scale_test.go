@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -50,11 +51,12 @@ func scaleSource(n int) string {
 // 手間は、グラフのノードとエッジの数と、割り当ての回数で見る。時間は、機械の負荷と -race で揺れるので使わない
 // （-race で負荷の高いときに、145msから1.63sになって落ちたことがある）。割り当ての回数は、負荷では変わらない。
 // 機能を4倍にして、割り当てが8倍を超えたら、どこかが2乗の手間になっている（2乗なら16倍）。いまは約5倍。
+// 割り当てを伴わない、計算だけの2乗の手間を見張るため、-race でないときだけ、時間も比べる（10倍以内）。
 func TestScalesLinearly(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
 	}
-	measure := func(n int) (allocs uint64, graphs, nodes, edges int) {
+	measure := func(n int) (allocs uint64, graphs, nodes, edges int, best time.Duration) {
 		f, errs := syntax.Parse("a.furumospec", scaleSource(n))
 		if len(errs) > 0 {
 			t.Fatalf("構文のエラー: %v", errs[0])
@@ -74,10 +76,20 @@ func TestScalesLinearly(t *testing.T) {
 			nodes += g.Nodes
 			edges += g.Edges
 		}
-		return after.Mallocs - before.Mallocs, len(gs), nodes, edges
+		// 時間は、3回の中でいちばん短いもの。割り当ての回数は、1回目で数えた
+		if !raceEnabled {
+			for i := 0; i < 3; i++ {
+				start := time.Now()
+				Build([]*syntax.File{f})
+				if d := time.Since(start); best == 0 || d < best {
+					best = d
+				}
+			}
+		}
+		return after.Mallocs - before.Mallocs, len(gs), nodes, edges, best
 	}
-	as, gs, ns, es := measure(150)
-	al, gl, nl, el := measure(600)
+	as, gs, ns, es, ts := measure(150)
+	al, gl, nl, el, tl := measure(600)
 	// スライスは、entityごとに1つと、screenごとに1つ。鍵は全部のentryが読むが、スライスをつながない。
 	if gs != 300 || gl != 1200 {
 		t.Errorf("グラフの数が、%d個と%d個。機能の数の2倍になるはず", gs, gl)
@@ -87,5 +99,8 @@ func TestScalesLinearly(t *testing.T) {
 	}
 	if al > as*8 {
 		t.Errorf("機能を4倍にしたら、割り当ての回数が%dから%dになった", as, al)
+	}
+	if !raceEnabled && tl > ts*10 {
+		t.Errorf("機能を4倍にしたら、時間が%vから%vになった", ts, tl)
 	}
 }
