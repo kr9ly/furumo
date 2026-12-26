@@ -133,6 +133,8 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	p := b.prep
 	// 式が読む項目のうち、行の値の組に無く、例の値で計算したもの。行に足して、列に出す
 	var fromEx []int32
+	// 式が読む項目のうち、行の値の組にあるもの（assume で決まった割引額）。読む項目に無ければ足して、列に出す
+	var used []int32
 	var val func(it *vItem, o vOperand) (int64, bool)
 	val = func(it *vItem, o vOperand) (int64, bool) {
 		var v int64
@@ -185,6 +187,9 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 						x, ok = a.v, true
 					}
 				}
+			}
+			if ok && !containsInt32(used, o.item) {
+				used = append(used, o.item)
 			}
 			if !ok && p.exHas[o.item] {
 				x, ok = p.ex[o.item], true
@@ -259,6 +264,15 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 				r.afterReads = insertSorted(r.afterReads, it)
 				fix = nil
 			}
+		}
+	}
+	for _, it := range used {
+		// 前の手順が書いた値（furumoが導く値で、準備しない）は足さない。期待値の列にある
+		if r.chain != nil && r.chain.times.derived(b, vref{item: it}) {
+			continue
+		}
+		if !containsInt32(r.reads, it) && !containsInt32(r.afterReads, it) {
+			r.afterReads = insertSorted(r.afterReads, it)
 		}
 	}
 	// 例の値で計算した項目を、行の値の組に足す。足さないと、事後条件の値がどの値から来たかを、表から読めない
