@@ -626,6 +626,12 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		}
 		// 割り算の端数の切り替わりの点（計算のつながりが持つ）
 		atoms = d.linkEnds(atoms)
+		// or で分けた条件の中の点は、その点を含む側の条件（学生で、件数が5以上）と一緒に成り立つ組にする。
+		// 条件全体とだけ組むと、ほかの側（一般）の値で点が成り立ち、その側の境界を確かめない行になる
+		ctxs := map[vAtomKey]*fNode{}
+		for _, p := range parts {
+			atomContexts(p, nil, ctxs)
+		}
 		var boundRows []int
 		for _, a := range atoms {
 			key := atomKey(a, false)
@@ -633,6 +639,11 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				continue
 			}
 			eq := eqNode(a)
+			if ctx := ctxs[key]; ctx != nil {
+				if g := fAndOf(f, ctx, eq); d.solveQuiet(g).status == solveSat {
+					eq = fAndOf(ctx, eq)
+				}
+			}
 			// 端数の切り替わりは、その割り算の値が境界にある組で出す（「切り上げた数が上限額と同じ」で、合計金額が割り切れる組と、余りが1の組）。
 			// 境界の点と一緒に成り立つ組が無ければ、ほかの点と同じに扱う
 			var p vAtom
@@ -659,6 +670,9 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			}
 			if i < 0 && !paired {
 				i = d.satisfiedBy(rows[n0:], a)
+				if i >= 0 && eq.op == fAnd && !d.rowHolds(rows[n0+i].model, eq) {
+					i = -1
+				}
 			}
 			if i >= 0 {
 				rows[n0+i].cites = append(rows[n0+i].cites, vCite{kind: citeAtom, atom: a})
@@ -1307,4 +1321,30 @@ func (d *rowDeriver) linkEnds(atoms []vAtom) []vAtom {
 		}
 	}
 	return atoms
+}
+
+// or の下の比べる式の点ごとに、その点を含む、いちばん内側の or の側の条件を ctxs に入れる。or の下でない点は入れない。
+func atomContexts(f *fNode, ctx *fNode, ctxs map[vAtomKey]*fNode) {
+	switch f.op {
+	case fOr:
+		for _, k := range f.kids {
+			atomContexts(k, k, ctxs)
+		}
+	case fAnd:
+		for _, k := range f.kids {
+			atomContexts(k, ctx, ctxs)
+		}
+	case fLit:
+		if f.lit.kind == lDiff && ctx != nil {
+			k := atomKey(vAtom{l: f.lit, quant: -1}, false)
+			if _, ok := ctxs[k]; !ok {
+				ctxs[k] = ctx
+			}
+		}
+	}
+}
+
+// 行の値の組で、式 g が成り立つか（g の項目の値を、行の値に固めて解く）。
+func (d *rowDeriver) rowHolds(m *vModel, g *fNode) bool {
+	return d.solveQuiet(fAndOf(g, modelFix(d.k.b, m, nodeItems(g, nil)))).status == solveSat
 }

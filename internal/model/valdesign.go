@@ -510,6 +510,13 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 	atomVals := func(p *vPartition) []vBoundVal {
 		var out []vBoundVal
 		seen := map[vAtomKey]bool{}
+		// 項目の集まりが同値パーティションより小さい点は、同値パーティションの条件に書いた比べる式の点だけ（「種類が学生で、件数が5」の件数）
+		own := map[vAtomKey]bool{}
+		if p.expr != nil {
+			for _, a := range collectAtoms((&compiler{b: vl.all}).node(p.expr), -1, nil) {
+				own[atomKey(a, false)] = true
+			}
+		}
 		for _, rf := range refs {
 			r := &s.blocks[rf.g].rows[rf.i]
 			if r.aim != aimBound || r.model == nil || s.cases[r.tcase].succ != p.valid || s.cases[r.tcase].expect != p.expect {
@@ -523,7 +530,10 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				}
 			}
 			for _, c := range r.cites {
-				if c.kind != citeAtom || c.atom.text != "" || m.litKey(c.atom.l) != p.key {
+				if c.kind != citeAtom || c.atom.text != "" {
+					continue
+				}
+				if lk := m.litKey(c.atom.l); lk != p.key && (!keySubset(lk, p.key) || !own[atomKey(c.atom, false)]) {
 					continue
 				}
 				a := c.atom
@@ -589,7 +599,12 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 	var cand []pairIdx
 	for i := range parts {
 		for j := i + 1; j < len(parts); j++ {
-			if parts[i].key != parts[j].key || !parts[i].valid && !parts[j].valid {
+			if !parts[i].valid && !parts[j].valid {
+				continue
+			}
+			// 鍵が違っても、片方の項目がもう片方に全部あれば（「経過が、残り日数以下」と「クーポンが有りで、経過が、残り日数より大きい」）、
+			// 比べる式の点が隣り合う組だけを境界にする
+			if parts[i].key != parts[j].key && !keySubset(parts[i].key, parts[j].key) && !keySubset(parts[j].key, parts[i].key) {
 				continue
 			}
 			cand = append(cand, pairIdx{i, j})
@@ -633,6 +648,9 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					break
 				}
 			}
+		}
+		if len(pairs) == 0 && p.key != inv.key {
+			continue
 		}
 		if len(pairs) == 0 {
 			// 隣り合う点が無い。組の同値パーティションが2つだけなら、最初の点どうし。3つ以上なら、この組は隣り合わない
@@ -1167,6 +1185,16 @@ func (m *Model) simpleHolds(x *vExpr, md *vModel) (holds, ok bool) {
 		case "is not":
 			return l != r, true
 		}
+	case exEnum:
+		if x.l.item < 0 || vl.items[x.l.item].parent >= 0 {
+			return false, false
+		}
+		for _, a := range md.enums {
+			if a.ref == (vref{item: x.l.item}) {
+				return x.set&(1<<uint(a.v)) != 0, true
+			}
+		}
+		return false, false
 	case exIn:
 		if x.quant != "" || x.l.item < 0 || x.rng < 0 || int(x.rng) >= len(vl.ranges) {
 			return false, false
@@ -1231,4 +1259,25 @@ func succThrough(s vSectionRows, pts []int32) int {
 		}
 	}
 	return best
+}
+
+// 項目の集まりの鍵 sub の項目が、全部 sup にあるか。条件が「列挙 and 比べる式」の同値パーティション（種類が学生で、件数が5）の、
+// 比べる式の点を、その同値パーティションの境界値にする。
+func keySubset(sub, sup string) bool {
+	if sub == sup {
+		return true
+	}
+	if sub == "" {
+		return false
+	}
+	have := map[string]bool{}
+	for _, k := range strings.Split(sup, ",") {
+		have[k] = true
+	}
+	for _, k := range strings.Split(sub, ",") {
+		if !have[k] {
+			return false
+		}
+	}
+	return true
 }
