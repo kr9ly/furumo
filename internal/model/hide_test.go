@@ -69,21 +69,39 @@ func TestHideNeedsLeaveTo(t *testing.T) {
 }
 
 // 隠れた入れ子の画面の値は残り、leave to の先になる。待っていた呼び出しは、キャンセルされる。
-func TestHideKeepsValuesInGraph(t *testing.T) {
+// 手順の探索も、グラフも、同じに読む。中断は、読み込み中に隠れたときだけなる値。
+func TestHideKeepsValues(t *testing.T) {
 	src := strings.ReplaceAll(hideSrc, " LEAVE", "; leave to 中断")
+	if got := diagLines(t, src); strings.Contains(got, "error") || strings.Contains(got, "could not be derived") || strings.Contains(got, "中断") {
+		t.Fatalf("報告:\n%s", got)
+	}
 	f, errs := syntax.Parse("a.furumospec", src)
 	if len(errs) > 0 {
 		t.Fatal(errs[0])
 	}
 	recordEdges = true
 	defer func() { recordEdges = false }()
-	m, diags := Build([]*syntax.File{f})
-	for _, d := range diags {
-		if !d.Note {
-			t.Fatalf("エラー: %v", d)
+	m, _ := Build([]*syntax.File{f})
+	found := false
+	for _, sq := range m.seqs {
+		if sq.scen.Name != "中断したおすすめを読み込み直す" {
+			continue
+		}
+		found = true
+		lines, ok := m.stepsOf(sq)
+		want := "利用者がアプリを起動する / 利用者がおすすめタブを押す / 応答が届く前に、利用者が新着タブを押す / 利用者がおすすめタブを押す / 利用者が読み込み直すボタンを押す"
+		if got := stepsText(lines); !ok || got != want {
+			t.Errorf("手順=%q（導けた=%v）\nwant %q", got, ok, want)
+		}
+		// タブを戻した時点で、残した値（中断）の show が見える
+		if len(lines) < 4 || !strings.Contains(strings.Join(lines[3].Shows, "/"), "読み込み直すボタン") {
+			t.Errorf("タブを戻した時点で見えるもの: %v", lines)
 		}
 	}
-	m.buildGraphs()
+	if !found {
+		t.Fatal("scenarioが無い")
+	}
+	// グラフ: 読み込み中に新着へ替えると、待ちが無く、中断のまま隠れたノードへ着く
 	hidden := false
 	for _, g := range m.graphs {
 		for _, e := range g.edges {

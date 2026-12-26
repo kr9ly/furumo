@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -80,6 +81,8 @@ type stepWait struct {
 	sp    *stepper // 応答待ちを作った stepper。続きは、この stepper の上で動く（resume）
 	// 呼び出しをしたトリガーの名前。続きの中で go push で離れたら、離れた操作はこのトリガー（leftBy）
 	by string
+	// 呼び出しをしたトリガーのある画面。その画面が隠れると、呼び出しはキャンセルされる。systemの直下なら""
+	screen string
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -154,7 +157,7 @@ func (s stepState) clone() stepState {
 }
 
 func (s stepState) key() string {
-	return s.keyWith(false, nil)
+	return s.keyWith(false, nil, nil)
 }
 
 // 行の並び。最後の行から、前の行を指す連結リストで持つ。nilは、行が無い並び。
@@ -196,16 +199,25 @@ func (p *lineList) slice() []stepLine {
 
 // 状態を区別するキー。leftがtrueなら、画面を離れたときの値と、離れた操作も区別する。
 // ignoreにある画面のstate（valKey）は、区別しない（stepkey.go）。
-func (s stepState) keyWith(left bool, ignore map[string]bool) string {
+//
+// hiddenがnilでなければ、隠れた入れ子の画面（表示していない画面）のstateは、hiddenにあるものだけを区別する。
+// nilなら、隠れた画面のstateも全部区別する。手順の探索は、ふつうは隠れた値を区別せず、見つからなければ区別して探し直す（search）
+func (s stepState) keyWith(left bool, ignore, hidden map[string]bool) string {
 	var b strings.Builder
 	for _, f := range s.stack {
 		b.WriteString(f.scr)
 		b.WriteString("{")
 		names := make([]string, 0, len(f.vals))
 		for k := range f.vals {
-			if !ignore[k] {
-				names = append(names, k)
+			if ignore[k] {
+				continue
 			}
+			if hidden != nil && !hidden[k] {
+				if scr, _, _ := strings.Cut(k, "\x00"); scr != f.scr && !f.on[scr] {
+					continue
+				}
+			}
+			names = append(names, k)
 		}
 		sort.Strings(names)
 		for _, k := range names {
@@ -309,7 +321,20 @@ type stepper struct {
 	scopeCache map[fireKey]scope
 	// 状態のキーに、全部の画面のstateを入れる。検証モードで、外したキーの探索と比べるのに使う
 	fullKey bool
+	// 隠れた画面のstateも、状態のキーに入れる。キーから外した探索で見つからなかったときに、探し直す（search）
+	keepHidden bool
 }
+
+// 隠れた画面のstateのうち、状態のキーに入れるもの（stepkey.go）。検証モードで全部のstateで区別するときはnil
+func (sp *stepper) hiddenKeys() map[string]bool {
+	if sp.fullKey || sp.keepHidden {
+		return nil
+	}
+	return map[string]bool{}
+}
+
+// 隠れた画面の値を全部キーに入れて探し直した回数（search）。テストと計測が読む
+var hiddenRetries atomic.Int64
 
 // 状態のキーに入れない画面のstate（stepkey.go）。手順をまとめて求める前に、systemごとに作ってある
 func (sp *stepper) ignored() map[string]bool {
@@ -394,20 +419,124 @@ func (sp *stepper) nested(f *stepFrame, st *syntax.State, value string, show boo
 			continue
 		}
 		if show {
-			f.on[in.Name] = true
-			sp.enter(f, in.Name)
+			sp.reshow(f, in.Name)
 			continue
 		}
-		delete(f.on, in.Name)
-		if scr := sp.sys.Screens[in.Name]; scr != nil && scr.Def != nil {
-			for _, it := range scr.Def.Items {
-				if sd, ok := it.(*syntax.State); ok {
-					key := valKey(in.Name, sd.Name)
-					sp.nested(f, sd, f.vals[key], false)
-					delete(f.vals, key)
-				}
+		sp.hideScreen(f, in.Name)
+	}
+}
+
+// 入れ子の画面が隠れた。画面は履歴の並びに残り、stateの値は残る。値に leave to があれば、その先の値にする。
+// 中の入れ子の画面も隠れる。
+func (sp *stepper) hideScreen(f *stepFrame, name string) {
+	f.mut()
+	delete(f.on, name)
+	scr := sp.sys.Screens[name]
+	if scr == nil || scr.Def == nil {
+		return
+	}
+	for _, it := range scr.Def.Items {
+		sd, ok := it.(*syntax.State)
+		if !ok {
+			continue
+		}
+		key := valKey(name, sd.Name)
+		cur, has := f.vals[key]
+		idx := valueIndex(sd, cur)
+		if !has || idx == absent {
+			continue
+		}
+		for _, x := range sd.Values[idx].Items {
+			if in, ok := x.(*syntax.Screen); ok {
+				sp.hideScreen(f, in.Name)
 			}
 		}
+		if to := leftValue(sd, idx); to != idx {
+			sp.nested(f, sd, cur, false)
+			f.vals[key] = sd.Values[to].Name
+			sp.innerInit(f, sd.Values[to])
+		}
+	}
+	sp.forgetInitial(f, name)
+}
+
+// 隠れた画面の値が、どれも初期値なら、値を持たない。表示し直すと初期値から始まるので、意味は同じ。
+// 持つと、探索の状態が、一度表示したかどうかで分かれる。
+func (sp *stepper) forgetInitial(f *stepFrame, name string) {
+	init := stepFrame{vals: map[string]string{}, on: map[string]bool{}, own: true}
+	sp.enter(&init, name)
+	var keys []string
+	for k, v := range f.vals {
+		scr, _, _ := strings.Cut(k, "\x00")
+		s := sp.sys.Screens[scr]
+		if s == nil || !inChain(sp.sys.chain(s), sp.sys.Screens[name]) {
+			continue
+		}
+		if iv, ok := init.vals[k]; !ok || iv != v {
+			return
+		}
+		keys = append(keys, k)
+	}
+	for _, k := range keys {
+		delete(f.vals, k)
+	}
+}
+
+// 隠れた画面のstateが、leave to で別の値になった。その値の中のstateを初期値にする。中の入れ子の画面は、隠れたまま。
+func (sp *stepper) innerInit(f *stepFrame, v *syntax.Value) {
+	for _, x := range v.Items {
+		if inner, ok := x.(*syntax.State); ok && len(inner.Values) > 0 {
+			if owner := sp.screenOfState(inner); owner != "" {
+				f.vals[valKey(owner, inner.Name)] = inner.Values[0].Name
+				sp.innerInit(f, inner.Values[0])
+			}
+		}
+	}
+}
+
+// 入れ子の画面が表示された。隠れていた（値が残っている）なら、残した値から始まる。初めてなら、初期値から。
+func (sp *stepper) reshow(f *stepFrame, name string) {
+	f.mut()
+	f.on[name] = true
+	scr := sp.sys.Screens[name]
+	if scr == nil || scr.Def == nil {
+		return
+	}
+	kept := false
+	for _, it := range scr.Def.Items {
+		if sd, ok := it.(*syntax.State); ok && len(sd.Values) > 0 {
+			_, has := f.vals[valKey(name, sd.Name)]
+			kept = kept || has
+		}
+	}
+	if !kept {
+		sp.enter(f, name)
+		return
+	}
+	for _, it := range scr.Def.Items {
+		sd, ok := it.(*syntax.State)
+		if !ok {
+			continue
+		}
+		idx := valueIndex(sd, f.vals[valKey(name, sd.Name)])
+		if idx == absent {
+			continue
+		}
+		for _, x := range sd.Values[idx].Items {
+			if in, ok := x.(*syntax.Screen); ok {
+				sp.reshow(f, in.Name)
+			}
+		}
+	}
+}
+
+// 画面が隠れて、待っている呼び出しのトリガーの画面が表示されていなければ、呼び出しはキャンセルされる。
+func (sp *stepper) dropHidden(st *stepState) {
+	if st.wait == nil || st.wait.screen == "" {
+		return
+	}
+	if top := st.top(); top != nil && !top.shows(st.wait.screen) {
+		st.wait = nil
 	}
 }
 
@@ -557,24 +686,24 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 			top.vals[key] = it.To
 			// 変更した先の値にshowがあれば、その時点で見えるものが変わる。
 			if idx := valueIndex(sd, it.To); sd != nil && idx != absent {
+				if cur != it.To {
+					sp.nested(top, sd, it.To, true)
+				}
 				for _, y := range sd.Values[idx].Items {
 					switch y := y.(type) {
 					case *syntax.Show:
 						st.show(y.Text)
 					case *syntax.Screen:
-						// 変更した先の値が入れ子のscreenを持てば、そのscreenが表示される。
+						// 変更した先の値が入れ子のscreenを持てば、そのscreenが表示される。隠れていたなら、残した値で見える。
 						if cur != it.To {
-							for _, ev := range sp.m.opened(sp.sys, y.Name) {
-								st.show(ev.label)
-							}
+							st.show(sp.m.opened(sp.sys, y.Name)[0].label)
+							st.show(sp.currentShows(top, y.Name)...)
 						}
 					}
 				}
-				if cur != it.To {
-					sp.nested(top, sd, it.To, true)
-				}
 				sp.inits(top, sd.Values[idx], it.Inits)
 			}
+			sp.dropHidden(&st)
 		case *syntax.Show:
 			st.show(it.Text)
 		case *syntax.Send:
@@ -611,11 +740,15 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					for sl := target.In; sl.State != nil; sl = sp.m.nest[sl.State] {
 						owner := sp.screenOfState(sl.State)
 						key := valKey(owner, sl.State.Name)
+						if f.vals[key] == sl.Value {
+							continue
+						}
 						sp.nested(f, sl.State, f.vals[key], false)
 						f.mut()
 						f.vals[key] = sl.Value
 						sp.nested(f, sl.State, sl.Value, true)
 					}
+					sp.dropHidden(&st)
 				} else {
 					st.stack = append(st.stack[:len(st.stack):len(st.stack)], sp.open(it.Screen))
 				}
@@ -626,7 +759,8 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					}
 				}
 				st.show(label)
-				st.show(initialShows(sp.sys, it.Screen)...)
+				// 入れ子の画面へのgoで、隠れていた画面を表示し直したなら、残した値で見える
+				st.show(sp.currentShows(st.top(), it.Screen)...)
 				st.pass(goStmtKey(it))
 			case "back":
 				st.wait = nil
@@ -768,7 +902,11 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 			next(st)
 			return
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting}
+		scr := ""
+		if sc.screen != nil && sc.screen.Def != nil {
+			scr = sc.screen.Def.Name
+		}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr}
 		sp.sink(st)
 	}
 }
@@ -863,6 +1001,22 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 // goalは、探している状態かどうかを返す。見つからなければ、2つ目の戻り値がfalse。
 // 短さは、アクターの操作の数で比べる。同じなら、通ったfailの数が少ないほう。
 func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
+	st, ok := sp.search1(goal)
+	// 上限で打ち切ったなら、探し直さない（打ち切りを報告する）
+	if ok || sp.keepHidden || sp.fullKey || sp.capped != 0 {
+		return st, ok
+	}
+	// 隠れた画面の値をキーから外したので、隠れた値が goal に効く状態を見落としたかもしれない。値を全部キーに入れて、
+	// 起動からの記録を使わずに探し直す
+	hiddenRetries.Add(1)
+	logs := sp.logs
+	sp.keepHidden, sp.logs = true, nil
+	st, ok = sp.search1(goal)
+	sp.keepHidden, sp.logs = false, logs
+	return st, ok
+}
+
+func (sp *stepper) search1(goal func(stepState) bool) (stepState, bool) {
 	// E2Eテストで、setupで指したシナリオを事前に実行するときは、そのシナリオが終わった状態から始める。
 	if sp.e2e != nil && sp.e2e.start != nil {
 		return sp.searchFrom([]stepState{sp.e2e.start.clone()}, goal)
@@ -1045,6 +1199,7 @@ type stepSearch struct {
 	n       int                  // 取り出した、違う状態の数
 	pending *stepState           // 返したが、まだ広げていない状態
 	ignore  map[string]bool      // キーに入れない画面のstate
+	hidden  map[string]bool      // 隠れた画面のstateのうち、キーに入れるもの。nilなら全部入れる
 	parent  *stepState           // 広げている状態。検証モードで、進んだ先の並びが小さくならないかを見る
 }
 
@@ -1055,7 +1210,7 @@ type stepMark struct {
 }
 
 func (sp *stepper) newSearch(starts []stepState) *stepSearch {
-	x := &stepSearch{sp: sp, queue: &stepQueue{}, keys: map[string]*stepMark{}, limit: maxStepPops, ignore: sp.ignored()}
+	x := &stepSearch{sp: sp, queue: &stepQueue{}, keys: map[string]*stepMark{}, limit: maxStepPops, ignore: sp.ignored(), hidden: sp.hiddenKeys()}
 	if sp.e2e != nil && sp.e2e.limit > 0 {
 		x.limit = sp.e2e.limit
 	}
@@ -1069,7 +1224,7 @@ func (x *stepSearch) push(s stepState) {
 	if p := x.parent; verifyStepKey && p != nil && (s.acts < p.acts || s.races < p.races || s.fails < p.fails) {
 		panic(fmt.Sprintf("a step search state has a smaller order than the state it came from (acts %d<-%d, races %d<-%d, fails %d<-%d). leaving states out of the key assumes it never does", s.acts, p.acts, s.races, p.races, s.fails, p.fails))
 	}
-	key := s.keyWith(x.sp.returning, x.ignore)
+	key := s.keyWith(x.sp.returning, x.ignore, x.hidden)
 	if m := x.keys[key]; m != nil {
 		if m.taken || !takenBefore(s, m) {
 			return
@@ -2200,4 +2355,40 @@ func (sp *stepper) closes(on *syntax.On) bool {
 	}
 	sp.closers[on] = v
 	return v
+}
+
+// 画面が表示された時点で見えるもの（initialShows と同じ順）。stateの値は、frameにある値（隠れていた画面なら残した値）。
+// frameに無ければ初期値。
+func (sp *stepper) currentShows(f *stepFrame, name string) []string {
+	var out []string
+	var walk func(name string, depth int)
+	walk = func(name string, depth int) {
+		scr := sp.sys.Screens[name]
+		if scr == nil || scr.Def == nil || depth > len(sp.sys.Screens) {
+			return
+		}
+		out = append(out, screenShows(sp.sys, name)...)
+		for _, it := range scr.Def.Items {
+			st, ok := it.(*syntax.State)
+			if !ok || len(st.Values) == 0 {
+				continue
+			}
+			idx := 0
+			if f != nil {
+				if i := valueIndex(st, f.vals[valKey(name, st.Name)]); i != absent {
+					idx = i
+				}
+			}
+			for _, x := range st.Values[idx].Items {
+				switch x := x.(type) {
+				case *syntax.Show:
+					out = append(out, x.Text)
+				case *syntax.Screen:
+					walk(x.Name, depth+1)
+				}
+			}
+		}
+	}
+	walk(name, 0)
+	return out
 }

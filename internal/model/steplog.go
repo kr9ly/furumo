@@ -122,7 +122,7 @@ func stepStateText(st stepState, ok bool) string {
 		left = append(left, fmt.Sprintf("%v %q", f.left, f.leftBy))
 	}
 	return fmt.Sprintf("key=%s acts=%d fails=%d races=%d exited=%v passed=%q choices=%v left=%v lines=%v",
-		st.keyWith(true, nil), st.acts, st.fails, st.races, st.exited, st.passed, choices, left, lines)
+		st.keyWith(true, nil, nil), st.acts, st.fails, st.races, st.exited, st.passed, choices, left, lines)
 }
 
 // 検証モード。記録した状態が、使ったあとも変わっていないか。並行の処理が終わってから呼ぶ。

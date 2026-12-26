@@ -420,7 +420,8 @@ func StepKeyChecks() (compared, skipped int64) {
 
 // 外したキーで探した結果（st、ok、capped）を、全部のstateで区別するキーで、同じ starts と goal から探し直して比べる。
 func (sp *stepper) checkFullKey(starts []stepState, goal func(stepState) bool, limit int, st stepState, ok, capped bool) {
-	if !verifyStepKey || sp.fullKey || len(sp.ignored()) == 0 {
+	// 隠れた画面の値をキーから外して見つからなかった探索は、値を全部キーに入れて探し直す（search）。比べるのは探し直したほう
+	if !verifyStepKey || sp.fullKey || (!ok && !sp.keepHidden) {
 		return
 	}
 	if capped {
