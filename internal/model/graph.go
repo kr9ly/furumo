@@ -162,7 +162,8 @@ type graph struct {
 	leftVals map[*syntax.Value]bool
 	hidVals  map[*syntax.Value]bool // 入れ子の画面が隠れたときの値（hide.go）
 	missing  map[*syntax.Value]leaveSite
-	nested   map[*Screen][]*Screen // トップレベルの画面の中の入れ子の画面（hide.go）
+	nested   map[*Screen][]*Screen              // トップレベルの画面の中の入れ子の画面（hide.go）
+	resets   map[*System]map[*syntax.State]bool // systemの exit reset のentityのstate（dropReset）。systemごとに1回求める
 	roots    map[int32]*unit
 	// 待っている呼び出しのキーから、呼び出し先があとで処理を実行する場合のキーへ。
 	// あとのキーは、呼び出し先と、渡したentityだけで決まる。呼び出し先がstateを変えないなら""。
@@ -1622,6 +1623,18 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 		e = g.dropScreen(e)
 		if gs.To == "exit" {
 			e = g.dropReset(e, sys)
+			// アプリを閉じると、そのsystemのトリガーの待ちは、画面のトリガーも、systemの直下のトリガーも、全部キャンセルされる。
+			// ほかのsystemのentryどうしの待ちは、そのまま。
+			var keep []int32
+			cancelled = append([]int32{}, cancelled...)
+			for _, key := range waits {
+				if root := g.rootOf(key); root != nil && root.sc.sys == sys {
+					cancelled = append(cancelled, key)
+				} else {
+					keep = append(keep, key)
+				}
+			}
+			waits = keep
 		}
 		g.settle(from, gnode{nil, e, waits}, nil, cancelled, label, name)
 	}
@@ -1629,6 +1642,29 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 
 // go exit でアプリを閉じたとき、exit reset のentityのstateを落とす（初期値に戻す）。exit keep のものは残す。
 func (g *graph) dropReset(e env, sys *System) env {
+	reset, ok := g.resets[sys]
+	if !ok {
+		reset = g.resetStates(sys)
+		if g.resets == nil {
+			g.resets = map[*System]map[*syntax.State]bool{}
+		}
+		g.resets[sys] = reset
+	}
+	if len(reset) == 0 {
+		return e
+	}
+	ne := g.f.newEnv()
+	for _, k := range e.keys() {
+		if v := g.f.vars[k]; v != nil && reset[v.st] {
+			continue
+		}
+		ne.put(k, e.val(k))
+	}
+	return ne
+}
+
+// systemの exit reset のentityのstate（値の中のstateも）。
+func (g *graph) resetStates(sys *System) map[*syntax.State]bool {
 	reset := map[*syntax.State]bool{}
 	for _, ent := range sys.Entities {
 		if ent.Exit != syntax.ExitReset {
@@ -1647,17 +1683,7 @@ func (g *graph) dropReset(e env, sys *System) env {
 		}
 		walk(ent.Items)
 	}
-	if len(reset) == 0 {
-		return e
-	}
-	ne := g.f.newEnv()
-	for _, k := range e.keys() {
-		if v := g.f.vars[k]; v != nil && reset[v.st] {
-			continue
-		}
-		ne.put(k, e.val(k))
-	}
-	return ne
+	return reset
 }
 
 // systemのどこかに、go backがあるかどうか。フロー解析が到達したgoの文から、グラフを作る前に求めておく。

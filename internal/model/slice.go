@@ -171,6 +171,33 @@ func (m *Model) slices() []*slice {
 			}
 		}
 	}
+	// go exit でアプリを閉じるトリガー。閉じると exit reset のentityのstateが初期値に戻るので、
+	// 同じsystemの exit reset のentityのstateを変えるものとして、そのスライスに入れる。
+	for _, u := range m.units {
+		if !exits(u.body) {
+			continue
+		}
+		for _, en := range sortedKeys(u.sc.sys.Entities) {
+			ent := u.sc.sys.Entities[en]
+			if ent.Exit != syntax.ExitReset {
+				continue
+			}
+			var walk func(items []syntax.Item)
+			walk = func(items []syntax.Item) {
+				for _, it := range items {
+					if st, ok := it.(*syntax.State); ok {
+						if i, ok := idx[st]; ok {
+							writers[i] = append(writers[i], u)
+						}
+						for _, v := range st.Values {
+							walk(v.Items)
+						}
+					}
+				}
+			}
+			walk(ent.Items)
+		}
+	}
 	// go push でトップレベルの画面を離れるトリガー。離れると、待っている呼び出しが止まり、leave to が state を変えるので、
 	// その画面のstateを持つスライスに入れる。leave to の書き落としを、グラフで調べるため。
 	// ただし、そのトリガーが読むstateへは、スライスを広げない。広げると、タブを持つ画面では、どのタブの一覧から
@@ -635,6 +662,31 @@ func cancelStmts(items []syntax.Item) []*syntax.Cancel {
 	}
 	walk(items)
 	return out
+}
+
+// 文の並びに、go exit があるか。
+func exits(items []syntax.Item) bool {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Go:
+			if it.To == "exit" {
+				return true
+			}
+		case *syntax.When:
+			if exits(it.Body) {
+				return true
+			}
+		case *syntax.Call:
+			if exits(it.Body) {
+				return true
+			}
+		case *syntax.Tx:
+			if exits(it.Body) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // トリガーが、go push でトップレベルの画面を離れることがあるか。

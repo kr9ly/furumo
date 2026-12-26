@@ -1381,10 +1381,25 @@ func (m *Model) reportFlow() {
 // 入れ子のstateの値は、親の値から出られれば、出られるものとする。
 //
 // leave to は、画面を離れたときの遷移。leave to の先の値へは、入る遷移があるものとする。
+// exit reset のentityのstateは、go exit のあるsystemなら、閉じると初期値に戻るので、初期値でない値からは出られるものとする。
+//
 // leave to のほかに出る遷移の無い値は、画面を表示しているあいだは出られないので、そのことを書いて警告する。
 // transient を書いた値に出る遷移が無ければ、宣言と両立しないので、エラーにする。
 func (m *Model) reportEdges() {
 	infos := m.stateInfos()
+	// go exit のあるsystemの、exit reset のentity
+	resets := map[*syntax.Entity]bool{}
+	for _, name := range sortedKeys(m.Systems) {
+		sys := m.Systems[name]
+		if !m.hasExit(sys) {
+			continue
+		}
+		for _, e := range sys.Entities {
+			if e.Exit == syntax.ExitReset {
+				resets[e] = true
+			}
+		}
+	}
 	for _, st := range m.states {
 		many := infos[st].many != ""
 		leaveTargets := map[string]bool{}
@@ -1403,6 +1418,8 @@ func (m *Model) reportEdges() {
 			}
 			switch {
 			case m.leaves(st, v.Name):
+			case i > 0 && !many && resets[infos[st].entity]:
+				// アプリを閉じると、exit reset のentityのstateは初期値に戻る。閉じることを、出る遷移に数える
 			case isTransient(v):
 				// 止まっていてはいけないと宣言したのに、出る遷移が無い。leave to は、画面を離れたときだけの遷移なので、数えない
 				m.errf(transientOf(v), "%q is declared transient, but %q has no outgoing transition from %q", v.Name, st.Name, v.Name)
