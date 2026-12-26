@@ -312,7 +312,7 @@ func firstLayer(trace []traceEvent) []layerCall {
 			if o.at >= 0 {
 				ev := ev
 				out[o.at].ret = &ev
-				if !ev.fail && ev.label != "" {
+				if !ev.fail && ev.label != "" && !ev.cancelled {
 					c := out[o.at].call
 					out[o.at].keys = append(out[o.at].keys, posKey("result", c.file, c.line)+"@"+ev.label)
 				}
@@ -846,7 +846,7 @@ func passedIn(trace []traceEvent, maxDepth int) []string {
 			if o.entry {
 				depth--
 			}
-			if o.count && !ev.fail && ev.label != "" {
+			if o.count && !ev.fail && ev.label != "" && !ev.cancelled {
 				out = append(out, posKey("result", o.ev.file, o.ev.line)+"@"+ev.label)
 			}
 		}

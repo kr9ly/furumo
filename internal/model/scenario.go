@@ -524,16 +524,19 @@ type traceEvent struct {
 	many     bool   // "move"と"given"で、対象がmanyのstate
 	file     string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
 	line     int
-	entry    bool          // "call"で、呼び出し先のentryの中を、続けて読んでいる
-	callee   string        // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
-	direct   bool          // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
-	applied  bool          // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
-	results  int           // "call"で、呼び出し先が返しうるresultの数。2つ以上なら、どのresultを返すかを事前条件に書く
-	steady   bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
-	inits    []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
-	always   bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
-	on       *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
-	state    *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る
+	entry    bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
+	callee   string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
+	direct   bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
+	applied  bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
+	// "return"で、呼び出し元が待つのをやめた（cancelの文）あとに、entryが処理を終えて返した結果。呼び出し元は受け取らない。
+	// 呼ばれた側から見れば、ふつうの結果
+	cancelled bool
+	results   int           // "call"で、呼び出し先が返しうるresultの数。2つ以上なら、どのresultを返すかを事前条件に書く
+	steady    bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
+	inits     []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
+	always    bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
+	on        *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
+	state     *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
@@ -1169,7 +1172,30 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 		inlined = w.inline && w.remote == nil && sys != nil && sys.Entries[c.Target[1]] != nil && st.depth < 30
 		st = st.traced(w, traceEvent{from: fc.sc.sys.Name, to: c.Target[0], label: f.m.remoteText(c.Target), kind: "call", entry: inlined, callee: c.Target[1], results: f.m.resultCount(c, fc.sc)}.at(c))
 		if w.remote == nil {
-			w.cancelCase(c, st, fc)
+			var finish func(pstate, func(pstate))
+			// 呼び出し元が待つのをやめても、entryは処理を最後まで続ける。返す結果は捨てる。
+			// stateを変えないentryは、処理を終えても、処理をしていない場合と同じ。読まない（結果の数だけ経路が分かれる）
+			if inlined && f.m.entryWrites(sys.Entries[c.Target[1]]) {
+				finish = func(s pstate, k func(pstate)) {
+					body, efc, s := w.enterEntry(c, sys, s, fc)
+					s.depth++
+					done := func(s2 pstate) {
+						s2.failed = false
+						s2.depth--
+						k(s2)
+					}
+					w.walk(statements(body), 0, s, efc, nil, done, func(name string, s2 pstate) {
+						fail := false
+						for _, wn := range whens {
+							if wn.Name == name {
+								fail = wn.Outcome == "fail"
+							}
+						}
+						done(s2.traced(w, traceEvent{from: c.Target[0], to: fc.sc.sys.Name, label: name, kind: "return", fail: fail, cancelled: true}))
+					})
+				}
+			}
+			w.cancelCase(c, st, fc, finish)
 		}
 		if w.remote != nil && sys != nil {
 			w.remote(c, sys, st, fc, whens, outcome, next)
@@ -1177,40 +1203,7 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 		}
 		if inlined {
 			// 呼び出し先のentryの中を、続けて読む。entryが結果を返したら、呼び出した側の、その結果のブロックへ進む。
-			body, _, sc, _ := f.m.trigger(c.Target)
-			efc := fctx{sc: sc, alias: map[string]string{}}
-			// 引数は、呼び出した側の1件。
-			for i, prm := range sys.Entries[c.Target[1]].Params {
-				if i < len(c.Args) {
-					efc.alias[prm.Name] = fc.norm(c.Args[i])
-				}
-			}
-			// entryのgivenは、その呼び出しに関わる1件。呼び出した側と同じ名前でも、別のレコード。名前を分ける。
-			// 1本の経路で、同じentryを2回呼び出したときも、別のレコードとして読む。同じレコードかどうかは、furumospecから決まらない。
-			// 同じレコードに決めると、2回目の呼び出しが、1回目と同じ結果にしかならず、通れるはずの経路が無くなる。
-			times := 1
-			for _, name := range st.entered {
-				if name == target {
-					times++
-				}
-			}
-			st.entered = append(st.entered[:len(st.entered):len(st.entered)], target)
-			for _, it := range body {
-				g, ok := it.(*syntax.Given)
-				if !ok {
-					continue
-				}
-				name := g.Name
-				if fc.sc.givens[g.Name] != nil {
-					name = sys.Name + "の" + name
-				}
-				if times > 1 {
-					name = fmt.Sprintf("%s（%d回目）", name, times)
-				}
-				if name != g.Name {
-					efc.alias[g.Name] = name
-				}
-			}
+			body, efc, st := w.enterEntry(c, sys, st, fc)
 			// shapeのfailは、entryの中からは返らない。呼び出しそのものについてのfail。
 			// not appliedなら、entryは動いていない。maybe appliedなら、動いていない場合と、どれかの結果まで動いた場合がある。
 			maybe := f.m.maybeFails(sys)
@@ -1291,6 +1284,47 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 	default:
 		each(st)
 	}
+}
+
+// 呼び出し先のentryの中を読む準備。entryの本体と、文脈と、entryに入ったことを記録した経路を返す。
+func (w *walker) enterEntry(c *syntax.Call, sys *System, st pstate, fc fctx) ([]syntax.Item, fctx, pstate) {
+	f := w.f
+	target := strings.Join(c.Target, ".")
+	body, _, sc, _ := f.m.trigger(c.Target)
+	efc := fctx{sc: sc, alias: map[string]string{}}
+	// 引数は、呼び出した側の1件。
+	for i, prm := range sys.Entries[c.Target[1]].Params {
+		if i < len(c.Args) {
+			efc.alias[prm.Name] = fc.norm(c.Args[i])
+		}
+	}
+	// entryのgivenは、その呼び出しに関わる1件。呼び出した側と同じ名前でも、別のレコード。名前を分ける。
+	// 1本の経路で、同じentryを2回呼び出したときも、別のレコードとして読む。同じレコードかどうかは、furumospecから決まらない。
+	// 同じレコードに決めると、2回目の呼び出しが、1回目と同じ結果にしかならず、通れるはずの経路が無くなる。
+	times := 1
+	for _, name := range st.entered {
+		if name == target {
+			times++
+		}
+	}
+	st.entered = append(st.entered[:len(st.entered):len(st.entered)], target)
+	for _, it := range body {
+		g, ok := it.(*syntax.Given)
+		if !ok {
+			continue
+		}
+		name := g.Name
+		if fc.sc.givens[g.Name] != nil {
+			name = sys.Name + "の" + name
+		}
+		if times > 1 {
+			name = fmt.Sprintf("%s（%d回目）", name, times)
+		}
+		if name != g.Name {
+			efc.alias[g.Name] = name
+		}
+	}
+	return body, efc, st
 }
 
 // fromが参照するトリガーを返す。見つからないことは、名前の解決が報告している。
@@ -2633,7 +2667,7 @@ func (m *Model) restReturns(sys *System, fork []*syntax.Case, dest *Screen) []re
 
 // ほかのsystemの呼び出しで、usecaseのいまの位置に「case 呼び出し is cancel」があれば、cancelの文で止められた経路を足す。
 // キャンセルする操作は、応答が届く前に起きる、同じアクターの操作。キャンセルする操作を読んでから、when cancel を読み、トリガーが終わる。
-func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
+func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx, finish func(pstate, func(pstate))) {
 	cw := cancelWhen(c)
 	p := normPos(st.pos)
 	if cw == nil || p == nil || p == deadPos {
@@ -2655,34 +2689,48 @@ func (w *walker) cancelCase(c *syntax.Call, st pstate, fc fctx) {
 			continue
 		}
 		cs := cs
-		s := st
-		s.cancelRefs = append(s.cancelRefs[:len(s.cancelRefs):len(s.cancelRefs)], c)
-		w.curSys, w.curQuant, w.curAt = sys.Name, "", c
-		s, done := w.event(s, &syntax.When{Outcome: "cancel"}, nil, target, "cancel", "", func(c2 *syntax.Case) bool { return c2 == cs })
-		if done {
-			continue
-		}
-		// キャンセルする操作の中の分岐（検索の結果など）は、テストケースを分けない。失敗の少ない1本にする。
-		// 確かめたいのは、止まった呼び出しの when cancel で、キャンセルする操作の結果ではない。
-		if s.tailAt == 0 {
-			s.tailAt = len(s.trace)
-		}
 		on, _ := t.item.(*syntax.On)
-		if on == nil {
-			continue
+		proceed := func(s pstate) {
+			s.cancelRefs = append(s.cancelRefs[:len(s.cancelRefs):len(s.cancelRefs)], c)
+			w.curSys, w.curQuant, w.curAt = sys.Name, "", c
+			s, done := w.event(s, &syntax.When{Outcome: "cancel"}, nil, target, "cancel", "", func(c2 *syntax.Case) bool { return c2 == cs })
+			if done {
+				return
+			}
+			// キャンセルする操作の中の分岐（検索の結果など）は、テストケースを分けない。失敗の少ない1本にする。
+			// 確かめたいのは、止まった呼び出しの when cancel で、キャンセルする操作の結果ではない。
+			if s.tailAt == 0 {
+				s.tailAt = len(s.trace)
+			}
+			if on == nil {
+				return
+			}
+			w.cancelOp(c, cw, on, t, s, fc)
 		}
-		label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
-		s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
-		tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
-		if t.screen != nil {
-			tsc, _ = m.screenScopeQuiet(sys, t.screen)
+		// 呼び出し先のentryは、呼び出し元が待つのをやめても、残りの処理を最後まで実行したものとして読む（docs/checks.md）
+		if finish != nil {
+			finish(st, proceed)
+		} else {
+			proceed(st)
 		}
-		tfc := fctx{sc: tsc, alias: map[string]string{}, same: fc.same}
-		w.walk(statements(on.Body), 0, s, tfc, nil, func(s2 pstate) {
-			s2 = s2.traced(w, traceEvent{from: sys.Name, label: m.partyText(c.Target[0]) + "の「" + m.remoteText(c.Target) + "」の呼び出しが止まる", kind: "cond"})
-			w.walk(statements(cw.Body), 0, s2, fc, nil, func(s3 pstate) { w.end(s3) }, func(string, pstate) {})
-		}, func(string, pstate) {})
 	}
+}
+
+// キャンセルする操作を読み、止まった呼び出しの when cancel を読んで、トリガーを終える。
+func (w *walker) cancelOp(c *syntax.Call, cw *syntax.When, on *syntax.On, t *cancelTrig, s pstate, fc fctx) {
+	m := w.f.m
+	sys := fc.sc.sys
+	label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
+	s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
+	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
+	if t.screen != nil {
+		tsc, _ = m.screenScopeQuiet(sys, t.screen)
+	}
+	tfc := fctx{sc: tsc, alias: map[string]string{}, same: fc.same}
+	w.walk(statements(on.Body), 0, s, tfc, nil, func(s2 pstate) {
+		s2 = s2.traced(w, traceEvent{from: sys.Name, label: m.partyText(c.Target[0]) + "の「" + m.remoteText(c.Target) + "」の呼び出しが止まる", kind: "cond"})
+		w.walk(statements(cw.Body), 0, s2, fc, nil, func(s3 pstate) { w.end(s3) }, func(string, pstate) {})
+	}, func(string, pstate) {})
 }
 
 // cancelの文で呼び出しを止めるトリガー。caseにbyがあれば、それ。無ければ、止めるトリガーが1つのときだけ、それ。

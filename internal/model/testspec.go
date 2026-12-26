@@ -593,7 +593,9 @@ func (m *Model) tailResults(trace []traceEvent) [][2]string {
 		case "return":
 			for i := len(stack) - 1; i >= 0; i-- {
 				if stack[i].to == ev.from && stack[i].from == ev.to {
-					out = append(out, [2]string{callAbout(m.partyText(stack[i].to), stack[i].label), ev.label})
+					if !ev.cancelled {
+						out = append(out, [2]string{callAbout(m.partyText(stack[i].to), stack[i].label), ev.label})
+					}
 					stack = stack[:i]
 					break
 				}
@@ -963,6 +965,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	// テスト対象外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
 	var outward []string
 	lastShown := map[*syntax.State]string{} // stateごとに、期待結果でいちばん最後に見えた文（addShown）
+	cancelReturned := false                 // 待つのをやめた呼び出しの結果（cancelled のreturn）を読んだ。キャンセルする操作の行で戻す
 	for i, ev := range trace {
 		if ev.inner {
 			continue
@@ -1050,6 +1053,9 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			}
 			c := stack[at]
 			stack = stack[:at]
+			if ev.cancelled {
+				cancelReturned = true
+			}
 			switch {
 			case c.start && m.inScope(c.ev.to):
 				// ユースケースのトリガーであるentryが返す結果。検証するもの。
@@ -1058,7 +1064,8 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 				}
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case c.col:
-				if ev.label != "" {
+				// 待つのをやめたあとにentryが返した結果は、呼び出し元が受け取らない。準備するものではない
+				if ev.label != "" && !ev.cancelled {
 					outs = append(outs, returned{c.ev, ev, len(ops)})
 				}
 			case m.inScope(c.ev.to) && !m.inScope(c.ev.from):
@@ -1105,6 +1112,20 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			}
 		case "op":
 			// ユースケースのトリガーのあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文でキャンセルする操作）。行を分ける。
+			// キャンセルした呼び出しの応答は届かない。待っている呼び出しから外す（キャンセルする操作の中の呼び出しを、その外で読む）。
+			// 呼び出し先のentryが処理を終えて結果を返していれば（cancelled のreturn）、もう外してある
+			for k := len(stack) - 1; k >= 0 && !cancelReturned; k-- {
+				if stack[k].ev.from == ev.to {
+					stack = append(stack[:k:k], stack[k+1:]...)
+					break
+				}
+			}
+			cancelReturned = false
+			// テスト対象外のsystemの操作は、手順に書かない。テスト対象からは、呼び出し元が待つのをやめたことは見えない
+			// （呼び出された処理は、最後まで実行する）。
+			if !m.inScope(ev.to) {
+				continue
+			}
 			ops = append(ops, opRow{before: expect, action: ev.label})
 			expect = nil
 		}
