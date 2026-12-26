@@ -874,6 +874,22 @@ func (g *graph) readsFree(u *unit) bool {
 // 組み合わせから、スライスの外のstateを外す。
 func (g *graph) inSlice(e env) env {
 	ne := g.f.newEnv()
+	if !copyByIndex(e, ne) {
+		return g.inSliceByName(e)
+	}
+	ne = keepByIndex(e, ne, func(k string, _ int16) bool {
+		v := g.f.vars[k]
+		return v == nil || g.sl.states[v.st]
+	})
+	if verifyGraphMemo {
+		mustSameEnv("inSlice", ne, g.inSliceByName(e))
+	}
+	return ne
+}
+
+// inSlice と同じ。名前で読んで、名前で入れる。
+func (g *graph) inSliceByName(e env) env {
+	ne := g.f.newEnv()
 	for _, k := range e.keys() {
 		if v := g.f.vars[k]; v != nil && !g.sl.states[v.st] {
 			continue
@@ -2014,6 +2030,22 @@ func (graphStore) keepsInitial() bool { return false }
 // screenのstateを、全部無くす。アクティブなscreenが変わるときに使う。
 func (g *graph) dropScreen(e env) env {
 	ne := g.f.newEnv()
+	if !copyByIndex(e, ne) {
+		return g.dropScreenByName(e)
+	}
+	ne = keepByIndex(e, ne, func(k string, _ int16) bool {
+		v := g.f.vars[k]
+		return v == nil || v.prefix != ""
+	})
+	if verifyGraphMemo {
+		mustSameEnv("dropScreen", ne, g.dropScreenByName(e))
+	}
+	return ne
+}
+
+// dropScreen と同じ。名前で読んで、名前で入れる。
+func (g *graph) dropScreenByName(e env) env {
+	ne := g.f.newEnv()
 	for _, k := range e.keys() {
 		if v := g.f.vars[k]; v != nil && v.prefix == "" {
 			continue
@@ -2025,6 +2057,19 @@ func (g *graph) dropScreen(e env) env {
 
 // 初期値と同じstateを、組み合わせから除く。初期値は、ノードに持たない。
 func (g *graph) normalize(e env) env {
+	ne := g.f.newEnv()
+	if !copyByIndex(e, ne) {
+		return g.normalizeByName(e)
+	}
+	ne = keepByIndex(e, ne, func(k string, val int16) bool { return int(val) != g.initial(e, k) })
+	if verifyGraphMemo {
+		mustSameEnv("normalize", ne, g.normalizeByName(e))
+	}
+	return ne
+}
+
+// normalize と同じ。名前で読んで、名前で入れる。
+func (g *graph) normalizeByName(e env) env {
 	ne := g.f.newEnv()
 	for _, k := range e.keys() {
 		if val := e.val(k); val != g.initial(e, k) {

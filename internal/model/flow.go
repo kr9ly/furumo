@@ -114,6 +114,46 @@ func (e env) encode() string {
 	return string(buf)
 }
 
+// 組み合わせの一部を写した組み合わせを作るときに、名前で引き直さずに、番号のまま写してよいか。
+// 2つが同じ名前の表を持ち、読んだキーを記録していない（tab.trace）とき。記録しているあいだは、名前で読む（getを通す）。
+func copyByIndex(e, ne env) bool { return e.tab == ne.tab && e.tab.trace == nil }
+
+// eの値のうち、keepが真を返すものだけを、作ったばかりの組み合わせneに、番号のまま写して返す。copyByIndexが真のときだけ使う。
+// 名前で読んで put するのと同じ組み合わせになる（並びの長さも、最後に入れた番号まで）。
+func keepByIndex(e, ne env, keep func(k string, v int16) bool) env {
+	last := -1
+	var nv []int16
+	for i, v := range e.v {
+		if v == unset || !keep(e.tab.names[i], v) {
+			continue
+		}
+		if nv == nil {
+			nv = make([]int16, len(e.v))
+			for j := range nv {
+				nv[j] = unset
+			}
+		}
+		nv[i] = v
+		last = i
+	}
+	if nv != nil {
+		ne.v = nv[:last+1]
+	}
+	return ne
+}
+
+// 番号のまま写した組み合わせが、名前で写したものと同じかを確かめる（検証モード）。
+func mustSameEnv(what string, got, want env) {
+	if len(got.v) != len(want.v) {
+		panic(fmt.Sprintf("%s: the env copied by index differs from the one copied by name: %v, %v", what, got.v, want.v))
+	}
+	for i := range got.v {
+		if got.v[i] != want.v[i] {
+			panic(fmt.Sprintf("%s: the env copied by index differs from the one copied by name: %v, %v", what, got.v, want.v))
+		}
+	}
+}
+
 // 値を1つ変えた組み合わせを、新しく作って返す。
 func (e env) with(key string, value int) env {
 	i := e.tab.id(key)
