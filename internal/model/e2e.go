@@ -1118,51 +1118,75 @@ func (m *Model) noteCappedE2E(sq sequence, r stepResult) {
 }
 
 // E2Eテストのテストケースで、手順の中の entry が書いた値と、ユースケースのトリガーの経路が読む値が合わずに、載せなかったもの。
-// シナリオごとに、最初のものと数。
+// 経路ごと。keyは経路を区別する（続きを除いた経路も、同じものとして数える）。
 type e2eDrop struct {
+	key  string
 	st   *syntax.State
 	read map[int]bool
 	left int
-	seen map[string]bool // 載せなかった経路。続きを除いた経路でも同じものとして数える
 }
 
 var e2eDropMu sync.Mutex
+
+// 経路を区別する鍵。続きを除いた経路は、もとの経路と同じ並びを指すので、同じ鍵になる。
+func dropKey(p keptPath) string {
+	k := setupID(p.setup)
+	if len(p.trace) > 0 {
+		k = fmt.Sprintf("%p\x00%s", &p.trace[0], k)
+	}
+	return k
+}
 
 func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read map[int]bool, left int) {
 	e2eDropMu.Lock()
 	defer e2eDropMu.Unlock()
 	if m.e2eDropped == nil {
-		m.e2eDropped = map[*syntax.Scenario]e2eDrop{}
+		m.e2eDropped = map[*syntax.Scenario][]e2eDrop{}
 	}
-	d, ok := m.e2eDropped[sq.scen]
-	if !ok {
-		d = e2eDrop{st: st, read: read, left: left, seen: map[string]bool{}}
-		m.e2eDropped[sq.scen] = d
+	k := dropKey(p)
+	for _, d := range m.e2eDropped[sq.scen] {
+		if d.key == k {
+			return
+		}
 	}
-	k := setupID(p.setup)
-	if len(p.trace) > 0 {
-		k = fmt.Sprintf("%p\x00%s", &p.trace[0], k)
-	}
-	d.seen[k] = true
+	m.e2eDropped[sq.scen] = append(m.e2eDropped[sq.scen], e2eDrop{key: k, st: st, read: read, left: left})
 }
 
 // 載せなかったテストケースを、シナリオごとに1回警告する。経路の検査はそのテストケースを通ったと数えるが、E2Eテストでは、
 // 導いた手順のあとにトリガーを起こしても、経路の分岐に入らない。前は、黙って載せなかった。
+// 書く側が e2e のブロックの case で外した経路は、警告しない（e2e の条件を調べるときにも、テストケースを作るので、覚えてある）。
 func (m *Model) checkDroppedE2E() {
 	seen := map[*syntax.Scenario]bool{}
 	for _, sq := range m.seqs {
-		d, ok := m.e2eDropped[sq.scen]
-		if !ok || seen[sq.scen] {
+		drops := m.e2eDropped[sq.scen]
+		if len(drops) == 0 || seen[sq.scen] || !m.listed(sq.scen) {
 			continue
 		}
 		seen[sq.scen] = true
+		if len(sq.scen.E2EBlocks) > 0 {
+			kept := map[string]bool{}
+			for _, q := range m.casePaths(sq) {
+				kept[dropKey(q)] = true
+			}
+			var in []e2eDrop
+			for _, d := range drops {
+				if kept[d.key] {
+					in = append(in, d)
+				}
+			}
+			drops = in
+		}
+		if len(drops) == 0 {
+			continue
+		}
+		d := drops[0]
 		var read []string
 		for i, v := range d.st.Values {
 			if d.read[i] {
 				read = append(read, fmt.Sprintf("%q", v.Name))
 			}
 		}
-		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps leave it %q. the e2e test spec leaves out %d test case(s) like this", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, strings.Join(read, " or "), d.st.Values[d.left].Name, len(d.seen))
+		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps leave it %q. the e2e test spec leaves out %d test case(s) like this. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, strings.Join(read, " or "), d.st.Values[d.left].Name, len(drops))
 	}
 }
 

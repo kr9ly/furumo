@@ -9,7 +9,22 @@ import (
 // シナリオごとに警告する。入れるボタンは、入っていないと表示されているときだけ押せる。もう入っていた、の経路は、
 // サーバーに入っていることを読むが、手順は、入っていると表示されたあとに外して、入っていないにしている。
 func TestDroppedE2EWarning(t *testing.T) {
-	src := `actor 利用者
+	m := buildE2E(t, droppedSrc)
+	want := `scenario "もう入っていた": the steps derived for it and its path disagree. on the path, the trigger reads entity "印" state "登録" as "入っている", but the steps leave it "無い". the e2e test spec leaves out 1 test case(s) like this. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario`
+	found := false
+	for _, d := range m.diags {
+		found = found || d.Note && d.Msg == want
+	}
+	if !found {
+		var got []string
+		for _, d := range m.diags {
+			got = append(got, d.Msg)
+		}
+		t.Errorf("警告が無い: %q\n%s", want, strings.Join(got, "\n"))
+	}
+}
+
+const droppedSrc = `actor 利用者
 shape 中 { }
 system サーバー as 中 {
   entity 印 { state 登録: 無い { describe "入っていない" } | 入っている { describe "入っている" } }
@@ -41,17 +56,29 @@ usecase 入れる by 利用者 { from アプリ.主.入れる {
 usecase 見る by 利用者 { from アプリ.主.見る { case 表示 is 未読 { case 印.登録 is 無い { scenario 無い } case 印.登録 is 入っている { scenario 有る } } case 表示 is 待ち | 無し | 有り { untested "読んである" } } }
 usecase 外す by 利用者 { from アプリ.主.外す { case 表示 is 有り { case 印.登録 is 入っている { scenario 外す } case 印.登録 is 無い { scenario もう無かった } } case 表示 is 未読 | 待ち | 無し { untested "押せない" } } }
 `
-	m := buildE2E(t, src)
-	want := `scenario "もう入っていた": the steps derived for it and its path disagree. on the path, the trigger reads entity "印" state "登録" as "入っている", but the steps leave it "無い". the e2e test spec leaves out 1 test case(s) like this`
-	found := false
-	for _, d := range m.diags {
-		found = found || d.Note && d.Msg == want
-	}
-	if !found {
-		var got []string
+
+// e2e のブロックの case で外した経路は、書く側が外したもので、黙って載せなかったものではないので、警告しない。
+// 外す は、台帳に記帳する。手順が外すときに受けた記帳の結果（記帳した）と違う結果を、case で求めると、その経路は外れる。
+func TestDroppedE2EBlockCase(t *testing.T) {
+	src := strings.NewReplacer(
+		"system サーバー as 中 {", "shape 遠く { fail 届かない not applied }\nsystem 台帳 as 遠く { operation 記帳 command { result 記帳した; result 保留 } }\nsystem サーバー as 中 {",
+		`move 印.登録: 入っている to 無い; result 外した }`, `move 印.登録: 入っている to 無い
+      call 台帳.記帳() { when result 記帳した { result 外した } when result 保留 { result 外した } when fail 届かない { fail 外せない } } }`,
+		`call サーバー.外す() { when result 外した { move 表示: 待ち to 無し } }`, `call サーバー.外す() { when result 外した { move 表示: 待ち to 無し } when fail 外せない { move 表示: 待ち to 有り } }`,
+		`scenario 外す }`, `case 台帳.記帳 is 記帳した | 保留 { scenario 外す } case 台帳.記帳 is 届かない { scenario 外せない } }`,
+	).Replace(droppedSrc)
+	warned := func(m *Model) bool {
 		for _, d := range m.diags {
-			got = append(got, d.Msg)
+			if d.Note && strings.Contains(d.Msg, `scenario "もう入っていた": the steps derived for it and its path disagree`) {
+				return true
+			}
 		}
-		t.Errorf("警告が無い: %q\n%s", want, strings.Join(got, "\n"))
+		return false
+	}
+	if !warned(buildE2E(t, src)) {
+		t.Errorf("case で外さないときに、警告が無い")
+	}
+	if warned(buildE2E(t, strings.Replace(src, "scenario もう入っていた { e2e }", "scenario もう入っていた { e2e { case 台帳.記帳 is 保留 } }", 1))) {
+		t.Errorf("case で外した経路を、警告している")
 	}
 }
