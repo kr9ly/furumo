@@ -437,7 +437,12 @@ func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
 
 // 導き直す手順を区別する鍵と、手順の探索に渡すもの。導き直さないテストケースなら、2つ目がnil。
 func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) {
-	if m.scope != nil || !m.inScope(sq.system) || len(sq.from.Path) < 3 || !r.ok {
+	if m.scope != nil || !m.inScope(sq.system) || !r.ok {
+		return "", nil
+	}
+	// systemの直下の操作から始まるシナリオは、画面を持たないsystemのときだけ導き直す。画面のあるsystemの起動の操作は、
+	// 終了のあとに起きるので、setupが終わった状態から続けない
+	if path := sq.from.Path; len(path) < 3 && (len(path) != 2 || m.Systems[path[0]] == nil || len(m.Systems[path[0]].Screens) > 0) {
 		return "", nil
 	}
 	// meanwhileで指したscenarioが作るstateは、手順のあと、ユースケースのトリガーの直前にできる。手順の中の読み込みは、その前の値を読む。
@@ -449,7 +454,7 @@ func (m *Model) e2eKey(sq sequence, p keptPath, r stepResult) (string, *e2eCtx) 
 			}
 		}
 	}
-	e := &e2eCtx{m: m, origin: originByState(p, skip), start: setupStart(p.setup)}
+	e := &e2eCtx{m: m, origin: originByState(p, skip), start: setupStart(p.setup, sq.system)}
 	return fmt.Sprintf("%p\x00%s\x00%s", sq.scen, setupID(p.setup), e.signature()), e
 }
 

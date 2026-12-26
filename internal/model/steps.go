@@ -1984,19 +1984,25 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		// 画面が無く、その値を取る状態を探して、ユースケースのトリガーをつなぐ。見つからなければ、導けない。
 		needs := entityNeeds(sq, sys)
 		initial := stepState{}
-		if entityNeedsMet(needs, initial) {
+		// E2Eテストで、setupで指したシナリオを事前に実行するときは、そのシナリオが終わった状態から始める
+		if e2e != nil && e2e.start != nil {
+			initial = e2e.start.clone()
+		}
+		if entityNeedsMet(needs, initial) && (initial.wait == nil || len(sys.Screens) == 0) {
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
 		screenless := len(sys.Screens) == 0
 		// 画面が無く、呼び出しを待っていない状態を探す（go exit で閉じたあと、強制終了のあと、画面を作らない直下の操作のあと）。
-		// 画面を持たないsystemは、閉じない。entityの初期値から、systemの直下の操作を並べて、その値を取る状態を探す
+		// 画面を持たないsystemは、閉じない。entityの初期値から、systemの直下の操作を並べて、その値を取る状態を探す。
+		// 画面を持たないsystemでは、応答を待つあいだにも操作できる（画面のあるsystemの、画面の操作と同じ）。そのときの行は
+		// 「応答が届く前に、…」
 		st, found := sp.search(func(s stepState) bool {
-			return s.top() == nil && (s.exited || s.headless || screenless) && s.wait == nil && entityNeedsMet(needs, s)
+			return s.top() == nil && (s.exited || s.headless || screenless) && (s.wait == nil || screenless) && entityNeedsMet(needs, s)
 		})
 		if !found {
 			return nil, "", nil, nil, false, stepState{capped: sp.capped}
 		}
-		return st.lines.add(sp.act(on, false)).slice(), backUnknown, st.passed, st.choices, true, st
+		return st.lines.add(sp.act(on, st.wait != nil)).slice(), backUnknown, st.passed, st.choices, true, st
 	}
 	if len(path) < 3 {
 		return nil, "", nil, nil, false, stepState{}

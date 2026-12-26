@@ -212,11 +212,12 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 	return out
 }
 
-// setupで行ったテストケースのうち、最後に画面を動かしたものが終わった状態。どれも動かさなければnil。
-func setupStart(cs []setupCase) *stepState {
+// setupで行ったテストケースのうち、systemのシナリオで、最後にアプリの状態を動かしたものが終わった状態。どれも動かさなければnil。
+// 画面を持たないsystemのシナリオも、entityの値を動かすので、終わった状態がある。ほかのsystemのシナリオの状態からは、始めない。
+func setupStart(cs []setupCase, system string) *stepState {
 	var out *stepState
 	for _, c := range cs {
-		if c.end != nil {
+		if c.end != nil && c.ps.system == system {
 			out = c.end
 		}
 	}
@@ -234,7 +235,7 @@ func setupID(cs []setupCase) string {
 
 // テストケースが終わったときの、アプリの状態を求める。ユースケースのトリガーをする直前の状態（手順の終わり）から、トリガーを起こし、
 // 応答を待つ呼び出しには、経路が受け取った結果を返して、画面が自分で始める処理が止まるまで進める。
-// 経路に無い呼び出し（着いたあとの読み込み）は、失敗の無い結果を受け取る。画面を持たないsystemのシナリオならnil。
+// 経路に無い呼び出し（着いたあとの読み込み）は、失敗の無い結果を受け取る。
 //
 // 2つ目の戻り値は、テストケースが応答を待つあいだの操作で終わったときに、その応答が届いてから見えるもの（結果の表示、画面の遷移）。
 // テストケースの手順には無いので、setupの行の期待結果に書く。setupを使わないテストケースで、応答の結果を、直前の操作の行の
@@ -242,7 +243,7 @@ func setupID(cs []setupCase) string {
 func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) (*stepState, []string) {
 	path := ps.from.Path
 	sys := m.Systems[path[0]]
-	if sys == nil || len(sys.Screens) == 0 || !sr.ok {
+	if sys == nil || !sr.ok {
 		return nil, nil
 	}
 	sp := &stepper{m: m, sys: sys}
