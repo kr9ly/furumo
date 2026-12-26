@@ -204,6 +204,15 @@ type pstate struct {
 	// scenarioに到達したあと、ユースケースのトリガーが終わってから、画面が自分で始める処理（続き）を読み始めた位置。0なら、読んでいない。
 	// 別の画面から戻る経路の、戻った画面の読み込み直しは、含まない（tailAtだけを立てる）
 	contAt int
+	// 最後に通った、usecaseのcaseに無い分岐先。scenarioに着かずに終わった経路を、coverage の neither に数えるのに使う
+	free *freeBranch
+}
+
+// usecaseのcaseに無い分岐先。
+type freeBranch struct {
+	subject, value string
+	call           bool
+	at             syntax.Item
 }
 
 // 読んでいるprocessの呼び出し。call selfで、最初から読み直すのに使う。
@@ -368,6 +377,13 @@ func (w *walker) end(st pstate) {
 		return
 	}
 	w.loose[labels] = true
+	// caseに無い分岐先を通って、scenarioに着かずに終わった。coverage の neither に、その分岐先を数える
+	if fb := st.free; fb != nil {
+		saved := w.curAt
+		w.curAt = fb.at
+		w.point(fb.subject, fb.value, fb.call)
+		w.curAt = saved
+	}
 }
 
 // 分岐を1つ通ったことを、usecaseに照合する。
@@ -394,7 +410,11 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 			return st, false
 		}
 	} else if len(fork) == 0 || fork[0].Cond == nil || strings.Join(fork[0].Cond.Path, ".") != subject {
-		return st, false // usecaseにcaseが無い分岐。どの分岐先でもよい
+		// usecaseにcaseが無い分岐。どの分岐先でもよい。scenarioに着かずに終われば、この分岐先を、どこにも到達しないものとして数える
+		if w.points != nil && w.curAt != nil {
+			st.free = &freeBranch{subject, value, wn.Outcome != "", w.curAt}
+		}
+		return st, false
 	}
 	// カバレッジのために、分岐先を記録する。manyについての条件は、件数の言い方を付けて区別する。
 	covValue := value
@@ -402,7 +422,7 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 		covValue = w.curQuant + " " + value
 	}
 	pt := w.point(subject, covValue, wn.Outcome != "")
-	st.pos = deadPos
+	st.pos, st.free = deadPos, nil
 	for _, c := range fork {
 		if match(c) {
 			if pt != nil {

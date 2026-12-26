@@ -122,3 +122,35 @@ system 店 as 中 {
 		}
 	}
 }
+
+// usecaseのcaseに無い分岐先を通って、scenarioに着かずに終わった経路は、その分岐先を neither に数える。
+// 前は、警告（ends without reaching a scenario）だけが出て、neither は0だった。
+func TestCoverageCountsLoosePath(t *testing.T) {
+	m := buildSrc(t, `shape 中 { }
+system 窓口 as 中 { }
+system 決済 as 中 { operation 請求する query { result できた; fail 断られた } }
+system 台帳 as 中 { operation 調べる query { result 有る; fail 無い } }
+system サーバー as 中 {
+  entry 払う command by 窓口 {
+    call 台帳.調べる() { when result 有る { } when fail 無い { fail 台帳に無い } }
+    call 決済.請求する() { when result できた { result 払えた } when fail 断られた { fail 断られた } }
+  }
+}
+usecase 払う {
+  from サーバー.払う
+  case 決済.請求する is できた { scenario 払う }
+  case 決済.請求する is 断られた { scenario 断られる }
+}
+`)
+	var missing []string
+	for _, c := range m.Coverage() {
+		for _, p := range c.Points {
+			for _, v := range p.Missing {
+				missing = append(missing, p.Subject+" "+v)
+			}
+		}
+	}
+	if len(missing) != 1 || missing[0] != "台帳.調べる 無い" {
+		t.Errorf("neither = %v, want [台帳.調べる 無い]", missing)
+	}
+}
