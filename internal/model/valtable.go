@@ -79,6 +79,18 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	}
 	var secs []vSectionRows
 	var jobs []job
+	// 見る範囲があれば、そのテストで見えない事後条件の項目（事後条件の値の端の行を出さない）
+	var hidden map[int32]bool
+	if m.scope != nil {
+		calls := m.outgoingCalls()
+		near := m.nearItems(calls)
+		hidden = map[int32]bool{}
+		for i := range vl.items {
+			if !m.afterShown(int32(i), calls, near) {
+				hidden[int32(i)] = true
+			}
+		}
+	}
 	for _, from := range froms {
 		sec := vSectionRows{from: from, blocks: make([]vRowsOut, len(vl.groups))}
 		perBlock := make([][]vRowCase, len(vl.groups))
@@ -155,7 +167,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				}
 			}
 			for bi := range vl.groups {
-				rc := vRowCase{success: in.succ, own: pathHit{point: -1}, ownCond: ownCond}
+				rc := vRowCase{success: in.succ, own: pathHit{point: -1}, ownCond: ownCond, hiddenAfter: hidden}
 				if !in.succ {
 					for _, h := range groupHits(vl, in.hits[0], bi) {
 						if e := errDests[h.point] & h.dests; e != 0 {

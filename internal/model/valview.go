@@ -70,7 +70,11 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 			}
 			for _, x := range sec.extra {
 				rows += len(x.table.Rows)
-				blocks = append(blocks, view.Block{Text: []string{x.text}, Table: x.table})
+				b := view.Block{Table: x.table}
+				if c := x.caption(len(sec.extra)+boolInt(sec.data != nil) >= 2); c != "" {
+					b.Text = []string{c}
+				}
+				blocks = append(blocks, b)
 				if len(x.notes) > 0 {
 					blocks = append(blocks, view.Block{Text: x.notes})
 				}

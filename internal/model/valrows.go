@@ -124,8 +124,10 @@ type vAfterVal struct {
 
 // テストケース1つの入力。
 type vRowCase struct {
-	paths   [][]pathHit // まとめた経路ごとの、このブロックの分岐の並び
-	success bool        // fail を返さずに終わったか
+	// そのテストで見えない事後条件の項目（-system で、テスト対象外の項目）。事後条件の値の端の行を出さない。節で共有する
+	hiddenAfter map[int32]bool
+	paths       [][]pathHit // まとめた経路ごとの、このブロックの分岐の並び
+	success     bool        // fail を返さずに終わったか
 	// 優先順位の行の候補。後ろで調べる分岐点と、その誤りの分岐先（1つずつ）。調べる順。
 	// ほかのブロックの分岐点も含む（番号を、ブロックをまたいで比べる）
 	prio []pathHit
@@ -416,6 +418,9 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 				f   *fNode
 			}{{"min", t.atLo}, {"max", t.atHi}} {
 				if side.f == nil {
+					continue
+				}
+				if c.hiddenAfter[t.item] {
 					continue
 				}
 				key := vTextKey{t.item, "after " + side.end}

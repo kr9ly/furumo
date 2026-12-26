@@ -25,7 +25,9 @@ type caseSteps struct {
 // 経路1本。1つの手順の中に、複数あってよい（setup の中の setup、setup のシナリオの導いた手順）。
 type stepPath struct {
 	num   int    // テスト仕様書の手順の番号（1から）
-	label string // setup なら指したシナリオの名前。ほかは空
+	label string // setup なら指したシナリオの名前。導いた手順なら、その行の操作の文
+	// setup で行う経路か（setup の経路と、指したシナリオの導いた手順）。表の前の文には、setup の手順だけを書く
+	setup bool
 	trace []traceEvent
 	// 操作の番号。同じ操作の経路（導いた手順の1行の、判断と呼び出し）は同じ番号で、入れる値を共有する。0なら、ほかと共有しない
 	op    int
@@ -63,11 +65,11 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 				}
 				sp.op = base + sp.num
 				ops = max(ops, sp.op)
-				sp.num, sp.label = num, label
+				sp.num, sp.label, sp.setup = num, label, true
 				cs.prior = append(cs.prior, sp)
 			}
 		}
-		cs.prior = append(cs.prior, stepPath{num: num, label: label, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
+		cs.prior = append(cs.prior, stepPath{num: num, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
 	}
 	for i := range p.setup {
 		add(&p.setup[i], i+1, p.setup[i].pr.Scenario)
@@ -212,7 +214,13 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		var steps []chainStep
 		writes := false
 		for _, r := range rs {
-			st := chainStep{num: r.sp.num, op: r.sp.op, label: r.sp.label, hits: groupHits(vl, r.hits, gi), pins: r.pins}
+			// 表の前の文は、setup で行うシナリオだけを書く。導いた手順の行の文は、どのテストケースも行う手順の1つで、
+			// 表を分ける見出しにならない（どの手順の値かは、列の見出しにある）
+			label := ""
+			if r.sp.setup {
+				label = r.sp.label
+			}
+			st := chainStep{num: r.sp.num, op: r.sp.op, label: label, hits: groupHits(vl, r.hits, gi), pins: r.pins}
 			for _, ar := range r.afters {
 				if vl.groupOf[ar.block] == int32(gi) {
 					st.afters = append(st.afters, ar)

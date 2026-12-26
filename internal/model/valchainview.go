@@ -17,7 +17,8 @@ import (
 
 // 表1つと、その前の文と、表の下の文。
 type vShapedTable struct {
-	text  string
+	nums  string // 表のテストケースの番号（「1、3」）
+	steps string // setup で行うシナリオの文（「手順1で「ポイントで払う」を行う」）。無ければ空
 	table *view.Table
 	notes []string
 }
@@ -266,11 +267,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				t.rows[i] = append(t.rows[i], v)
 			}
 		}
-		text := "番号" + strings.Join(nums, "、")
-		if t.text != "" {
-			text += ": " + t.text
-		}
-		out = append(out, vShapedTable{text: text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
+		out = append(out, vShapedTable{nums: strings.Join(nums, "、"), steps: t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
 	}
 	return out, shownItems
 }
@@ -476,7 +473,21 @@ func splitChained(s vSectionRows) (vSectionRows, []vValRow) {
 	return plain, chained
 }
 
-// 前の手順が値を書かないテストケースの表の前の文。
+// 表の前の文。節の中に表が2つ以上あれば、どの表にも付ける。1つだけなら、setup で行うシナリオがあるときだけ付ける。
+//   - setup で行うシナリオがある表: 「番号1、3: 手順1で「ポイントで払う」を行う」
+//   - 導いた手順だけの表: 「番号1: 前の手順でも値を使う」（導いた手順の行の文は、表を分ける見出しにならない）
+//   - つながない表: 「番号1、2: 前の手順は値を使わない」
+func (x vShapedTable) caption(many bool) string {
+	switch {
+	case x.steps != "":
+		return "番号" + x.nums + ": " + x.steps
+	case many:
+		return "番号" + x.nums + ": 前の手順でも値を使う"
+	}
+	return ""
+}
+
+// つながない表の前の文。
 func plainTableText(sec valueTestSection) string {
 	var nums []string
 	for _, r := range sec.data.Rows {
@@ -484,7 +495,7 @@ func plainTableText(sec valueTestSection) string {
 			nums = append(nums, r[0])
 		}
 	}
-	return "番号" + strings.Join(nums, "、") + ": 前の手順は値を変えない"
+	return "番号" + strings.Join(nums, "、") + ": 前の手順は値を使わない"
 }
 
 // データ項目の表に、つないだ行の表の列に出る項目を足す。
