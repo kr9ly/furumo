@@ -84,12 +84,14 @@ type vCite struct {
 
 // テストデータの行。
 type vValRow struct {
-	tcase int // 節の中のテストケースの番号（入力の順）
-	path  int // 代表値だけの行で、まとめた経路の番号。ほかは -1
-	aim   vAim
-	model *vModel // 起きない行は nil
-	reads []int32 // 経路が読む項目（番号の順）。ほかの項目は、値を決めなくてよい
-	cites []vCite
+	// つなげない after があって、つながずに導いた行の、表の下の文（「手順1で日数が変わる値を、…つなげていない」）
+	unchained []string
+	tcase     int // 節の中のテストケースの番号（入力の順）
+	path      int // 代表値だけの行で、まとめた経路の番号。ほかは -1
+	aim       vAim
+	model     *vModel // 起きない行は nil
+	reads     []int32 // 経路が読む項目（番号の順）。ほかの項目は、値を決めなくてよい
+	cites     []vCite
 	// 行の中身の鍵。元（cites）ごとに1つ、ねらいの語と元から作る。テストコードから、シナリオの名前と鍵の組で参照する。
 	// 境界の行の重ねで、1つの行が2つの元を持つと、鍵も2つ。重ね方が変わっても、鍵は変わらない（持つ行が変わるだけ）
 	keys []string
@@ -225,6 +227,8 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			d.assumedReads(&rows[i])
 			if cm, ok := d.fullOf[rows[i].model]; ok {
 				rows[i].chain, rows[i].full = cm.ch, cm.full
+			} else if ch := c.chainAt(rows[i].at); ch != nil && ch.broken {
+				rows[i].unchained = ch.notes
 			}
 			if rows[i].at < len(c.afters) {
 				rows[i].afters = d.afterVals(&rows[i], c.afters[rows[i].at])

@@ -61,7 +61,21 @@ func (c *compiler) compileAfters() {
 			c.afterEq(t, it, unit)
 		}
 		for i := range a.iss {
-			a.iss[i].f = c.node(a.iss[i].expr)
+			is := &a.iss[i]
+			is.f = c.node(is.expr)
+			it := &b.items[is.item]
+			unit := ""
+			switch it.kind {
+			case vMonth:
+				unit = "month"
+			case vDate:
+				unit = "day"
+			case vTime, vDatetime:
+				unit = it.unit
+			}
+			t := vAfterTo{val: is.val}
+			c.afterEq(&t, it, unit)
+			is.eqRef, is.eqC, is.eqOK = t.eqRef, t.eqC, t.eqOK
 		}
 	}
 }

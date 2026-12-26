@@ -287,10 +287,15 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					tm.ends[item] = append(tm.ends[item], st.at)
 				}
 				for _, t := range a.iss {
-					if tm.kind(g, t.item) == timeState {
+					if tm.kind(g, t.item) != timeState {
+						continue
+					}
+					if !t.eqOK || t.f == nil || vl.items[t.item].parent >= 0 {
 						ch.broken = true
 						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", st.num, vl.items[t.item].name))
+						continue
 					}
+					tm.ends[t.item] = append(tm.ends[t.item], st.at)
 				}
 			}
 		}
@@ -403,6 +408,25 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 					eqs = append(eqs, eq)
 				}
 			}
+			// 「項目 is 値 when 条件」: 条件が成り立てば、あとの値は、その値（条件どうしの重なりと漏れは、検査がエラーにする）
+			for i := range a.iss {
+				is := &a.iss[i]
+				if is.f == nil || !is.eqOK || tm.kind(b, is.item) != timeState {
+					continue
+				}
+				parts = append(parts, mentionIsItems(b, d.k.vl, is)...)
+				markReads(b, tm, ch, tm.shiftNode(b, is.f, st.at))
+				walkOperands(d.k.vl, &vExpr{kind: exCompare, l: is.val, r: vOperand{item: -1}}, func(o vOperand) {
+					if o.item >= 0 {
+						ch.reads[tm.ref(b, vref{item: o.item}, st.at)] = true
+					}
+				})
+				t := &vAfterTo{item: is.item, eqRef: is.eqRef, eqC: is.eqC, eqOK: true}
+				eq := tm.afterEqNode(b, t, st.at)
+				cond := tm.shiftNode(b, is.f, st.at)
+				// 条件が成り立たないか、値が等しい
+				eqs = append(eqs, fOrOf(negNode(cond, b), eq))
+			}
 		}
 		if len(parts) > 0 {
 			all = append(all, tm.shiftNode(b, d.k.withAssumes(fAndOf(parts...)), st.at))
@@ -410,6 +434,11 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 		all = append(all, eqs...)
 	}
 	return fAndOf(all...)
+}
+
+// after の「項目 is 値 when 条件」が読む項目と書く項目を、式に出す（いつも成り立つ葉）。
+func mentionIsItems(b *vBlock, vl *valueLayer, is *vAfterIs) []*fNode {
+	return mentionItems(b, vl, &vAfterTo{item: is.item, val: is.val})
 }
 
 // after の「項目 to 式」が読む項目と書く項目を、式に出す（いつも成り立つ葉）。assume は、式に出る項目から足される。

@@ -265,6 +265,10 @@ type vAfterIs struct {
 	val  vOperand
 	expr *vExpr
 	f    *fNode
+	// 条件が成り立つときの、結果のあとの値 = eqRef + eqC（vAfterTo と同じ）。等式にできない値（列挙、文字列）は eqOK が偽
+	eqRef vref
+	eqC   int64
+	eqOK  bool
 }
 
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。

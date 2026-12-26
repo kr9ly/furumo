@@ -159,6 +159,9 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 				for _, n := range s.cases[r.tcase].notes {
 					plainNotes = appendUniqueString(plainNotes, "番号"+s.cases[r.tcase].num+": "+n)
 				}
+				for _, n := range r.unchained {
+					plainNotes = appendUniqueString(plainNotes, "番号"+s.cases[r.tcase].num+": "+n)
+				}
 			}
 		}
 		// データソースの一部がテスト対象でないので、準備できない項目（黙って落とさない）

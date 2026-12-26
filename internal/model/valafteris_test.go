@@ -108,3 +108,70 @@ values 件数 {
 usecase 予約 { from サーバー.予約する { case 予約.状況 is 無い { case サーバー.確かめる is よい { scenario 予約する { e2e } } case サーバー.確かめる is 上限 { scenario 断る } } case 予約.状況 is 待ち | 用意済み { scenario 予約済み } } }
 usecase 用意 { from サーバー.用意する { case 予約.状況 is 待ち { scenario 用意する { e2e { setup 予約する } } } case 予約.状況 is 無い | 用意済み { scenario 用意できない } } }
 `
+
+// 前の手順の after の「項目 is 値 when 条件」が変えた値を、あとの手順の値につなぐ。
+// 用意した日数は、一般なら7、学生なら14。前は、つながずに、9、1、10、30を準備する値として出した。
+func TestAfterIsChained(t *testing.T) {
+	doc := renderTestData(t, loadRefundWith(t, afterIsChainSpec))
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 最初: 種類 | 手順1のあと: 日数 |",
+		"| 1 | 1-a |  | 一般 | 7 |",
+		"| 2 | 2-a |  | 学生 | 14 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "日数が30") {
+		t.Errorf("前の手順のあとでは作れない値の行がある:\n%s", doc)
+	}
+}
+
+// 期限の日を、今日の7日後か14日後にしたあとでは、今日が期限を過ぎることは無い（今日は、テストケースの中で1つ）。
+func TestAfterIsChainedDate(t *testing.T) {
+	doc := renderTestData(t, loadRefundWith(t, afterIsDateSpec))
+	for _, want := range []string{
+		"| 1 | 1-a |  | 2027-01-15 | 一般 | 2027-01-22 |",
+		"| 2 | 2-a | 実行不可能 | - | - | - |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+const afterIsChainSpec = `
+shape 中 { }
+system 窓口 as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  entity 予約 { state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 渡した { describe "渡した" } }
+  decision 確かめる() { describe "日数を確かめる"; result 短い; result 長い }
+  entry 用意する command by 窓口 {
+    describe "本を用意する"
+    given 会員: 会員 "予約した会員"
+    given 予約: 予約 "用意する予約"
+    when 予約.状況 is 待ち { move 予約.状況: 待ち to 用意済み; result 用意した }
+    when 予約.状況 is 用意済み | 渡した { fail 用意できない }
+  }
+  entry 渡す command by 窓口 {
+    describe "本を渡す"
+    given 予約: 予約 "渡す予約"
+    when 予約.状況 is 用意済み { call 確かめる() { when result 短い { move 予約.状況: 用意済み to 渡した; result 短い期限で渡した } when result 長い { move 予約.状況: 用意済み to 渡した; result 長い期限で渡した } } }
+    when 予約.状況 is 待ち | 渡した { fail 渡せない }
+  }
+}
+usecase 用意する { from サーバー.用意する { case 予約.状況 is 待ち { scenario 用意する { e2e } } case 予約.状況 is 用意済み | 渡した { scenario 用意できない } } }
+usecase 渡す { from サーバー.渡す { case 予約.状況 is 用意済み {
+  case サーバー.確かめる is 短い { scenario 短い期限で渡す { e2e { setup 用意する.用意する } } }
+  case サーバー.確かめる is 長い { scenario 長い期限で渡す { e2e { setup 用意する.用意する } } } }
+  case 予約.状況 is 待ち | 渡した { scenario 渡せない } } }
+
+values 日数 {
+  item 種類: 一般 | 学生 of サーバー.会員 { describe "会員の種類" }
+  item 日数: int 1..30 of サーバー.予約 { describe "期限までの日数"; example 5 }
+  サーバー.確かめる is 短い when 日数 < 10
+  サーバー.確かめる is 長い when 日数 >= 10
+  after サーバー.用意する is 用意した { 日数 is 7 when 種類 is 一般; 日数 is 14 when 種類 is 学生 }
+}
+`
