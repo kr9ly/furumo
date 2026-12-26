@@ -132,6 +132,82 @@ func TestReturnStepsLeaveInDo(t *testing.T) {
 	}
 }
 
+// 呼び出しを待つあいだに、別の操作（飾る）をしてから、応答の続きの中で離れる。離れた操作は、呼び出しをしたトリガー（開く）で、
+// あいだにした操作ではない。手順は、開いて、応答が届く前に飾り、応答が届いて詳細の画面へ遷移し、戻る。
+const leaveAfterRaceSrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない }
+system サーバー as 遠い {
+  entity 記録 { }
+  entry 読む query() by アプリ {
+    given r: 記録 "読む記録"
+    result 読めた
+  }
+}
+system アプリ as 端末の中 {
+  on 起動する by 人 { describe "アプリを起動する"; go replace 一覧 }
+  screen 一覧 {
+    describe "一覧の画面"
+    state 表示: まだ { show "まだ" } | 読み込み中 { show "読み込み中" } | 済み { show "済み" }
+    state 印: 無し { show "印は無し" } | 有り { show "印が有る" }
+    on 開く by 人 {
+      describe "開く"
+      when 表示 is 読み込み中 { ignore }
+      when 表示 is まだ | 済み {
+        move 表示: まだ | 済み to 読み込み中
+        call サーバー.読む() {
+          when result 読めた { move 表示: 読み込み中 to 済み; go push 詳細 }
+          when fail 通信できない { move 表示: 読み込み中 to まだ }
+        }
+      }
+    }
+    on 飾る by 人 {
+      describe "飾る"
+      when 表示 is 読み込み中 { when 印 is 無し { move 印: 無し to 有り } when 印 is 有り { ignore } }
+      when 表示 is まだ | 済み { ignore }
+    }
+  }
+  screen 詳細 {
+    describe "詳細の画面"
+    on 戻る by 人 { describe "戻る"; go back }
+  }
+}
+usecase 戻る by 人 {
+  from アプリ.詳細.戻る {
+    case 一覧.印 is 有り by アプリ.一覧.開く { scenario 飾ってから戻る }
+    scenario そのまま戻る
+  }
+}
+`
+
+func TestReturnStepsLeaveAfterRaceInWait(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"by あり", leaveAfterRaceSrc},
+		{"by 無し", strings.Replace(leaveAfterRaceSrc, " by アプリ.一覧.開く {", " {", 1)},
+	} {
+		doc := leaveContDoc(t, tc.src)
+		want := "|  |  |  | 2. 開く | 読み込み中 |  |\n" +
+			"|  |  |  | 3. 応答が届く前に、飾る | 1. 印が有る<br>2. 済み<br>3. 詳細の画面へ遷移する |  |\n" +
+			"|  |  |  | 4. 戻る | 1. 一覧の画面へ戻る<br>2. 印が有る | 変わらない |"
+		if !strings.Contains(doc, want) {
+			t.Errorf("%s: %q がテスト仕様書に無い:\n%s", tc.name, want, doc)
+		}
+	}
+	// あいだにした操作は、離れる操作ではない
+	f, errs := syntax.Parse("a.furumospec", strings.Replace(leaveAfterRaceSrc, " by アプリ.一覧.開く {", " by アプリ.一覧.飾る {", 1))
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	found := false
+	for _, d := range diags {
+		found = found || strings.Contains(d.Msg, "\"アプリ.一覧.飾る\" is not one of \"アプリ.一覧.開く\"")
+	}
+	if !found {
+		t.Errorf("あいだにした操作を、離れる操作として受けた: %v", diags)
+	}
+}
+
 // アプリを閉じているときの操作（通知から起動する。go replace で画面を作る）を、使っている途中に起こすと、
 // アプリを終了させて起動し直したものとして読む。重なりが無くなるので、下の入力の画面へは戻れない。
 // 前は、重なりを残したまま、いちばん上の画面だけを替え、起動したあとに入力の画面へ戻る手順を導いていた。
