@@ -212,8 +212,8 @@ func TestReturnStepsLeaveAfterRaceInWait(t *testing.T) {
 	}
 }
 
-// アプリを閉じているときの操作（通知から起動する。go replace で画面を作る）を、使っている途中に起こすと、
-// アプリを終了させて起動し直したものとして読む。重なりが無くなるので、下の入力の画面へは戻れない。
+// アプリを閉じているときの操作（通知から起動する。go replace で画面を作る）を、画面があるときに起こすと、
+// アプリが先に終了したものとして読む。重なりが無くなるので、下の入力の画面へは戻れない。
 // 前は、重なりを残したまま、いちばん上の画面だけを替え、起動したあとに入力の画面へ戻る手順を導いていた。
 const relaunchSrc = `actor 人
 shape 端末の中 { }
@@ -268,7 +268,7 @@ func TestReturnStepsRelaunchDropsStack(t *testing.T) {
 		}
 	}
 	if strings.Contains(doc, "通知を開いて起動する") {
-		t.Errorf("起動し直したあとに、前の重なりの画面へ戻った:\n%s", doc)
+		t.Errorf("終了して起動したあとに、前の重なりの画面へ戻った:\n%s", doc)
 	}
 }
 

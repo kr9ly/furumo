@@ -82,7 +82,7 @@ func TestFinishEntryAfterCallerStops(t *testing.T) {
 			if text := g.describe(n); !strings.Contains(text, `"確定済み"`) || len(n.waits) > 0 {
 				t.Errorf("待つのをやめたエッジの先が %s", text)
 			}
-			text := g.stepText(label, e.name, recv{}, g.nodes[e.from].waits, n.waits)
+			text := g.stepText(label, e.name, recv{}, g.nodes[e.from].waits, n.waits, g.nodes[e.from].active != nil)
 			want := `stops waiting, and "サーバー.確定する" finishes its processing anyway and ends with result "確定した"`
 			if !strings.Contains(text, want) {
 				t.Errorf("経路の文が %q。want を含む: %q", text, want)

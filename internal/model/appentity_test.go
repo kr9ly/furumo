@@ -69,7 +69,7 @@ func TestStepsTrackAppEntity(t *testing.T) {
 		"| 1 | おすすめを見る |  | 1. アプリを起動する | 1. ログインの画面へ遷移する<br>2. ログインするボタンが表示される |",
 		"|  |  |  | 2. ログインするボタンを押す | 1. ホームの画面へ遷移する<br>2. おすすめが表示される |",
 		"|  |  |  | 3. おすすめを選ぶ | おすすめの説明が表示される |",
-		// 起動の操作がトリガーで、ログインしている値が要る。ログインしてから閉じて、起動し直す。
+		// 起動の操作がトリガーで、ログインしている値が要る。ログインしてから閉じて、また起動する。
 		"| 2 | ログインしているときに起動する |  | 1. アプリを起動する |",
 		"|  |  |  | 3. アプリを閉じる | アプリを終了する |",
 		"|  |  |  | 4. アプリを起動する | 1. ホームの画面へ遷移する<br>2. おすすめが表示される |",
@@ -83,9 +83,9 @@ func TestStepsTrackAppEntity(t *testing.T) {
 	}
 }
 
-// 閉じる操作が無ければ、起動し直せない。起動する前に作る値が要るシナリオは、導けない。
+// 閉じる操作が無ければ、また起動できない。起動する前に作る値が要るシナリオは、導けない。
 // 事前条件は残し、閉じる操作を書けば導けることを、警告に添える。
-// exit reset なら、起動し直すとログインしていない値に戻るので、このシナリオは起きない。そう警告する（2026-12-26）。
+// exit reset なら、起動は終了のあとに起き、終了するとログインしていない値に戻るので、このシナリオは起きない。そう警告する（2026-12-26）。
 func TestStepsNeedRelaunch(t *testing.T) {
 	for _, tc := range []struct {
 		name, closeOp, exit string
@@ -133,13 +133,13 @@ func TestEntityExit(t *testing.T) {
 		return out
 	}
 	got := msgs(appEntitySrc(appClose, ""))
-	want := `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has go exit. write exit keep if its states stay as they were when the app ends and is launched again, or exit reset if they go back to their first values`
+	want := `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has go exit. write exit keep if its states stay as they were when the app ends, or exit reset if they go back to their first values`
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("書いていない: %q", got)
 	}
-	// go exit が無くても、起動の操作があれば、書く（2026-12-26。起動し直すと読むので）。
+	// go exit が無くても、起動の操作があれば、書く（2026-12-26。アプリは、書いた操作によらずに終了しうるので）。
 	got = msgs(appEntitySrc("", ""))
-	want = `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has operation "起動する" that launches the app, and the app can end and be launched again at any time. write exit keep if its states stay as they were when the app ends and is launched again, or exit reset if they go back to their first values`
+	want = `entity "端末" needs exit keep or exit reset after its name, because system "アプリ" has operation "起動する" that launches the app, and the app can end at any time, without an operation in the furumospec. write exit keep if its states stay as they were when the app ends, or exit reset if they go back to their first values`
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("起動の操作だけで、書いていない: %q", got)
 	}

@@ -3,6 +3,8 @@ package model
 import (
 	"fmt"
 	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // 状態のグラフの検査のエラーに添える、初期の状態からの経路。
@@ -49,7 +51,7 @@ func (g *graph) trailTo(node int) []string {
 		if p := g.made[e.to]; p != nil {
 			perms = append(perms, p)
 		}
-		text := g.stepText(g.names[e.label], e.name, e.got, g.waitsBefore(e.gedge), g.nodes[e.to].waits)
+		text := g.stepText(g.names[e.label], e.name, e.got, g.waitsBefore(e.gedge), g.nodes[e.to].waits, g.nodes[e.from].active != nil)
 		for j := len(perms) - 1; j >= 0; j-- {
 			text = perms[j].rep.Replace(text)
 		}
@@ -71,7 +73,7 @@ func (g *graph) waitsBefore(e gedge) []int32 {
 func (g *graph) trail(at trailAt) []string {
 	out := g.trailTo(at.node)
 	if at.step != "" {
-		out = append(out, g.stepText(at.step, at.name, at.got, nil, nil))
+		out = append(out, g.stepText(at.step, at.name, at.got, nil, nil, false))
 	}
 	return out
 }
@@ -79,7 +81,8 @@ func (g *graph) trail(at trailAt) []string {
 // エッジ1本を文にする。gotは、呼び出し先が返した名前。from、toは、エッジの前後のノードの待っている呼び出し。
 // 新しく待ちに入った呼び出しを書く。前のノードで待っている呼び出しがあれば、トリガーは、その待ちのあいだに起きた
 // （割り込み）と書く。
-func (g *graph) stepText(label, name string, got recv, from, to []int32) string {
+// fromActive は、エッジの出るノードで、アプリの画面がアクティブか。起動の操作のエッジで、アプリが終了したことを書くのに使う。
+func (g *graph) stepText(label, name string, got recv, from, to []int32, fromActive bool) string {
 	var text string
 	label, finishing := g.finishText(label)
 	ends := ""
@@ -117,6 +120,11 @@ func (g *graph) stepText(label, name string, got recv, from, to []int32) string 
 		}
 	default:
 		text = fmt.Sprintf("%q runs", label) + ends
+		// 起動の操作は、終了している状態から起きる。画面があるか、待ちがあるノードからのエッジは、
+		// furumospecに書いた操作によらずにアプリが終了し、そのあとで起動したもの
+		if g.launchLabel(label) && (fromActive || len(from) > 0) {
+			text = fmt.Sprintf("the app is terminated and %q launches it again", label) + ends
+		}
 		if len(from) > 0 {
 			var pending []string
 			for _, k := range from {
@@ -210,4 +218,18 @@ func (g *graph) changerBase(label string, got recv) string {
 		return "a change outside the furumospec"
 	}
 	return label
+}
+
+// 経路の文のラベルが、systemの直下の起動の操作か（「system.操作」）。
+func (g *graph) launchLabel(label string) bool {
+	sysName, name, ok := strings.Cut(label, ".")
+	if !ok || strings.Contains(name, ".") {
+		return false
+	}
+	sys := g.m.Systems[sysName]
+	if sys == nil {
+		return false
+	}
+	on, ok := sys.Triggers[name].(*syntax.On)
+	return ok && g.m.trans.launcher[on]
 }

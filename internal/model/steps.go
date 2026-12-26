@@ -99,7 +99,7 @@ type stepState struct {
 	passed []string
 	// 受け取った呼び出しの結果。E2Eテストで、手順を導き直さずに済むかを確認するのに使う（e2e.goのreuse）
 	choices []stepChoice
-	// go exit でアプリを閉じた。画面が無く、systemの直下の操作（起動する）で、起動し直せる
+	// go exit でアプリを閉じた。画面が無く、systemの直下の操作（起動する）で、また起動できる
 	exited bool
 	// E2Eテストで、手順の中で呼んだentryが書いた、サーバーのデータの値（e2e.goのat）。書き換えないで、写して足す
 	srv map[*syntax.State]int
@@ -1335,7 +1335,7 @@ func (x *stepSearch) expand(cur stepState) {
 	sp := x.sp
 	top := cur.top()
 	if top == nil {
-		// go exit で閉じたアプリを、systemの直下の操作で起動し直す。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
+		// go exit で閉じたアプリを、systemの直下の操作でまた起動する。furumoは、閉じる操作を足さない（2026-12-24、ユーザーが決めた）。
 		if cur.exited && cur.wait == nil {
 			for _, s := range sp.launches(cur) {
 				x.push(s)
@@ -1689,7 +1689,7 @@ func (m *Model) checkSteps() {
 			continue
 		}
 		if len(sq.from.Path) == 2 {
-			// systemの直下の操作（起動する）。手順が要るのは、アプリのentityの値を、起動し直す前に作るときだけ。
+			// systemの直下の操作（起動する）。手順が要るのは、アプリのentityの値を、閉じてまた起動する前に作るときだけ。
 			if on, ok := sys.Triggers[sq.from.Path[1]].(*syntax.On); !ok || m.Actors[on.By] == nil {
 				continue
 			}
@@ -1707,7 +1707,7 @@ func (m *Model) checkSteps() {
 			// 探索の上限で打ち切った。探し尽くしていないので、導けないとは限らない
 			msg = fmt.Sprintf("the steps from launching the app to scenario %q could not be derived within the search limit. the search for the state in which %q starts stopped after %d states, so such steps may still exist. the scenario test spec shows only the trigger of the usecase", sq.scen.Name, strings.Join(sq.from.Path, "."), r.capped)
 		}
-		// 起動の操作のシナリオで、exit reset のentityの初期値でない値を求めるなら、起きない。起動し直すと初期値に戻る
+		// 起動の操作のシナリオで、exit reset のentityの初期値でない値を求めるなら、起きない。起動は終了のあとに起き、終了すると初期値に戻る
 		if needs := entityNeeds(sq, sys); len(sq.from.Path) == 2 && r.capped == 0 {
 			var texts []string
 			for _, en := range needs {
@@ -1716,12 +1716,12 @@ func (m *Model) checkSteps() {
 				}
 			}
 			if len(texts) > 0 {
-				msg = fmt.Sprintf("scenario %q never happens. it needs %s when %q starts, but %q launches the app, and launching the app again puts entities with exit reset back to their first values. the branch of the trigger for it does not run either. write never in that branch and remove the case", sq.scen.Name, strings.Join(texts, " and "), strings.Join(sq.from.Path, "."), strings.Join(sq.from.Path, "."))
+				msg = fmt.Sprintf("scenario %q never happens. it needs %s when %q starts, but %q launches the app, which happens only after the app has ended, and when the app ends, entities with exit reset go back to their first values. the branch of the trigger for it does not run either. write never in that branch and remove the case", sq.scen.Name, strings.Join(texts, " and "), strings.Join(sq.from.Path, "."), strings.Join(sq.from.Path, "."))
 				m.notef(sq.scen, "%s", msg)
 				continue
 			}
 		}
-		// 起動し直さないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
+		// 閉じてまた起動しないと作れない値かもしれない。閉じる操作が無ければ、それを書けば導けることを添える。
 		if needs := entityNeeds(sq, sys); !entityNeedsMet(needs, stepState{}) && !m.hasExit(sys) {
 			var texts []string
 			for _, en := range needs {
@@ -1901,7 +1901,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return nil, "", nil, nil, false, stepState{}
 		}
 		sp := &stepper{m: m, sys: sys, e2e: e2e, logs: logs}
-		// トリガーの経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、起動し直す。
+		// トリガーの経路が、アプリのentityの初期値でない値を読むなら、その値を作ってからアプリを閉じ、また起動する。
 		// 画面が無く、その値を取る状態を探して、ユースケースのトリガーをつなぐ。見つからなければ、導けない。
 		needs := entityNeeds(sq, sys)
 		initial := stepState{}
@@ -1909,7 +1909,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
 		if !m.hasExit(sys) {
-			return nil, "", nil, nil, false, stepState{} // 閉じる操作が無ければ、起動し直せない。探さない
+			return nil, "", nil, nil, false, stepState{} // 閉じる操作が無ければ、また起動できない。探さない
 		}
 		st, found := sp.search(func(s stepState) bool {
 			return s.exited && s.wait == nil && entityNeedsMet(needs, s)
@@ -2359,7 +2359,7 @@ func (m *Model) checkExits() {
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		exit := m.hasExit(sys)
-		// 起動の操作があれば、使っている途中でも、アプリが終了して起動し直すことがある（2026-12-26）
+		// 起動の操作があれば、アプリは、furumospecに書いた操作によらずに終了し、そのあとで起動しうる（2026-12-26）
 		launcher := ""
 		for _, tn := range sortedKeys(sys.Triggers) {
 			if on, ok := sys.Triggers[tn].(*syntax.On); ok && m.trans.launcher[on] && launcher == "" {
@@ -2368,7 +2368,7 @@ func (m *Model) checkExits() {
 		}
 		why := fmt.Sprintf("system %q has go exit", name)
 		if !exit {
-			why = fmt.Sprintf("system %q has operation %q that launches the app, and the app can end and be launched again at any time", name, launcher)
+			why = fmt.Sprintf("system %q has operation %q that launches the app, and the app can end at any time, without an operation in the furumospec", name, launcher)
 		}
 		for _, en := range sortedKeys(sys.Entities) {
 			e := sys.Entities[en]
@@ -2376,7 +2376,7 @@ func (m *Model) checkExits() {
 			case e.Exit != "" && len(sys.Screens) == 0:
 				m.errf(e, "entity %q has exit %s, but system %q has no screen, so it is never closed. remove exit %s", e.Name, e.Exit, name, e.Exit)
 			case e.Exit == "" && (exit || launcher != "") && entityHasState(e):
-				m.errf(e, "entity %q needs exit %s or exit %s after its name, because %s. write exit %s if its states stay as they were when the app ends and is launched again, or exit %s if they go back to their first values",
+				m.errf(e, "entity %q needs exit %s or exit %s after its name, because %s. write exit %s if its states stay as they were when the app ends, or exit %s if they go back to their first values",
 					e.Name, syntax.ExitKeep, syntax.ExitReset, why, syntax.ExitKeep, syntax.ExitReset)
 			}
 		}
@@ -2409,7 +2409,7 @@ func (sp *stepper) closeApp(st *stepState) {
 }
 
 // systemの直下の操作を、画面がある途中に起こすとき、それが起動の操作なら、アプリを終了させてから起こしたものとして読む。
-// systemの直下の on は、どのノードからでも起きる。使っている途中の起動は、アプリを終了させて起動し直す場合にあたる
+// systemの直下の on は、どのノードからでも起きる。アプリは、どの状態からでも終了しうる（環境が起こす出来事）。起動の操作は、終了している状態から起きる。画面があるときの起動の操作は、先に終了したものとして読む
 // （docs/vocabulary.md）。終了させるので、画面の重なりと、待っている呼び出しは無くなり、exit reset の entity は
 // 初期値に戻る。前は、重なりを残したまま、いちばん上の画面だけを go replace で替えていたので、別の画面から戻る経路の手順が、
 // アプリを閉じているときの操作（通知から起動する）のあとに、下の画面へ戻っていた。

@@ -171,7 +171,7 @@ func (m *Model) slices() []*slice {
 			}
 		}
 	}
-	// go exit でアプリを閉じるトリガーと、起動の操作（終了して起動し直したものとして読む）。閉じると exit reset の
+	// go exit でアプリを閉じるトリガーと、起動の操作（グラフは、終了と起動を1つのエッジで読む）。閉じると exit reset の
 	// entityのstateが初期値に戻るので、同じsystemの exit reset のentityのstateのスライスに入れる。
 	// 閉じるトリガーは、そのstateを変えるもの（writers）として入れる。読むstateがふつう無いので、スライスは広がらない。
 	// 起動の操作は、ログインしているかなど、多くのstateを読むので、go push で離れるトリガーと同じく、読むstateへは
@@ -182,7 +182,7 @@ func (m *Model) slices() []*slice {
 	for _, u := range m.units {
 		on, ok := u.at.(*syntax.On)
 		launch := ok && u.sc.screen == nil && m.trans.launcher[on]
-		// go exit のあるsystemでは、起動の操作をスライスに足さない。起動し直す経路は、閉じるトリガー（同じスライスに入る）と
+		// go exit のあるsystemでは、起動の操作をスライスに足さない。終了してから起動する経路は、閉じるトリガー（同じスライスに入る）と
 		// 起動の操作の2つのエッジで、同じ状態に着く。足すと、ネットショップの見本でエッジが1割、命令数が1割増えた
 		if launch && m.hasExit(u.sc.sys) {
 			launch = false
@@ -221,7 +221,7 @@ func (m *Model) slices() []*slice {
 			walk(ent.Items)
 		}
 		// 閉じると、待っている呼び出しはキャンセルされる。待つトリガーが exit keep のentityのstateを途中の値にしていれば、
-		// 起動し直しても、その値のまま残る。それを調べるため、同じsystemの、ほかのsystemを呼んで待ちうるトリガーが
+		// そのあとで起動しても、その値のまま残る。それを調べるため、同じsystemの、ほかのsystemを呼んで待ちうるトリガーが
 		// 変える exit keep のstateのスライスにも入れる。閉じるトリガーは読むstateがふつう無いので、スライスは広がらない
 		for _, x := range m.units {
 			if x.sc.sys != u.sc.sys || !waitsRemote(x.body) {

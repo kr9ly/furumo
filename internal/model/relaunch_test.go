@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// アプリを使っている途中の起動の操作は、アプリが終了して起動し直したものとして読む。
+// アプリは、どの状態からでも終了しうる。起動の操作は、終了のあとに起きる。
 // exit reset のentityは初期値に戻ってから、起動の操作を読む。前は、状態遷移グラフが入力中のまま起動の操作を読んだ。
 const relaunchResetSrc = `
 actor 利用者
@@ -41,14 +41,14 @@ usecase 起動する by 利用者 {
 }
 `
 
-func TestRelaunchResetsExitReset(t *testing.T) {
+func TestLaunchAfterTerminationResetsExitReset(t *testing.T) {
 	got := diagLines(t, relaunchResetSrc)
 	if !strings.Contains(got, `scenario "下書きを入力中に起動する" never happens`) {
 		t.Fatalf("報告:\n%s", got)
 	}
 }
 
-// 呼び出しを待つあいだに起動し直すと、待ちはキャンセルされ、exit keep のstateは途中の値のまま残る。
+// 呼び出しを待つあいだにアプリが終了すると、待ちはキャンセルされ、exit keep のstateは途中の値のまま残る。
 // go exit を書いていないアプリでも、起動の操作で見つける。
 const relaunchKeepSrc = `
 actor 利用者
@@ -83,7 +83,7 @@ system アプリ as 端末の中 {
 }
 `
 
-func TestRelaunchLeavesExitKeepStuck(t *testing.T) {
+func TestTerminationLeavesExitKeepStuck(t *testing.T) {
 	got := diagLines(t, relaunchKeepSrc)
 	if !strings.Contains(got, `can stay "同期中", which is declared transient`) {
 		t.Fatalf("報告:\n%s", got)

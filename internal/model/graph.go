@@ -666,7 +666,8 @@ func (g *graph) expand(id int) {
 			continue
 		}
 		binds := g.bindsOf(u)
-		// 起動の操作は、アプリが終了して起動し直したものとして読む。exit reset のstateを初期値に戻してから読む（待ちのキャンセルは arrive）
+		// 起動の操作は、終了している状態から起きる。グラフは終了している状態を持たないので、終了と起動を1つのエッジで読む。
+		// 終了すると exit reset のstateは初期値に戻るので、戻してから読む（待ちのキャンセルは arrive）
 		nenv := n.env
 		if g.launcher(u) {
 			nenv = g.dropReset(n.env, u.sc.sys)
@@ -1533,7 +1534,7 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 		}
 		waits = keep
 	}
-	// 起動の操作は、アプリが終了して起動し直したもの。そのsystemのトリガーの待ちは、全部キャンセルされる（go exit と同じ）。
+	// 起動の操作のエッジは、終了を含む。終了すると、そのsystemのトリガーの待ちは、全部キャンセルされる（go exit と同じ）。
 	// 受け取りの続き（wait が0でない）は、起動の操作が始まったときに、もうキャンセルしてある
 	if wait == 0 && u != nil && g.launcher(u) {
 		var keep []int32
