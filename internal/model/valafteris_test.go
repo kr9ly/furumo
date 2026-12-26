@@ -175,3 +175,16 @@ values 日数 {
   after サーバー.用意する is 用意した { 日数 is 7 when 種類 is 一般; 日数 is 14 when 種類 is 学生 }
 }
 `
+
+// トリガーに after が無くても、前の手順が変えた値（予約の件数）を期待値に出す。期待値は、最初の値に、全部の手順の after を順に適用した値。
+func TestExpectFromPriorStep(t *testing.T) {
+	doc := renderTestData(t, loadRefundWith(t, strings.Replace(afterIsSetupSpec, "  after サーバー.用意する is 用意した { 日数 is 7 when 種類 is 一般; 日数 is 14 when 種類 is 学生 }\n", "", 1)))
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 最初: 件数 | 期待値: 件数 |",
+		"| 1 | 1-a |  | 1 | 2 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}

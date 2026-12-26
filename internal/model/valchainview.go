@@ -188,6 +188,25 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				}
 			}
 		}
+		// 前の手順が書き、トリガーが書かない値も、期待値（最初の値に、全部の手順の after を順に適用した値）。
+		// トリガーに after が無い成功のテストケース（保留の結果を知らせるだけ）でも、前の手順で変わった値を確かめる
+		// 誤りで終わるテストケースと、トリガーが値を書くテストケースは、いままでどおり（トリガーの after の値だけ）
+		if r.full != nil && r.model != nil && len(r.afters) == 0 && s.cases[r.tcase].succ {
+			for it, es := range tm.ends {
+				if len(es) < 2 {
+					continue
+				}
+				if _, done := exp[it]; done || !m.afterShown(it, calls, near) {
+					continue
+				}
+				if v, ok := modelInt(r.full, vref{item: it}); ok {
+					exp[it] = formatValue(&vl.items[it], v)
+					if !containsInt32(t.expects, it) {
+						t.expects = append(t.expects, it)
+					}
+				}
+			}
+		}
 		ckey := fmt.Sprint(r.tcase) + "\x00" + row[2] + "\x00" + strings.Join(cellKey, "\x00") + "\x00" + fmt.Sprint(r.afters)
 		if seen[ckey] {
 			continue
