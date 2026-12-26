@@ -506,6 +506,8 @@ func printValueCoverage(v model.ValueCoverage) bool {
 			fmt.Fprintf(stdout, "  %s:%d: %s %q. not covered: %s\n", g.File, g.Line, kw, g.Reason, strings.Join(what, ", "))
 		case "infeasible":
 			fmt.Fprintf(stdout, "  %s:%d: infeasible by assume, so no test data has it: %s\n", g.File, g.Line, quote(g.Values))
+		case "unprepared":
+			fmt.Fprintf(stdout, "  %s:%d: %s also belongs to %s outside the test, so the test data does not have it\n", g.File, g.Line, quote(g.Values), g.Reason)
 		case "no-exact":
 			fmt.Fprintf(stdout, "  %s:%d: no integer values meet the boundary exactly. the test data uses the nearest values: %s\n", g.File, g.Line, quote(g.Values))
 		case "unsolved":

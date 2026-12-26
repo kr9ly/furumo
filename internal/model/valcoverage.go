@@ -28,7 +28,7 @@ type ValueCoverage struct {
 type ValueGap struct {
 	File string
 	Line int
-	Kind string // untested、infeasible、unsolved、no-exact
+	Kind string // untested、infeasible、unsolved、no-exact、unprepared（データソースの一部がテスト対象でないので、準備できない項目）
 	// untested の観点（under、over、max）。書いた行が untested でなければ空
 	Aspect string
 	// untested の理由、または、unsolved の scenario の名前
@@ -122,6 +122,16 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 				keys = append(keys, k)
 			}
 			return g
+		}
+		// データソースの一部がテスト対象でないので、準備できない項目
+		for _, u := range m.unprepared(s, near) {
+			it := &vl.items[u.item]
+			var at syntax.Item
+			if it.decl != nil {
+				at = it.decl
+			}
+			g := gap(at, "unprepared", strings.Join(u.refs, ", "))
+			g.Values = append(g.Values, it.name)
 		}
 		// テスト対象外の、入れる値の範囲の外。under と over のどちらの行か
 		aspect := func(p *vPartition, over bool) syntax.Item {

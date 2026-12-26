@@ -161,6 +161,10 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 				}
 			}
 		}
+		// データソースの一部がテスト対象でないので、準備できない項目（黙って落とさない）
+		for _, u := range m.unprepared(s, near) {
+			plainNotes = appendUniqueString(plainNotes, u.text)
+		}
 		unsolved := s.unsolvedNums()
 		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 {
 			continue
@@ -705,5 +709,63 @@ func (s *vSectionRows) unsolvedNums() []string {
 	for _, ci := range idx {
 		out = append(out, s.cases[ci].num)
 	}
+	return out
+}
+
+// データソースの一部が見る範囲の外にあるので、そのテストで準備できない項目。
+type vUnprepared struct {
+	item int32
+	text string   // 表の下の文
+	refs []string // 範囲の外のデータソース（"サーバー.営業日"）
+}
+
+// 節の行が読む項目のうち、entity のデータソースが、見る範囲の中と外の両方にあるもの。
+// 準備できるか（providable）の決まりは、データソースの全部が範囲の中にあること。片方が外の項目は、どのテストでも列にならない。
+func (m *Model) unprepared(s vSectionRows, near map[int32]bool) []vUnprepared {
+	vl := m.vals
+	if m.scope == nil {
+		return nil
+	}
+	root := func(i int32) int32 {
+		if p := vl.items[i].parent; p >= 0 {
+			return p
+		}
+		return i
+	}
+	seen := map[int32]bool{}
+	var out []vUnprepared
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, list := range [][]int32{r.reads, r.afterReads, r.assumed} {
+				for _, i := range list {
+					i = root(i)
+					it := &vl.items[i]
+					if seen[i] || it.src != srcEntity || !near[i] {
+						continue
+					}
+					seen[i] = true
+					in := false
+					var outs, refs []string
+					for _, ref := range it.srcRefs {
+						if m.inScope(ref[0]) {
+							in = true
+						} else {
+							outs = append(outs, ref[0]+"の"+ref[1])
+							refs = append(refs, fmt.Sprintf("%q", ref[0]+"."+ref[1]))
+						}
+					}
+					if !in || len(outs) == 0 {
+						continue
+					}
+					var q []string
+					for _, o := range outs {
+						q = append(q, "「"+o+"」")
+					}
+					out = append(out, vUnprepared{item: i, refs: refs, text: it.name + "は、テスト対象でない" + strings.Join(q, "と") + "の値でもあるので、このテストデータに出していない"})
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].item < out[b].item })
 	return out
 }

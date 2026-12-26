@@ -741,3 +741,64 @@ values 日計 {
   after サーバー.記録する is 記録した { 日計 to 日計 + 金額 }
 }
 `
+
+// データソースの一部がテスト対象でない項目は、そのテストのテストデータに出さないことを、表の下と coverage で言う。
+func TestUnpreparedItem(t *testing.T) {
+	m := loadRefundWith(t, twoSourcesSpec)
+	if err := m.SetScope([]string{"レジ"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "合計は、テスト対象でない「サーバーの営業日」の値でもあるので、このテストデータに出していない"; !strings.Contains(string(data), want) {
+		t.Errorf("表の下の文が無い:\n%s", data)
+	}
+	found := false
+	for _, v := range m.ValueCoverage() {
+		for _, g := range v.Gaps {
+			if v.System == "レジ" && g.Kind == "unprepared" && len(g.Values) == 1 && g.Values[0] == "合計" && g.Reason == `"サーバー.営業日"` {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("coverage のギャップが無い: %+v", m.ValueCoverage())
+	}
+}
+
+const twoSourcesSpec = `
+actor 店員
+shape 中 { }
+system サーバー as 中 {
+  entity 営業日 { }
+  entry 記録する command by レジ { result 記録した }
+}
+system レジ as 中 {
+  entity 会計 { }
+  decision 確かめる() { result 足りる; fail 足りない }
+  on 確定する by 店員 {
+    call 確かめる() {
+      when result 足りる { }
+      when fail 足りない { show "足りないと表示される" }
+    }
+    call サーバー.記録する() { when result 記録した { show "確定したと表示される" } }
+  }
+}
+usecase 確定 by 店員 {
+  from レジ.確定する {
+    case レジ.確かめる is 足りる { scenario 確定する { e2e } }
+    case レジ.確かめる is 足りない { scenario 足りない }
+  }
+}
+usecase サーバーで記録 { from サーバー.記録する { scenario 記録する } }
+values 金額 {
+  item 合計: int 1..1000 of レジ.会計, サーバー.営業日 { example 500 }
+  item 預かり: int 0..2000 by 店員 { example 600; untested under "下の理由"; untested over "上の理由" }
+  item 日計: int 0.. of サーバー.営業日 { example 5000 }
+  レジ.確かめる is 足りる when 預かり >= 合計
+  レジ.確かめる is 足りない when 預かり < 合計
+  after サーバー.記録する is 記録した { 日計 to 日計 + 合計 }
+}
+`
