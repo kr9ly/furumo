@@ -1,0 +1,110 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+// after に「項目 is 値 when 条件」だけを書いた操作も、条件ごとに1行を出す（会員の種類ごとに、期限の日が違う）。
+// 前は、条件の項目が列挙だけだと、行を作らず、節ごと出なかった。
+func TestAfterIsOnlyRows(t *testing.T) {
+	doc := renderTestData(t, loadRefundWith(t, afterIsDateSpec))
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 今日 | 種類 | 期待値: 期限の日 |",
+		"| 1 | 1-a |  | 2027-01-15 | 一般 | 2027-01-22 |",
+		"| 1 | 1-b |  | 2027-01-15 | 学生 | 2027-01-29 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+// setup のあるテストケースでも、「項目 is 値 when 条件」の条件ごとに1行を出し、条件の項目を列に出す。
+// 前は、種類の列が無く、期待値がいつも最初の条件の値（7日）だった。
+func TestAfterIsAfterSetup(t *testing.T) {
+	doc := renderTestData(t, loadRefundWith(t, afterIsSetupSpec))
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 最初: 種類 | 最初: 件数 | 期待値: 日数 |",
+		"| 1 | 1-a |  | 一般 | 1 | 7 |",
+		"| 1 | 1-b |  | 学生 | 1 | 14 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+const afterIsDateSpec = `
+shape 中 { }
+system 窓口 as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  entity 予約 { state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
+  decision 期限を確かめる() { describe "期限を過ぎたかを確かめる"; result 期限内; result 期限切れ }
+  entry 用意する command by 窓口 {
+    describe "本を用意する"
+    given 会員: 会員 "予約した会員"
+    given 予約: 予約 "用意する予約"
+    when 予約.状況 is 待ち { move 予約.状況: 待ち to 用意済み; result 用意した }
+    when 予約.状況 is 用意済み | 取り消し済み { fail 用意できない }
+  }
+  entry 期限を調べる command by 窓口 {
+    describe "期限を過ぎた予約を取り消す"
+    given 予約: 予約 "調べる予約"
+    when 予約.状況 is 用意済み {
+      call 期限を確かめる() {
+        when result 期限内 { result 残した }
+        when result 期限切れ { move 予約.状況: 用意済み to 取り消し済み; result 取り消した }
+      }
+    }
+    when 予約.状況 is 待ち | 取り消し済み { result 対象が無い }
+  }
+}
+values 期限 {
+  item 種類: 一般 | 学生 of サーバー.会員 { describe "会員の種類" }
+  item 今日: date of environment { describe "処理をする日"; example 2027-01-15 }
+  item 期限の日: date of サーバー.予約 { describe "受け取れる最後の日"; example 2027-01-20 }
+  サーバー.期限を確かめる is 期限内 when 今日 <= 期限の日
+  サーバー.期限を確かめる is 期限切れ when 今日 > 期限の日
+  after サーバー.用意する is 用意した {
+    期限の日 is 今日 + 7 day when 種類 is 一般
+    期限の日 is 今日 + 14 day when 種類 is 学生
+  }
+}
+usecase 用意する { from サーバー.用意する { case 予約.状況 is 待ち { scenario 用意する { e2e } } case 予約.状況 is 用意済み | 取り消し済み { scenario 用意できない } } }
+usecase 期限を調べる { from サーバー.期限を調べる {
+  case 予約.状況 is 用意済み {
+    case サーバー.期限を確かめる is 期限内 { scenario 残す { e2e { setup 用意する.用意する } } }
+    case サーバー.期限を確かめる is 期限切れ { scenario 取り消す { e2e { setup 用意する.用意する } } }
+  }
+  case 予約.状況 is 待ち | 取り消し済み { scenario 対象が無い }
+} }
+`
+
+const afterIsSetupSpec = `
+shape 中 { }
+system 窓口 as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  entity 予約 { state 状況: 無い { describe "予約していない" } | 待ち { describe "待っている" } | 用意済み { describe "用意できている" } }
+  decision 確かめる() { describe "上限を確かめる"; result よい; fail 上限 }
+  entry 予約する command by 窓口 { describe "予約する"; given 会員: 会員 "会員"; given 予約: 予約 "予約"
+    when 予約.状況 is 無い { call 確かめる() { when result よい { move 予約.状況: 無い to 待ち; result 予約した } when fail 上限 { fail 上限 } } }
+    when 予約.状況 is 待ち | 用意済み { fail 予約済み } }
+  entry 用意する command by 窓口 { describe "用意する"; given 会員: 会員 "会員"; given 予約: 予約 "予約"
+    when 予約.状況 is 待ち { move 予約.状況: 待ち to 用意済み; result 用意した }
+    when 予約.状況 is 無い | 用意済み { fail 用意できない } }
+}
+values 件数 {
+  item 種類: 学生 | 一般 of サーバー.会員 { describe "会員の種類" }
+  item 件数: int 0..5 of サーバー.会員 { describe "件数"; example 1 }
+  item 日数: int 1..30 of サーバー.予約 { describe "受け取りまでの日数"; example 5 }
+  サーバー.確かめる is よい when (種類 is 学生 and 件数 < 5) or (種類 is 一般 and 件数 < 3)
+  サーバー.確かめる is 上限 when (種類 is 学生 and 件数 >= 5) or (種類 is 一般 and 件数 >= 3)
+  after サーバー.予約する is 予約した { 件数 to 件数 + 1 }
+  after サーバー.用意する is 用意した { 日数 is 7 when 種類 is 一般; 日数 is 14 when 種類 is 学生 }
+}
+usecase 予約 { from サーバー.予約する { case 予約.状況 is 無い { case サーバー.確かめる is よい { scenario 予約する { e2e } } case サーバー.確かめる is 上限 { scenario 断る } } case 予約.状況 is 待ち | 用意済み { scenario 予約済み } } }
+usecase 用意 { from サーバー.用意する { case 予約.状況 is 待ち { scenario 用意する { e2e { setup 予約する } } } case 予約.状況 is 無い | 用意済み { scenario 用意できない } } }
+`

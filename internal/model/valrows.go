@@ -371,6 +371,7 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 		d.cur = c.chainAt(pi)
 		var items []int32
 		var tos []vAfterTo
+		var iss []*fNode // 「項目 is 値 when 条件」の条件
 		for _, ar := range ars {
 			a := vl.blocks[ar.block].afters[ar.idx]
 			for _, t := range a.tos {
@@ -382,7 +383,13 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 				tos = append(tos, t)
 			}
 			for _, is := range a.iss {
+				walkOperands(vl, &vExpr{kind: exCompare, l: is.val, r: vOperand{item: -1}}, func(o vOperand) {
+					if o.item >= 0 && !containsInt32(items, o.item) {
+						items = append(items, o.item)
+					}
+				})
 				if is.f != nil {
+					iss = append(iss, is.f)
 					for _, it := range nodeItems(is.f, nil) {
 						if !containsInt32(items, it) {
 							items = append(items, it)
@@ -401,17 +408,38 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 				parts = append(parts, leaf(lit{kind: lDiff, x: vref{item: it}, y: zeroRef, c: dMax}))
 			}
 		}
-		if len(parts) == 0 {
+		// 「項目 is 値 when 条件」は、条件ごとに1行（会員の種類ごとに、返却までの日数が違う）。
+		// 条件の項目が列挙だけでも、行を出す。行が無いと、事後条件の値を決める値が、テストデータのどこにも出ない
+		conds := []*fNode{nil}
+		if len(iss) > 0 {
+			conds = iss
+		}
+		if len(parts) == 0 && len(iss) == 0 {
 			continue
 		}
-		g := d.withPins(fAndOf(parts...), c, pi)
-		reads := d.readsOf(fAndOf(parts...))
-		base := d.solve(g)
-		if base.status != solveSat {
+		first := -1
+		var reads []int32
+		var g *fNode
+		for _, cond := range conds {
+			fs := append([]*fNode(nil), parts...)
+			if cond != nil {
+				fs = append(fs, cond)
+			}
+			f := fAndOf(fs...)
+			gc := d.withPins(f, c, pi)
+			rs := d.readsOf(f)
+			res := d.solve(gc)
+			if res.status != solveSat {
+				continue
+			}
+			if first < 0 {
+				first, reads, g = len(rows), rs, gc
+			}
+			rows = append(rows, vValRow{tcase: ci, path: -1, at: pi, aim: aimRep, model: res.model, reads: rs, afterReads: rs})
+		}
+		if first < 0 {
 			continue
 		}
-		first := len(rows)
-		rows = append(rows, vValRow{tcase: ci, path: -1, at: pi, aim: aimRep, model: base.model, reads: reads, afterReads: reads})
 		for _, t := range tos {
 			for _, side := range []struct {
 				end string
