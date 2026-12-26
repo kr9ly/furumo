@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -270,4 +271,67 @@ func TestSolveAcrossSteps(t *testing.T) {
 			t.Errorf("最初の残高が150でない: %s", got)
 		}
 	})
+}
+
+// E2Eのテストデータ: 前の手順（setup）の after が書いた値を、あとの手順の値として使う。
+func TestValueRowsAcrossSteps(t *testing.T) {
+	m := loadRefund(t)
+	secs := m.valueRows(nil)
+	var sec *vSectionRows
+	for i := range secs {
+		if strings.Join(secs[i].from.Path, ".") == "サーバー.返金する" {
+			sec = &secs[i]
+		}
+	}
+	if sec == nil {
+		t.Fatal("返金するの節が無い")
+	}
+	vl := m.vals
+	val := func(md *vModel, name string, at int8) string {
+		v, ok := modelInt(md, itemRef(t, vl, name, at))
+		if !ok {
+			return "-"
+		}
+		return fmt.Sprint(v)
+	}
+	var got []string
+	var blocked []string
+	for _, bo := range sec.blocks {
+		for _, r := range bo.rows {
+			if r.model == nil {
+				continue
+			}
+			got = append(got, fmt.Sprintf("%s 支払った額=%s 返金した額=%s 返金する額=%s 期待値=%v", sec.cases[r.tcase].scen.Name, val(r.model, "支払った額", 0), val(r.model, "返金した額", 0), val(r.model, "返金する額", 0), r.afters))
+		}
+		for _, b := range bo.blocked {
+			blocked = append(blocked, fmt.Sprintf("%s 手順%d %s", sec.cases[b.tcase].scen.Name, b.step, b.cite.end))
+		}
+	}
+	text := strings.Join(got, "\n")
+	for _, want := range []string{
+		// 1-a: 手順1で5000を払ったあと、5000を返金する。残高は 8000 - 5000 + 5000
+		"払った代金を返金する 支払った額=5000 返金した額=0 返金する額=5000",
+		// 2-a: 手順1（支払いと1回目の返金2000）のあと
+		"続けてもう一度返金する 支払った額=5000 返金した額=2000 返金する額=2000",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s が無い:\n%s", want, text)
+		}
+	}
+	// 3-b の「支払った額が0」は、手順1（1円以上を払う）のあとでは作れない
+	if strings.Join(blocked, "\n") != "支払った額を超えて返金できない 手順1 min" {
+		t.Errorf("作れない点: %v", blocked)
+	}
+	// 期待値の残高: 1-a は8000（いままでの13000ではない）
+	for _, bo := range sec.blocks {
+		for _, r := range bo.rows {
+			if sec.cases[r.tcase].scen.Name == "払った代金を返金する" && r.sub == 0 {
+				for _, a := range r.afters {
+					if vl.items[a.item].name == "残高" && a.v != 8000 {
+						t.Errorf("1-a の期待値の残高が %d", a.v)
+					}
+				}
+			}
+		}
+	}
 }

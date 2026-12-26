@@ -1,0 +1,472 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 手順をまたいで値をつなぐ（E2Eのテストデータ）。
+//
+// テストケースの、ユースケースのトリガーより前の手順の経路を読み、前の手順の after が書いた値を、後ろの手順の値として使う。
+// 時点の扱いは valtime.go。ここは、手順の並び（caseSteps）を作る処理と、それをまとまりごとの時点の表と式の材料にする処理。
+//
+// 手順の並びを作る処理は caseStepsOf の1つだけ。値の側は、ほかから keptPath.setup、setupCase.traces、stepTraces を読まない
+// （手順の作り方を変えても、作る処理だけを入れ替えればよい）。
+
+// テストケース1つの、ユースケースのトリガーまでの手順。
+type caseSteps struct {
+	prior   []stepPath // ユースケースのトリガーより前の経路。実行の順
+	trigger stepPath
+	missing []stepGap // 経路を取れなかった手順
+}
+
+// 経路1本。1つの手順の中に、複数あってよい（setup の中の setup、setup のシナリオの導いた手順）。
+type stepPath struct {
+	num   int    // テスト仕様書の手順の番号（1から）
+	label string // setup なら指したシナリオの名前。ほかは空
+	trace []traceEvent
+	seq   *sequence // 経路のユースケースのトリガー（呼び出し先の名前が無い、最初の呼び出しを読む）。無ければ nil
+	state *keptPath // state の事前条件のデータ。無ければ nil（state の事前条件の分岐と、固める state の値が取れない）
+	// 呼んだ entry の given の、entity の種類（system と entity の名前）ごとの数
+	givens map[[2]string]int
+}
+
+// 経路を取れなかった手順。what は文に出す。
+type stepGap struct {
+	num  int
+	what string
+}
+
+// テストケースの経路 p の手順の並び。trig は、テスト仕様書のユースケースのトリガーの行の番号（1から）。
+// E2Eのテストデータのときだけ呼ぶ（見る範囲があれば、setup を行わない）。
+func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
+	var cs caseSteps
+	var add func(s *setupCase, num int)
+	add = func(s *setupCase, num int) {
+		for i := range s.c.p.setup {
+			add(&s.c.p.setup[i], num)
+		}
+		for _, tr := range s.traces {
+			cs.prior = append(cs.prior, stepPath{num: num, label: s.ps.scen.Name, trace: tr, givens: m.traceGivens(nil, tr)})
+		}
+		cs.prior = append(cs.prior, stepPath{num: num, label: s.ps.scen.Name, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
+	}
+	for i := range p.setup {
+		add(&p.setup[i], i+1)
+	}
+	// このシナリオの導いた手順の中で呼んだ entry の経路は、手順の番号を記録から決められないので、つながない。
+	// after に着く経路があれば、取れなかった手順として言う
+	if m.vals != nil && m.anyAfter() {
+		if q, sr, ok := m.casePath(*sq, *p); ok {
+			for _, tr := range m.stepTraces(*sq, q, sr) {
+				reached := false
+				m.walkAfters(nil, tr, func(*vAfter) { reached = true })
+				if reached {
+					cs.missing = append(cs.missing, stepGap{num: trig, what: "ユースケースのトリガーより前の手順で呼んだ entry が値を変えること"})
+					break
+				}
+			}
+		}
+	}
+	cs.trigger = stepPath{num: trig, trace: p.trace, seq: sq, state: p, givens: m.traceGivens(sq, p.trace)}
+	return cs
+}
+
+// 値のブロックに after があるか。
+func (m *Model) anyAfter() bool {
+	for _, b := range m.vals.blocks {
+		if len(b.afters) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// 経路が呼んだ entry の given の、entity の種類ごとの数。
+func (m *Model) traceGivens(sq *sequence, trace []traceEvent) map[[2]string]int {
+	out := map[[2]string]int{}
+	count := func(sys string, e *syntax.Entry) {
+		local := map[[2]string]int{}
+		norm := func(t []string) [2]string {
+			if len(t) == 1 {
+				return [2]string{sys, t[0]}
+			}
+			if len(t) >= 2 {
+				return [2]string{t[0], t[1]}
+			}
+			return [2]string{}
+		}
+		for _, p := range e.Params {
+			local[norm(p.Type)]++
+		}
+		for _, it := range e.Body {
+			if g, ok := it.(*syntax.Given); ok {
+				local[norm(g.Type)]++
+			}
+		}
+		for k, n := range local {
+			if n > out[k] {
+				out[k] = n
+			}
+		}
+	}
+	for ei, e := range trace {
+		if e.kind != "call" {
+			continue
+		}
+		callee := e.callee
+		if callee == "" && ei == 0 && sq != nil && sq.from != nil && len(sq.from.Path) == 2 && e.to == sq.from.Path[0] {
+			callee = sq.from.Path[1]
+		}
+		if s := m.Systems[e.to]; s != nil && callee != "" {
+			if en := s.Entries[callee]; en != nil {
+				count(e.to, en)
+			}
+		}
+	}
+	return out
+}
+
+// 前の手順1つの、まとまり1つの材料。
+type chainStep struct {
+	at     int8
+	num    int
+	label  string
+	hits   []pathHit
+	afters []afterRef
+	pins   []vPin
+}
+
+// テストケースの経路1本の、まとまり1つの、手順をつなぐ材料。前の手順が、このまとまりの値を書かなければ nil。
+type vChain struct {
+	times *vTimes
+	steps []chainStep
+	trig  int // ユースケースのトリガーの手順の番号
+	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
+	notes []string
+	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
+	broken bool
+}
+
+// 手順の並びから、まとまりごとの材料を作る。並行でない処理（pathHitsOf が pm に書く）。
+func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
+	vl := m.vals
+	type raw struct {
+		sp     *stepPath
+		hits   []pathHit
+		afters []afterRef
+		pins   []vPin
+	}
+	var rs []raw
+	for i := range cs.prior {
+		sp := &cs.prior[i]
+		seq, kp := sp.seq, sp.state
+		if seq == nil {
+			seq = &sequence{}
+		}
+		if kp == nil {
+			kp = &keptPath{trace: sp.trace}
+		}
+		hits, afters, _ := m.pathHitsOf(pm, seq, kp)
+		var pins []vPin
+		if sp.state != nil {
+			pins = m.statePins(sp.state)
+		}
+		rs = append(rs, raw{sp, hits, afters, pins})
+	}
+	// 同じ種類の entity の given が2つ以上ある手順を含むなら、その entity の項目はつながない
+	multi := map[[2]string]bool{}
+	for _, sp := range append(append([]stepPath(nil), cs.prior...), cs.trigger) {
+		for k, n := range sp.givens {
+			if n >= 2 {
+				multi[k] = true
+			}
+		}
+	}
+	out := make([]*vChain, len(vl.groups))
+	for gi := range vl.groups {
+		var steps []chainStep
+		writes := false
+		for _, r := range rs {
+			st := chainStep{num: r.sp.num, label: r.sp.label, hits: groupHits(vl, r.hits, gi), pins: r.pins}
+			for _, ar := range r.afters {
+				if vl.groupOf[ar.block] == int32(gi) {
+					st.afters = append(st.afters, ar)
+					a := vl.blocks[ar.block].afters[ar.idx]
+					writes = writes || len(a.tos) > 0 || len(a.iss) > 0
+				}
+			}
+			if len(st.hits) == 0 && len(st.afters) == 0 {
+				continue
+			}
+			steps = append(steps, st)
+		}
+		if !writes {
+			continue
+		}
+		if len(steps) > 120 {
+			// 時点は int8。これほど長い手順の並びは、つながない
+			continue
+		}
+		ch := &vChain{steps: steps, trig: cs.trigger.num}
+		n := len(steps)
+		tm := &vTimes{first: int8(-n), ends: map[int32][]int8{}, stepItems: map[int32]bool{}}
+		for i := range steps {
+			steps[i].at = int8(i - n)
+		}
+		g := vl.groups[gi]
+		for _, it := range g.use {
+			item := &vl.items[it]
+			for _, ref := range item.srcRefs {
+				if item.src == srcEntity && multi[ref] && !tm.stepItems[it] {
+					tm.stepItems[it] = true
+					ch.notes = append(ch.notes, fmt.Sprintf("%sは、手順のあいだで同じ%sの値か決まらないので、前の手順の値とつないでいない", item.name, ref[1]))
+				}
+			}
+		}
+		for _, st := range steps {
+			for _, ar := range st.afters {
+				a := vl.blocks[ar.block].afters[ar.idx]
+				for _, t := range a.tos {
+					if tm.kind(g, t.item) != timeState {
+						continue
+					}
+					item := t.item
+					if p := vl.items[item].parent; p >= 0 {
+						item = p
+					}
+					if !t.eqOK || vl.items[t.item].parent >= 0 {
+						ch.broken = true
+						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", st.num, vl.items[item].name))
+						continue
+					}
+					tm.ends[item] = append(tm.ends[item], st.at)
+				}
+				for _, t := range a.iss {
+					if tm.kind(g, t.item) == timeState {
+						ch.broken = true
+						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", st.num, vl.items[t.item].name))
+					}
+				}
+			}
+		}
+		for it, es := range tm.ends {
+			sort.Slice(es, func(i, j int) bool { return es[i] < es[j] })
+			uniq := es[:0]
+			for i, e := range es {
+				if i == 0 || e != es[i-1] {
+					uniq = append(uniq, e)
+				}
+			}
+			tm.ends[it] = append(uniq, 0)
+		}
+		for _, gap := range cs.missing {
+			ch.notes = append(ch.notes, fmt.Sprintf("手順%dの前の、%sを、値に入れていない", gap.num, gap.what))
+		}
+		for _, sp := range cs.prior {
+			if sp.state == nil && len(sp.trace) > 0 {
+				ch.notes = append(ch.notes, fmt.Sprintf("手順%dの中の、導いた手順で呼んだ entry が読む state の値の条件を、値に入れていない", sp.num))
+				break
+			}
+		}
+		ch.times = tm
+		out[gi] = ch
+	}
+	return out
+}
+
+// まとめた経路 pi の、つなぐ材料。無ければ nil。
+func (c *vRowCase) chainAt(pi int) *vChain {
+	if pi < 0 || pi >= len(c.chains) {
+		return nil
+	}
+	return c.chains[pi]
+}
+
+// いま導いている経路の、つなぐ材料。つなげない after があれば nil（いままでどおり導く。表の下で言う）。
+// つなぐ式は、材料ごとに1回作る。
+func (d *rowDeriver) chain() *vChain {
+	ch := d.cur
+	if ch == nil || ch.broken {
+		return nil
+	}
+	if _, ok := d.chainF[ch]; !ok {
+		d.chainF[ch] = d.chainFormula(ch)
+	}
+	if d.chainEx[ch] {
+		d.unknown = true
+	}
+	return ch
+}
+
+// 前の手順の、分岐の条件、固める state の値、after の等式、assume を、手順の時点に置いた式。
+func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
+	b := d.k.b
+	tm := ch.times
+	var all []*fNode
+	for _, st := range ch.steps {
+		var parts []*fNode
+		for _, h := range st.hits {
+			f, _ := d.hitCond(h)
+			if f == nil {
+				continue
+			}
+			if d.stepOnlyOpaque(tm, f) {
+				// 前の手順の入れる値だけを読む、中身の分からない条件と一覧の条件は、時点を持てない（鍵が項目の番号だけ）。
+				// つなぐ式から外し、その値は例の値にする。例の値が満たさなければ、導けなかったとする
+				if !d.examplesSatisfy(f) {
+					d.chainEx[ch] = true
+				}
+				continue
+			}
+			parts = append(parts, f)
+		}
+		if pn := d.k.pinNode(st.pins); pn != nil {
+			parts = append(parts, pn)
+		}
+		var eqs []*fNode
+		for _, ar := range st.afters {
+			a := d.k.vl.blocks[ar.block].afters[ar.idx]
+			for i := range a.tos {
+				t := &a.tos[i]
+				parts = append(parts, mentionItems(b, d.k.vl, t)...)
+				if tm.kind(b, t.item) != timeState {
+					continue
+				}
+				if eq := tm.afterEqNode(b, t, st.at); eq != nil {
+					eqs = append(eqs, eq)
+				}
+			}
+		}
+		if len(parts) > 0 {
+			all = append(all, tm.shiftNode(b, d.k.withAssumes(fAndOf(parts...)), st.at))
+		}
+		all = append(all, eqs...)
+	}
+	return fAndOf(all...)
+}
+
+// after の「項目 to 式」が読む項目と書く項目を、式に出す（いつも成り立つ葉）。assume は、式に出る項目から足される。
+func mentionItems(b *vBlock, vl *valueLayer, t *vAfterTo) []*fNode {
+	items := []int32{t.item}
+	walkOperands(vl, &vExpr{kind: exCompare, l: t.val, r: vOperand{item: -1}}, func(o vOperand) {
+		if o.item >= 0 && !containsInt32(items, o.item) {
+			items = append(items, o.item)
+		}
+	})
+	var out []*fNode
+	for _, it := range items {
+		switch b.items[it].kind {
+		case vInt, vMonth, vDate, vTime, vDatetime:
+			out = append(out, leaf(lit{kind: lDiff, x: vref{item: it}, y: zeroRef, c: dMax}))
+		}
+	}
+	return out
+}
+
+// 式が、中身の分からない条件か一覧の条件を含み、読む項目が全部、手順ごとの値（入れる値など）か。
+func (d *rowDeriver) stepOnlyOpaque(tm *vTimes, f *fNode) bool {
+	opaque := false
+	for _, l := range leaves(f) {
+		if l.kind == lOpaque || l.kind == lQuant {
+			opaque = true
+		}
+	}
+	if !opaque {
+		return false
+	}
+	for _, it := range nodeItems(f, nil) {
+		if tm.kind(d.k.b, it) != timeStep {
+			return false
+		}
+	}
+	return true
+}
+
+// 式 f が、項目の例の値で成り立つか（例の無い項目は、どの値でもよい）。
+func (d *rowDeriver) examplesSatisfy(f *fNode) bool {
+	p := d.k.b.prep
+	parts := []*fNode{f}
+	for _, it := range nodeItems(f, nil) {
+		if p != nil && p.exHas[it] && d.k.b.items[it].kind != vText {
+			r := vref{item: it}
+			v := p.ex[it]
+			parts = append(parts, leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
+		}
+	}
+	return solveFormulaRank(d.k.b, d.k.withAssumes(fAndOf(parts...)), maxSolveSteps, &d.k.tc, d.rank).status == solveSat
+}
+
+// 値を書いた、いちばん後ろの前の手順の番号。
+func (ch *vChain) lastWrite() int {
+	n := 0
+	for _, st := range ch.steps {
+		if len(st.afters) > 0 && st.num > n {
+			n = st.num
+		}
+	}
+	return n
+}
+
+// つないだ式で点が作れなかったとき、つながなければ作れるなら、前の手順のあとでは作れない点として記録する。
+func (d *rowDeriver) noteBlocked(ci int, f *fNode, cite vCite) {
+	ch := d.chain()
+	if ch == nil {
+		return
+	}
+	g := d.k.withAssumes(f)
+	if d.fixed != nil {
+		g = fAndOf(g, d.fixed)
+	}
+	if solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank).status == solveSat {
+		d.blocked = append(d.blocked, vBlocked{tcase: ci, cite: cite, step: ch.lastWrite()})
+	}
+}
+
+// どの経路でも分岐に入れないテストケースで、つながなければ入れる経路があれば、値を書いた、いちばん後ろの前の手順の番号。
+func (d *rowDeriver) neverAfter(c vRowCase) int {
+	for pi, hits := range c.paths {
+		ch := c.chainAt(pi)
+		if ch == nil || ch.broken {
+			continue
+		}
+		f, _, _ := d.pathCond(hits)
+		f = d.withPins(f, c, pi)
+		if f == nil {
+			continue
+		}
+		g := d.k.withAssumes(f)
+		if d.fixed != nil {
+			g = fAndOf(g, d.fixed)
+		}
+		if solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank).status == solveSat {
+			return ch.lastWrite()
+		}
+	}
+	return 0
+}
+
+// つないで解いた結果の値の組を、ユースケースのトリガーの時点の値だけにする（行の導出と表は、トリガーの時点の値を読む）。
+// 全部の時点の値の組は、fullOf に持っておく。
+func (d *rowDeriver) atTrigger(r solveResult) solveResult {
+	if r.model == nil {
+		return r
+	}
+	full := r.model
+	m := &vModel{opaque: full.opaque, texts: full.texts}
+	for _, a := range full.ints {
+		if a.ref.at == 0 {
+			m.ints = append(m.ints, a)
+		}
+	}
+	for _, a := range full.enums {
+		if a.ref.at == 0 {
+			m.enums = append(m.enums, a)
+		}
+	}
+	r.model = m
+	d.fullOf[m] = full
+	return r
+}

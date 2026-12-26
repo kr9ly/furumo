@@ -98,6 +98,9 @@ type vValRow struct {
 	prioAt int
 	// 同じ priority の中の組の行。テストケースごとに全部残す（finish）
 	samePrio bool
+	// 起きない行（aimNever）で、つながなければ起きる（前の手順のあとでは、どの値でも分岐に入れない）なら、
+	// 値を書いた、いちばん後ろの前の手順の番号。ほかは0
+	never int
 	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
 	rels     []vRel
 	premises []vPremise
@@ -133,12 +136,23 @@ type vRowCase struct {
 	ownCond bool
 	// まとめた経路ごとの、読んだ state の値（assume に書いた state だけ。valstate.go）
 	pins [][]vPin
+	// まとめた経路ごとの、前の手順の値をつなぐ材料（valchain.go）。前の手順がこのまとまりの値を書かなければ nil
+	chains []*vChain
 }
 
 // 導いた結果。
 type vRowsOut struct {
 	rows     []vValRow
 	unsolved []int // 上限で解けなかった計算があったテストケース。行が欠けているかもしれない
+	// 前の手順のあとでは作れなかった点（つながなければ作れる）。テストケースの順
+	blocked []vBlocked
+}
+
+// 前の手順のあとでは作れなかった点。
+type vBlocked struct {
+	tcase int
+	cite  vCite
+	step  int // 値を書いた、いちばん後ろの前の手順の番号
 }
 
 // 組み合わせの行の、テストケースあたりの上限。
@@ -161,7 +175,7 @@ func blockConds(vl *valueLayer, b *vBlock) [][]vDestCond {
 }
 
 func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int32, hintOnly bool, conds [][]vDestCond) vRowsOut {
-	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}}
+	d := &rowDeriver{k: &vChecker{vl: vl, b: b}, rank: rank, seen: map[vAtomKey]bool{}, seenText: map[vTextKey]bool{}, seenAspect: map[vAspectKey]bool{}, formulas: map[*vModel]*fNode{}, chainF: map[*vChain]*fNode{}, chainEx: map[*vChain]bool{}, fullOf: map[*vModel]*vModel{}}
 	// 例のある境界は、その値に固めて解く（境界は、テストする環境で決まっていて、動かせない）
 	var fixed []*fNode
 	for _, i := range b.use {
@@ -199,6 +213,7 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 		} else {
 			rows = d.caseRows(ci, c)
 		}
+		d.cur = nil
 		d.boundRels(rows)
 		for i := range rows {
 			rows[i].keys = d.rowKeys(&rows[i])
@@ -208,12 +223,15 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			}
 		}
 		out.rows = append(out.rows, rows...)
+		out.blocked = append(out.blocked, d.blocked...)
+		d.blocked = nil
 		if d.unknown {
 			out.unsolved = append(out.unsolved, ci)
 		}
 	}
 	// 行と解けなかったテストケースは、テストケースの順に戻す（テストケースの中の順は、導いた順のまま）
 	sort.SliceStable(out.rows, func(i, j int) bool { return out.rows[i].tcase < out.rows[j].tcase })
+	sort.SliceStable(out.blocked, func(i, j int) bool { return out.blocked[i].tcase < out.blocked[j].tcase })
 	sort.Ints(out.unsolved)
 	return out
 }
@@ -235,7 +253,14 @@ type rowDeriver struct {
 	fixed      *fNode              // 例のある境界を、その値に固める条件
 	formulas   map[*vModel]*fNode  // 値の組と、それを解いた式（例の無い境界との関係を調べる）
 	unknown    bool
-	shifted    map[[2]int32]bool // 足し引きして比べる項目の組（shiftedPair）
+	// いま導いている経路の、前の手順の値をつなぐ材料と、つなぐ式（材料ごとに1回作る）。無ければ nil
+	cur     *vChain
+	chainF  map[*vChain]*fNode
+	chainEx map[*vChain]bool // 外した条件を、例の値が満たさない材料
+	// つないで解いた値の組（全部の時点）。キーは、トリガーの時点の値だけにした組（行の model）
+	fullOf  map[*vModel]*vModel
+	blocked []vBlocked
+	shifted map[[2]int32]bool // 足し引きして比べる項目の組（shiftedPair）
 }
 
 func (d *rowDeriver) solve(f *fNode) solveResult {
@@ -243,7 +268,12 @@ func (d *rowDeriver) solve(f *fNode) solveResult {
 	if d.fixed != nil {
 		g = fAndOf(g, d.fixed)
 	}
-	r := solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
+	var r solveResult
+	if ch := d.chain(); ch != nil {
+		r = d.atTrigger(solveFormulaTimes(d.k.b, fAndOf(g, d.chainF[ch]), maxSolveSteps, &d.k.tc, -1, 0, d.rank, ch.times))
+	} else {
+		r = solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
+	}
 	if r.status == solveUnknown {
 		d.unknown = true
 	}
@@ -330,6 +360,7 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 		if len(ars) == 0 {
 			continue
 		}
+		d.cur = c.chainAt(pi)
 		var items []int32
 		var tos []vAfterTo
 		for _, ar := range ars {
@@ -451,6 +482,7 @@ func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 		if len(hits) == 0 {
 			continue
 		}
+		d.cur = c.chainAt(pi)
 		f, _, exts := d.pathCond(hits)
 		f = d.withPins(f, c, pi)
 		if f == nil {
@@ -482,21 +514,32 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	var rows []vValRow
 	anySat, anyCond := false, false
 	var firstF *fNode
+	firstPi := -1
 	for pi, hits := range c.paths {
 		start := len(rows)
+		d.cur = c.chainAt(pi)
+		had := firstF != nil
 		rows = d.pathRows(ci, c, pi, hits, rows, &anySat, &anyCond, &firstF)
+		if !had && firstF != nil {
+			firstPi = pi
+		}
 		for i := start; i < len(rows); i++ {
 			rows[i].at = pi
 		}
 	}
+	d.cur = nil
 	if anyCond && !anySat {
-		return []vValRow{{tcase: ci, path: -1, aim: aimNever}}
+		return []vValRow{{tcase: ci, path: -1, aim: aimNever, never: d.neverAfter(c)}}
+	}
+	if firstPi >= 0 {
+		d.cur = c.chainAt(firstPi)
 	}
 	// 優先順位: fail で終わるテストケース
 	if !c.success {
 		rows = append(rows, d.prioRows(ci, c, firstF)...)
 	}
 	if len(rows) == 0 && firstF == nil && !anyCond {
+		d.cur = nil
 		rows = d.afterOnlyRows(ci, c)
 	}
 	if len(rows) == 0 && firstF != nil {
@@ -587,6 +630,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				}
 			}
 			if r.status != solveSat {
+				d.noteBlocked(ci, fAndOf(f, eq), *cite)
 				continue
 			}
 			d.seen[key] = true
@@ -610,6 +654,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			}
 			r := d.solve(fAndOf(f, eqNode(e.atom)))
 			if r.status != solveSat {
+				d.noteBlocked(ci, fAndOf(f, eqNode(e.atom)), e)
 				continue
 			}
 			d.seen[key] = true

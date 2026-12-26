@@ -82,6 +82,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		perBlock := make([][]vRowCase, len(vl.groups))
 		var all []sectionPath // 節の全部の経路（優先順位の候補を探す）
 		type caseIn struct {
+			chains [][]*vChain // 経路ごと、まとまりごと
 			paths  []keptPath
 			hits   [][]pathHit
 			pins   [][]vPin
@@ -113,6 +114,12 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					ci.hits = append(ci.hits, hits)
 					ci.pins = append(ci.pins, m.statePins(&merged[k][pi]))
 					ci.afters = append(ci.afters, reached)
+					// E2Eのテストデータ: 前の手順が値を書くなら、まとまりごとに、その値をつなぐ材料
+					var chains []*vChain
+					if m.scope == nil && len(merged[k][pi].setup) > 0 {
+						chains = m.chainsOf(pm, m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1))
+					}
+					ci.chains = append(ci.chains, chains)
 					if pi == 0 {
 						ci.succ = succ
 					}
@@ -158,6 +165,13 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				}
 				rc.prio, rc.prioSame = prio, prioSame
 				rc.pins = in.pins
+				for _, chs := range in.chains {
+					var ch *vChain
+					if chs != nil {
+						ch = chs[bi]
+					}
+					rc.chains = append(rc.chains, ch)
+				}
 				perBlock[bi] = append(perBlock[bi], rc)
 			}
 		}

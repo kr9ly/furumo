@@ -107,6 +107,9 @@ func (d *rowDeriver) solveQuiet(f *fNode) solveResult {
 	if d.fixed != nil {
 		g = fAndOf(g, d.fixed)
 	}
+	if ch := d.chain(); ch != nil {
+		return d.atTrigger(solveFormulaTimes(d.k.b, fAndOf(g, d.chainF[ch]), maxSolveSteps, &d.k.tc, -1, 0, d.rank, ch.times))
+	}
 	return solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
 }
 

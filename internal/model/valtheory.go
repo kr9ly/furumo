@@ -1051,6 +1051,10 @@ func (s *tsolver) pickOrder(st *tstate) []int {
 			if dx, dy := s.times.derived(s.b, x), s.times.derived(s.b, y); dx != dy {
 				return dy
 			}
+			// 前の手順の値を先に決める（例の値のまま使い、後ろの手順の値を合わせる）
+			if x.at != y.at {
+				return x.at < y.at
+			}
 		}
 		if s.rank != nil && x.item >= 0 && y.item >= 0 && s.rank[x.item] != s.rank[y.item] {
 			return s.rank[x.item] < s.rank[y.item]
