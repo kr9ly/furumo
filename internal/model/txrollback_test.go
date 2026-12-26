@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // tx の中で写真を保存済みにしてから、保管庫への書き込みが失敗すると fail する。
@@ -134,5 +136,62 @@ func TestTxRollbackFlow(t *testing.T) {
 	}
 	if !strings.Contains(got, "a.furumospec:19: warning: this when is unreachable") {
 		t.Errorf("fail の分岐で、取り消した「済み」が残っている:\n%s", got)
+	}
+}
+
+// tx の中の呼び出しを、cancel の文で止める。止めたあとのノードに、tx が始まる時点の値を写したキーを残さない。
+// 残すと、同じ値のノードが、キーの有無で2つに分かれる（止めた、を失敗の経路からも作る）。
+const txCancelSrc = `actor 人
+shape 端末の中 { }
+shape 遠い { fail 通信できない not applied }
+system サーバー as 遠い {
+  operation 送る command { result 送れた }
+}
+system アプリ as 端末の中 {
+  on 起動する by 人 { describe "起動する"; go replace 画面 }
+  screen 画面 {
+    describe "画面"
+    state 表示: まだ { describe "まだ"; show "送るボタン" } | 送信中 { describe "送っている"; show "送っている" } | 止めた { describe "止めた"; show "止めた" } | 済み { describe "送った"; show "送った" }
+    on 送るを押す by 人 {
+      describe "送る"
+      when 表示 is まだ {
+        tx {
+          move 表示: まだ to 送信中
+          call サーバー.送る() {
+            when result 送れた { move 表示: 送信中 to 済み }
+            when fail 通信できない { move 表示: 送信中 to 止めた }
+            when cancel { move 表示: 送信中 to 止めた }
+          }
+        }
+      }
+      when 表示 is 送信中 | 止めた | 済み { ignore }
+    }
+    on やめる by 人 {
+      describe "やめる"
+      when 表示 is 送信中 { cancel 送るを押す }
+      when 表示 is まだ | 止めた | 済み { ignore }
+    }
+  }
+}
+`
+
+func TestTxCancelDropsSavedKeys(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", txCancelSrc)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	m, _ := Build([]*syntax.File{f})
+	m.buildGraphs()
+	for _, g := range m.graphs {
+		for _, n := range g.nodes {
+			if len(n.waits) > 0 {
+				continue
+			}
+			for _, k := range n.env.keys() {
+				if strings.HasPrefix(k, txPrefix) {
+					t.Errorf("何も待たないノードに、tx の始まりの値のキーが残っている: %s", g.describe(n))
+				}
+			}
+		}
 	}
 }

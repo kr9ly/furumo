@@ -2989,6 +2989,22 @@ func txTag(it *syntax.Tx, set envSet) string {
 	}
 }
 
+// 組み合わせが持つ、tx が始まる時点の値を写したキーの名前の始まり（txTag の形）。
+func txTags(e env) []string {
+	var out []string
+	for _, k := range e.keys() {
+		if !strings.HasPrefix(k, txPrefix) {
+			continue
+		}
+		if i := strings.IndexByte(k[len(txPrefix):], 0); i >= 0 {
+			if tag := k[:len(txPrefix)+i+1]; !contains(out, tag) {
+				out = append(out, tag)
+			}
+		}
+	}
+	return out
+}
+
 // tx が始まる時点の値を、tagを付けたキーに写す。値が決まっていないキーは、先に分ける（読む）。
 func (f *flow) txSave(set envSet, keys []string, tag string) envSet {
 	out := envSet{}

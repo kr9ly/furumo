@@ -152,7 +152,10 @@ type graph struct {
 	// 待っている呼び出しのキーごとに、結果を受け取ってからの続き、呼び出し先があとで処理を実行する場合の続き、
 	// 呼び出したトリガー。
 	conts map[int32]func(env)
-	lates map[int32]func(env)
+	// 待っている呼び出しのキーごとに、その呼び出しが中にある tx の、始まる時点の値を写したキーの名前の始まり（txTag）。
+	// ノードを登録するときに、どの待ちも中にない tx の写しを外す（待ちをキャンセルした、アプリを終了した）
+	txWaits map[int32][]string
+	lates   map[int32]func(env)
 	// 待っている呼び出しのキーごとに、cancelの文でキャンセルされたときに読む when cancel。
 	aborts map[int32]func(env)
 	// 待っている呼び出しのキーから、呼び出しの文へ。
@@ -1033,6 +1036,17 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 				g.roots[pkey] = g.cur
 				g.lates[pkey] = func(e env) { g.late(c, sys, e, fc, pname) }
 			}
+		}
+	}
+	if _, ok := g.txWaits[key]; !ok {
+		for _, e := range st.env {
+			if tags := txTags(e); len(tags) > 0 {
+				if g.txWaits == nil {
+					g.txWaits = map[int32][]string{}
+				}
+				g.txWaits[key] = tags
+			}
+			break
 		}
 	}
 	b := g.nextBatch()
@@ -2114,6 +2128,9 @@ func (g *graph) intern(n gnode) int {
 	if n.env.tab.trace != nil {
 		panic("graph: intern while a trigger is being read")
 	}
+	if g.txWaits != nil {
+		n.env = g.dropDoneTx(n.env, n.waits)
+	}
 	v := g.normalizeVals(n.env)
 	g.kbuf = g.nodeVec(g.kbuf, n.active, n.waits, v)
 	if id, ok := g.nodes2.find(g.kbuf); ok {
@@ -2168,6 +2185,25 @@ func (g *graph) normalizeVals(e env) []int16 {
 	}
 	g.vbuf = out
 	return out[:last]
+}
+
+// tx が始まる時点の値を写したキーのうち、ノードのどの待ちも中にない tx のものを外す。
+// 待ちをキャンセルしたか、アプリを終了して、tx を最後まで読まずにトリガーが終わったとき。中の遷移は取り消さない（fail ではない）
+func (g *graph) dropDoneTx(e env, waits []int32) env {
+	for _, tag := range txTags(e) {
+		live := false
+		for _, w := range waits {
+			// 件を入れ替えたキーは、登録したキーに戻して引く（tag は件の名前を含まない）
+			if orig, _ := g.origin(w, g.conts); contains(g.txWaits[orig], tag) {
+				live = true
+				break
+			}
+		}
+		if !live {
+			e = e.without(tag)
+		}
+	}
+	return e
 }
 
 // ノードを足す。
