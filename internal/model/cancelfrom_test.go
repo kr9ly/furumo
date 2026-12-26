@@ -77,6 +77,23 @@ func TestCancelFromExpect(t *testing.T) {
 	}
 }
 
+// シーケンス図にも、止めた呼び出しの when cancel が見せるものを、表示の矢印で描く。テスト仕様書の期待結果と同じ。
+func TestCancelFromSequence(t *testing.T) {
+	m := buildSrc(t, cancelFromSrc)
+	doc := renderDoc(m, "sequences")
+	i := strings.Index(doc, ". やめるボタンを押す\n")
+	if i < 0 {
+		t.Fatalf("シナリオの図が無い:\n%s", doc)
+	}
+	part := doc[i:]
+	if j := strings.Index(part[1:], "\n#"); j >= 0 {
+		part = part[:j+1]
+	}
+	if !strings.Contains(part, "やめたと表示される") {
+		t.Errorf("やめたときの表示が、シーケンス図に無い:\n%s", part)
+	}
+}
+
 // 保存の判断（版を比べる）を持つ entry を、cancel で止める。呼び出し元が待つのをやめても、entry は処理を最後まで実行して、結果を返す。
 const cancelFinishSrc = `
 actor 利用者

@@ -357,7 +357,8 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 		}
 	}
 	perform("setup")
-	prior, first, derived := m.priorSteps(sq)
+	sr := m.stepResultOf(sq)
+	prior, first, derived := m.priorStepsOf(sq, sr)
 	if derived {
 		for _, l := range prior {
 			if l.Note {
@@ -405,6 +406,19 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 			ev.kind = "call"
 		}
 		seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), To: join(ev.to), Label: ev.label, Kind: ev.kind, Fail: ev.fail})
+	}
+	// ユースケースのトリガーが cancel の文で呼び出しを止めるとき、止めた呼び出しの when cancel が見せるもの。
+	// 経路は止めるトリガーの本体だけを読むので、持っていない。テスト仕様書の期待結果と同じものを、表示の矢印にする
+	if derived {
+		var drawn []string
+		for _, s := range seq.Steps {
+			if s.Kind == "show" {
+				drawn = append(drawn, s.Label)
+			}
+		}
+		for _, t := range m.cancelExpect(sq, sq.path, sr, drawn)[len(drawn):] {
+			seq.Steps = append(seq.Steps, view.Step{From: join(sq.system), To: join(sq.viewer), Label: t, Kind: "show"})
+		}
 	}
 	// 参加者の並び順。左から、actor、ユースケースのトリガーのsystem、トリガーと同じshapeのsystem、それ以外。
 	// 同じshapeのsystemは、同じ場所で動く。端末の中の保存先は、ネットワーク越しのサーバーより、アプリの近くに置く。
