@@ -549,6 +549,9 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	if len(rows) == 0 && firstF == nil && !anyCond {
 		d.cur = nil
 		rows = d.afterOnlyRows(ci, c)
+		if len(rows) == 0 {
+			rows = d.chainOnlyRows(ci, c)
+		}
 	}
 	if len(rows) == 0 && firstF != nil {
 		if r := d.solve(firstF); r.status == solveSat {
