@@ -165,45 +165,37 @@ func TestReshowExpect(t *testing.T) {
 }
 
 // 手順の終わりの状態からユースケースのトリガーを実行し直した結果が、経路のアプリのentityの値と合わなければ、警告する。
-// 画面の引数でentityを渡す題材で、手順の探索が、渡したentityを画面のgivenと同じものとして読まず、合わない。
-const replayMismatchSrc = `
-actor 利用者
-shape 遠く { fail 届かない not applied }
-shape 中 { }
-system サーバー as 遠く { operation 届ける command { result 届いた } }
-system アプリ as 中 {
-  entity 未送信 exit keep {
-    state 一覧: 空 { describe "未送信の一覧が空" } | 有る { describe "未送信の一覧にメッセージがある" }
-  }
-  on 起動する by 利用者 { given 未送信: 未送信 "未送信の一覧"; go replace 主(未送信) }
-  screen 主(未送信: 未送信) {
-    state 送信: していない { describe "送っていない"; show "主" } | 送信中 { describe "送っている"; show "送信中"; transient } | 失敗 { describe "送れなかった"; show "送れなかった" }
-    do 送り直す while 未送信.一覧 is 有る and 送信 is していない {
-      move 送信: していない to 送信中
-      call サーバー.届ける() { when result 届いた { } when fail 届かない { move 送信: 送信中 to 失敗 } }
-      move 未送信.一覧: 有る to 空
-      move 送信: 送信中 to していない
-    }
-    on 書いて送る by 利用者 {
-      when 未送信.一覧 is 有る { ignore }
-      when 未送信.一覧 is 空 { move 未送信.一覧: 空 to 有る } }
-    on 閉じる by 利用者 { go exit }
-  }
-}
-usecase 起動する by 利用者 { from アプリ.起動する { scenario 起動する } }
-usecase 送る by 利用者 { from アプリ.主.書いて送る {
-  case 未送信.一覧 is 有る { scenario 送れない }
-  case 未送信.一覧 is 空 { case サーバー.届ける is 届いた { scenario 送る }
-   case サーバー.届ける is 届かない { scenario 未送信に残る } } } }
-`
-
+// 合わない題材は、いまは無い（前は、画面の引数でentityを渡す題材で、手順の探索が引数を読まずに合わなかった）。
+// 経路の move の先の値を書き換えて、比べる処理が合わないことを見つけるのを確かめる。
 func TestReplayMismatchWarning(t *testing.T) {
-	want := `on the path, entity "未送信" state "一覧" becomes "有る", but running the trigger after the steps leaves it "空"`
-	found := false
-	for _, d := range buildAll(t, replayMismatchSrc) {
-		found = found || strings.Contains(d.Msg, want)
+	m := buildSrc(t, screenParamSrc)
+	for _, sq := range m.seqs {
+		if sq.scen.Name != "未送信に残る" {
+			continue
+		}
+		sr := m.stepResultOf(sq)
+		for _, p := range sq.all {
+			if got := m.replayMismatch(sq, p, sr); got != "" {
+				t.Errorf("書き換える前から合わない: %s", got)
+			}
+			q := p
+			q.trace = append([]traceEvent(nil), p.trace...)
+			changed := false
+			for i, ev := range q.trace {
+				if ev.kind == "move" && ev.moved == "有る" {
+					q.trace[i].moved = "空"
+					changed = true
+				}
+			}
+			if !changed {
+				continue
+			}
+			want := `on the path, entity "未送信" state "一覧" becomes "空", but running the trigger after the steps leaves it "有る"`
+			if got := m.replayMismatch(sq, q, sr); !strings.Contains(got, want) {
+				t.Errorf("合わないことを見つけない: %q", got)
+			}
+			return
+		}
 	}
-	if !found {
-		t.Errorf("警告が無い: %q", want)
-	}
+	t.Fatal("シナリオ「未送信に残る」の、未送信の一覧を有るにする経路が無い")
 }

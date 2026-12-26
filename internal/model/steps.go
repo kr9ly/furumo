@@ -2479,6 +2479,16 @@ func (sp *stepper) withGivens(sc scope, body []syntax.Item) scope {
 		}
 	}
 	for _, scr := range sc.sys.chain(sc.screen) {
+		// 画面の引数も、画面のgivenと同じに読む（screenScope と同じ）
+		if scr.Def != nil {
+			for _, prm := range scr.Def.Params {
+				if len(prm.Type) == 1 && g[prm.Name] == nil {
+					if e := sp.sys.Entities[prm.Type[0]]; e != nil {
+						g[prm.Name] = e
+					}
+				}
+			}
+		}
 		for _, gv := range scr.Givens {
 			add(gv)
 		}
