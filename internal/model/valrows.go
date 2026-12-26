@@ -925,7 +925,10 @@ func refLess(a, b vref) bool {
 	if a.count != b.count {
 		return !a.count
 	}
-	return a.copy < b.copy
+	if a.copy != b.copy {
+		return a.copy < b.copy
+	}
+	return a.at < b.at
 }
 
 // すでにある行のうち、点（等号）を満たすもの。無ければ -1。

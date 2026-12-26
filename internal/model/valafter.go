@@ -58,6 +58,7 @@ func (c *compiler) compileAfters() {
 				}
 			}
 			c.divisors = nil
+			c.afterEq(t, it, unit)
 		}
 		for i := range a.iss {
 			a.iss[i].f = c.node(a.iss[i].expr)
@@ -272,4 +273,50 @@ func (b *vBlock) rangeUser(ri int32) *vItem {
 		walk(e)
 	}
 	return found
+}
+
+// 「項目 to 式」の、結果のあとの値の等式の形（vAfterTo の eqRef と eqC）。整数として解く型だけ。
+// 式の誤りは、範囲の端と比べる式を作るところで報告するので、ここでは報告しない。
+func (c *compiler) afterEq(t *vAfterTo, it *vItem, unit string) {
+	errs := len(c.errs)
+	divs := c.divisors
+	defer func() { c.errs, c.divisors = c.errs[:errs], divs }()
+	v := t.val
+	switch it.kind {
+	case vInt:
+		f, ok := c.lin(v)
+		if !ok {
+			return
+		}
+		switch {
+		case len(f.ts) == 0:
+			t.eqRef, t.eqC = zeroRef, f.c
+		case len(f.ts) == 1 && f.ts[0].k == 1:
+			t.eqRef, t.eqC = f.ts[0].ref, f.c
+		default:
+			r, ok := c.auxOf(linkSum, f.ts, f.c)
+			if !ok {
+				return
+			}
+			t.eqRef = r
+		}
+		t.eqOK = true
+	case vMonth, vDate, vTime, vDatetime:
+		if v.arith != nil {
+			return
+		}
+		n, ok := c.termsValue(v.terms, it.kind, unit, "the value")
+		if !ok {
+			return
+		}
+		if v.item >= 0 {
+			t.eqRef, t.eqC, t.eqOK = vref{item: v.item}, n, true
+			return
+		}
+		x, msg := parseConst(v.lit, it.kind, unit)
+		if msg != "" {
+			return
+		}
+		t.eqRef, t.eqC, t.eqOK = zeroRef, x+n, true
+	}
 }

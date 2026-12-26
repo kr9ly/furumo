@@ -791,6 +791,7 @@ const iInf = dInf
 type actLink struct {
 	link int32
 	copy int16
+	at   int8 // 手順をまたぐ値の時点（valtime.go）。つながりの項を、この時点に置き換える
 	dyn  *vLink
 }
 
@@ -801,10 +802,13 @@ func (s *tsolver) linkOf(al actLink) *vLink {
 	return &s.b.links[al.link]
 }
 
-// つながりの項を、写しの番号に置き換える。
-func (s *tsolver) linkRef(r vref, cp int16, parent int32) vref {
+// つながりの項を、写しの番号と時点に置き換える。
+func (s *tsolver) linkRef(r vref, cp int16, at int8, parent int32) vref {
 	if cp != 0 && r.item >= 0 && !r.count && s.b.items[r.item].parent == parent && parent >= 0 {
 		r.copy = cp
+	}
+	if at != 0 && s.times != nil {
+		r = s.times.ref(s.b, r, at)
 	}
 	return r
 }
@@ -812,7 +816,7 @@ func (s *tsolver) linkRef(r vref, cp int16, parent int32) vref {
 // 補助の項目の変数を足したときに、つながりを有効にし、元の項目の変数も足す。
 func (s *tsolver) addLink(st *tstate, r vref) bool {
 	it := &s.b.items[r.item]
-	al := actLink{link: it.aux - 1, copy: r.copy}
+	al := actLink{link: it.aux - 1, copy: r.copy, at: r.at}
 	for _, a := range st.links {
 		if a == al {
 			return true
@@ -826,7 +830,7 @@ func (s *tsolver) addLink(st *tstate, r vref) bool {
 		return ok
 	}
 	for _, t := range ln.ts {
-		if _, ok := s.varIdx(st, s.linkRef(t.ref, r.copy, it.parent)); !ok {
+		if _, ok := s.varIdx(st, s.linkRef(t.ref, r.copy, r.at, it.parent)); !ok {
 			return false
 		}
 	}
@@ -1007,7 +1011,7 @@ func (s *tsolver) propLink(st *tstate, al actLink, changed *bool) bool {
 		return true
 	}
 	parent := s.b.items[ln.res].parent
-	res := vref{item: ln.res, copy: al.copy}
+	res := vref{item: ln.res, copy: al.copy, at: al.at}
 	if parent < 0 {
 		res.copy = 0
 	}
@@ -1016,7 +1020,7 @@ func (s *tsolver) propLink(st *tstate, al actLink, changed *bool) bool {
 	los := make([]int64, len(ln.ts))
 	his := make([]int64, len(ln.ts))
 	for i, t := range ln.ts {
-		refs[i] = s.linkRef(t.ref, al.copy, parent)
+		refs[i] = s.linkRef(t.ref, al.copy, al.at, parent)
 		los[i], his[i] = st.bounds(st.idxOf(refs[i]))
 	}
 	if isDivLink(ln.kind) {
@@ -1185,7 +1189,7 @@ func (s *tsolver) solveLinks(st *tstate) bool {
 		}
 		parent := s.b.items[ln.res].parent
 		for _, t := range ln.ts {
-			r := s.linkRef(t.ref, al.copy, parent)
+			r := s.linkRef(t.ref, al.copy, al.at, parent)
 			if s.b.items[r.item].aux > 0 {
 				continue
 			}
@@ -1295,16 +1299,16 @@ func (s *tsolver) checkLinks(st *tstate) bool {
 			continue
 		}
 		parent := s.b.items[ln.res].parent
-		res := vref{item: ln.res, copy: al.copy}
+		res := vref{item: ln.res, copy: al.copy, at: al.at}
 		if parent < 0 {
 			res.copy = 0
 		}
 		var v int64
 		if isDivLink(ln.kind) {
-			x, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, parent))
+			x, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, al.at, parent))
 			y, ok2 := ln.c, true
 			if len(ln.ts) > 1 {
-				y, ok2 = val(s.linkRef(ln.ts[1].ref, al.copy, parent))
+				y, ok2 = val(s.linkRef(ln.ts[1].ref, al.copy, al.at, parent))
 			}
 			if !ok1 || !ok2 {
 				return false
@@ -1315,8 +1319,8 @@ func (s *tsolver) checkLinks(st *tstate) bool {
 				return false
 			}
 		} else if ln.kind == linkMul {
-			a, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, parent))
-			b, ok2 := val(s.linkRef(ln.ts[1].ref, al.copy, parent))
+			a, ok1 := val(s.linkRef(ln.ts[0].ref, al.copy, al.at, parent))
+			b, ok2 := val(s.linkRef(ln.ts[1].ref, al.copy, al.at, parent))
 			if !ok1 || !ok2 {
 				return false
 			}
@@ -1324,7 +1328,7 @@ func (s *tsolver) checkLinks(st *tstate) bool {
 		} else {
 			v = ln.c
 			for _, t := range ln.ts {
-				x, ok := val(s.linkRef(t.ref, al.copy, parent))
+				x, ok := val(s.linkRef(t.ref, al.copy, al.at, parent))
 				if !ok {
 					return false
 				}

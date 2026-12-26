@@ -59,6 +59,9 @@ func modelText(b *vBlock, m *vModel) string {
 		if a.ref.copy > 0 {
 			name = fmt.Sprintf("%s#%d", name, a.ref.copy)
 		}
+		if a.ref.at != 0 {
+			name = fmt.Sprintf("%s@%d", name, a.ref.at)
+		}
 		if it.kind == vEnum {
 			out = append(out, name+"="+it.enum[a.v])
 			continue

@@ -295,6 +295,8 @@ type tsolver struct {
 	rank []int32
 	// 計算のつながりの分割で、区間を分けた、上の端の無い項目（valarith.go）
 	unb []int32
+	// 手順をまたぐ値の時点の表（valtime.go）。nil なら、時点は全部0
+	times *vTimes
 }
 
 // 式が成り立つ値があるかを調べる。b.prepareSolve を済ませてから呼ぶ。ブロックを読むだけ。
@@ -322,11 +324,16 @@ func solveFormulaRank(b *vBlock, f *fNode, limit int, tc *textCache, rank []int3
 }
 
 func solveFormulaOpts(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64, rank []int32) solveResult {
+	return solveFormulaTimes(b, f, limit, tc, fix, n, rank, nil)
+}
+
+// times は、手順をまたぐ値の時点の表（valtime.go）。nil なら、時点は全部0。
+func solveFormulaTimes(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64, rank []int32, times *vTimes) solveResult {
 	if f.op == fFalse {
 		return solveResult{status: solveUnsat}
 	}
 	groups := b.components(f)
-	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank}
+	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank, times: times}
 	model := &vModel{}
 	unknown := false
 	for _, g := range groups {
@@ -541,6 +548,14 @@ func (s *tsolver) varIdx(st *tstate, r vref) (int, bool) {
 			}
 			if r.copy != 0 {
 				l = instLit(l, s.b.items[r.item].parent, r.copy, s.b)
+			}
+			if s.times != nil {
+				// 範囲は、変数が値を表す区間の時点ごとに成り立つ。ほかの項目は、その時点の変数に置き換える
+				if !s.timeRanges(st, r, l) {
+					st.bad = true
+					return idx, false
+				}
+				continue
 			}
 			if !s.addDiff(st, l.x, l.y, l.c) {
 				st.bad = true
@@ -1031,6 +1046,12 @@ func (s *tsolver) pickOrder(st *tstate) []int {
 	}
 	sort.Slice(order, func(a, c int) bool {
 		x, y := st.vars[order[a]], st.vars[order[c]]
+		if s.times != nil {
+			// 前の手順が書いた値は、最初の値と入れる値を決めたあとに決める（式で決まる）
+			if dx, dy := s.times.derived(s.b, x), s.times.derived(s.b, y); dx != dy {
+				return dy
+			}
+		}
 		if s.rank != nil && x.item >= 0 && y.item >= 0 && s.rank[x.item] != s.rank[y.item] {
 			return s.rank[x.item] < s.rank[y.item]
 		}
@@ -1040,7 +1061,10 @@ func (s *tsolver) pickOrder(st *tstate) []int {
 		if x.count != y.count {
 			return y.count
 		}
-		return x.copy < y.copy
+		if x.copy != y.copy {
+			return x.copy < y.copy
+		}
+		return x.at < y.at
 	})
 	return order
 }

@@ -251,6 +251,11 @@ type vAfterTo struct {
 	// 項目で割る割り算の、割る項が0になる式と、その割る項
 	divZero []*fNode
 	divs    []vOperand
+	// 結果のあとの値 = eqRef + eqC（手順をまたぐ値の時点で、等式にする。valtime.go）。一般の1次式は、補助の項目にしてある。
+	// 等式にできない式（列挙、文字列、一覧）は eqOK が偽
+	eqRef vref
+	eqC   int64
+	eqOK  bool
 }
 
 // 「項目 is 定数 when 条件」。

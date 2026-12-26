@@ -1,0 +1,273 @@
+package model
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 手順をまたぐE2Eのテストデータの題材。ポイントで払う店のサーバーで、支払うが残高を減らして支払った額を決め、
+// 返金するが返金した額と残高を増やす。返金のシナリオは、setup で支払いを先に行う。
+const refundSpec = `shape ネットワーク越し { }
+shape 端末の中 { }
+
+system アプリ as 端末の中 {
+  describe "購入者のアプリ"
+  @exclude "アプリの中身は書かない。サーバーを呼ぶ側としてだけ置く"
+}
+
+system サーバー as ネットワーク越し {
+  describe "ポイントで払う店のサーバー"
+
+  entity 会員 {
+    @note "ポイントの残高を持つ（値の層の項目）"
+  }
+
+  entity 注文 {
+    state 状況: 支払い前 { describe "注文の代金を払っていない" }
+              | 支払い済み { describe "注文の代金を払ってある" }
+    state 返金: 無い { describe "まだ返金していない" }
+              | 有る { describe "1回以上返金してある" }
+  }
+
+  decision 残高を確かめる() {
+    describe "ポイントの残高で、注文の金額を払えるかを確かめる"
+    result 払える
+    fail 残高が足りない
+  }
+
+  decision 返金を確かめる() {
+    describe "返金する額が、まだ返金していない額に収まるかを確かめる"
+    result 返金できる
+    fail 支払った額を超えている
+  }
+
+  entry 支払う command by アプリ {
+    describe "注文の代金をポイントで払う"
+    given 注文: 注文 "払う注文"
+
+    when 注文.状況 is 支払い済み { fail もう払ってある }
+    when 注文.状況 is 支払い前 {
+      call 残高を確かめる() {
+        when result 払える {
+          move 注文.状況: 支払い前 to 支払い済み
+          result 払った
+        }
+        when fail 残高が足りない { fail 残高が足りない }
+      }
+    }
+  }
+
+  entry 返金する command by アプリ {
+    describe "払った代金の一部か全部を、ポイントで返す"
+    given 注文: 注文 "返金する注文"
+
+    when 注文.状況 is 支払い前 { fail 払っていない }
+    when 注文.状況 is 支払い済み {
+      call 返金を確かめる() {
+        when result 返金できる {
+          when 注文.返金 is 無い { move 注文.返金: 無い to 有る; result 返金した }
+          when 注文.返金 is 有る { result 返金した }
+        }
+        when fail 支払った額を超えている { fail 支払った額を超えている }
+      }
+    }
+  }
+}
+
+usecase 支払う {
+  from サーバー.支払う {
+    case 注文.状況 is 支払い済み { scenario 払ってある注文は払えない }
+    case 注文.状況 is 支払い前 {
+      case サーバー.残高を確かめる is 払える { scenario ポイントで払う { e2e } }
+      case サーバー.残高を確かめる is 残高が足りない { scenario 残高が足りないと払えない }
+    }
+  }
+}
+
+usecase 返金する {
+  from サーバー.返金する {
+    case 注文.状況 is 支払い前 { scenario 払っていない注文は返金できない }
+    case 注文.状況 is 支払い済み {
+      case サーバー.返金を確かめる is 返金できる {
+        case 注文.返金 is 無い { scenario 払った代金を返金する { e2e { setup ポイントで払う } } }
+        case 注文.返金 is 有る { scenario 続けてもう一度返金する { e2e { setup 払った代金を返金する } } }
+      }
+      case サーバー.返金を確かめる is 支払った額を超えている {
+        scenario 支払った額を超えて返金できない { e2e { setup ポイントで払う } }
+      }
+    }
+  }
+}
+
+item 残高: int 0.. of サーバー.会員 { describe "会員のポイントの残高"; example 8000 }
+item 支払った額: int 0.. of サーバー.注文 { describe "その注文に払った額"; example 5000 }
+item 返金した額: int 0..支払った額 of サーバー.注文 { describe "その注文に、これまでに返金した額の合計"; example 0 }
+assume 注文.返金 is 無い implies 返金した額 is 0
+assume 注文.返金 is 有る implies 返金した額 >= 1
+
+values 支払い {
+  describe "注文の代金を払うときの、金額と残高"
+
+  item 注文の金額: int 1.. by アプリ {
+    describe "注文の代金（円）"
+    example 5000
+    untested under "アプリは、1円以上の注文だけを送る"
+  }
+
+  サーバー.残高を確かめる is 払える when 注文の金額 <= 残高
+  サーバー.残高を確かめる is 残高が足りない when 注文の金額 > 残高
+
+  after サーバー.支払う is 払った {
+    残高 to 残高 - 注文の金額
+    支払った額 to 注文の金額
+  }
+}
+
+values 返金 {
+  describe "返金するときの、金額"
+
+  item 返金する額: int 1.. by アプリ {
+    describe "今回返金する額（円）"
+    example 2000
+    untested under "アプリは、1円以上の返金だけを送る"
+  }
+
+  サーバー.返金を確かめる is 返金できる when 返金した額 + 返金する額 <= 支払った額
+  サーバー.返金を確かめる is 支払った額を超えている when 返金した額 + 返金する額 > 支払った額
+
+  after サーバー.返金する is 返金した {
+    返金した額 to 返金した額 + 返金する額
+    残高 to 残高 + 返金する額
+  }
+}
+`
+
+func loadRefund(t *testing.T) *Model {
+	t.Helper()
+	f, errs := syntax.Parse("refund.furumospec", refundSpec)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("検査のエラー: %v", d)
+		}
+	}
+	return m
+}
+
+// 分岐点 label の分岐先 dest の条件。
+func destCond(t *testing.T, vl *valueLayer, label, dest string) *fNode {
+	t.Helper()
+	for _, pt := range vl.points {
+		if pt.label != label {
+			continue
+		}
+		var ks []*fNode
+		for _, r := range pt.rows {
+			if pt.dests[r.dest] == dest && r.f != nil {
+				ks = append(ks, r.f)
+			}
+		}
+		return fOrOf(ks...)
+	}
+	t.Fatalf("分岐点 %q が無い", label)
+	return nil
+}
+
+func afterOf(t *testing.T, vl *valueLayer, callee, result string) *vAfter {
+	t.Helper()
+	for _, b := range vl.blocks {
+		for _, a := range b.afters {
+			if a.call[1] == callee && a.result == result {
+				return a
+			}
+		}
+	}
+	t.Fatalf("after %s is %s が無い", callee, result)
+	return nil
+}
+
+func itemRef(t *testing.T, vl *valueLayer, name string, at int8) vref {
+	t.Helper()
+	for i, it := range vl.items {
+		if it.name == name {
+			return vref{item: int32(i), at: at}
+		}
+	}
+	t.Fatalf("項目 %q が無い", name)
+	return zeroRef
+}
+
+// 時点をまたぐ変数で解く: 手順1（時点 -1）が支払い、手順2（時点0）が返金。
+func TestSolveAcrossSteps(t *testing.T) {
+	m := loadRefund(t)
+	vl := m.vals
+	b := vl.groups[vl.groupOf[0]]
+	pay := afterOf(t, vl, "支払う", "払った")
+	tm := &vTimes{first: -1, ends: map[int32][]int8{}}
+	for _, to := range pay.tos {
+		tm.ends[to.item] = []int8{-1, 0}
+	}
+	k := &vChecker{vl: vl, b: b}
+	base := []*fNode{tm.shiftNode(b, destCond(t, vl, "サーバー.残高を確かめる", "払える"), -1)}
+	for i := range pay.tos {
+		f := tm.afterEqNode(b, &pay.tos[i], -1)
+		if f == nil {
+			t.Fatalf("%q の等式が作れない", vl.items[pay.tos[i].item].name)
+		}
+		base = append(base, f)
+	}
+	for _, a := range b.assumeF {
+		base = append(base, tm.shiftNode(b, a, -1))
+	}
+	solve := func(extra ...*fNode) solveResult {
+		f := k.withAssumes(fAndOf(append([]*fNode{destCond(t, vl, "サーバー.返金を確かめる", "返金できる")}, extra...)...))
+		return solveFormulaTimes(b, fAndOf(f, fAndOf(base...)), maxSolveSteps, nil, -1, 0, nil, tm)
+	}
+	eq := func(name string, at int8, v int64) *fNode {
+		r := itemRef(t, vl, name, at)
+		return fAndOf(leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
+	}
+	t.Run("例の値に近い値", func(t *testing.T) {
+		r := solve()
+		if r.status != solveSat {
+			t.Fatalf("解けない: %v", r.status)
+		}
+		got := modelText(b, r.model)
+		// 最初の残高と注文の金額は例の値。支払った額と残高は、手順1の after の式で決まる
+		for _, want := range []string{"残高@-1=8000", "注文の金額@-1=5000", "支払った額=5000", "残高=3000", "返金した額=0", "返金する額=2000"} {
+			if !strings.Contains(" "+got+" ", " "+want+" ") {
+				t.Errorf("%s が無い: %s", want, got)
+			}
+		}
+	})
+	t.Run("手順1のあとでは作れない値", func(t *testing.T) {
+		// 支払った額は、注文の金額（1以上）になるので、0にならない
+		if r := solve(eq("支払った額", 0, 0)); r.status != solveUnsat {
+			t.Errorf("成り立ってしまう: %s", modelText(b, r.model))
+		}
+	})
+	t.Run("範囲は区間の時点ごとに成り立つ", func(t *testing.T) {
+		// 返金した額は書かれないので、手順1の前と後で1つの変数。範囲「返金した額 <= 支払った額」は、手順1の前の支払った額とも比べる
+		if r := solve(eq("支払った額", -1, 0), eq("返金した額", 0, 1)); r.status != solveUnsat {
+			t.Errorf("成り立ってしまう: %s", modelText(b, r.model))
+		}
+		if r := solve(eq("支払った額", -1, 1), eq("返金した額", 0, 1)); r.status != solveSat {
+			t.Errorf("解けない: %v", r.status)
+		}
+	})
+	t.Run("一般の1次式の等式", func(t *testing.T) {
+		// 残高 to 残高 - 注文の金額。手順1のあとの残高を決めると、最初の残高が決まる
+		r := solve(eq("残高", 0, 100), eq("注文の金額", -1, 50))
+		if r.status != solveSat {
+			t.Fatalf("解けない: %v", r.status)
+		}
+		if got := modelText(b, r.model); !strings.Contains(" "+got+" ", " 残高@-1=150 ") {
+			t.Errorf("最初の残高が150でない: %s", got)
+		}
+	})
+}

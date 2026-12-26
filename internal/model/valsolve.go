@@ -36,6 +36,8 @@ type vref struct {
 	item  int32
 	copy  int16
 	count bool
+	// 手順をまたぐ値の時点（valtime.go）。ユースケースのトリガーが読む値が0、前の手順は負。いつもは0
+	at int8
 }
 
 var zeroRef = vref{item: -1}
