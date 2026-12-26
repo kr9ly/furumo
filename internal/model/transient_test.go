@@ -181,3 +181,49 @@ func TestTransientEntity(t *testing.T) {
 		t.Errorf("値を戻したのに、警告した:\n%s", got)
 	}
 }
+
+// 警告に添える経路は、起動の前に画面へ戻る行から始めない。
+// スライスの外の画面から戻るエッジは、画面の無い初期のノードからも出る。戻った先の値で画面を表示していたノードがあれば、
+// そこまでの経路に、画面を離れたことを足す。操作で着くノードは、戻るエッジより、操作の経路を例にする。
+func TestTransientTrailNotFromBack(t *testing.T) {
+	const head = `actor 利用者
+shape 網 { fail 届かない }
+shape 端末の中 { }
+system サーバー as 網 { operation 読む query { result 読めた } }
+system アプリ as 端末の中 {
+  on 起動する by 利用者 { go replace 画面 }
+  screen 画面 {
+`
+	const tail = `    on 案内を開く by 利用者 { go push 案内 }
+  }
+  screen 案内 { show "案内"; on 戻る by 利用者 { go back } }
+}
+`
+	// 読込中のまま、案内を開いて戻る（leave to が無いので、エラーも出る）
+	got := diagLines(t, head+`    state 表示: 初め { show "読むボタン" } | 読込中 { show "読込中の表示"; transient } | 完了 { show "読めた" }
+    on 読む by 利用者 {
+      when 表示 is 初め | 完了 { move 表示: 初め | 完了 to 読込中; call サーバー.読む() { when result 読めた { move 表示: 読込中 to 完了 }; when fail 届かない { move 表示: 読込中 to 初め } } }
+      when 表示 is 読込中 { ignore }
+    }
+`+tail)
+	want := `  one path from the initial state (other paths may lead there too):
+    1. screen "画面" becomes active
+    2. "アプリ.画面.読む" runs, then waits for "サーバー.読む"
+    3. the screen is left
+    4. goes back to screen "画面"`
+	if !strings.Contains(got, want) {
+		t.Errorf("経路が違う。欲しいもの:\n%s\n出たもの:\n%s", want, got)
+	}
+	// 選んでから読む。選んだ値には、戻るエッジでも、選ぶ操作でも着く。操作の経路を例にする
+	got = diagLines(t, head+`    state 表示: 初め { show "選ぶボタン" } | 選んだ { show "読むボタン" } | 読込中 { show "読込中の表示"; transient; leave to 選んだ } | 完了 { show "読めた" }
+    on 選ぶ by 利用者 { when 表示 is 初め { move 表示: 初め to 選んだ }; when 表示 is 選んだ | 読込中 | 完了 { ignore } }
+    on 読む by 利用者 {
+      when 表示 is 選んだ | 完了 { move 表示: 選んだ | 完了 to 読込中; call サーバー.読む() { when result 読めた { move 表示: 読込中 to 完了 }; when fail 届かない { move 表示: 読込中 to 選んだ } } }
+      when 表示 is 初め | 読込中 { ignore }
+    }
+    on 止める by 利用者 { when 表示 is 読込中 { cancel 読む }; when 表示 is 初め | 選んだ | 完了 { ignore } }
+`+tail)
+	if !strings.Contains(got, "one path from the initial state") || strings.Contains(got, "1. goes back to screen") {
+		t.Errorf("経路が、戻る行から始まる:\n%s", got)
+	}
+}

@@ -44,6 +44,9 @@ type gedge struct {
 type inEdge struct {
 	gedge
 	got recv
+	// 画面の無いノードから、スライスの外の画面から戻ったものとして出たエッジ（environment）。初期のノードからも出るので、
+	// 経路の例にすると、起動の前に画面に戻ることになる。あとでほかのエッジが着いたら、そちらに替える
+	bare bool
 }
 
 // 出るノードの中で、エッジの重なりを決めるもの
@@ -2176,6 +2179,17 @@ func (g *graph) addNode(best gnode, bestPerm *perm) int {
 	return len(g.nodes) - 1
 }
 
+// ノードfromに初めて着いた経路（inEdge）が、ノードnodeを通るか。
+func (g *graph) reachedVia(from, node int) bool {
+	for steps := 0; from >= 0 && steps <= len(g.nodes); steps++ {
+		if from == node {
+			return true
+		}
+		from = g.in[from].from
+	}
+	return false
+}
+
 func (g *graph) link(from int, n gnode, label int32, name string) {
 	e := gedge{from, g.intern(n), label, name}
 	if g.dupOnly {
@@ -2194,8 +2208,10 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 	g.nedges++
 	if e.to != from {
 		g.out[from] = true
-		if g.in[e.to].from < 0 {
-			g.in[e.to] = inEdge{e, g.arriving}
+		if in := g.in[e.to]; in.from < 0 {
+			g.in[e.to] = inEdge{e, g.arriving, g.nodes[from].active == nil && strings.HasPrefix(g.names[label], labelBack)}
+		} else if in.bare && !(g.nodes[from].active == nil && strings.HasPrefix(g.names[label], labelBack)) && !g.reachedVia(from, e.to) {
+			g.in[e.to] = inEdge{e, g.arriving, false}
 		}
 	}
 	if g.trans != nil {

@@ -134,6 +134,7 @@ var allowedEnvAccess = map[string]string{
 	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）
 	"graph.intern envData.v":        "ノードの表を、組み合わせの値の並びで引く",
+	"graph.leftAt envData.v":        "グラフを作り終えたあとに、警告に添える経路のために、同じ組み合わせのノードを探す（trailTo）",
 	"graph.normalizeVals envData.v": "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
 	"Model.summarize vartab.ids":    "グラフを作り終えたあとの要約。入っていないstateに、名前の番号がもうあるかを見る（無ければ前と同じくensureで振る）",
 	"graph.valueAt vartab.ids":      "グラフを作り終えたあとに、transient の値のまま止まるノードを探す（reportTransients）。summarize と同じ求め方",

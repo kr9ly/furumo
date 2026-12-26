@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -34,13 +35,27 @@ const (
 
 // 初期のノードから、ノードnodeまでの経路を、1行ずつの文にする。
 func (g *graph) trailTo(node int) []string {
+	return g.trailVia(node, map[int]bool{node: true})
+}
+
+// trailToと同じ。seenは、離れた画面を探して経路をつなぎ直したノード。同じノードを2度つながない。
+func (g *graph) trailVia(node int, seen map[int]bool) []string {
 	var edges []inEdge
+	var head []string
 	for steps := 0; node != 0 && steps < len(g.nodes); steps++ {
 		in := g.in[node]
 		if in.from < 0 {
 			break
 		}
 		edges = append(edges, in)
+		// スライスの外の画面から戻るエッジ（environment）は、画面の無いノードからも出る。そのノードが初期のノードなら、
+		// 経路は、起動の前に画面に戻ることになる。戻った先と同じ値で、その画面を表示していたノードまでの経路に、
+		// 画面を離れたことを足して、つなぎ直す。値が残るのは、そこで離れたからである
+		if m := g.leftAt(in); m >= 0 && !seen[m] {
+			seen[m] = true
+			head = append(g.trailVia(m, seen), g.stepText(labelLeave, "", recv{}, nil, nil, false))
+			break
+		}
 		node = in.from
 	}
 	// エッジの文は、出るノードの件の名前で書いてある。遷移先のノードは、入れ替えて代表にしたことがある。
@@ -57,7 +72,22 @@ func (g *graph) trailTo(node int) []string {
 		}
 		out[len(edges)-1-i] = text
 	}
-	return out
+	return append(head, out...)
+}
+
+// 戻るエッジ e の、戻った先と同じ画面を表示し、同じ値を持つノード（待っている呼び出しは問わない）。いちばん番号の小さいもの。
+// 戻るエッジでないとき、出るノードが画面を表示しているとき、見つからないときは-1。件の名前を入れ替えたノードは、名前が揃わないので探さない。
+func (g *graph) leftAt(e inEdge) int {
+	if !strings.HasPrefix(g.names[e.label], labelBack) || g.nodes[e.from].active != nil || g.made[e.to] != nil {
+		return -1
+	}
+	to := g.nodes[e.to]
+	for id, n := range g.nodes {
+		if id != e.to && n.active == to.active && g.made[id] == nil && slices.Equal(n.env.v, to.env.v) {
+			return id
+		}
+	}
+	return -1
 }
 
 // エッジの出るノードの待っている呼び出しを、遷移先のノードと同じ件の名前で返す。
