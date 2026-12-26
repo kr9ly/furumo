@@ -875,21 +875,21 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			return
 		case *syntax.Tx:
 			after := i + 1
+			// 中で fail が起きると、中の遷移は起きなかったものとして読む。始まる時点の値を、隠したキーに写しておき、fail で戻す。
+			// 状態のグラフでは、tx の中でほかのsystemを待つと、待っているノードができる。ノードは隠したキーも持つ。
+			// 結果を受け取ってからの続きは、呼び出しの場所ごとに1つなので、キーの名前は、経路によらず tx の位置で決める
+			keys := w.f.txKeys(it.Body, fc)
+			tag := fmt.Sprintf("%s%d\x00", txPrefix, len(st.trace))
 			if w.remote != nil {
-				// 状態のグラフは、tx の中の失敗で遷移を取り消さない（いまの限界。tx の中でほかのsystemを待つと、途中のノードができる）
-				w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, fc, fr, k, ret) }, ret)
-				return
+				tag = txTag(it, st.env)
 			}
-			// 中で fail が起きると、中の遷移は起きなかったものとして読む。始まる時点の値を、隠したキーに写しておき、fail で戻す
-			keys := w.txKeys(it.Body, fc)
-			tag := fmt.Sprintf("tx\x00%d\x00", len(st.trace))
 			start := len(st.trace)
-			st.env = w.txSave(st.env, keys, tag)
+			st.env = w.f.txSave(st.env, keys, tag)
 			w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) {
-				s.env = w.txEnd(s.env, keys, tag, false)
+				s.env = w.f.txEnd(s.env, keys, tag, false)
 				w.walk(stmts, after, s, fc, fr, k, ret)
 			}, func(name string, s pstate) {
-				s.env = w.txEnd(s.env, keys, tag, s.failed)
+				s.env = w.f.txEnd(s.env, keys, tag, s.failed)
 				if s.failed {
 					s.trace = dropOwnMoves(s.trace, start, fc.sc.sys.Name)
 				}
@@ -2935,14 +2935,14 @@ func conjunctAtoms(e syntax.Expr) []*syntax.Atom {
 }
 
 // tx の中で、自分の system が move する state のキー（when、call の受け取り、入れ子の tx の中も）。
-func (w *walker) txKeys(body []syntax.Item, fc fctx) []string {
+func (f *flow) txKeys(body []syntax.Item, fc fctx) []string {
 	var out []string
 	var walk func(items []syntax.Item)
 	walk = func(items []syntax.Item) {
 		for _, it := range items {
 			switch it := it.(type) {
 			case *syntax.Move:
-				if key, v := w.f.key(it.Target, fc); v != nil && !v.many && !contains(out, key) {
+				if key, v := f.key(it.Target, fc); v != nil && !v.many && !contains(out, key) {
 					out = append(out, key)
 				}
 			case *syntax.When:
@@ -2958,22 +2958,53 @@ func (w *walker) txKeys(body []syntax.Item, fc fctx) []string {
 	return out
 }
 
+// tx が始まる時点の値を写したキーの名前の始まり。state のキーではない。報告の文にも出さない。
+const txPrefix = "tx\x00"
+
+// tx が始まる時点の値は、この数を足して写す。状態のグラフは、初期値（0か、absent）と同じ値をノードから落とすので、
+// 写した値が初期値と同じにならないようにする。txKeys は many の state を含まないので、値は小さい
+const txShift = 1000
+
+// 状態のグラフで、tx が始まる時点の値を写すキーの名前の始まり。tx の位置で決める。
+// 同じ行に入れ子の tx があるときは、外の tx がもう使っている名前を避ける。
+func txTag(it *syntax.Tx, set envSet) string {
+	path, line := it.Pos()
+	var keys []string
+	for _, e := range set {
+		keys = e.keys()
+		break
+	}
+	for n := 0; ; n++ {
+		tag := fmt.Sprintf("%s%s:%d:%d\x00", txPrefix, path, line, n)
+		used := false
+		for _, k := range keys {
+			if strings.HasPrefix(k, tag) {
+				used = true
+				break
+			}
+		}
+		if !used {
+			return tag
+		}
+	}
+}
+
 // tx が始まる時点の値を、tagを付けたキーに写す。値が決まっていないキーは、先に分ける（読む）。
-func (w *walker) txSave(set envSet, keys []string, tag string) envSet {
+func (f *flow) txSave(set envSet, keys []string, tag string) envSet {
 	out := envSet{}
 	for _, e := range set {
 		es := []env{e}
 		for _, k := range keys {
 			var next []env
 			for _, x := range es {
-				next = append(next, w.f.ensure(x, k)...)
+				next = append(next, f.ensure(x, k)...)
 			}
 			es = next
 		}
 		for _, x := range es {
 			for _, k := range keys {
 				v, _ := x.get(k)
-				x = x.with(tag+k, v)
+				x = x.with(tag+k, v+txShift)
 			}
 			out.add(x)
 		}
@@ -2982,19 +3013,43 @@ func (w *walker) txSave(set envSet, keys []string, tag string) envSet {
 }
 
 // tx が終わったときに、写したキーを外す。undoなら、写した値に戻してから外す。
-func (w *walker) txEnd(set envSet, keys []string, tag string, undo bool) envSet {
+func (f *flow) txEnd(set envSet, keys []string, tag string, undo bool) envSet {
 	out := envSet{}
 	for _, e := range set {
 		x := e
 		if undo {
 			for _, k := range keys {
 				if v, ok := x.get(tag + k); ok {
-					x = x.with(k, v)
+					x = x.with(k, v-txShift)
 				}
 			}
 		}
 		out.add(x.without(tag))
 	}
+	return out
+}
+
+// tx の中に書いた fail の名前。
+func txFails(body []syntax.Item) map[string]bool {
+	out := map[string]bool{}
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Return:
+				if it.Fail {
+					out[it.Name] = true
+				}
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Call:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			}
+		}
+	}
+	walk(body)
 	return out
 }
 

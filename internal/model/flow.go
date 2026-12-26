@@ -380,6 +380,8 @@ func newFlowFacts() flowFacts {
 
 type flow struct {
 	m *Model
+	// 読んでいる tx の入れ子の深さ。tx が始まる時点の値を写すキーの名前に使う
+	txDepth int
 	// 初期値ではなく、どの値でもよいものとして読むstate。グラフで、スライスの外のstateを読む、外から起きるentryに使う。
 	free    func(v *fvar) bool
 	vars    map[string]*fvar
@@ -937,9 +939,24 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			cur = ft
 			rets.merge(r)
 		case *syntax.Tx:
-			ft, r := f.run(it.Body, cur, fc)
-			cur = ft
-			rets.merge(r)
+			// 中で fail が起きると、中の遷移は起きなかったものとして読む（シナリオの経路と同じ）。
+			// 始まる時点の値を隠したキーに写しておき、fail で返す組み合わせを、その値に戻す
+			keys := f.txKeys(it.Body, fc)
+			if len(keys) == 0 {
+				ft, r := f.run(it.Body, cur, fc)
+				cur = ft
+				rets.merge(r)
+				break
+			}
+			tag := fmt.Sprintf("%sflow%d\x00", txPrefix, f.txDepth)
+			f.txDepth++
+			ft, r := f.run(it.Body, f.txSave(cur, keys, tag), fc)
+			f.txDepth--
+			cur = f.txEnd(ft, keys, tag, false)
+			fails := txFails(it.Body)
+			for name, set := range r {
+				rets.add(name, f.txEnd(set, keys, tag, fails[name]))
+			}
 		case *syntax.Return:
 			rets.add(it.Name, cur)
 			cur = envSet{}
