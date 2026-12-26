@@ -249,6 +249,10 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 		l, r, delta = r, l, -c
 	}
 	of := rw.w.item(l)
+	if l.item >= 0 && rw.vl.items[l.item].parent >= 0 {
+		// 一覧の中の項目は、その項目の型で書く（日付なら「今日の1日前」）
+		of = &rw.vl.items[l.item]
+	}
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
 	if timeKind {
 		// 月、日、時刻は、足し引きをまとめて、2つの項目の差で書く（「入庫した時刻の31分後」）
@@ -414,6 +418,10 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 		l, r, delta, less = r, l, -c, false
 	}
 	of := rw.w.item(l)
+	if l.item >= 0 && rw.vl.items[l.item].parent >= 0 {
+		// 一覧の中の項目は、その項目の型で書く（日付なら「今日の1日前」）
+		of = &rw.vl.items[l.item]
+	}
 	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
 	if timeKind {
 		// 月、日、時刻は、足し引きをまとめて、2つの項目の差で書く

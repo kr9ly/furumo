@@ -574,7 +574,12 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 		return join(subj, v, step && w.isBy(l), false)
 	}
 	rhs := w.operand(r, of, inList)
-	timeKind := of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime)
+	// 一覧の中の項目は、その項目の型で書く（日付なら「今日と同じか後」）
+	kof := of
+	if l.item >= 0 && !l.count && w.vl.items[l.item].parent >= 0 {
+		kof = &w.vl.items[l.item]
+	}
+	timeKind := kof != nil && (kof.kind == vMonth || kof.kind == vDate || kof.kind == vTime || kof.kind == vDatetime)
 	isItem := r.item >= 0 || r.arith != nil
 	// 一覧の中の比べ方は、あとに「明細がある」が続くので、読点を打たない
 	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && !inList && w.isBy(l), !inList && (isItem || len(l.terms) > 0 || l.arith != nil))
@@ -647,7 +652,11 @@ func (w *condWriter) quantify(x *vExpr, s string) string {
 	}
 	list := w.vl.items[it.parent].name
 	if x.quant == "any" {
-		return s + list + "がある"
+		// 名詞で終わる文（「今日より前」）は「の」でつなぐ
+		if strings.HasSuffix(s, "い") || strings.HasSuffix(s, "じ") {
+			return s + list + "がある"
+		}
+		return s + "の" + list + "がある"
 	}
 	return "全部の" + list + "で、" + s
 }
