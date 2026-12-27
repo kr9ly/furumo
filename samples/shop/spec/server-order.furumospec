@@ -74,7 +74,7 @@ system サーバー as ネットワーク越し {
     when 注文.状況 is 確定中 { fail 確定処理中 }
     when 注文.状況 is 支払い待ち | 支払い済み | 発送済み | 不達返金中 | 配達済み | 取消済み { result 確定済み }
     when 注文.状況 is 未作成 {
-      when カート.中身 is 空 { fail カート空 }
+      when カート.中身 is 空 { fail カートが空 }
       when カート.中身 is 商品あり {
         when 届け先.登録 is 未登録 { fail 該当届け先なし }
         when 届け先.登録 is 登録済み {
@@ -113,7 +113,7 @@ system サーバー as ネットワーク越し {
       when result 在庫引当完了 { }
       when result 確定済み { result 確定済み }
       when fail 確定処理中 { fail 確定処理中 }
-      when fail カート空 { fail カート空 }
+      when fail カートが空 { fail カートが空 }
       when fail 該当届け先なし { fail 該当届け先なし }
       when fail 在庫不足 { fail 在庫不足 }
     }
@@ -162,7 +162,7 @@ system サーバー as ネットワーク越し {
       when result 在庫引当完了 { }
       when result 確定済み { result 確定済み }
       when fail 確定処理中 { fail 確定処理中 }
-      when fail カート空 { fail カート空 }
+      when fail カートが空 { fail カートが空 }
       when fail 該当届け先なし { fail 該当届け先なし }
       when fail 在庫不足 { fail 在庫不足 }
     }
@@ -208,7 +208,7 @@ system サーバー as ネットワーク越し {
     }
   }
 
-  entry 支払い期限切れを受ける command by 決済 idempotent {
+  entry 支払い期限切れの知らせを受ける command by 決済 idempotent {
     describe "コンビニ払いの期限までに払われなかったことを受け取る。注文を取り消し、購入者に知らせる"
     @note "受け付けられなかったときは、決済のサービスが知らせを送り直す前提"
     given 注文: 注文 "期限が過ぎた注文"

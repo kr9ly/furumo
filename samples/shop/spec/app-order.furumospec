@@ -47,7 +47,7 @@ system アプリ as 端末の中 {
           when 下書き.届け先 is 選択済み { }
           move 表示: 読み込み中 to 一覧
         }
-        when result 既定なし { move 表示: 読み込み中 to 一覧 }
+        when result 既定の届け先なし { move 表示: 読み込み中 to 一覧 }
         when result 届け先なし { move 表示: 読み込み中 to 空 }
         when fail 通信エラー { move 表示: 読み込み中 to 失敗 }
         when fail 結果不明 { move 表示: 読み込み中 to 失敗 }
@@ -138,12 +138,12 @@ system アプリ as 端末の中 {
                 show "注文を確定している途中と表示される。注文確定ボタンは押せない"
               }
 
-    policy 確定できない {
+    policy 確定失敗時 {
       when fail 在庫不足 {
         show "在庫が無くなった商品があると表示される"
         go back ホーム
       }
-      when fail カート空 {
+      when fail カートが空 {
         show "カートが空になっていたと表示される"
         go back ホーム
       }
@@ -178,7 +178,7 @@ system アプリ as 端末の中 {
           move 表示: 確認中 to 確定中
           call サーバー.カードで注文を確定する() {
             policy 再ログイン
-            policy 確定できない
+            policy 確定失敗時
             when result 確定完了 { }
             when result 確定済み { }
             when fail カード利用不可 {
@@ -195,7 +195,7 @@ system アプリ as 端末の中 {
           move 表示: 確認中 to 確定中
           call サーバー.コンビニ払いで注文を確定する() {
             policy 再ログイン
-            policy 確定できない
+            policy 確定失敗時
             when result 確定完了 { }
             when result 確定済み { }
           }

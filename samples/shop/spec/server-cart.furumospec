@@ -1,12 +1,12 @@
 system データベース as サーバーの中 {
   operation 在庫と数を比較する query {
-    describe "カートに入れる数が、在庫を超えないかを確かめる"
+    describe "カートに追加する数が、在庫を超えないかを確かめる"
     result 在庫あり
     fail 在庫不足
   }
 
   operation カートの上限を確認する query {
-    describe "カートに入れている、その商品の数が、上限に達していないかを確かめる"
+    describe "カートに追加している、その商品の数が、上限に達していないかを確かめる"
     result 上限内
     fail 上限到達
   }
@@ -29,15 +29,15 @@ system データベース as サーバーの中 {
     result 更新完了
   }
 
-  operation カートから外す command {
-    describe "商品をカートから外す"
+  operation 商品をカートから削除する command {
+    describe "商品をカートから削除する"
     result 削除完了
   }
 
-  operation 外したあとのカートを確認する query {
-    describe "商品をカートから外したあとに、ほかの商品が残っているかを確かめる"
-    result カート商品あり
-    result カート空
+  operation 削除後のカートを確認する query {
+    describe "商品をカートから削除したあとに、ほかの商品が残っているかを確かめる"
+    result カートに商品あり
+    result カートが空
   }
 }
 
@@ -57,7 +57,7 @@ system サーバー as ネットワーク越し {
       when result ログイン中 { }
       when fail ログイン期限切れ { fail ログイン期限切れ }
     }
-    when カート.中身 is 空 { result 空 }
+    when カート.中身 is 空 { result カートが空 }
     when カート.中身 is 商品あり {
       call データベース.カートの商品を確認する() {
         when result 購入可 { result 購入可 }
@@ -66,11 +66,11 @@ system サーバー as ネットワーク越し {
     }
   }
 
-  entry カートに入れる command by アプリ {
-    describe "商品を1つ、カートに入れる。すでに入っていれば、数を1つ増やす"
+  entry 商品をカートに追加する command by アプリ {
+    describe "商品を1つ、カートに追加する。すでに入っていれば、数を1つ増やす"
     given セッション: セッション "この端末のログイン"
     given カート: カート "会員のカート"
-    given 商品: 商品 "カートに入れる商品"
+    given 商品: 商品 "カートに追加する商品"
 
     call ログインを確認する(セッション) {
       when result ログイン中 { }
@@ -116,8 +116,8 @@ system サーバー as ネットワーク越し {
     }
   }
 
-  entry カートから外す command by アプリ idempotent {
-    describe "商品をカートから外す"
+  entry 商品をカートから削除する command by アプリ idempotent {
+    describe "商品をカートから削除する"
     given セッション: セッション "この端末のログイン"
     given カート: カート "会員のカート"
 
@@ -127,10 +127,10 @@ system サーバー as ネットワーク越し {
     }
     when カート.中身 is 空 { result 削除完了 }
     when カート.中身 is 商品あり {
-      call データベース.カートから外す()
-      call データベース.外したあとのカートを確認する() {
-        when result カート商品あり { }
-        when result カート空 {
+      call データベース.商品をカートから削除する()
+      call データベース.削除後のカートを確認する() {
+        when result カートに商品あり { }
+        when result カートが空 {
           when カート.中身 is 空 { }
           when カート.中身 is 商品あり { move カート.中身: 商品あり to 空 }
         }

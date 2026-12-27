@@ -2,7 +2,7 @@ system データベース as サーバーの中 {
   operation お気に入りの一覧を検索する query {
     describe "会員のお気に入りの商品の一覧を探す"
     result お気に入りあり
-    result 販売終了品あり
+    result 販売終了商品あり
     result お気に入りなし
   }
 
@@ -12,13 +12,13 @@ system データベース as サーバーの中 {
     result 次ページなし
   }
 
-  operation お気に入りから外す command {
-    describe "商品を、会員のお気に入りから外す"
-    result 登録解除完了
+  operation 商品のお気に入りを解除する command {
+    describe "商品の、会員のお気に入りを解除する"
+    result 解除完了
   }
 
-  operation 外したあとのお気に入りを確認する query {
-    describe "商品をお気に入りから外したあとに、ほかの商品が残っているかを確かめる"
+  operation 解除後のお気に入りを確認する query {
+    describe "商品のお気に入りを解除したあとに、ほかの商品が残っているかを確かめる"
     result お気に入りあり
     result お気に入りなし
   }
@@ -41,7 +41,7 @@ system サーバー as ネットワーク越し {
     }
     call データベース.お気に入りの一覧を検索する() {
       when result お気に入りあり { result お気に入りあり }
-      when result 販売終了品あり { result 販売終了品あり }
+      when result 販売終了商品あり { result 販売終了商品あり }
       when result お気に入りなし { result お気に入りなし }
     }
   }
@@ -60,8 +60,8 @@ system サーバー as ネットワーク越し {
     }
   }
 
-  entry お気に入りに入れる command by アプリ idempotent {
-    describe "商品を、会員のお気に入りに入れる。販売を終えた商品も入れられる"
+  entry 商品をお気に入りに登録する command by アプリ idempotent {
+    describe "商品を、会員のお気に入りに登録する。販売を終えた商品も登録できる"
     given セッション: セッション "この端末のログイン"
     given お気に入り: お気に入り "会員の、この商品のお気に入り"
 
@@ -76,8 +76,8 @@ system サーバー as ネットワーク越し {
     }
   }
 
-  entry お気に入りから外す command by アプリ idempotent {
-    describe "商品を、会員のお気に入りから外す。外したあとに、お気に入りが残っているかを返す"
+  entry 商品のお気に入りを解除する command by アプリ idempotent {
+    describe "商品の、会員のお気に入りを解除する。解除したあとに、お気に入りが残っているかを返す"
     given セッション: セッション "この端末のログイン"
     given お気に入り: お気に入り "会員の、この商品のお気に入り"
 
@@ -86,12 +86,12 @@ system サーバー as ネットワーク越し {
       when fail ログイン期限切れ { fail ログイン期限切れ }
     }
     when お気に入り.登録 is 登録済み {
-      call データベース.お気に入りから外す()
+      call データベース.商品のお気に入りを解除する()
       when お気に入り.登録 is 登録済み { move お気に入り.登録: 登録済み to 未登録 }
       when お気に入り.登録 is 未登録 { }
     }
     when お気に入り.登録 is 未登録 { }
-    call データベース.外したあとのお気に入りを確認する() {
+    call データベース.解除後のお気に入りを確認する() {
       when result お気に入りあり { result お気に入りあり }
       when result お気に入りなし { result お気に入りなし }
     }

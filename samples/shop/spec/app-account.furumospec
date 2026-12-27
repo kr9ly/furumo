@@ -110,9 +110,9 @@ system アプリ as 端末の中 {
 
   screen ホーム {
     describe "ホームの画面"
-    state タブ: 探す {
-                describe "探すのタブを選んでいる"
-                show "下に、探す、カート、マイページのタブが表示される。探すのタブが選ばれている"
+    state タブ: 検索 {
+                describe "検索のタブを選んでいる"
+                show "下に、検索、カート、マイページのタブが表示される。検索のタブが選ばれている"
                 screen 検索
               }
               | カート {
@@ -126,8 +126,8 @@ system アプリ as 端末の中 {
                 screen マイページ
               }
 
-    on 探すのタブを押す by 購入者 {
-      describe "探すのタブを押す"
+    on 検索のタブを押す by 購入者 {
+      describe "検索のタブを押す"
       go 検索
     }
 
@@ -303,7 +303,7 @@ system アプリ as 端末の中 {
       call サーバー.届け先の一覧を取得する() {
         policy 再ログイン
         when result 既定の届け先あり { move 表示: 読み込み中 to 一覧 }
-        when result 既定なし { move 表示: 読み込み中 to 一覧 }
+        when result 既定の届け先なし { move 表示: 読み込み中 to 一覧 }
         when result 届け先なし { move 表示: 読み込み中 to 空 }
         when fail 通信エラー { move 表示: 読み込み中 to 失敗 }
         when fail 結果不明 { move 表示: 読み込み中 to 失敗 }

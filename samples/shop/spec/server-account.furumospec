@@ -11,7 +11,7 @@ system データベース as サーバーの中 {
   operation 届け先の一覧を検索する query {
     describe "会員の届け先の一覧と、既定の届け先を探す"
     result 既定の届け先あり
-    result 既定なし
+    result 既定の届け先なし
     result 届け先なし
   }
 
@@ -78,7 +78,7 @@ system サーバー as ネットワーク越し {
     }
     call データベース.届け先の一覧を検索する() {
       when result 既定の届け先あり { result 既定の届け先あり }
-      when result 既定なし { result 既定なし }
+      when result 既定の届け先なし { result 既定の届け先なし }
       when result 届け先なし { result 届け先なし }
     }
   }
@@ -124,7 +124,7 @@ system サーバー as ネットワーク越し {
   }
 
   entry 届け先を削除する command by アプリ idempotent {
-    describe "届け先を消す。既定の届け先を消したときは、ほかの届け先を自動では既定にしない"
+    describe "届け先を削除する。既定の届け先を削除したときは、ほかの届け先を自動では既定にしない"
     given セッション: セッション "この端末のログイン"
     given 届け先: 届け先 "消す届け先"
 
