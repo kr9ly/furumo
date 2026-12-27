@@ -1360,13 +1360,19 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
 	// 前のsetupが書いたstateについての条件は、書かない。
 	setupWritten := map[*syntax.State]bool{}
+	startConds := map[int]startCond{} // 始める前のデータの条件（pre の添字ごと）。重なりで1つにする（narrowStartConds）
 	for k, s := range p.setup {
 		for _, c := range s.c.conds {
-			if v := s.c.p.vars[c.about]; v != nil && setupWritten[v.st] {
+			v := s.c.p.vars[c.about]
+			if v != nil && setupWritten[v.st] {
 				continue
 			}
 			originRow = k
+			n := len(pre)
 			addPre(c.about, c.text)
+			if v != nil && len(pre) == n+1 && !v.many && v.prefix != "" && s.c.p.origin[c.about] != nil {
+				startConds[n] = startCond{v, s.c.p.origin[c.about]}
+			}
 			originRow = -1
 		}
 		for st := range s.writes {
@@ -1429,6 +1435,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				originRow = -1
 			}
 		}
+	}
+	if len(p.setup) > 0 {
+		pre = narrowStartConds(pre, p, startConds)
 	}
 	state = append(state, m.afterTexts(&sq, trace)...)
 	state = append(state, outward...)
@@ -1914,3 +1923,87 @@ func opRowIndex(row int) (int, bool) {
 }
 
 const opRowBase = -1000
+
+// 始める前のデータの条件1つ。v は state の変数、set は取りうる値。
+type startCond struct {
+	v   *fvar
+	set map[int]bool
+}
+
+// setup を書いたテストケースで、始める前のデータについての条件のうち、同じ state についての条件（setup で指したシナリオが読む条件と、
+// ユースケースのトリガーの経路が読む条件）を、両方に入る値の1つの条件にする（2026-12-27）。前は、2つの条件が並び、実行できるデータ
+// （両方に入る値）が、どこにも書かれなかった。テストケースの数は変えない（重ならない組は、setup の組を選ぶときに外してある）。
+// 1つにした条件は、いちばん前の行に置く。setups は、setup の行の条件（pre の添字ごと）。トリガーの経路の条件は、p.origin から引く。
+func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond) []preCond {
+	conds := map[int]startCond{}
+	for i, c := range setups {
+		conds[i] = c
+	}
+	for i, c := range pre {
+		if _, ok := conds[i]; ok || c.prior {
+			continue
+		}
+		v := p.vars[c.about]
+		if v == nil || v.many || v.prefix == "" || p.origin[c.about] == nil {
+			continue
+		}
+		if t, ok := originText(c.about, v, p.origin[c.about]); !ok || t == "" || !strings.HasSuffix(c.text, t) {
+			continue // 経路の事前条件のデータの文でない（値の層の文、手順のあとの値）
+		}
+		conds[i] = startCond{v, p.origin[c.about]}
+	}
+	byState := map[*syntax.State][]int{}
+	for i, c := range conds {
+		byState[c.v.st] = append(byState[c.v.st], i)
+	}
+	drop := map[int]bool{}
+	for _, idx := range byState {
+		if len(idx) < 2 {
+			continue
+		}
+		sort.Ints(idx)
+		both := conds[idx[0]].set
+		row := pre[idx[0]].row
+		for _, i := range idx[1:] {
+			both = intersect(both, conds[i].set)
+			if r := pre[i].row; r >= 0 && (row < 0 || r < row) {
+				row = r
+			}
+		}
+		if len(both) == 0 {
+			continue
+		}
+		// 文は、トリガーの経路の条件があれば、そのgivenの書き方（「…」: を付けたもの）に合わせる
+		keep := idx[0]
+		for _, i := range idx {
+			if _, isSetup := setups[i]; !isSetup {
+				keep = i
+				break
+			}
+		}
+		c := conds[keep]
+		text, ok := originText(pre[keep].about, c.v, both)
+		if !ok || text == "" {
+			continue
+		}
+		if full, _ := originText(pre[keep].about, c.v, c.set); full != "" && strings.HasSuffix(pre[keep].text, full) {
+			text = strings.TrimSuffix(pre[keep].text, full) + text
+		}
+		pre[keep].text, pre[keep].row = text, row
+		for _, i := range idx {
+			if i != keep {
+				drop[i] = true
+			}
+		}
+	}
+	if len(drop) == 0 {
+		return pre
+	}
+	out := pre[:0:0]
+	for i, c := range pre {
+		if !drop[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
