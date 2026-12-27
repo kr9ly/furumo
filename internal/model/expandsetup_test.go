@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -89,6 +90,71 @@ func TestExpandSetupOff(t *testing.T) {
 			if got := setupRows(p.setup); len(got) != 2 || got[0] != 1 || got[1] != 1 {
 				t.Errorf("setup ごとの行の数が %v。[1 1] のはず", got)
 			}
+		}
+	}
+}
+
+// 展開した setup は、テスト仕様書で2行以上になる。値の層の手順の番号（caseStepsOf）も、setup ごとの行の数で数える。
+// 1つ目の setup は1行目、2つ目は2行目（予約へ）と3行目（予約する）。このシナリオの導いた手順は4行目から
+func TestExpandSetupStepNumbers(t *testing.T) {
+	expandSetups = true
+	defer func() { expandSetups = false }()
+	// 予約へが、サーバーを呼ぶ形（展開した2行目に、導いた手順の経路がある）も見る
+	withCall := replaceOnce(t, expandSetupSrc, `on 予約へ by 利用者 { go push 予約 }`,
+		`on 予約へ by 利用者 { call サーバー.見る() { when result 空 { go push 予約 } when result 有る { go push 予約 } } }`)
+	for vi, src := range []string{expandSetupSrc, withCall} {
+		m := buildSrc(t, src)
+		found := false
+		for _, sq := range m.seqs {
+			if sq.scen.Name != "予約がある一覧を見る" {
+				continue
+			}
+			sq := sq
+			for _, p := range m.casePaths(sq) {
+				found = true
+				cs := m.caseStepsOf(&sq, &p, 5, nil)
+				var got []string
+				for _, sp := range cs.prior {
+					got = append(got, fmt.Sprintf("%d:%v", sp.num, sp.setup))
+				}
+				t.Logf("prior: %v", got)
+				last := map[string]int{}
+				for _, sp := range cs.prior {
+					if sp.setup && len(sp.trace) > 0 {
+						last[sp.label] = max(last[sp.label], sp.num)
+					}
+				}
+				// setup の経路の番号の最大は3（2つ目の setup のトリガーの行）
+				mx := 0
+				for _, sp := range cs.prior {
+					if sp.setup {
+						mx = max(mx, sp.num)
+					}
+				}
+				if mx != 3 {
+					t.Errorf("setup の手順の番号の最大が %d。3 のはず: %v", mx, got)
+				}
+				if cs.prior[0].num != 1 {
+					t.Errorf("1つ目の setup の番号が %d: %v", cs.prior[0].num, got)
+				}
+				for _, sp := range cs.prior {
+					if !sp.setup && sp.num <= 3 {
+						t.Errorf("このシナリオの導いた手順の番号が、setup の行と重なる: %v", got)
+					}
+				}
+				if vi == 1 {
+					row2 := false
+					for _, sp := range cs.prior {
+						row2 = row2 || sp.setup && sp.num == 2
+					}
+					if !row2 {
+						t.Errorf("展開した2行目（予約へ）の経路が無い: %v", got)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Fatal("シナリオ「予約がある一覧を見る」のテストケースが無い")
 		}
 	}
 }

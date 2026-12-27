@@ -52,30 +52,48 @@ type stepGap struct {
 func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) caseSteps {
 	var cs caseSteps
 	ops := 0 // 振った操作の番号の最大
-	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）
-	var add func(s *setupCase, num int, label string)
-	add = func(s *setupCase, num int, label string) {
+	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）。
+	// setup 1つは、テスト仕様書の first 行目から last 行目。導いた手順に展開した setup（setupRows）は2行以上
+	var add func(s *setupCase, first, last int, label string)
+	add = func(s *setupCase, first, last int, label string) {
+		// 指したシナリオの中の setup は、その前に行う。展開した setup の path.setup は前の setup の組なので、たどらない
 		for i := range s.c.p.setup {
-			add(&s.c.p.setup[i], num, label)
+			add(&s.c.p.setup[i], first, first, label)
 		}
-		// 指したシナリオの導いた手順の経路は、全部、その setup の行の番号。テスト仕様書と同じに、見る範囲の外の system の手順は導かない
-		if q, sr, ok := m.casePath(*s.ps, s.c.p); ok && m.inScope(s.ps.system) {
+		base := ops
+		if s.expanded {
+			// 展開した setup の導いた手順は、展開した行ごとの番号
+			if m.inScope(s.ps.system) {
+				for _, sp := range m.setupStepPaths(*s) {
+					if sp.num == 0 {
+						continue
+					}
+					sp.op = base + sp.num
+					ops = max(ops, sp.op)
+					sp.num, sp.label, sp.setup = first-1+sp.num, label, true
+					cs.prior = append(cs.prior, sp)
+				}
+			}
+		} else if q, sr, ok := m.casePath(*s.ps, s.c.p); ok && m.inScope(s.ps.system) {
+			// 指したシナリオの導いた手順の経路は、全部、その setup の行の番号。テスト仕様書と同じに、見る範囲の外の system の手順は導かない
 			sr.cancelPick = s.c.pick
-			base := ops
 			for _, sp := range m.derivedStepPaths(*s.ps, q, sr) {
 				if sp.num == 0 {
 					continue
 				}
 				sp.op = base + sp.num
 				ops = max(ops, sp.op)
-				sp.num, sp.label, sp.setup = num, label, true
+				sp.num, sp.label, sp.setup = first, label, true
 				cs.prior = append(cs.prior, sp)
 			}
 		}
-		cs.prior = append(cs.prior, stepPath{num: num, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
+		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
 	}
+	rowsOf := setupRows(p.setup)
+	setupLines := 0
 	for i := range p.setup {
-		add(&p.setup[i], i+1, p.setup[i].pr.Scenario)
+		add(&p.setup[i], setupLines+1, setupLines+rowsOf[i], p.setup[i].pr.Scenario)
+		setupLines += rowsOf[i]
 	}
 	// このシナリオの導いた手順。行の番号は、setup の行のあとから数える
 	if !m.inScope(sq.system) {
@@ -89,7 +107,7 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 				continue
 			}
 			sp.op = base + sp.num
-			sp.num += len(p.setup)
+			sp.num += setupLines
 			cs.prior = append(cs.prior, sp)
 		}
 	}
