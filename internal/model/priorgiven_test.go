@@ -126,3 +126,26 @@ usecase 送る by 利用者 { from S.送る { case 写真.状況 is 無い | 仮
 		}
 	}
 }
+
+// 手で実施するシナリオは、テスト仕様書の目次に、理由を添えて出す。実施する人が、どれを手で実施するかを仕様書で分かる。
+func TestManualScenarioInToc(t *testing.T) {
+	m := buildSrc(t, `actor 利用者
+shape 中 { }
+system S as 中 {
+  entity 写真 { state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
+  entry 見る query by 利用者 {
+    given 写真: 写真 "見る写真"
+    when 写真.状況 is 済み { result 見えた }
+    when 写真.状況 is 無い { fail まだ無い }
+  }
+}
+usecase 見る by 利用者 { from S.見る { case 写真.状況 is 済み { scenario 見る }; case 写真.状況 is 無い { scenario まだ見えない { manual "人が端末で確かめる" } } } }
+`)
+	if err := m.SetScope([]string{"S"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := renderDoc(m, "scenario-tests")
+	if !strings.Contains(doc, "まだ見えない（手で実施する: 人が端末で確かめる）") {
+		t.Errorf("手で実施する理由が、目次に無い:\n%s", doc)
+	}
+}

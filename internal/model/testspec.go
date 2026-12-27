@@ -91,7 +91,12 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		for _, st := range starts {
 			if !links[st.scen] {
 				links[st.scen] = true
-				toc = append(toc, view.TocEntry{Label: st.scen.Name, Self: true})
+				label := st.scen.Name
+				// 手で実施するシナリオは、実施する人が目次で分かるように、理由を添える（untested と同じく、目次に出す）
+				if st.scen.Manual {
+					label += "（手で実施する: " + st.scen.Reason + "）"
+				}
+				toc = append(toc, view.TocEntry{Label: label, Self: true})
 			}
 		}
 		// untestedは、分岐の網羅についての宣言。E2Eテストは網羅しないので、E2Eテストの仕様書には並べない。
