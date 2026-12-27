@@ -227,10 +227,31 @@ func (m *Model) checkPriorNames() {
 					}
 				}
 			}
+			// after で値を変えるscenarioも、値を作るものとして数える（予約を3回してから、上限の予約）。あとのscenarioが読む値と
+			// 合わない組は、エラーにしない。テストデータの値をつなぐ処理が、coverage で報告する（after step N, no values make …）
+			if !makes {
+				makes = m.priorMakesValues(pr)
+			}
 			if !makes {
 				// 指しているscenarioが読めるように、usecaseの名前を付けて書く。
-				m.errf(pr, "%s %q does not produce any state that scenario %q requires. only entity states count. screen states are not, because the steps of the scenario test spec reach them. write a scenario that ends with the entity state this scenario starts from", pr.Kind, cands[0].fullName(), sq.fullName())
+				m.errf(pr, "%s %q does not produce any state that scenario %q requires, and changes no value with after. only entity states and values count. screen states are not, because the steps of the scenario test spec reach them. write a scenario that ends with the entity state this scenario starts from", pr.Kind, cands[0].fullName(), sq.fullName())
 			}
 		}
 	}
+}
+
+// 指したscenarioの経路のどれかが、after で値を変えるか（2026-12-27）。
+func (m *Model) priorMakesValues(pr *syntax.Prior) bool {
+	ps := m.priorSeq(pr)
+	if ps == nil || m.vals == nil {
+		return false
+	}
+	for _, p := range ps.all {
+		found := false
+		m.walkAfters(ps, p.trace, func(*vAfter) { found = true })
+		if found {
+			return true
+		}
+	}
+	return false
 }

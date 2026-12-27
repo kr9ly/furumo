@@ -386,3 +386,67 @@ usecase 入る by 利用者 { from アプリ.主.入る { case 端末.ログイ�
 		}
 	}
 }
+
+// after で値だけを変えるscenarioを、setup に書ける。値を作るものとして数える。あとのscenarioが読む値と合わない組（4回予約して、
+// 4回目が上限に達する）は、check のエラーにせず、coverage が報告する。state も値も作らないscenarioを指したら、いままでどおりエラー。
+func TestSetupMakesValues(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system アプリ as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  decision 確かめる() { describe "予約できるかを確かめる"; result 予約できる; fail 上限に達している }
+  entry 予約する command by アプリ {
+    describe "本を予約する"
+    given 会員: 会員 "予約する会員"
+    call 確かめる() {
+      when result 予約できる { result 予約した }
+      when fail 上限に達している { fail 上限に達している }
+    }
+  }
+  entry 見る query by アプリ { describe "予約を見る"; given 会員: 会員 "見る会員"; result 見た }
+  entry 取り消す command by アプリ { describe "予約を取り消す"; given 会員: 会員 "予約した会員"; result 取り消した }
+}
+values 件数 {
+  item 件数: int 0..3 of サーバー.会員 { describe "いまの予約の件数"; example 1 }
+  サーバー.確かめる is 予約できる when 件数 < 3
+  サーバー.確かめる is 上限に達している when 件数 >= 3
+  after サーバー.予約する is 予約した { 件数 to 件数 + 1 }
+}
+usecase 予約 {
+  from サーバー.予約する {
+    case サーバー.確かめる is 予約できる { scenario 予約する { e2e } }
+    case サーバー.確かめる is 上限に達している { scenario 上限 { e2e { SETUPS } } }
+  }
+  from サーバー.見る { scenario 見る }
+  from サーバー.取り消す { scenario 取り消す { e2e { setup PRIOR } } }
+}
+`
+	for _, c := range []struct {
+		setups, prior string
+		checkErr      string // check のエラー。""ならエラーなし
+		cover         string // coverage に出る行
+	}{
+		{"setup 予約する; setup 予約する; setup 予約する", "予約する", "", ""},
+		{"setup 予約する; setup 予約する; setup 予約する; setup 予約する", "予約する", "", `scenario "上限", test case 2: after step 4, no values reach the test case`},
+		{"setup 予約する", "見る", `setup "予約.見る" does not produce any state that scenario "予約.取り消す" requires, and changes no value with after`, ""},
+	} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(strings.NewReplacer("SETUPS", c.setups, "PRIOR", c.prior).Replace(src)), 0o644)
+		var o, e bytes.Buffer
+		code := run([]string{"check", dir}, &o, &e)
+		got := o.String() + e.String()
+		if c.checkErr == "" && code != 0 || c.checkErr != "" && !strings.Contains(got, c.checkErr) {
+			t.Errorf("%s / %s: check:\n%s", c.setups, c.prior, got)
+		}
+		if c.cover == "" {
+			continue
+		}
+		o.Reset()
+		e.Reset()
+		run([]string{"coverage", dir}, &o, &e)
+		if !strings.Contains(o.String(), c.cover) {
+			t.Errorf("%s: coverage に、作れない値の報告が無い:\n%s", c.setups, o.String())
+		}
+	}
+}

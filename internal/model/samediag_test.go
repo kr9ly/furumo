@@ -36,7 +36,7 @@ usecase 送る by 利用者 { from アプリ.主.書いて送る {
    case サーバー.届ける is 届かない { scenario 未送信に残る } } } }
 `
 
-// 同じ setup を3回書くと、同じエラーが3回出ていた。
+// 同じ setup を3回書くと、同じエラーが3回出ていた。指した「取り消す」は、state も値も作らない（エラーになる）。
 const sameDiagSetupSrc = `actor 利用者
 shape 中 { }
 system アプリ as 中 { }
@@ -66,7 +66,7 @@ values 件数 {
 usecase 予約 {
   from サーバー.予約する {
     case サーバー.確かめる is 予約できる { scenario 予約する { e2e } }
-    case サーバー.確かめる is 上限に達している { scenario 上限 { e2e { setup 予約する; setup 予約する; setup 予約する } } }
+    case サーバー.確かめる is 上限に達している { scenario 上限 { e2e { setup 取り消す; setup 取り消す; setup 取り消す } } }
   }
   from サーバー.取り消す { scenario 取り消す { e2e { setup 予約する } } }
 }
