@@ -231,10 +231,10 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			case succ < 0 && fail >= 0:
 				same = false
 			case succ >= 0 && exp == "\x00":
-				exp, post = s.cases[succ].expect, s.cases[succ].post
-			case succ >= 0 && exp != s.cases[succ].expect:
+				exp, post = s.cases[succ].expectOf(pi), s.cases[succ].postOf(pi)
+			case succ >= 0 && exp != s.cases[succ].expectOf(pi):
 				same = false
-			case succ >= 0 && post != s.cases[succ].post:
+			case succ >= 0 && post != s.cases[succ].postOf(pi):
 				same, byPost = false, true
 			}
 		}
@@ -271,9 +271,9 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 					}
 					p := m.partitionOf(w, x)
 					p.text = afterText(pi, succ, x, p.text)
-					p.valid, p.expect = true, s.cases[succ].expect
+					p.valid, p.expect = true, s.cases[succ].expectOf(pi)
 					if byPost {
-						p.post = s.cases[succ].post
+						p.post = s.cases[succ].postOf(pi)
 					}
 					p.point, p.dest, p.tcase = pi, r.dest, succ
 					add(p)
@@ -283,7 +283,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 				for _, x := range disjuncts(r.expr) {
 					p := m.partitionOf(w, x)
 					p.text = afterText(pi, fail, x, p.text)
-					p.expect = s.cases[fail].expect
+					p.expect = s.cases[fail].expectOf(pi)
 					p.point, p.dest, p.tcase = pi, r.dest, fail
 					add(p)
 				}
@@ -558,7 +558,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				if !s.cases[r.tcase].passes(p.point, p.dest) {
 					continue
 				}
-			} else if s.cases[r.tcase].expect != p.expect {
+			} else if s.cases[r.tcase].expectOf(p.point) != p.expect {
 				continue
 			}
 			// 行の値が、この同値パーティションの条件を満たさなければ、この同値パーティションの境界値ではない
@@ -638,7 +638,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 	outsideVal := func(q *vPartition) (vBoundVal, bool) {
 		for _, rf := range refs {
 			r := &s.blocks[rf.g].rows[rf.i]
-			if r.model == nil || s.cases[r.tcase].succ || s.cases[r.tcase].expect != q.expect {
+			if r.model == nil || s.cases[r.tcase].succ || s.cases[r.tcase].expectOf(q.point) != q.expect {
 				continue
 			}
 			for _, c := range r.cites {
@@ -665,7 +665,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				}
 				for qi := range ps {
 					q := &ps[qi]
-					if q.valid || q.rng >= 0 || q.expr == nil || q.expect != s.cases[r.tcase].expect {
+					if q.valid || q.rng >= 0 || q.expr == nil || q.expect != s.cases[r.tcase].expectOf(q.point) {
 						continue
 					}
 					if h, ok := m.simpleHolds(q.expr, r.model); ok && h {
@@ -872,6 +872,22 @@ func postAt(cells []string, row int) string {
 	return rows[row]
 }
 
+// テストケースの、分岐点 pi を含む行の期待結果の文。行が分からなければ、ユースケースのトリガーの行のもの。
+func (c *vTestCase) expectOf(pi int32) string {
+	if r, ok := c.rowOf[pi]; ok && r != c.trig {
+		return expectAt(c.cells, r)
+	}
+	return c.expect
+}
+
+// テストケースの、分岐点 pi を含む行の事後条件の文。
+func (c *vTestCase) postOf(pi int32) string {
+	if r, ok := c.rowOf[pi]; ok && r != c.trig {
+		return postAt(c.cells, r)
+	}
+	return c.post
+}
+
 // テストケースの手順 row（0から）の期待結果の文。期待結果が複数なら最初のもの（番号を除く）。
 func expectAt(cells []string, row int) string {
 	if len(cells) < 2 {
@@ -1050,7 +1066,7 @@ func (m *Model) externalNotes(s vSectionRows, order []int32, parts []vPartition)
 			for _, c := range s.cases {
 				for _, h := range c.hits {
 					if h.point == pi && h.dests&(1<<uint(r.dest)) != 0 && exp == "" {
-						exp = c.expect
+						exp = c.expectOf(pi)
 					}
 				}
 			}

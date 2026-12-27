@@ -224,8 +224,19 @@ func TestSubstConditionText(t *testing.T) {
 		}
 	}
 	design := renderScoped(t, minlastSpec, "倉庫", (*Model).testDesignDoc)
-	if !strings.Contains(design, "| 数 | 数が1 | 有効: 数 | 数が0 | 無効: 数 | 2-a、3-a |") {
+	if !strings.Contains(design, "| 数 | 数が1 | 有効: 数（減らした） | 数が0 | 無効: 数 | 2-a、3-a |") {
 		t.Errorf("出せるかの境界の行が、始める前の値の行を指していない:\n%s", design)
+	}
+	// 外からの呼び出しごとに行を分けたテストケースで、あとの呼び出しの中の判断（残り）の同値パーティションは、
+	// その判断を含む行（残りを見る）の期待結果で分ける
+	for _, want := range []string{
+		"| 有効: 数（残りがある） | （「一つ減らす」のあと）数が1以上 | 「残りがある」を返す |",
+		"| 有効: 数（空） | （「一つ減らす」のあと）数が0 | 「空」を返す |",
+		"| 数 | （「一つ減らす」のあと）数が1 | 有効: 数（残りがある） | （「一つ減らす」のあと）数が0 | 有効: 数（空） | 1-a、2-a |",
+	} {
+		if !strings.Contains(design, want) {
+			t.Errorf("%q が無い:\n%s", want, design)
+		}
 	}
 	design = renderScoped(t, twoDecisionsSpec, "倉庫", (*Model).testDesignDoc)
 	if !strings.Contains(design, "| 数 | （「出せるかを確かめる」のあと）数が2 | 有効: 数（まだある、2） | （「出せるかを確かめる」のあと）数が1 | 有効: 数（最後だった） | 2-a、3-b |") {

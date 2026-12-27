@@ -27,6 +27,10 @@ type vTestCase struct {
 	post   string // ユースケースのトリガーの手順の事後条件の文
 	conds  []preCond
 	trig   int
+	// 外からの呼び出しごとに行を分けたテストケースの、分岐点ごとの、その分岐を含む行の番号（hitRows）と、テストケースの欄。
+	// 分岐点の期待結果と事後条件は、その行のもの（expectOf、postOf）
+	rowOf map[int32]int
+	cells []string
 	// E2Eのテストデータで、値に入れていない前の手順の文（表の下に書く）
 	notes []string
 }
@@ -122,7 +126,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				if len(rows) > 1 {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
-				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig})
+				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig, rowOf: m.hitRows(pm, &sq, &rows[k]), cells: rows[k].cells})
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])

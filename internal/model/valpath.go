@@ -76,12 +76,44 @@ func (m *Model) newPathMaps() *pathMaps {
 // 経路1本が通った値の層の分岐（全部のブロック）と、着いた after と、fail を返さずに終わったか。並行でない処理。
 // 分岐の並びは、state の事前条件のデータ（キーの順）のあとに、呼び出しの結果（経路の順）。
 func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []pathHit, reached []afterRef, success bool) {
-	hits, reached, success, _ = m.pathHitsPos(pm, sq, p)
+	hits, reached, success, _ = m.pathHitsPos(pm, sq, p, nil)
 	return
 }
 
+// テストケース c の分岐点ごとに、その分岐を含む行の番号（0から。caseOf の rowAt と rowTrace で引く）。
+// 外からの呼び出しごとに行を分けたテストケースは、行ごとに期待結果が違う。判断の同値パーティションの期待結果は、その判断を含む行のもの。
+// 同じ分岐点を2回通れば、最初のもの。行の分からない分岐（state の事前条件、導いた手順の中）は入れない
+func (m *Model) hitRows(pm *pathMaps, sq *sequence, c *caseOf) map[int32]int {
+	if len(c.rowTrace) == 0 || len(c.rowAt) < 2 {
+		return nil
+	}
+	kp := keptPath{trace: c.rowTrace, origin: c.p.origin, vars: c.p.vars, setup: c.p.setup}
+	var at []int
+	hits, _, _, _ := m.pathHitsPos(pm, sq, &kp, &at)
+	out := map[int32]int{}
+	for i, h := range hits {
+		if at[i] < 0 {
+			continue
+		}
+		if _, ok := out[h.point]; ok {
+			continue
+		}
+		row := -1
+		for k, a := range c.rowAt {
+			if a >= 0 && a <= at[i] && (row < 0 || a >= c.rowAt[row]) {
+				row = k
+			}
+		}
+		if row >= 0 {
+			out[h.point] = row
+		}
+	}
+	return out
+}
+
 // pathHitsOf と同じもの。afterPos は、着いた after ごとの、その after より前に並んだ分岐の数（経路の順。valsubst.go）。
-func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pathHit, reached []afterRef, success bool, afterPos []int) {
+// at が nil でなければ、分岐ごとの、経路の記録の位置を足す（state の事前条件は -1）。
+func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) (hits []pathHit, reached []afterRef, success bool, afterPos []int) {
 	vl := m.vals
 	// state の事前条件のデータ。キーの順に並べる（map の順にしない）
 	keys := make([]string, 0, len(p.origin))
@@ -125,6 +157,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pat
 			}
 		}
 		hits = append(hits, pathHit{point: pi, dests: bits})
+		if at != nil {
+			*at = append(*at, -1)
+		}
 	}
 	// 呼び出しと、返った結果。呼び出しを積み、返った結果で取り出す
 	type open struct{ sys, callee string }
@@ -149,6 +184,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pat
 			if pi, ok := pm.callPt[key]; ok {
 				if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 					hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+					if at != nil {
+						*at = append(*at, ei)
+					}
 				}
 			}
 			for _, ar := range pm.afterAt[key] {
@@ -172,6 +210,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pat
 				if ok {
 					if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 						hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+						if at != nil {
+							*at = append(*at, ei)
+						}
 					}
 				}
 				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
