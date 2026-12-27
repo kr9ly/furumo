@@ -129,8 +129,18 @@ type vPartition struct {
 	tcase       int
 	// 同じ名前の同値パーティションを見分ける、期待結果の名前（「（車が見つからない）」）。重ならなければ空
 	suffix string
+	// 事後条件。期待結果が同じで事後条件だけが違う分岐点の、有効同値パーティションだけが持つ（表の期待結果に添える）
+	post string
 	// 条件の式。範囲の組は nil
 	expr *vExpr
+}
+
+// 表の期待結果の列の文。事後条件を持つ同値パーティションは、期待結果に、テスト仕様書の事後条件の文を添える。
+func (p *vPartition) expectText() string {
+	if p.post == "" {
+		return p.expect
+	}
+	return p.expect + "。事後条件: " + strings.Join(strings.Split(p.post, "\n"), "。")
 }
 
 func (p *vPartition) label() string {
@@ -210,7 +220,8 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 	for _, pi := range order {
 		pt := vl.points[pi]
 		// 全部の分岐先が有効で、期待結果も同じ分岐点は、値で振る舞いが分かれない（どの値でも同じ結果）。表に出さない
-		same, exp := true, "\x00"
+		// 期待結果が同じで事後条件だけが違う分岐点は、出す。同値パーティションの期待結果に、事後条件を添えて、違いを読めるようにする
+		same, exp, post, byPost := true, "\x00", "", false
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
 				continue
@@ -220,9 +231,11 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			case succ < 0 && fail >= 0:
 				same = false
 			case succ >= 0 && exp == "\x00":
-				exp = s.cases[succ].expect
+				exp, post = s.cases[succ].expect, s.cases[succ].post
 			case succ >= 0 && exp != s.cases[succ].expect:
 				same = false
+			case succ >= 0 && post != s.cases[succ].post:
+				same, byPost = false, true
 			}
 		}
 		if same {
@@ -259,6 +272,9 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 					p := m.partitionOf(w, x)
 					p.text = afterText(pi, succ, x, p.text)
 					p.valid, p.expect = true, s.cases[succ].expect
+					if byPost {
+						p.post = s.cases[succ].post
+					}
 					p.point, p.dest, p.tcase = pi, r.dest, succ
 					add(p)
 				}
@@ -361,7 +377,8 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			}
 		}
 	}
-	// それでも重なる（同じ期待結果の無効同値パーティションが、下と上に2つ）なら、番号を足す
+	// それでも重なる（同じ期待結果の無効同値パーティションが、下と上に2つ。期待結果が同じで事後条件だけが違う有効同値パーティション）なら、
+	// 番号を足す。事後条件の違いは、期待結果の列で読む
 	count = map[string]int{}
 	for i := range list {
 		count[list[i].label()]++
@@ -486,7 +503,7 @@ func partitionTable(parts []vPartition) *view.Table {
 	t := &view.Table{Columns: []string{"同値パーティション", "条件", "期待結果"}}
 	for i := range parts {
 		p := &parts[i]
-		t.Rows = append(t.Rows, []string{p.label(), p.text, p.expect})
+		t.Rows = append(t.Rows, []string{p.label(), p.text, p.expectText()})
 	}
 	return t
 }
@@ -534,9 +551,14 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			if r.aim != aimBound || r.model == nil || s.cases[r.tcase].succ != p.valid {
 				continue
 			}
-			// 期待結果で、この同値パーティションの行かを決める。有効同値パーティションは、テストケースが同じ分岐先を通れば、
-			// 期待結果が違っても、この判断の振る舞いは同じ（期待結果の違いは、あとの判断で分かれたもの）
-			if s.cases[r.tcase].expect != p.expect && !(p.valid && p.point >= 0 && s.cases[r.tcase].passes(p.point, p.dest)) {
+			// 有効同値パーティションの行は、テストケースが、その判断で同じ分岐先を通るかで決める。期待結果が違っても、この判断の振る舞いは
+			// 同じ（期待結果の違いは、あとの判断で分かれたもの）。期待結果が同じでも、別の分岐先（事後条件だけが違う）なら、その行ではない。
+			// 無効同値パーティションと範囲の組は、期待結果で決める
+			if p.valid && p.point >= 0 {
+				if !s.cases[r.tcase].passes(p.point, p.dest) {
+					continue
+				}
+			} else if s.cases[r.tcase].expect != p.expect {
 				continue
 			}
 			// 行の値が、この同値パーティションの条件を満たさなければ、この同値パーティションの境界値ではない
@@ -836,6 +858,18 @@ func outsideText(vl *valueLayer, it *vItem, out string) string {
 		return it.name + "が" + formatValue(it, v-1)
 	}
 	return "-"
+}
+
+// テストケースの手順 row（0から）の事後条件の文。事後条件が複数なら、改行でつないだまま。
+func postAt(cells []string, row int) string {
+	if len(cells) < 3 {
+		return ""
+	}
+	rows := strings.Split(cells[2], rowSep)
+	if row < 0 || row >= len(rows) {
+		return ""
+	}
+	return rows[row]
 }
 
 // テストケースの手順 row（0から）の期待結果の文。期待結果が複数なら最初のもの（番号を除く）。
