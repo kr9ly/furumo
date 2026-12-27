@@ -2657,7 +2657,10 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 		// 戻った画面のstateのキー。いまの画面に同じ名前のstateがあれば、戻ったあとは、戻った画面のものとして読む。
 		key := f.stateKey(sd)
 		old := f.vars[key]
-		f.vars[key] = &fvar{st: sd}
+		// 中のstateの変数は、親の変数のキーと、親の値を持つ（register と同じ）。前は持たず、戻ったあとの読み込み直しで、
+		// 値の中の値の中のstate（入れ子が2レベル）を move すると、無いことの報告が親の変数を引けずに panic した
+		inner := &fvar{st: sd}
+		f.vars[key] = inner
 		to := leftValue(sd, idx)
 		// 値の中のstateなら、外側のstateは、その値を中に持つ値のまま。戻ったときの do の条件を、その値で読む。
 		type outer struct {
@@ -2675,7 +2678,10 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 			okey := f.stateKey(sl.State)
 			outers = append(outers, outer{okey, f.vars[okey], valueIndex(sl.State, sl.Value)})
 			outerStates = append(outerStates, sl.State)
-			f.vars[okey] = &fvar{st: sl.State}
+			ov := &fvar{st: sl.State}
+			inner.parent, inner.parentIdx = okey, valueIndex(sl.State, sl.Value)
+			f.vars[okey] = ov
+			inner = ov
 			x = sl.State
 		}
 		// 外側の値に leave to があれば、外側から当てる。外側の値が変われば、中のstateは無くなる。
