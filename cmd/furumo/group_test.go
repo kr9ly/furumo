@@ -305,3 +305,44 @@ func TestCoverageTestConditions(t *testing.T) {
 		}
 	}
 }
+
+// scenarioに着かない経路が、usecaseが聞いている分岐を1つも通らないとき、neither は0のまま。coverage は、その経路の数を別の行に出す。
+// 起動の経路に入らない呼び出しの結果を case で聞いたもの（起動の経路は、送り直しの do を通らない）。
+func TestCoverageLoosePaths(t *testing.T) {
+	dir := t.TempDir()
+	src := `actor 利用者
+shape 遠く { fail 届かない not applied }
+shape 中 { }
+system サーバー as 遠く { operation 届ける command { result 届いた } }
+system アプリ as 中 {
+  entity 未送信 exit keep { state 一覧: 空 | 有る }
+  on 起動する by 利用者 { go replace 主 }
+  screen 主 {
+    given 未送信: 未送信 "未送信の一覧"
+    state 送信: していない { show "主" } | 失敗 { show "送れなかった" }
+    do 送り直す while 未送信.一覧 is 有る and 送信 is していない {
+      call サーバー.届ける() { when result 届いた { move 未送信.一覧: 有る to 空 } when fail 届かない { move 送信: していない to 失敗 } }
+    }
+    on 書いて送る by 利用者 { when 未送信.一覧 is 有る { ignore } when 未送信.一覧 is 空 { move 未送信.一覧: 空 to 有る } }
+  }
+}
+usecase 起動する by 利用者 { from アプリ.起動する { case サーバー.届ける is 届いた { scenario 起動すると届く } case サーバー.届ける is 届かない { scenario 起動しても届かない } } }
+usecase 送る by 利用者 { from アプリ.主.書いて送る { case 未送信.一覧 is 有る { scenario 送れない } case 未送信.一覧 is 空 { scenario 送る } } }
+`
+	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644)
+	var o, e bytes.Buffer
+	run([]string{"check", dir}, &o, &e)
+	if !strings.Contains(e.String()+o.String(), `usecase "起動する" has a path that ends without reaching a scenario`) {
+		t.Fatalf("題材が、着かない経路の警告を出さない:\n%s%s", o.String(), e.String())
+	}
+	o.Reset()
+	e.Reset()
+	run([]string{"coverage", dir}, &o, &e)
+	want := "usecase 起動する / from アプリ.起動する\n  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither\n  1 path(s) end without reaching a scenario. see the warning of check\n"
+	if !strings.Contains(o.String(), want) {
+		t.Errorf("着かない経路の数が無い:\n%s", o.String())
+	}
+	if strings.Contains(o.String(), "usecase 送る / from アプリ.主.書いて送る\n  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither\n  ") {
+		t.Errorf("着かない経路の無いusecaseに、数の行を出した:\n%s", o.String())
+	}
+}

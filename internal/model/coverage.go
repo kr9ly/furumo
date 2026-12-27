@@ -20,6 +20,9 @@ type Coverage struct {
 	Points    []CoveragePoint
 	Scenarios []CoverageScenario
 	Rests     []CoverageRest
+	// scenarioにもuntestedにも着かずに終わる経路の数（check の「ends without reaching a scenario」と同じもの）。
+	// 着かない経路が、usecaseが聞いている分岐を1つも通らないと、Missingに数えるものが無い（2026-12-27）
+	Loose int
 }
 
 // case leave rest 1つが取った経路。戻る先の画面の値ごとに「画面.state is 値」と、その値のまま離れる操作の数。
@@ -123,5 +126,8 @@ func (m *Model) keepCoverage(u *syntax.Usecase, from *syntax.From, items []synta
 		}
 		return c.Points[a].Line < c.Points[b].Line
 	})
+	if !w.aborted {
+		c.Loose = len(w.loose)
+	}
 	m.cover = append(m.cover, c)
 }

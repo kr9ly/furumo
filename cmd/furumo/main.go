@@ -382,6 +382,9 @@ func coverage(root string) int {
 		}
 		fmt.Fprintf(stdout, "usecase %s / from %s\n", c.Usecase, c.From)
 		fmt.Fprintf(stdout, "  %d branch(es). %d reach a scenario, %d marked untested, %d neither\n", covered+untested+missing, covered, untested, missing)
+		if c.Loose > 0 {
+			fmt.Fprintf(stdout, "  %d path(s) end without reaching a scenario. see the warning of check\n", c.Loose)
+		}
 		for _, p := range c.Points {
 			if len(p.Missing) == 0 {
 				continue
