@@ -2,20 +2,20 @@ system アプリ as 端末の中 {
   describe "購入者のスマートフォンのアプリ"
 
   entity 端末 exit keep {
-    state ログイン: していない { describe "アプリでログインしていない" }
-                  | している { describe "アプリでログインしている" }
+    state ログイン: 未ログイン { describe "アプリでログインしていない" }
+                  | ログイン中 { describe "アプリでログインしている" }
   }
 
-  policy ログインし直す {
-    when fail ログインが切れた { go push ログインし直す }
+  policy 再ログイン {
+    when fail ログイン期限切れ { go push 再ログイン }
   }
 
   on 起動する by 購入者 {
     describe "アプリを起動する"
     given 端末: 端末 "この端末"
 
-    when 端末.ログイン is していない { go replace ログイン }
-    when 端末.ログイン is している { go replace ホーム }
+    when 端末.ログイン is 未ログイン { go replace ログイン }
+    when 端末.ログイン is ログイン中 { go replace ホーム }
   }
 
   on 閉じる by 購入者 {
@@ -30,75 +30,75 @@ system アプリ as 端末の中 {
     given 開く注文: 通知から開く注文 "プッシュ通知から開く注文"
     state 表示: 入力中 {
                 describe "メールアドレスとパスワードを入力している"
-                show "メールアドレスとパスワードの入力欄と、ログインするボタンが表示される"
+                show "メールアドレスとパスワードの入力欄と、ログインボタンが表示される"
               }
               | 送信中 {
                 transient
                 leave to 入力中
                 describe "ログインしている途中"
-                show "ログインしている途中と表示される。ログインするボタンは押せない"
+                show "ログインしている途中と表示される。ログインボタンは押せない"
               }
 
-    on ログインするを押す by 購入者 {
-      describe "メールアドレスとパスワードを入力して、ログインするボタンを押す"
+    on ログインボタンを押す by 購入者 {
+      describe "メールアドレスとパスワードを入力して、ログインボタンを押す"
       when 表示 is 送信中 { ignore }
       when 表示 is 入力中 {
         move 表示: 入力中 to 送信中
         call サーバー.ログインする() {
-          when result ログインした { }
-          when fail メールアドレスかパスワードが違う {
+          when result ログイン完了 { }
+          when fail 認証失敗 {
             move 表示: 送信中 to 入力中
             show "メールアドレスかパスワードが違うと表示される"
           }
-          when fail 通信できない {
+          when fail 通信エラー {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
-          when fail 応答が無い {
+          when fail 結果不明 {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
         }
-        move 端末.ログイン: していない | している to している
-        when 開く注文.待ち is 無し { go replace ホーム }
-        when 開く注文.待ち is 有る {
-          move 開く注文.待ち: 有る to 無し
+        move 端末.ログイン: 未ログイン | ログイン中 to ログイン中
+        when 開く注文.有無 is なし { go replace ホーム }
+        when 開く注文.有無 is あり {
+          move 開く注文.有無: あり to なし
           go replace 注文詳細
         }
       }
     }
   }
 
-  screen ログインし直す {
-    describe "ログインし直す画面"
+  screen 再ログイン {
+    describe "再ログインの画面"
     @note "ログインが切れたあとに、サーバーを呼び出す操作をしたときに開く。ログインし直すと、その操作をした画面へ戻る"
     state 表示: 入力中 {
                 describe "メールアドレスとパスワードを入力している"
-                show "ログインが切れたことと、メールアドレスとパスワードの入力欄と、ログインするボタンが表示される"
+                show "ログインが切れたことと、メールアドレスとパスワードの入力欄と、ログインボタンが表示される"
               }
               | 送信中 {
                 transient
                 leave to 入力中
                 describe "ログインしている途中"
-                show "ログインしている途中と表示される。ログインするボタンは押せない"
+                show "ログインしている途中と表示される。ログインボタンは押せない"
               }
 
-    on ログインし直すを押す by 購入者 {
-      describe "メールアドレスとパスワードを入力して、ログインするボタンを押す"
+    on 再ログインボタンを押す by 購入者 {
+      describe "メールアドレスとパスワードを入力して、ログインボタンを押す"
       when 表示 is 送信中 { ignore }
       when 表示 is 入力中 {
         move 表示: 入力中 to 送信中
         call サーバー.ログインする() {
-          when result ログインした { }
-          when fail メールアドレスかパスワードが違う {
+          when result ログイン完了 { }
+          when fail 認証失敗 {
             move 表示: 送信中 to 入力中
             show "メールアドレスかパスワードが違うと表示される"
           }
-          when fail 通信できない {
+          when fail 通信エラー {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
-          when fail 応答が無い {
+          when fail 結果不明 {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
@@ -113,7 +113,7 @@ system アプリ as 端末の中 {
     state タブ: 探す {
                 describe "探すのタブを選んでいる"
                 show "下に、探す、カート、マイページのタブが表示される。探すのタブが選ばれている"
-                screen 探す
+                screen 検索
               }
               | カート {
                 describe "カートのタブを選んでいる"
@@ -128,7 +128,7 @@ system アプリ as 端末の中 {
 
     on 探すのタブを押す by 購入者 {
       describe "探すのタブを押す"
-      go 探す
+      go 検索
     }
 
     on カートのタブを押す by 購入者 {
@@ -144,104 +144,104 @@ system アプリ as 端末の中 {
 
   screen マイページ {
     describe "マイページのタブ"
-    show "届け先の管理へ進むボタンと、お気に入りへ進むボタンと、ログアウトするボタンが表示される"
-    state 注文一覧: まだ {
+    show "届け先の管理へ進むボタンと、お気に入りへ進むボタンと、ログアウトボタンが表示される"
+    state 注文一覧: 読み込み前 {
                     describe "注文の一覧をまだ読み込んでいない"
                     show "注文の一覧の欄に、読み込み中と表示される"
                   }
                   | 読み込み中 {
                     transient
-                    leave to まだ
+                    leave to 読み込み前
                     describe "注文の一覧を読み込んでいる"
                     show "注文の一覧の欄に、読み込み中と表示される"
                   }
                   | 一覧 {
-                    leave to まだ
+                    leave to 読み込み前
                     describe "注文の一覧を表示している"
                     @note "ほかの画面やタブから戻ると、読み込み直す"
                     show "注文の一覧と、それぞれの注文の配送の状況が表示される"
-                    state 続き: 有る {
-                                describe "注文の一覧に続きがあるかもしれない"
-                                show "注文の一覧の下に、続きを読み込むことが分かる表示がある"
-                              }
-                              | 続きを読み込み中 {
-                                transient
-                                describe "注文の一覧の続きを読み込んでいる"
-                                show "注文の一覧の下に、読み込み中と表示される"
-                              }
-                              | 最後まで {
-                                describe "注文の一覧を最後まで読み込んだ"
-                                @note "最後まで読み込んだあとは、続きを読まない"
-                                show "注文の一覧の下に、続きが無いことが分かる表示がある"
-                              }
-                              | 続きの失敗 {
-                                describe "注文の一覧の続きを読み込めなかった"
-                                show "注文の一覧の下に、続きを読み込めなかったことと、読み込み直すボタンが表示される"
-                              }
+                    state 次ページ: あり {
+                                    describe "注文の一覧に次ページがあるかもしれない"
+                                    show "注文の一覧の下に、続きを読み込むことが分かる表示がある"
+                                  }
+                                  | 読み込み中 {
+                                    transient
+                                    describe "注文の一覧の次ページを読み込んでいる"
+                                    show "注文の一覧の下に、読み込み中と表示される"
+                                  }
+                                  | なし {
+                                    describe "注文の一覧を最後まで読み込んだ"
+                                    @note "最後まで読み込んだあとは、続きを読まない"
+                                    show "注文の一覧の下に、続きが無いことが分かる表示がある"
+                                  }
+                                  | 読み込み失敗 {
+                                    describe "注文の一覧の次ページを読み込めなかった"
+                                    show "注文の一覧の下に、続きを読み込めなかったことと、注文の一覧の次ページの再読み込みボタンが表示される"
+                                  }
                   }
                   | 空 {
-                    leave to まだ
+                    leave to 読み込み前
                     describe "注文が1つも無い"
                     show "注文が無いと表示される"
                     @note "ほかの画面やタブから戻ると、読み込み直す"
                   }
                   | 失敗 {
                     describe "注文の一覧を読み込めなかった"
-                    show "注文の一覧を読み込めなかったことと、読み込み直すボタンが表示される"
+                    show "注文の一覧を読み込めなかったことと、注文の一覧の再読み込みボタンが表示される"
                   }
 
     process 注文の一覧を読み込む() {
-      move 注文一覧: まだ | 失敗 to 読み込み中
-      call サーバー.注文の一覧を読む() {
-        policy ログインし直す
-        when result 注文があった { move 注文一覧: 読み込み中 to 一覧 }
-        when result 注文が無かった { move 注文一覧: 読み込み中 to 空 }
-        when fail 通信できない { move 注文一覧: 読み込み中 to 失敗 }
-        when fail 応答が無い { move 注文一覧: 読み込み中 to 失敗 }
+      move 注文一覧: 読み込み前 | 失敗 to 読み込み中
+      call サーバー.注文の一覧を取得する() {
+        policy 再ログイン
+        when result 注文あり { move 注文一覧: 読み込み中 to 一覧 }
+        when result 注文なし { move 注文一覧: 読み込み中 to 空 }
+        when fail 通信エラー { move 注文一覧: 読み込み中 to 失敗 }
+        when fail 結果不明 { move 注文一覧: 読み込み中 to 失敗 }
       }
     }
 
-    process 注文の一覧の続きを読み込む() {
-      move 続き: 有る | 続きの失敗 to 続きを読み込み中
-      call サーバー.注文の一覧の続きを読む() {
-        policy ログインし直す
-        when result 続きがあった { move 続き: 続きを読み込み中 to 有る }
-        when result 最後まで読んだ { move 続き: 続きを読み込み中 to 最後まで }
-        when fail 通信できない { move 続き: 続きを読み込み中 to 続きの失敗 }
-        when fail 応答が無い { move 続き: 続きを読み込み中 to 続きの失敗 }
+    process 注文の一覧の次ページを読み込む() {
+      move 次ページ: あり | 読み込み失敗 to 読み込み中
+      call サーバー.注文の一覧の次ページを取得する() {
+        policy 再ログイン
+        when result 次ページあり { move 次ページ: 読み込み中 to あり }
+        when result 次ページなし { move 次ページ: 読み込み中 to なし }
+        when fail 通信エラー { move 次ページ: 読み込み中 to 読み込み失敗 }
+        when fail 結果不明 { move 次ページ: 読み込み中 to 読み込み失敗 }
       }
     }
 
-    do 注文の一覧を最初に読み込む while 注文一覧 is まだ { call 注文の一覧を読み込む() }
+    do 注文の一覧を最初に読み込む while 注文一覧 is 読み込み前 { call 注文の一覧を読み込む() }
 
-    on 注文の一覧を読み込み直すを押す by 購入者 {
-      describe "注文の一覧を読み込み直すボタンを押す"
+    on 注文の一覧の再読み込みボタンを押す by 購入者 {
+      describe "注文の一覧の再読み込みボタンを押す"
       when 注文一覧 is 失敗 { call 注文の一覧を読み込む() }
-      when 注文一覧 is まだ | 読み込み中 | 一覧 | 空 { never "このボタンは、注文の一覧を読み込めなかったときだけ表示される" }
+      when 注文一覧 is 読み込み前 | 読み込み中 | 一覧 | 空 { never "このボタンは、注文の一覧を読み込めなかったときだけ表示される" }
     }
 
     on 注文の一覧を下までスクロールする by 購入者 {
       describe "注文の一覧を、下までスクロールする"
-      when 注文一覧 is まだ | 読み込み中 | 空 | 失敗 { never "スクロールする一覧は、注文の一覧を表示しているときだけある" }
+      when 注文一覧 is 読み込み前 | 読み込み中 | 空 | 失敗 { never "スクロールする一覧は、注文の一覧を表示しているときだけある" }
       when 注文一覧 is 一覧 {
-        when 続き is 有る { call 注文の一覧の続きを読み込む() }
-        when 続き is 続きを読み込み中 | 最後まで | 続きの失敗 { ignore }
+        when 次ページ is あり { call 注文の一覧の次ページを読み込む() }
+        when 次ページ is 読み込み中 | なし | 読み込み失敗 { ignore }
       }
     }
 
-    on 注文の一覧の続きを読み込み直すを押す by 購入者 {
-      describe "注文の一覧の下の、続きを読み込み直すボタンを押す"
-      when 注文一覧 is まだ | 読み込み中 | 空 | 失敗 { never "このボタンは、注文の一覧の続きを読み込めなかったときだけ表示される" }
+    on 注文の一覧の次ページの再読み込みボタンを押す by 購入者 {
+      describe "注文の一覧の下の、注文の一覧の次ページの再読み込みボタンを押す"
+      when 注文一覧 is 読み込み前 | 読み込み中 | 空 | 失敗 { never "このボタンは、注文の一覧の続きを読み込めなかったときだけ表示される" }
       when 注文一覧 is 一覧 {
-        when 続き is 続きの失敗 { call 注文の一覧の続きを読み込む() }
-        when 続き is 有る | 続きを読み込み中 | 最後まで { never "このボタンは、注文の一覧の続きを読み込めなかったときだけ表示される" }
+        when 次ページ is 読み込み失敗 { call 注文の一覧の次ページを読み込む() }
+        when 次ページ is あり | 読み込み中 | なし { never "このボタンは、注文の一覧の続きを読み込めなかったときだけ表示される" }
       }
     }
 
     on 注文を選ぶ by 購入者 {
       describe "注文の一覧の注文を選ぶ"
       when 注文一覧 is 一覧 { go push 注文詳細 }
-      when 注文一覧 is まだ | 読み込み中 | 空 | 失敗 { never "選べる注文は、注文の一覧を表示しているときだけある" }
+      when 注文一覧 is 読み込み前 | 読み込み中 | 空 | 失敗 { never "選べる注文は、注文の一覧を表示しているときだけある" }
     }
 
     on 届け先の管理へ進む by 購入者 {
@@ -254,103 +254,103 @@ system アプリ as 端末の中 {
       go push お気に入り一覧
     }
 
-    on ログアウトするを押す by 購入者 {
-      describe "ログアウトするボタンを押す"
+    on ログアウトボタンを押す by 購入者 {
+      describe "ログアウトボタンを押す"
       given 端末: 端末 "この端末"
       send サーバー.ログアウトする()
-      move 端末.ログイン: していない | している to していない
+      move 端末.ログイン: 未ログイン | ログイン中 to 未ログイン
       go reset ログイン
     }
   }
 
   screen 届け先一覧 {
     describe "届け先の一覧の画面"
-    state 表示: まだ {
+    state 表示: 読み込み前 {
                 describe "届け先の一覧をまだ読み込んでいない"
                 show "読み込み中と表示される"
               }
               | 読み込み中 {
                 transient
-                leave to まだ
+                leave to 読み込み前
                 describe "届け先の一覧を読み込んでいる"
                 show "読み込み中と表示される"
               }
               | 一覧 {
                 describe "届け先の一覧を表示している"
-                leave to まだ
+                leave to 読み込み前
                 @note "ほかの画面から戻ると、読み込み直す。足した届け先や、直した届け先が一覧に出る"
-                show "届け先の一覧が表示される。いつもの届け先には、いつものと表示される。それぞれの届け先に、直す、消す、いつものにするボタンがある。届け先を足すボタンがある"
+                show "届け先の一覧が表示される。いつもの届け先には、いつものと表示される。それぞれの届け先に、変更、削除、既定に設定ボタンがある。届け先の追加ボタンがある"
               }
               | 空 {
                 describe "届け先が1つも無い"
-                leave to まだ
+                leave to 読み込み前
                 @note "ほかの画面から戻ると、読み込み直す。足した届け先が一覧に出る"
-                show "届け先が無いことと、届け先を足すボタンが表示される"
+                show "届け先が無いことと、届け先の追加ボタンが表示される"
               }
               | 更新中 {
                 transient
-                leave to まだ
+                leave to 読み込み前
                 describe "届け先を変えている途中"
                 show "変えている途中と表示される。ボタンは押せない"
               }
               | 失敗 {
                 describe "届け先の一覧を読み込めなかった"
-                show "読み込めなかったことと、読み込み直すボタンが表示される"
+                show "読み込めなかったことと、再読み込みボタンが表示される"
               }
 
     process 読み込む() {
-      move 表示: まだ | 失敗 | 更新中 to 読み込み中
-      call サーバー.届け先の一覧を読む() {
-        policy ログインし直す
-        when result いつものがあった { move 表示: 読み込み中 to 一覧 }
-        when result いつもの無しで届け先があった { move 表示: 読み込み中 to 一覧 }
-        when result 届け先が無かった { move 表示: 読み込み中 to 空 }
-        when fail 通信できない { move 表示: 読み込み中 to 失敗 }
-        when fail 応答が無い { move 表示: 読み込み中 to 失敗 }
+      move 表示: 読み込み前 | 失敗 | 更新中 to 読み込み中
+      call サーバー.届け先の一覧を取得する() {
+        policy 再ログイン
+        when result 既定の届け先あり { move 表示: 読み込み中 to 一覧 }
+        when result 既定なし { move 表示: 読み込み中 to 一覧 }
+        when result 届け先なし { move 表示: 読み込み中 to 空 }
+        when fail 通信エラー { move 表示: 読み込み中 to 失敗 }
+        when fail 結果不明 { move 表示: 読み込み中 to 失敗 }
       }
     }
 
-    do 最初に読み込む while 表示 is まだ { call 読み込む() }
+    do 最初に読み込む while 表示 is 読み込み前 { call 読み込む() }
 
-    on 読み込み直すを押す by 購入者 {
-      describe "届け先の一覧を読み込み直すボタンを押す"
+    on 再読み込みボタンを押す by 購入者 {
+      describe "届け先の一覧の再読み込みボタンを押す"
       when 表示 is 失敗 { call 読み込む() }
-      when 表示 is まだ | 読み込み中 | 一覧 | 空 | 更新中 { never "読み込み直すボタンは、読み込めなかったときだけ表示される" }
+      when 表示 is 読み込み前 | 読み込み中 | 一覧 | 空 | 更新中 { never "再読み込みボタンは、読み込めなかったときだけ表示される" }
     }
 
-    on 足すを押す by 購入者 {
-      describe "届け先を足すボタンを押す"
+    on 追加ボタンを押す by 購入者 {
+      describe "届け先の追加ボタンを押す"
       when 表示 is 一覧 | 空 {
-        go push 届け先を足す
+        go push 届け先の追加
       }
       when 表示 is 更新中 { ignore }
-      when 表示 is まだ | 読み込み中 | 失敗 { never "届け先を足すボタンは、一覧を読み込めたときだけ表示される" }
+      when 表示 is 読み込み前 | 読み込み中 | 失敗 { never "届け先の追加ボタンは、一覧を読み込めたときだけ表示される" }
     }
 
-    on 直すを押す by 購入者 {
-      describe "届け先の直すボタンを押す"
+    on 変更ボタンを押す by 購入者 {
+      describe "届け先の変更ボタンを押す"
       when 表示 is 一覧 {
-        go push 届け先を直す
+        go push 届け先の変更
       }
       when 表示 is 更新中 { ignore }
-      when 表示 is まだ | 読み込み中 | 空 | 失敗 { never "直すボタンは、届け先があるときだけ表示される" }
+      when 表示 is 読み込み前 | 読み込み中 | 空 | 失敗 { never "変更ボタンは、届け先があるときだけ表示される" }
     }
 
-    on 消すを押す by 購入者 {
-      describe "届け先の消すボタンを押す"
+    on 削除ボタンを押す by 購入者 {
+      describe "届け先の削除ボタンを押す"
       when 表示 is 更新中 { ignore }
-      when 表示 is まだ | 読み込み中 | 空 | 失敗 { never "消すボタンは、届け先があるときだけ表示される" }
+      when 表示 is 読み込み前 | 読み込み中 | 空 | 失敗 { never "削除ボタンは、届け先があるときだけ表示される" }
       when 表示 is 一覧 {
         move 表示: 一覧 to 更新中
-        call サーバー.届け先を消す() {
-          policy ログインし直す
-          when result 消した { }
-          when result 消してあった { }
-          when fail 通信できない {
+        call サーバー.届け先を削除する() {
+          policy 再ログイン
+          when result 削除完了 { }
+          when result 削除済み { }
+          when fail 通信エラー {
             move 表示: 更新中 to 一覧
             show "通信できなかったと表示される"
           }
-          when fail 応答が無い {
+          when fail 結果不明 {
             move 表示: 更新中 to 一覧
             show "通信できなかったと表示される"
           }
@@ -359,30 +359,30 @@ system アプリ as 端末の中 {
       }
     }
 
-    on 戻るを押す by 購入者 {
+    on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
       when 表示 is 更新中 { ignore }
-      when 表示 is まだ | 読み込み中 | 一覧 | 空 | 失敗 { go back }
+      when 表示 is 読み込み前 | 読み込み中 | 一覧 | 空 | 失敗 { go back }
     }
 
-    on いつものにするを押す by 購入者 {
-      describe "届け先のいつものにするボタンを押す"
+    on 既定に設定ボタンを押す by 購入者 {
+      describe "届け先の既定に設定ボタンを押す"
       when 表示 is 更新中 { ignore }
-      when 表示 is まだ | 読み込み中 | 空 | 失敗 { never "いつものにするボタンは、届け先があるときだけ表示される" }
+      when 表示 is 読み込み前 | 読み込み中 | 空 | 失敗 { never "既定に設定ボタンは、届け先があるときだけ表示される" }
       when 表示 is 一覧 {
         move 表示: 一覧 to 更新中
-        call サーバー.いつもの届け先にする() {
-          policy ログインし直す
-          when result いつものにした { }
-          when fail 届け先が無い {
+        call サーバー.既定の届け先に設定する() {
+          policy 再ログイン
+          when result 設定完了 { }
+          when fail 該当届け先なし {
             show "届け先が消されていたと表示される"
             call 読み込む()
           }
-          when fail 通信できない {
+          when fail 通信エラー {
             move 表示: 更新中 to 一覧
             show "通信できなかったと表示される"
           }
-          when fail 応答が無い {
+          when fail 結果不明 {
             move 表示: 更新中 to 一覧
             show "通信できなかったと表示される"
           }
@@ -392,32 +392,32 @@ system アプリ as 端末の中 {
     }
   }
 
-  screen 届け先を足す {
-    describe "届け先を足す画面"
+  screen 届け先の追加 {
+    describe "届け先の追加の画面"
     state 表示: 入力中 {
                 describe "届け先を入力している"
-                show "住所の入力欄と、保存するボタンが表示される"
+                show "住所の入力欄と、保存ボタンが表示される"
               }
               | 送信中 {
                 transient
                 leave to 入力中
                 describe "届け先を保存している途中"
-                show "保存している途中と表示される。保存するボタンは押せない"
+                show "保存している途中と表示される。保存ボタンは押せない"
               }
 
-    on 保存するを押す by 購入者 {
-      describe "住所を入力して、保存するボタンを押す"
+    on 保存ボタンを押す by 購入者 {
+      describe "住所を入力して、保存ボタンを押す"
       when 表示 is 送信中 { ignore }
       when 表示 is 入力中 {
         move 表示: 入力中 to 送信中
-        call サーバー.届け先を足す() {
-          policy ログインし直す
-          when result 足した { }
-          when fail 通信できない {
+        call サーバー.届け先を追加する() {
+          policy 再ログイン
+          when result 追加完了 { }
+          when fail 通信エラー {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
-          when fail 応答が無い {
+          when fail 結果不明 {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
@@ -426,40 +426,40 @@ system アプリ as 端末の中 {
       }
     }
 
-    on 戻るを押す by 購入者 {
+    on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
       when 表示 is 入力中 { go back }
       when 表示 is 送信中 { ignore }
     }
   }
 
-  screen 届け先を直す {
-    describe "届け先を直す画面"
+  screen 届け先の変更 {
+    describe "届け先の変更の画面"
     state 表示: 入力中 {
-                describe "届け先を直している"
-                show "いまの住所が入った入力欄と、保存するボタンが表示される"
+                describe "届け先を変更している"
+                show "いまの住所が入った入力欄と、保存ボタンが表示される"
               }
               | 送信中 {
                 transient
                 leave to 入力中
                 describe "届け先を保存している途中"
-                show "保存している途中と表示される。保存するボタンは押せない"
+                show "保存している途中と表示される。保存ボタンは押せない"
               }
 
-    on 保存するを押す by 購入者 {
-      describe "住所を直して、保存するボタンを押す"
+    on 保存ボタンを押す by 購入者 {
+      describe "住所を変更して、保存ボタンを押す"
       when 表示 is 送信中 { ignore }
       when 表示 is 入力中 {
         move 表示: 入力中 to 送信中
-        call サーバー.届け先を直す() {
-          policy ログインし直す
-          when result 直した { }
-          when fail 届け先が無い { show "届け先が消されていたと表示される"; go back }
-          when fail 通信できない {
+        call サーバー.届け先を変更する() {
+          policy 再ログイン
+          when result 変更完了 { }
+          when fail 該当届け先なし { show "届け先が消されていたと表示される"; go back }
+          when fail 通信エラー {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
-          when fail 応答が無い {
+          when fail 結果不明 {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
@@ -468,7 +468,7 @@ system アプリ as 端末の中 {
       }
     }
 
-    on 戻るを押す by 購入者 {
+    on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
       when 表示 is 入力中 { go back }
       when 表示 is 送信中 { ignore }

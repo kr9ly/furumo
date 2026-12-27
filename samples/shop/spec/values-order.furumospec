@@ -8,26 +8,26 @@ values 注文の確定 {
     describe "カートの商品の合計金額"
     example 5000
   }
-  item 使える額: int 0.. of 決済.代金を押さえる {
+  item 利用可能額: int 0.. of 決済.与信を確保する {
     describe "カードで使える額"
     example 100000
   }
-  item 有効期限: month by アプリ {
+  item カード有効期限: month by アプリ {
     describe "カードの有効期限"
     example 2028-01
   }
-  item 注文した月: month of environment {
+  item 注文月: month of environment {
     describe "注文した月"
     example 2027-01
   }
 
   assume count 明細 is 0 implies 合計金額 is 0
 
-  データベース.在庫を押さえる is 押さえた       when all 明細.数 <= 明細.在庫数
-  データベース.在庫を押さえる is 在庫が足りない when any 明細.数 > 明細.在庫数
-  決済.代金を押さえる is 押さえた              when 有効期限 >= 注文した月 and 合計金額 <= 使える額
-  決済.代金を押さえる is カードが使えない      when 有効期限 < 注文した月
-  決済.代金を押さえる is カードが使えない      external "決済のサービスが、不正の疑いやカードの停止で断る"
-  決済.代金を押さえる is 限度額を超えている    when 合計金額 > 使える額
-  priority 決済.代金を押さえる: external "どちらを返すかは、決済のサービスが決める"
+  データベース.在庫を引き当てる is 引当完了       when all 明細.数量 <= 明細.在庫数
+  データベース.在庫を引き当てる is 在庫不足 when any 明細.数量 > 明細.在庫数
+  決済.与信を確保する is 与信確保              when カード有効期限 >= 注文月 and 合計金額 <= 利用可能額
+  決済.与信を確保する is カード利用不可      when カード有効期限 < 注文月
+  決済.与信を確保する is カード利用不可      external "決済のサービスが、不正の疑いやカードの停止で断る"
+  決済.与信を確保する is 限度額超過    when 合計金額 > 利用可能額
+  priority 決済.与信を確保する: external "どちらを返すかは、決済のサービスが決める"
 }

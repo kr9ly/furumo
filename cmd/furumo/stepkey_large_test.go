@@ -139,11 +139,11 @@ group 設定 {
         when 通知 is 入 { move 通知: 入 to 切 }
         move 保存: 済み | 失敗 to 保存中
         call サーバー.商品を検索する() {
-          when result 見つかった { move 保存: 保存中 to 済み }
-          when result 見つからなかった { move 保存: 保存中 to 済み }
-          when fail 通信できない { move 保存: 保存中 to 失敗 }
-          when fail 応答が無い { move 保存: 保存中 to 失敗 }
-          when fail ログインが切れた { move 保存: 保存中 to 失敗 }
+          when result 該当あり { move 保存: 保存中 to 済み }
+          when result 該当なし { move 保存: 保存中 to 済み }
+          when fail 通信エラー { move 保存: 保存中 to 失敗 }
+          when fail 結果不明 { move 保存: 保存中 to 失敗 }
+          when fail ログイン期限切れ { move 保存: 保存中 to 失敗 }
         }
       }
     }
@@ -154,11 +154,11 @@ group 設定 {
         when メール is 入 { move メール: 入 to 切 }
         move 保存: 済み | 失敗 to 保存中
         call サーバー.商品を検索する() {
-          when result 見つかった { move 保存: 保存中 to 済み }
-          when result 見つからなかった { move 保存: 保存中 to 済み }
-          when fail 通信できない { move 保存: 保存中 to 失敗 }
-          when fail 応答が無い { move 保存: 保存中 to 失敗 }
-          when fail ログインが切れた { move 保存: 保存中 to 失敗 }
+          when result 該当あり { move 保存: 保存中 to 済み }
+          when result 該当なし { move 保存: 保存中 to 済み }
+          when fail 通信エラー { move 保存: 保存中 to 失敗 }
+          when fail 結果不明 { move 保存: 保存中 to 失敗 }
+          when fail ログイン期限切れ { move 保存: 保存中 to 失敗 }
         }
       }
     }
@@ -169,11 +169,11 @@ group 設定 {
         when 位置 is 入 { move 位置: 入 to 切 }
         move 保存: 済み | 失敗 to 保存中
         call サーバー.商品を検索する() {
-          when result 見つかった { move 保存: 保存中 to 済み }
-          when result 見つからなかった { move 保存: 保存中 to 済み }
-          when fail 通信できない { move 保存: 保存中 to 失敗 }
-          when fail 応答が無い { move 保存: 保存中 to 失敗 }
-          when fail ログインが切れた { move 保存: 保存中 to 失敗 }
+          when result 該当あり { move 保存: 保存中 to 済み }
+          when result 該当なし { move 保存: 保存中 to 済み }
+          when fail 通信エラー { move 保存: 保存中 to 失敗 }
+          when fail 結果不明 { move 保存: 保存中 to 失敗 }
+          when fail ログイン期限切れ { move 保存: 保存中 to 失敗 }
         }
       }
     }
@@ -184,11 +184,11 @@ group 設定 {
         when 自動再生 is 入 { move 自動再生: 入 to 切 }
         move 保存: 済み | 失敗 to 保存中
         call サーバー.商品を検索する() {
-          when result 見つかった { move 保存: 保存中 to 済み }
-          when result 見つからなかった { move 保存: 保存中 to 済み }
-          when fail 通信できない { move 保存: 保存中 to 失敗 }
-          when fail 応答が無い { move 保存: 保存中 to 失敗 }
-          when fail ログインが切れた { move 保存: 保存中 to 失敗 }
+          when result 該当あり { move 保存: 保存中 to 済み }
+          when result 該当なし { move 保存: 保存中 to 済み }
+          when fail 通信エラー { move 保存: 保存中 to 失敗 }
+          when fail 結果不明 { move 保存: 保存中 to 失敗 }
+          when fail ログイン期限切れ { move 保存: 保存中 to 失敗 }
         }
       }
     }
@@ -199,11 +199,11 @@ group 設定 {
         when 暗い表示 is 入 { move 暗い表示: 入 to 切 }
         move 保存: 済み | 失敗 to 保存中
         call サーバー.商品を検索する() {
-          when result 見つかった { move 保存: 保存中 to 済み }
-          when result 見つからなかった { move 保存: 保存中 to 済み }
-          when fail 通信できない { move 保存: 保存中 to 失敗 }
-          when fail 応答が無い { move 保存: 保存中 to 失敗 }
-          when fail ログインが切れた { move 保存: 保存中 to 失敗 }
+          when result 該当あり { move 保存: 保存中 to 済み }
+          when result 該当なし { move 保存: 保存中 to 済み }
+          when fail 通信エラー { move 保存: 保存中 to 失敗 }
+          when fail 結果不明 { move 保存: 保存中 to 失敗 }
+          when fail ログイン期限切れ { move 保存: 保存中 to 失敗 }
         }
       }
     }
@@ -245,11 +245,11 @@ group 通知の設定 {
       when 結果 is まだ | 一覧 | 無し | 失敗 {
         move 結果: まだ | 一覧 | 無し | 失敗 to 読み込み中
         call サーバー.商品を検索する() {
-          when result 見つかった { move 結果: 読み込み中 to 一覧 }
-          when result 見つからなかった { move 結果: 読み込み中 to 無し }
-          when fail 通信できない { move 結果: 読み込み中 to 失敗 }
-          when fail 応答が無い { move 結果: 読み込み中 to 失敗 }
-          when fail ログインが切れた { move 結果: 読み込み中 to 失敗 }
+          when result 該当あり { move 結果: 読み込み中 to 一覧 }
+          when result 該当なし { move 結果: 読み込み中 to 無し }
+          when fail 通信エラー { move 結果: 読み込み中 to 失敗 }
+          when fail 結果不明 { move 結果: 読み込み中 to 失敗 }
+          when fail ログイン期限切れ { move 結果: 読み込み中 to 失敗 }
         }
       }
     }
@@ -260,9 +260,9 @@ group 絞り込み {
   usecase 絞り込んで検索する by 購入者 {
     from アプリ.絞り込み.絞り込んで検索する {
       case 結果 is まだ | 一覧 | 無し | 失敗 {
-        case サーバー.商品を検索する is 見つかった { scenario 絞り込んで見つかる }
-        case サーバー.商品を検索する is 見つからなかった { scenario 絞り込んで見つからない }
-        case サーバー.商品を検索する is 通信できない | 応答が無い | ログインが切れた { scenario 絞り込んで検索できない }
+        case サーバー.商品を検索する is 該当あり { scenario 絞り込んで見つかる }
+        case サーバー.商品を検索する is 該当なし { scenario 絞り込んで見つからない }
+        case サーバー.商品を検索する is 通信エラー | 結果不明 | ログイン期限切れ { scenario 絞り込んで検索できない }
       }
     }
   }
@@ -290,11 +290,11 @@ group 絞り込み {
             when 本文 is 入力済み {
               move 送信: まだ to 送信中
               call サーバー.商品を検索する() {
-                when result 見つかった { move 送信: 送信中 to 送った }
-                when result 見つからなかった { move 送信: 送信中 to 送った }
-                when fail 通信できない { move 送信: 送信中 to まだ }
-                when fail 応答が無い { move 送信: 送信中 to まだ }
-                when fail ログインが切れた { move 送信: 送信中 to まだ }
+                when result 該当あり { move 送信: 送信中 to 送った }
+                when result 該当なし { move 送信: 送信中 to 送った }
+                when fail 通信エラー { move 送信: 送信中 to まだ }
+                when fail 結果不明 { move 送信: 送信中 to まだ }
+                when fail ログイン期限切れ { move 送信: 送信中 to まだ }
               }
             }
           }
@@ -311,8 +311,8 @@ group 問い合わせ {
         case 名前 is 入力済み {
           case 電話 is 入力済み {
             case 本文 is 入力済み {
-              case サーバー.商品を検索する is 見つかった | 見つからなかった { scenario 問い合わせを送る }
-              case サーバー.商品を検索する is 通信できない | 応答が無い | ログインが切れた { scenario 問い合わせを送れない }
+              case サーバー.商品を検索する is 該当あり | 該当なし { scenario 問い合わせを送る }
+              case サーバー.商品を検索する is 通信エラー | 結果不明 | ログイン期限切れ { scenario 問い合わせを送れない }
             }
             case 本文 is 空 { scenario 本文を入れずに送ろうとする }
           }
