@@ -803,7 +803,7 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 			conds[h.point] = k.conds(vl.points[h.point])
 		}
 	}
-	f := k.pathFormula(hits, conds)
+	f, bad := k.pathFormula(hits, conds), k.hitsBad(hits)
 	if f == nil {
 		return ""
 	}
@@ -825,13 +825,40 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		}
 		texts = append(texts, w.sentence(x, false))
 	}
+	why := ""
+	if bad != nil {
+		why = "。" + m.badAfterText(*bad)
+	}
 	if len(texts) == 0 {
-		return "実行不可能"
+		return "実行不可能" + strings.TrimPrefix(why, "。")
 	}
 	if len(texts) == 1 {
-		return "実行不可能（" + texts[0] + "は、成り立たない）"
+		return "実行不可能（" + texts[0] + "は、成り立たない" + why + "）"
 	}
-	return "実行不可能（" + strings.Join(texts, "と、") + "は、両立しない）"
+	return "実行不可能（" + strings.Join(texts, "と、") + "は、両立しない" + why + "）"
+}
+
+// 同じ操作の中で値を変えたが、式で表せない after の文（テスト仕様書の「実行不可能」に添える）。
+func (m *Model) badAfterText(ar afterRef) string {
+	a := m.vals.blocks[ar.block].afters[ar.idx]
+	return "「" + m.afterLabel(a) + "」のあとの値は、式で表せないので、操作の前の値で読んだ"
+}
+
+// after を書いた呼び出しの名前（entry か operation の describe。無ければ名前）。
+func (m *Model) afterLabel(a *vAfter) string {
+	label := a.call[1]
+	if sys := m.Systems[a.call[0]]; sys != nil {
+		if e := sys.Entries[a.call[1]]; e != nil {
+			if d := describeIn(e.Body); d != "" {
+				label = d
+			}
+		} else if op := sys.Operations[a.call[1]]; op != nil {
+			if d := describeIn(op.Items); d != "" {
+				label = d
+			}
+		}
+	}
+	return label
 }
 
 // 経路が読んだ state の値のうち、assume が読むものの文（describe）。キーの順。

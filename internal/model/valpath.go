@@ -26,6 +26,9 @@ import (
 type pathHit struct {
 	point int32
 	dests uint64
+	// 同じ操作の中で、この分岐より前に着いた after の並びの番号（valueLayer.subs。valsubst.go）。
+	// 分岐の条件は、その after を代入した式で読む。0なら代入しない
+	sub int32
 }
 
 // 値の層の経路1本。分岐は、全部のブロックのもの。
@@ -179,6 +182,7 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pat
 			}
 		}
 	}
+	m.vals.markSubs(hits, reached, afterPos)
 	return hits, reached, success, afterPos
 }
 
@@ -401,6 +405,8 @@ type pathSolved struct {
 	pathRes []int32       // 経路ごとの、鍵の番号
 	keyRes  []solveResult
 	keyNode []*fNode
+	// 鍵ごとの、代入できない after（同じ操作の中で値を変えた after が、等式にできない）。無ければ nil
+	keyBad []*afterRef
 }
 
 // 並びの鍵を集め、鍵ごとに並行に解く。
@@ -421,7 +427,7 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 			return hs[a].dests < hs[c].dests
 		})
 		for _, h := range hs {
-			key = append(key, uint64(h.point), h.dests)
+			key = append(key, uint64(h.point)|uint64(h.sub)<<32, h.dests)
 		}
 		for _, pn := range p.pins {
 			key = append(key, 1<<63|uint64(pn.item), pn.set)
@@ -433,6 +439,7 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 		id := int32(len(ps.keyNode))
 		tab.insert(key, id)
 		f := k.pathFormula(p.hits, ps.conds)
+		ps.keyBad = append(ps.keyBad, k.hitsBad(p.hits))
 		if pn := k.pinNode(p.pins); pn != nil {
 			f = fAndOf(nonNil(f), pn)
 		}
@@ -508,7 +515,7 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 			if st.unsat > 0 {
 				// 振る舞いの層は値を知らないので、値から見て起きない経路を作ることがある
 				ch := k.conflictHits(paths[st.firstUnsat].hits, ps.conds)
-				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s", sq.scen.Name, st.unsat, k.conflictText(ch))
+				k.notef(sq.scen, "scenario %q has %d test case(s) that no values reach: %s%s", sq.scen.Name, st.unsat, k.conflictText(ch), k.badAfterNote(ps.keyBad[ps.pathRes[st.firstUnsat]]))
 			}
 			continue
 		}
@@ -517,7 +524,7 @@ func (ps *pathSolved) scenarios(k *vChecker, paths []valuePath, seqs []sequence)
 			continue
 		}
 		ch := k.conflictHits(paths[st.first].hits, ps.conds)
-		k.errf(sq.scen, "scenario %q has no values that reach it: %s", sq.scen.Name, k.conflictText(ch))
+		k.errf(sq.scen, "scenario %q has no values that reach it: %s%s", sq.scen.Name, k.conflictText(ch), k.badAfterNote(ps.keyBad[ps.pathRes[st.first]]))
 	}
 	return k.out
 }
@@ -761,14 +768,18 @@ func (k *vChecker) hitFormula(h pathHit, conds [][]vDestCond) *fNode {
 	if len(ors) == 0 || len(ors) == len(cs) {
 		return nil
 	}
-	return fOrOf(ors...)
+	return k.substHit(h, fOrOf(ors...))
 }
 
 // 成り立たない並びから、矛盾する分岐の組を探す。2つの組で矛盾すればその2つ、無ければ、成り立たなくなるところまで全部。
 func (k *vChecker) conflictHits(hits []pathHit, conds [][]vDestCond) []pathHit {
-	var used []pathHit
+	fs := make([]*fNode, len(hits))
 	for i, h := range hits {
-		f := k.hitFormula(h, conds)
+		fs[i] = k.hitFormula(h, conds)
+	}
+	var used []int
+	for i, h := range hits {
+		f := fs[i]
 		if f == nil {
 			continue
 		}
@@ -779,20 +790,43 @@ func (k *vChecker) conflictHits(hits []pathHit, conds [][]vDestCond) []pathHit {
 			return []pathHit{h}
 		}
 		for j := 0; j < i; j++ {
-			g := k.hitFormula(hits[j], conds)
-			if g == nil {
+			if fs[j] == nil {
 				continue
 			}
-			if k.solve(k.withAssumes(fAndOf(g, f))).status == solveUnsat {
+			if k.solve(k.withAssumes(fAndOf(fs[j], f))).status == solveUnsat {
 				return []pathHit{hits[j], h}
 			}
 		}
-		used = append(used, h)
-		if pf := k.pathFormula(used, conds); pf != nil && k.solve(k.withAssumes(pf)).status == solveUnsat {
-			return used
+		used = append(used, i)
+		var parts []*fNode
+		var blocks []int32
+		for _, u := range used {
+			parts = append(parts, fs[u])
+			blocks = appendUnique(blocks, k.vl.points[hits[u].point].block)
+		}
+		for _, bi := range blocks {
+			if a := k.vl.blocks[bi].ownAsm; a != nil {
+				parts = append(parts, a)
+			}
+		}
+		if k.solve(k.withAssumes(fAndOf(parts...))).status == solveUnsat {
+			var out []pathHit
+			for _, u := range used {
+				out = append(out, hits[u])
+			}
+			return out
 		}
 	}
 	return hits
+}
+
+// 同じ操作の中で値を変えた after を、あとの条件に代入できなかったときの文。無ければ空。
+func (k *vChecker) badAfterNote(ar *afterRef) string {
+	if ar == nil {
+		return ""
+	}
+	a := k.vl.blocks[ar.block].afters[ar.idx]
+	return fmt.Sprintf(". after %q is %q changes a value that a later condition in the same operation reads, but the new value is not an expression furumo can carry, so that condition reads the value before the operation", a.call[0]+"."+a.call[1], a.result)
 }
 
 // 分岐の並びを文にする。

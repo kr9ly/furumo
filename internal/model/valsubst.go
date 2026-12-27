@@ -1,5 +1,11 @@
 package model
 
+import (
+	"fmt"
+	"strings"
+	"sync"
+)
+
 // 同じ操作の中で、after が変えた値を、あとの分岐が読む。
 //
 // 1つの経路の分岐と after を、経路の順に並べる。after のあとの分岐の条件は、after の式を代入して、操作を始める前の値の条件に
@@ -9,19 +15,57 @@ package model
 // 代入できるのは、等式にできる after（「項目 to 式」の eqOK、「項目 is 値 when 条件」の eqOK）だけ。等式にできない after が
 // 書いた項目を、あとの分岐が読むときは、代入せず、いままでどおり始める前の値で解く（呼ぶ側が理由を出す）。
 
-// 経路1本の、分岐ごとの、その前に着いた after。afters[i] は hits[i] より前に着いた after（経路の順）。
-type pathOrder struct {
-	afters [][]afterRef
+// 分岐より前に着いた after の並びの表。pathHit.sub が番号で指す。経路を読む処理は並行に走りうるので、鎖で守る。
+type subTable struct {
+	mu   sync.Mutex
+	list [][]afterRef
+	idx  map[string]int32
 }
 
-// 分岐の並び hits と、着いた after の並び reached と、after ごとの「その after より前の分岐の数」から、分岐ごとの前の after を作る。
-// どの分岐の前にも after が無ければ nil。
-func orderOf(hits []pathHit, reached []afterRef, afterPos []int) *pathOrder {
-	if len(reached) == 0 {
-		return nil
+// 並び ars の番号（1から）。
+func (st *subTable) intern(ars []afterRef) int32 {
+	var b strings.Builder
+	for _, ar := range ars {
+		fmt.Fprintf(&b, "%d.%d,", ar.block, ar.idx)
 	}
-	var po *pathOrder
-	for i := range hits {
+	key := b.String()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.idx == nil {
+		st.idx = map[string]int32{}
+		st.list = [][]afterRef{nil}
+	}
+	if n, ok := st.idx[key]; ok {
+		return n
+	}
+	n := int32(len(st.list))
+	st.list = append(st.list, ars)
+	st.idx[key] = n
+	return n
+}
+
+func (st *subTable) at(n int32) []afterRef {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.list[n]
+}
+
+// 経路の分岐の並び hits に、その前に着いた after の並び（sub）を付ける。afterPos は、着いた after ごとの、その after より前の分岐の数。
+// after が書く項目を、分岐の条件が読まないなら（after の式が、前の after の書いた項目を読むときは、その項目も）、付けない。
+// 付けない経路の分岐は、いままでと同じ値（sub が0）になる。
+func (vl *valueLayer) markSubs(hits []pathHit, reached []afterRef, afterPos []int) {
+	if len(reached) == 0 {
+		return
+	}
+	root := func(it int32) int32 {
+		if it >= 0 && int(it) < len(vl.items) {
+			if p := vl.items[it].parent; p >= 0 {
+				return p
+			}
+		}
+		return it
+	}
+	for i, h := range hits {
 		var before []afterRef
 		for ai, ar := range reached {
 			if afterPos[ai] <= i {
@@ -31,28 +75,103 @@ func orderOf(hits []pathHit, reached []afterRef, afterPos []int) *pathOrder {
 		if len(before) == 0 {
 			continue
 		}
-		if po == nil {
-			po = &pathOrder{afters: make([][]afterRef, len(hits))}
+		reads := map[int32]bool{}
+		for _, r := range vl.points[h.point].rows {
+			if r.expr != nil {
+				for _, it := range vl.readsOf(r.expr) {
+					reads[root(it)] = true
+				}
+			}
 		}
-		po.afters[i] = before
+		rel := false
+		for j := len(before) - 1; j >= 0; j-- {
+			a := vl.blocks[before[j].block].afters[before[j].idx]
+			w := false
+			for _, t := range a.tos {
+				w = w || reads[root(t.item)]
+			}
+			for _, is := range a.iss {
+				w = w || reads[root(is.item)]
+			}
+			if !w {
+				continue
+			}
+			rel = true
+			for _, t := range a.tos {
+				walkOperands(vl, &vExpr{kind: exCompare, l: t.val, r: vOperand{item: -1}}, func(o vOperand) {
+					if o.item >= 0 {
+						reads[root(o.item)] = true
+					}
+				})
+			}
+			for _, is := range a.iss {
+				if is.expr != nil {
+					for _, it := range vl.readsOf(is.expr) {
+						reads[root(it)] = true
+					}
+				}
+			}
+		}
+		if !rel {
+			continue
+		}
+		hits[i].sub = vl.subs.intern(before)
 	}
-	return po
+}
+
+// 分岐 h の条件 f を、h の前に着いた after を代入した式にする。代入できなければ f のまま。
+func (k *vChecker) substHit(h pathHit, f *fNode) *fNode {
+	if h.sub == 0 || f == nil {
+		return f
+	}
+	g, _ := k.substAftersBad(f, k.vl.subs.at(h.sub))
+	return g
+}
+
+// 経路の分岐のうち、前に着いた after を代入できなかったものの、その after。無ければ nil。
+func (k *vChecker) hitsBad(hits []pathHit) *afterRef {
+	for _, h := range hits {
+		if h.sub == 0 {
+			continue
+		}
+		pt := k.vl.points[h.point]
+		var ors []*fNode
+		for _, c := range k.conds(pt) {
+			if c.f != nil {
+				ors = append(ors, c.f)
+			}
+		}
+		if len(ors) == 0 {
+			continue
+		}
+		if _, bad := k.substAftersBad(fOrOf(ors...), k.vl.subs.at(h.sub)); bad != nil {
+			return bad
+		}
+	}
+	return nil
 }
 
 // 分岐の条件 f に、前に着いた after を、新しいものから順に代入する。変わらなければ f をそのまま返す。
 // 代入できない after が書いた項目を読むときは、ok が偽（f をそのまま返す）。
 func (k *vChecker) substAfters(f *fNode, before []afterRef) (*fNode, bool) {
+	g, bad := k.substAftersBad(f, before)
+	return g, bad == nil
+}
+
+// substAfters と同じもの。代入できなかった after を返す（できれば nil）。
+func (k *vChecker) substAftersBad(f *fNode, before []afterRef) (*fNode, *afterRef) {
 	vl := k.vl
 	out := f
 	for i := len(before) - 1; i >= 0; i-- {
 		a := vl.blocks[before[i].block].afters[before[i].idx]
 		g, ok := k.substAfter(out, a)
 		if !ok {
-			return f, false
+			ar := before[i]
+			return f, &ar
 		}
 		out = g
 	}
-	return out, true
+	return out, nil
 }
 
 // after a の結果のあとの値で書いた式 n を、a の前の値の式にする。
@@ -183,35 +302,4 @@ func (k *vChecker) substTos(n *fNode, a *vAfter, ok *bool) *fNode {
 		y, c = ty.eqRef, c+ty.eqC
 	}
 	return leaf(lit{kind: lDiff, x: x, y: y, c: c, ops: (&compiler{b: k.b}).opsOf(x, y)})
-}
-
-// 経路の分岐の条件を、前に着いた after を代入した式にする。代入できない分岐があれば、bad が真（その分岐は代入しない）。
-func (k *vChecker) pathFormulaOrdered(hits []pathHit, conds [][]vDestCond, po *pathOrder) (f *fNode, bad bool) {
-	if po == nil {
-		return k.pathFormula(hits, conds), false
-	}
-	var parts []*fNode
-	var blocks []int32
-	for i, h := range hits {
-		g := k.hitFormula(h, conds)
-		if g == nil {
-			continue
-		}
-		if before := po.afters[i]; len(before) > 0 {
-			s, ok := k.substAfters(g, before)
-			bad = bad || !ok
-			g = s
-		}
-		parts = append(parts, g)
-		blocks = appendUnique(blocks, k.vl.points[h.point].block)
-	}
-	for _, bi := range blocks {
-		if a := k.vl.blocks[bi].ownAsm; a != nil {
-			parts = append(parts, a)
-		}
-	}
-	if len(parts) == 0 {
-		return nil, bad
-	}
-	return fAndOf(parts...), bad
 }

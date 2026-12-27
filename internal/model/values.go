@@ -22,6 +22,8 @@ import (
 
 // 値の層の全体。Model が1つ持つ。
 type valueLayer struct {
+	// 同じ操作の中で、分岐より前に着いた after の並び（pathHit.sub が指す。valsubst.go）。0番は使わない
+	subs *subTable
 	*vShared
 	// 名前の解決か、式を葉の木に直す処理で、エラーがあった。漏れ、重なり、経路から見た検査を飛ばす
 	// （書き誤った式を読み飛ばした残りで調べると、偽の警告が続く）
@@ -274,7 +276,7 @@ type vAfterIs struct {
 // 値のブロックを集める。名前の解決は、system を全部読んだあとに行う（resolveValues）。
 func (m *Model) addValues(v *syntax.Values) {
 	if m.vals == nil {
-		m.vals = &valueLayer{}
+		m.vals = &valueLayer{subs: &subTable{}}
 	}
 	for _, b := range m.vals.blocks {
 		if b.decl.Name == v.Name {
@@ -288,7 +290,7 @@ func (m *Model) addValues(v *syntax.Values) {
 // トップレベルの item、bound、rule、range、assume を集める。
 func (m *Model) addTopValue(it syntax.Item) {
 	if m.vals == nil {
-		m.vals = &valueLayer{}
+		m.vals = &valueLayer{subs: &subTable{}}
 	}
 	m.vals.topDecls = append(m.vals.topDecls, it)
 }

@@ -3,6 +3,7 @@ package model
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -65,11 +66,14 @@ func solveOrdered(t *testing.T, m *Model, name string) (with, without solveStatu
 		if len(paths) == 0 {
 			paths = []keptPath{sq.path}
 		}
-		hits, reached, _, pos := m.pathHitsPos(pm, sq, &paths[0])
-		po := orderOf(hits, reached, pos)
-		f, b := k.pathFormulaOrdered(hits, conds, po)
-		g := k.pathFormula(hits, conds)
-		return k.solve(k.withAssumes(nonNil(f))).status, k.solve(k.withAssumes(nonNil(g))).status, b
+		hits, _, _ := m.pathHitsOf(pm, sq, &paths[0])
+		f := k.pathFormula(hits, conds)
+		plain := make([]pathHit, len(hits))
+		for i, h := range hits {
+			plain[i] = pathHit{point: h.point, dests: h.dests}
+		}
+		g := k.pathFormula(plain, conds)
+		return k.solve(k.withAssumes(nonNil(f))).status, k.solve(k.withAssumes(nonNil(g))).status, k.hitsBad(hits) != nil
 	}
 	t.Fatalf("シナリオ %q が無い", name)
 	return
@@ -94,7 +98,7 @@ func TestSubstAfterInOperation(t *testing.T) {
 
 // 等式にできない after（文字列）が書いた項目を、あとの分岐が読むときは、代入しない。
 func TestSubstAfterNotEquation(t *testing.T) {
-	src := replaceOnce(t, minlastSpec, `{ 数 to 数 - 1 }`, `{ 数 to 数 - 1; 札 to "済" }`)
+	src := replaceOnce(t, minlastSpec, `{ 数 to 数 - 1 }`, `{ 数 to 数 - 1; 札 is "済" when 数 >= 0 }`)
 	src = replaceOnce(t, src, `item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }`, `item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
   item 札: text 1..3 of 倉庫.棚 { example "未" }`)
 	src = replaceOnce(t, src, `倉庫.残りを確かめる is 残りがある when 数 >= 1
@@ -159,30 +163,49 @@ func TestCountSubstPaths(t *testing.T) {
 				paths = []keptPath{sq.path}
 			}
 			for pi := range paths {
-				hits, reached, _, pos := m.pathHitsPos(pm, sq, &paths[pi])
+				hits, _, _ := m.pathHitsOf(pm, sq, &paths[pi])
 				total++
-				po := orderOf(hits, reached, pos)
-				if po == nil {
-					continue
-				}
-				diff, b := false, false
-				for i, h := range hits {
-					g := k.hitFormula(h, conds)
-					if g == nil || len(po.afters[i]) == 0 {
-						continue
-					}
-					s, ok := k.substAfters(g, po.afters[i])
-					diff = diff || s != g
-					b = b || !ok
+				diff := false
+				for _, h := range hits {
+					diff = diff || h.sub != 0
 				}
 				if diff {
 					changed++
 				}
-				if b {
+				if k.hitsBad(hits) != nil {
 					bad++
 				}
 			}
 		}
 		t.Logf("%s: 経路 %d、代入で条件が変わる %d、代入できない %d", dir, total, changed, bad)
+	}
+}
+
+// check の到達の検査: 代入すると、最後の一つを出すシナリオに値が届く。代入できない after のときは、エラーに理由を添える。
+func TestCheckAfterInOperation(t *testing.T) {
+	for _, d := range build(t, minlastSpec) {
+		if strings.Contains(d.Msg, "no values that reach") {
+			t.Errorf("代入すれば届くシナリオが、エラーになる: %s", d.Msg)
+		}
+	}
+	src := replaceOnce(t, minlastSpec, `{ 数 to 数 - 1 }`, `{ 数 to 数 - 1; 札 is "済" when 数 >= 0 }`)
+	src = replaceOnce(t, src, `item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }`, `item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
+  item 札: text 1..3 of 倉庫.棚 { example "未" }`)
+	src = replaceOnce(t, src, `倉庫.残りを確かめる is 空になった when 数 is 0`, `倉庫.残りを確かめる is 空になった when 数 is 0 and 札 is "済"`)
+	src = replaceOnce(t, src, `倉庫.残りを確かめる is 残りがある when 数 >= 1`, `倉庫.残りを確かめる is 残りがある when 数 >= 1 or 札 is "未"`)
+	src = replaceOnce(t, src, `倉庫.出せるかを確かめる is 出せる when 数 >= 1
+  倉庫.出せるかを確かめる is 物が無い when 数 is 0`, `倉庫.出せるかを確かめる is 出せる when 数 >= 1 and 札 is "未"
+  倉庫.出せるかを確かめる is 物が無い when 数 is 0 or 札 is "済"`)
+	found := false
+	for _, d := range build(t, src) {
+		if strings.Contains(d.Msg, "no values that reach") {
+			found = true
+			if !strings.Contains(d.Msg, `after "倉庫.一つ減らす" is "減らした" changes a value that a later condition in the same operation reads`) {
+				t.Errorf("代入できない after の理由が無い: %s", d.Msg)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("代入できない after のシナリオが、エラーにならない")
 	}
 }

@@ -339,7 +339,7 @@ func (d *rowDeriver) hitCond(h pathHit) (f *fNode, ext bool) {
 	if len(ors) == 0 || n == len(cs) {
 		return nil, ext
 	}
-	return fOrOf(ors...), ext
+	return d.k.substHit(h, fOrOf(ors...)), ext
 }
 
 // 経路の条件。分岐を番号の順に並べ（furumospecに書いた順）、条件の and にする。
