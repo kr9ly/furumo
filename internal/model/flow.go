@@ -855,6 +855,7 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 					}
 				}
 			}
+			changed := cur != to
 			if cur == to && given {
 				// 値が変わらない move で中のstateを決めた値にするとき、中のstateの前の値の中は無くなる
 				gs := graphStore{f, ne, v.prefix}
@@ -863,6 +864,7 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 				if !ok {
 					old = 0
 				}
+				changed = old != init
 				if old != init {
 					leaveValue(&f.m.trans, gs, inner, old, nil)
 					// 中のstateは、前の値から出た。出る遷移に数える（transient の検査と、出る遷移の無い値の警告）。
@@ -876,10 +878,29 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 				ne.put(ck, init)
 				f.written[inner] = true // 親の値に入ると、中のstateも決まる
 			}
+			if changed {
+				// 中のstateの値の中のstate（入れ子が2レベル以上）も、初期値になる（changeValue と同じ）。前は1レベルだけ書き、
+				// 組み合わせに残っていた前の値を読んで、入ったばかりの値の中のstateを、初期値でない値として報告していた（2026-12-28）
+				f.initNested(ne, v.prefix, inner.Values[init])
+			}
 		}
 		out.add(ne)
 	}
 	return out
+}
+
+// 値 val に入ったとき、その中のstateを、中の中まで初期値にする。
+func (f *flow) initNested(e env, prefix string, val *syntax.Value) {
+	for _, it := range val.Items {
+		inner, ok := it.(*syntax.State)
+		if !ok {
+			continue
+		}
+		ck, _ := f.register(prefix, inner, false)
+		e.put(ck, 0)
+		f.written[inner] = true
+		f.initNested(e, prefix, inner.Values[0])
+	}
 }
 
 func mark(set map[*syntax.State]map[string]bool, st *syntax.State, value string) {

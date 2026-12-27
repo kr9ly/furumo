@@ -11,7 +11,8 @@ import "github.com/kr9ly/furumo/internal/syntax"
 // 同じ決まりを、ここを通さずに書いている箇所が4つある。決まりを直すときは、そちらも見る。
 //   - グラフの hide（hide.go）: 隠れた画面の leave to を、深さの順にループで当てる（applyLeave と同じ決まり）。
 //     値を ensure で読み、覚え書きが読んだキーに数えるので、applyLeave（数えない読み方）にしていない
-//   - フロー解析の move の入る側（flow.go）: 中のstateを1段だけ書く。changeValue は中の中も書くので、組み合わせが変わる
+//   - フロー解析の move の入る側（flow.go）: 中のstateを、決めた値か初期値にし、中の中は初期値にする（initNested。2026-12-28）。
+//     changeValue と同じ値になるが、組み合わせへの書き方（graphStore、register）が違う
 //   - グラフの dropReset（graph.go）: exit reset のstateを、件ごとのキーを全部見て外す。valueStore は1件ずつなので
 //   - 待ちのキャンセル: グラフの settle と、手順の探索の dropHidden と go の分岐。待ちの持ち方が違う
 
