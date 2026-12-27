@@ -1245,6 +1245,14 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	nth := map[string]int{}
 	// E2Eテストで、前の行のsetupが到達したafterが書く項目と、最後に書いた行。テスト条件の文に、どの手順のあとの値かを添える
 	wroteAt := map[int32]int{}
+	// setup ごとの、テスト仕様書の最初の行と最後の行（0から）。展開した setup は、2行以上（setupRows）
+	setupFirst, setupLast := make([]int, len(p.setup)), make([]int, len(p.setup))
+	for k, n := range setupRows(p.setup) {
+		if k > 0 {
+			setupFirst[k] = setupLast[k-1] + 1
+		}
+		setupLast[k] = setupFirst[k] + n - 1
+	}
 	var wrote func(k int, s setupCase)
 	wrote = func(k int, s setupCase) {
 		// setup の中の setup が先に行われ、そのあとに setup のシナリオの経路と、手順の中で呼んだ entry の経路
@@ -1261,7 +1269,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	for k, s := range p.setup {
-		wrote(k, s)
+		wrote(setupLast[k], s)
 	}
 	afterStep := func(t condText) string {
 		last := -1
@@ -1367,7 +1375,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if v != nil && setupWritten[v.st] {
 				continue
 			}
-			originRow = k
+			originRow = setupFirst[k]
+			if s.expanded {
+				// 展開した setup は、指したシナリオのトリガーの行の条件だけを、その行に書く。ほかの行の条件は、起動から導いた手順の
+				// 行のもの（検索の結果など）で、展開した手順には無い
+				if c.row >= 0 && c.row != s.c.trig {
+					continue
+				}
+				originRow = setupLast[k]
+			}
 			n := len(pre)
 			addPre(c.about, c.text)
 			if v != nil && len(pre) == n+1 && !v.many && v.prefix != "" && s.c.p.origin[c.about] != nil {
@@ -1448,11 +1464,16 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// ユースケースのトリガーより前の行は、手順を導く処理が記録したもの。最後の行は、経路そのもの。
 	var actions, expects []string
 	final := strings.Join(action, "。")
+	var setupState []string // 展開した setup の行ごとの事後条件（行の番号ごと）
 	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、ユースケースのトリガーの直前に行う。
 	perform := func(kind string) {
 		// E2Eテストでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
 		if kind == "setup" && p.setup != nil {
 			for _, s := range p.setup {
+				if s.expanded {
+					setupState = m.expandedSetupRows(s, &actions, &expects, &pre, setupState)
+					continue
+				}
 				actions, expects = append(actions, m.priorText(s.pr)), append(expects, numbered(s.shows))
 			}
 			return
@@ -1593,6 +1614,20 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	}
 	pre = kept
 	stateCell := bullets(state)
+	// 展開した setup の行の事後条件を、行ごとの事後条件に入れる
+	if setupState != nil {
+		if rowState == nil {
+			rowState = make([]string, len(actions))
+		}
+		for len(rowState) < len(actions) {
+			rowState = append(rowState, "")
+		}
+		for i, c := range setupState {
+			if i < len(rowState) && rowState[i] == "" {
+				rowState[i] = c
+			}
+		}
+	}
 	if rowState != nil {
 		for len(rowState) < len(actions) {
 			rowState = append(rowState, "")
@@ -2004,6 +2039,79 @@ func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond) []pre
 		if !drop[i] {
 			out = append(out, c)
 		}
+	}
+	return out
+}
+
+// 展開した setup の行を、テスト仕様書の手順に足す（2つ目からの setup を、前の setup が終わった状態から導き直したもの。expandSetup）。
+// 導いた手順の行は、ユースケースのトリガーの前の導いた手順の行と同じに書く。最後の行（指したシナリオのトリガー）は、指したシナリオの
+// テストケースのトリガーの行の文と期待結果。応答を待つあいだの操作で終わるなら、届いてからの表示（setupEnd）を足す。
+// 返すのは、行ごとの事後条件（行の番号を添字にしたもの。state は受け取ったものに足す）。
+func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *[]preCond, state []string) []string {
+	first := len(*actions)
+	lines := s.steps.lines
+	lastAct := -1
+	for i, l := range lines {
+		if !l.Note {
+			lastAct = i
+		}
+	}
+	for i, l := range lines {
+		if l.Silent {
+			continue
+		}
+		if l.Note {
+			if n := len(*actions); n > 0 {
+				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true})
+			}
+			continue
+		}
+		text, exp := orName(l.Label, l.Text), numbered(l.Shows)
+		if i == lastAct {
+			acts, exps := strings.Split(s.c.cells[0], rowSep), strings.Split(s.c.cells[1], rowSep)
+			if s.c.trig >= 0 && s.c.trig < len(acts) && s.c.trig < len(exps) {
+				text, exp = itemMark.ReplaceAllString(acts[s.c.trig], ""), exps[s.c.trig]
+			}
+			if len(s.shows) > 0 {
+				exp = numbered(append(expectItems(exp), s.shows...))
+			}
+		}
+		*actions, *expects = append(*actions, text), append(*expects, exp)
+	}
+	// 行ごとの事後条件（区切り3の決まり）。導いた手順の行は、当てはめ直した処理の変化。トリガーの行は、指したシナリオのテストケースの事後条件
+	_, e := m.e2eKey(*s.ps, s.path, s.steps)
+	var r replayed
+	if e != nil {
+		r = m.replay(e, s.path, m.replayChoices(s.path, s.steps), s.steps.cancelPick)
+	}
+	n := len(*actions)
+	rows := m.stepRowFacts(*s.ps, s.path, s.steps, r, first, n, pre)
+	for len(state) < n {
+		state = append(state, "")
+	}
+	for i := first; i < n && i < len(rows); i++ {
+		state[i] = rows[i]
+	}
+	// 指したシナリオのテストケースの事後条件は、行ごとに分けていなければ、トリガーの行のもの
+	if cells := strings.Split(s.c.cells[2], rowSep); n > first {
+		switch {
+		case len(cells) == 1:
+			state[n-1] = cells[0]
+		case s.c.trig >= 0 && s.c.trig < len(cells):
+			state[n-1] = cells[s.c.trig]
+		}
+	}
+	return state
+}
+
+// 期待結果のセル（numbered）を、項目の並びに戻す。
+func expectItems(cell string) []string {
+	if cell == "" {
+		return nil
+	}
+	var out []string
+	for _, t := range strings.Split(cell, "\n") {
+		out = append(out, itemMark.ReplaceAllString(t, ""))
 	}
 	return out
 }

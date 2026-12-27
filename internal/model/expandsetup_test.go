@@ -41,8 +41,6 @@ usecase 開く by 利用者 { from アプリ.ホーム.開く {
 // 2つ目の setup を、前の setup が終わった状態から行えないときは、その状態からトリガーまでを導き直す（expandSetup）。
 // 1つ目の setup は、起動から行うので、展開しない。
 func TestExpandSetup(t *testing.T) {
-	expandSetups = true
-	defer func() { expandSetups = false }()
 	m := buildSrc(t, expandSetupSrc)
 	found := false
 	for _, sq := range m.seqs {
@@ -81,6 +79,8 @@ func TestExpandSetup(t *testing.T) {
 
 // 展開を立てていなければ、setup はどれも1行。
 func TestExpandSetupOff(t *testing.T) {
+	expandSetups = false
+	defer func() { expandSetups = true }()
 	m := buildSrc(t, expandSetupSrc)
 	for _, sq := range m.seqs {
 		if sq.scen.Name != "予約がある一覧を見る" {
@@ -97,8 +97,9 @@ func TestExpandSetupOff(t *testing.T) {
 // 展開した setup は、テスト仕様書で2行以上になる。値の層の手順の番号（caseStepsOf）も、setup ごとの行の数で数える。
 // 1つ目の setup は1行目、2つ目は2行目（予約へ）と3行目（予約する）。このシナリオの導いた手順は4行目から
 func TestExpandSetupStepNumbers(t *testing.T) {
+	prev := expandSetups
 	expandSetups = true
-	defer func() { expandSetups = false }()
+	defer func() { expandSetups = prev }()
 	// 予約へが、サーバーを呼ぶ形（展開した2行目に、導いた手順の経路がある）も見る
 	withCall := replaceOnce(t, expandSetupSrc, `on 予約へ by 利用者 { go push 予約 }`,
 		`on 予約へ by 利用者 { call サーバー.見る() { when result 空 { go push 予約 } when result 有る { go push 予約 } } }`)
@@ -156,5 +157,31 @@ func TestExpandSetupStepNumbers(t *testing.T) {
 		if !found {
 			t.Fatal("シナリオ「予約がある一覧を見る」のテストケースが無い")
 		}
+	}
+}
+
+// 展開した setup の行。導いた手順の行（予約へ）と、指したシナリオのトリガーの行（予約する。期待結果と事後条件は、指したシナリオの
+// テストケースのもの）。前は「2. 「予約する」を行う」の1行で、ホームを表示したままのアプリで、起動から行うのか、いまの画面から
+// 行うのかが読めなかった。
+func TestExpandSetupRows(t *testing.T) {
+	doc := renderDoc(buildSrc(t, expandSetupSrc), "scenario-tests")
+	want := "| 1 | 予約がある一覧を見る |  | 1. 「予約する」を行う |  |  |\n" +
+		"|  |  |  | 2. 予約へ | 1. 画面「予約」へ遷移する<br>2. 予約の画面 |  |\n" +
+		"|  |  |  | 3. 予約する | 1. 予約した<br>2. 画面「ホーム」へ戻る | 予約がある |\n" +
+		"|  |  |  | 4. 開く | 一覧 | 変わらない |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
+
+// 前の setup がアプリを閉じて終わるなら、指したシナリオのテストケースを、起動から書いてあるとおりに行える。展開しない。
+func TestExpandSetupAsIs(t *testing.T) {
+	src := strings.Replace(expandSetupSrc, `show "予約した"; go back`, `show "予約した"; go exit`, 1)
+	doc := renderDoc(buildSrc(t, src), "scenario-tests")
+	want := "| 1 | 予約がある一覧を見る |  | 1. 「予約する」を行う |  |  |\n" +
+		"|  |  |  | 2. 「予約する」を行う |  |  |\n" +
+		"|  |  |  | 3. 起動する |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
 	}
 }

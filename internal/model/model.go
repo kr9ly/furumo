@@ -61,6 +61,7 @@ type Model struct {
 	e2eCapLimit int
 	setupCache  map[setupKey][]setupCase // setupで指されたシナリオの、E2Eテストのテストケース
 	expandCache map[expandKey]setupCase  // 2つ目からのsetupを、前のsetupの組が終わった状態から行ったもの（expandSetup）
+	unexpanded  map[*syntax.Prior]string // 展開を導けなかった setup と、その前の setup のシナリオ（checkUnexpandedSetups）
 	// 1回だけ作る覚え書きを、どこまで作ったか（prepare.go）。作ったあとに、同じ覚え書きを作ろうとしたらpanicする
 	prepared prepareLevel
 	// 名前を解決できなかったトリガーと、中の文の位置（「ファイル\x00行」）。フロー解析と状態のグラフの報告から外す
@@ -250,6 +251,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkSameCases()
 	m.checkCappedE2E()
 	m.checkDroppedE2E()
+	m.checkUnexpandedSetups()
 	sort.SliceStable(m.diags, func(i, j int) bool {
 		a, b := m.diags[i], m.diags[j]
 		if a.Path != b.Path {

@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -49,7 +50,7 @@ type setupCase struct {
 
 // 2つ目からの setup を、そのまま行えないときに、導いた手順に展開するか。値の層が、展開した行の番号を数えるようになるまで、立てない。
 // テストが、展開の結果を確かめるときに立てる
-var expandSetups = false
+var expandSetups = true
 
 // setup ごとの、テスト仕様書の行の数。展開した setup は、導いた手順の行の数（トリガーの行を含む）。ほかは1。
 func setupRows(cs []setupCase) []int {
@@ -329,7 +330,20 @@ func (m *Model) expandSetup(c setupCase, chosen []setupCase) setupCase {
 			out = m.setupCaseOf(c.ps, c.num, c.c, p2, sr2)
 			out.c = c.c
 			out.pr = c.pr
+			// 要る値は、起動から行ったときのまま。前の setup が書いた値と合わない組を、いままでどおり外す（setup の組の選び方を変えない）。
+			// 導き直した経路で求めると、前の setup が書いた state を、要る値から外してしまい、合わない組まで選ぶ
+			out.need = c.need
 			out.expanded, out.steps, out.path = true, sr2, p2
+		} else if c.pr != nil {
+			// 導けなければ、いまの1行のまま。check が警告する（checkUnexpandedSetups）
+			setupMu.Lock()
+			if m.unexpanded == nil {
+				m.unexpanded = map[*syntax.Prior]string{}
+			}
+			if _, has := m.unexpanded[c.pr]; !has {
+				m.unexpanded[c.pr] = chosen[len(chosen)-1].pr.Scenario
+			}
+			setupMu.Unlock()
 		}
 	}
 	setupMu.Lock()
@@ -471,4 +485,29 @@ func overlaps(a, b map[int]bool) bool {
 		}
 	}
 	return false
+}
+
+// 2つ目からの setup のうち、前の setup が終わった状態から、指したシナリオのトリガーまでの手順を導けなかったもの。テスト仕様書は、
+// いまの1行（指したシナリオの名前）のまま。実施する人は、その行を、どこから始めればよいかが分からない。
+func (m *Model) checkUnexpandedSetups() {
+	for _, pr := range sortedPriors(m.unexpanded) {
+		m.notef(pr, "the steps for setup %q could not be derived from the state that setup %q leaves the app in. the e2e test spec shows this setup as one row with the scenario name, and does not say where to start it", pr.Scenario, m.unexpanded[pr])
+	}
+}
+
+// 書いた場所の順に並べる。
+func sortedPriors(set map[*syntax.Prior]string) []*syntax.Prior {
+	out := make([]*syntax.Prior, 0, len(set))
+	for pr := range set {
+		out = append(out, pr)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		fi, li := out[i].Pos()
+		fj, lj := out[j].Pos()
+		if fi != fj {
+			return fi < fj
+		}
+		return li < lj
+	})
+	return out
 }
