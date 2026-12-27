@@ -51,7 +51,7 @@ screen 一覧 {
 文は、改行か `;` で終わる。`}` で終わった文のあとは、区切りが無くてもよい。本体を持つ文は `{ }` で囲み、インデントに意味は無い。1行に並べるときは `;` で区切る。
 
 ```furumospec excerpt
-state 表示: 読み込み中 { describe "一覧を読み込んでいる"; show "読み込み中と表示される" }
+state 読み込み状態: 読み込み中 { describe "一覧を読み込んでいる"; show "読み込み中と表示される" }
 ```
 
 ### コメントは `//` から行末まで
@@ -118,7 +118,7 @@ describe "発送した荷物が届いたと知らせる"
 書かなかったことに意味は持たせない。返すものは全部名前で書き、先へ進むだけの場合も、空のブロック `{ }` を書く。
 
 ```furumospec excerpt
-when result 届いた { }
+when result 記録完了 { }
 ```
 
 ## 例の全体
@@ -132,27 +132,27 @@ shape 端末の中 { }
 system 配送 as ネットワーク越し { }
 
 system 記録 as ネットワーク越し {
-  operation 記録する command { result 届いた }
+  operation 配送を記録する command { result 記録完了 }
 }
 
 system サーバー as ネットワーク越し {
   describe "荷物を管理するサーバー"
 
   entity 荷物 {
-    state 状況: 発送済み | 到着済み
+    state 状況: 発送済み | 配達済み
   }
 
-  entry 配送が完了したと知らせる command by 配送 {
+  entry 配送の完了を知らせる command by 配送 {
     describe "発送した荷物が届いたと知らせる"
     given 荷物: 荷物 "対象の荷物"
 
-    when 荷物.状況 is 到着済み { result 届いていた }
+    when 荷物.状況 is 配達済み { result 配達済み }
     when 荷物.状況 is 発送済み {
-      move 荷物.状況: 発送済み to 到着済み
-      call 記録.記録する() {
-        when result 届いた { }
+      move 荷物.状況: 発送済み to 配達済み
+      call 記録.配送を記録する() {
+        when result 記録完了 { }
       }
-      result 届いた
+      result 配達完了
     }
   }
 }
@@ -165,19 +165,19 @@ system アプリ as 端末の中 {
   screen 一覧 {
     describe "一覧の画面"
     // 書きかけの文は、コメントにして外せる
-    state 表示: 読み込み中 { describe "一覧を読み込んでいる"; show "読み込み中と表示される" }
-              | 済み {
-                  describe "一覧を読み込めた"
-                  show "一覧が表示される"
-                  @note "読み込めたあとは、変わらない"
-                }
+    state 読み込み状態: 読み込み中 { describe "一覧を読み込んでいる"; show "読み込み中と表示される" }
+                      | 読み込み済み {
+                          describe "一覧を読み込めた"
+                          show "一覧が表示される"
+                          @note "読み込めたあとは、変わらない"
+                        }
 
-    do 読み込む while 表示 is 読み込み中 {
+    do 一覧を読み込む while 読み込み状態 is 読み込み中 {
       @todo "読み込めなかった場合を書く"
-      move 表示: 読み込み中 to 済み
+      move 読み込み状態: 読み込み中 to 読み込み済み
     }
 
-    on 閉じる by 利用者 { go exit }
+    on 閉じるボタンを押す by 利用者 { go exit }
   }
 }
 

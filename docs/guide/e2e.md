@@ -54,7 +54,7 @@ e2e {
 `e2e { case entity名.state is 値 }` は、事前条件のデータがその値であるテストケースだけを残す条件。`entity` の名前で書く（`given` の名前ではない）。入れ子の `state` も同じ形で書く。`setup` で作ったデータは、作った値を指す。
 
 ```furumospec excerpt
-case 注文.状況 is 確定
+case 注文.状況 is 確定済み
 ```
 
 ### 外の system が返した結果で絞る
@@ -62,7 +62,7 @@ case 注文.状況 is 確定
 `e2e { case system名.operation is 結果 }` は、テストケースの中（ユースケースのトリガーの経路、手順、`setup` で行ったテストケース）で、外部システムの `operation` がその結果を返したテストケースだけを残す条件。成功の結果（事前条件の欄に文が出ないもの）も指せる。
 
 ```furumospec excerpt
-case 決済.引き落とす is 引き落とした
+case 決済.代金を引き落とす is 引き落とし完了
 ```
 
 ### ブロックを並べて「または」にする
@@ -72,11 +72,11 @@ case 決済.引き落とす is 引き落とした
 ```furumospec excerpt
 e2e {
   setup カードで確定する
-  case 決済.引き落とす is 引き落とした
+  case 決済.代金を引き落とす is 引き落とし完了
 }
 e2e {
   setup 代引きで確定する
-  case 注文.状況 is 確定
+  case 注文.状況 is 確定済み
 }
 ```
 
@@ -114,7 +114,7 @@ E2Eテストに残すテストケースを絞る条件は、エージェント�
 
 ## 例の全体
 
-決済（外部システム）、サーバー（注文を確定・取り消す）、アプリ（確定する・取り消すボタンを持つ画面）の例。furumoは、「取消済み」から出る遷移が無いという警告、「確定できない」が、状態を変える経路と変えない経路の両方から返るという警告、画面「一覧」から出る `go` が無いという警告、「代引きで確定する」のテストケースが「カードで確定する」とアプリのテストで同じという警告を報告する。最後の警告は、`scenario` に添えた `@note` で理由を残している。
+決済（外部システム）、サーバー（注文を確定・取り消す）、アプリ（確定ボタンと取り消すボタンを持つ画面）の例。furumoは、「取消済み」から出る遷移が無いという警告、「確定不可」が、状態を変える経路と変えない経路の両方から返るという警告、画面「一覧」から出る `go` が無いという警告、「代引きで確定する」のテストケースが「カードで確定する」とアプリのテストで同じという警告を報告する。最後の警告は、`scenario` に添えた `@note` で理由を残している。
 
 ```furumospec
 actor 利用者
@@ -123,41 +123,41 @@ shape ネットワーク越し { }
 shape 端末の中 { }
 
 system 決済 as ネットワーク越し {
-  operation 引き落とす command { result 引き落とした; fail 残高不足 }
+  operation 代金を引き落とす command { result 引き落とし完了; fail 残高不足 }
 }
 
 system サーバー as ネットワーク越し {
   entity 注文 {
     state 状況: 未確定 { describe "注文が未確定" }
               | 処理中 { describe "注文を確定する処理の途中" }
-              | 確定 { describe "注文を確定した" }
+              | 確定済み { describe "注文を確定した" }
               | 取消済み { describe "注文を取り消した" }
     state 方法: カード { describe "カードで払う"; external "注文を作ったときに決まる" }
               | 代引き { describe "代引きで払う"; external "注文を作ったときに決まる" }
   }
 
-  entry 確定する command by アプリ {
+  entry 注文を確定する command by アプリ {
     given 注文: 注文 "確定する注文"
     when 注文.状況 is 未確定 {
       when 注文.方法 is カード {
         move 注文.状況: 未確定 to 処理中
-        call 決済.引き落とす() {
-          when result 引き落とした { move 注文.状況: 処理中 to 確定; result 確定した }
-          when fail 残高不足 { move 注文.状況: 処理中 to 未確定; fail 確定できない }
+        call 決済.代金を引き落とす() {
+          when result 引き落とし完了 { move 注文.状況: 処理中 to 確定済み; result 確定完了 }
+          when fail 残高不足 { move 注文.状況: 処理中 to 未確定; fail 確定不可 }
         }
       }
       when 注文.方法 is 代引き {
-        move 注文.状況: 未確定 to 確定
-        result 確定した
+        move 注文.状況: 未確定 to 確定済み
+        result 確定完了
       }
     }
-    when 注文.状況 is 処理中 | 確定 | 取消済み { fail 確定できない }
+    when 注文.状況 is 処理中 | 確定済み | 取消済み { fail 確定不可 }
   }
 
-  entry 取り消す command by アプリ {
+  entry 注文を取り消す command by アプリ {
     given 注文: 注文 "取り消す注文"
-    when 注文.状況 is 確定 { move 注文.状況: 確定 to 取消済み; result 取り消した }
-    when 注文.状況 is 未確定 | 処理中 | 取消済み { fail 取り消せない }
+    when 注文.状況 is 確定済み { move 注文.状況: 確定済み to 取消済み; result 取消完了 }
+    when 注文.状況 is 未確定 | 処理中 | 取消済み { fail 取消不可 }
   }
 }
 
@@ -167,30 +167,30 @@ system アプリ as 端末の中 {
   screen 一覧 {
     show "注文の一覧が表示される"
 
-    on 確定するを押す by 利用者 {
-      call サーバー.確定する() {
-        when result 確定した { show "注文を確定したと表示される" }
-        when fail 確定できない { show "確定できなかったと表示される" }
+    on 確定ボタンを押す by 利用者 {
+      call サーバー.注文を確定する() {
+        when result 確定完了 { show "注文を確定したと表示される" }
+        when fail 確定不可 { show "確定できなかったと表示される" }
       }
     }
 
-    on 取り消すを押す by 利用者 {
-      call サーバー.取り消す() {
-        when result 取り消した { show "注文を取り消したと表示される" }
-        when fail 取り消せない { show "取り消せなかったと表示される" }
+    on 取り消すボタンを押す by 利用者 {
+      call サーバー.注文を取り消す() {
+        when result 取消完了 { show "注文を取り消したと表示される" }
+        when fail 取消不可 { show "取り消せなかったと表示される" }
       }
     }
   }
 }
 
-usecase 確定する by 利用者 {
-  from アプリ.一覧.確定するを押す {
+usecase 注文を確定する by 利用者 {
+  from アプリ.一覧.確定ボタンを押す {
     case 注文.状況 is 未確定 {
       case 注文.方法 is カード {
-        case 決済.引き落とす is 引き落とした {
+        case 決済.代金を引き落とす is 引き落とし完了 {
           scenario カードで確定する { e2e }
         }
-        case 決済.引き落とす is 残高不足 { untested "残高不足は、この例で省く" }
+        case 決済.代金を引き落とす is 残高不足 { untested "残高不足は、この例で省く" }
       }
       case 注文.方法 is 代引き {
         scenario 代引きで確定する {
@@ -199,20 +199,20 @@ usecase 確定する by 利用者 {
         }
       }
     }
-    case 注文.状況 is 処理中 | 確定 | 取消済み { untested "二重に確定する操作は、この例で省く" }
+    case 注文.状況 is 処理中 | 確定済み | 取消済み { untested "二重に確定する操作は、この例で省く" }
   }
 }
 
-usecase 取り消す by 利用者 {
-  from アプリ.一覧.取り消すを押す {
-    scenario 確定前の注文を取り消す {
+usecase 注文を取り消す by 利用者 {
+  from アプリ.一覧.取り消すボタンを押す {
+    scenario 確定した注文を取り消す {
       e2e {
         setup カードで確定する
-        case 決済.引き落とす is 引き落とした
+        case 決済.代金を引き落とす is 引き落とし完了
       }
       e2e {
         setup 代引きで確定する
-        case 注文.状況 is 確定
+        case 注文.状況 is 確定済み
       }
     }
   }

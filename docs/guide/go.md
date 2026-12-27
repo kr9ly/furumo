@@ -57,7 +57,7 @@ go reset 一覧
 `go exit` は、アプリを閉じる。閉じたあとは、`system` の直下の `on`（起動する）で、また起動できる。furumoは、書いていない閉じる操作を、手順に足さない。書いた操作だけでは、ユースケースのトリガーの前の状態を準備できないときだけ、テスト仕様書の手順に「アプリを強制終了する」の行を足す。アプリは、どの状態からでも終了しうるため。
 
 ```furumospec excerpt
-on 閉じる by 利用者 {
+on 閉じるボタンを押す by 利用者 {
   go exit
 }
 ```
@@ -87,7 +87,7 @@ entity 下書き exit reset {
 離れたときと違う値で戻るなら、その値に `leave to 値` を書く。その値のまま `go push` で離れると、`state` は戻ったときにその値になる。`leave to` の分岐先は、同じ `state` の値で、`leave to` を持たない値にする。値の中の `state` には書かない。外側の値に `leave to` があれば、離れると無くなるため。
 
 ```furumospec excerpt
-| 読み込み中 { show "読み込み中と表示される"; leave to まだ }
+| 読み込み中 { show "読み込み中と表示される"; leave to 読み込み前 }
 ```
 
 ### 待っている呼び出しのある値に `leave to` が無いと、furumoがエラーにする
@@ -107,7 +107,7 @@ leave { untested "離れたときの値は、このfurumospecでは決めない"
 いつも読み込み直したい画面は、離れる `go` の前に、`state` を初期値へ移しておいてもよい。
 
 ```furumospec excerpt
-move 読み込み: 済み to まだ
+move 読み込み状態: 読み込み済み to 読み込み前
 go push 詳細
 ```
 
@@ -150,8 +150,7 @@ system アプリ as 端末の中 {
       go push 編集
     }
 
-    on 戻る by 利用者 {
-      describe "戻るボタンを押す"
+    on 戻るボタンを押す by 利用者 {
       go back
     }
   }
@@ -160,8 +159,7 @@ system アプリ as 端末の中 {
     describe "メモの編集の画面"
     show "メモの編集画面が表示される"
 
-    on 保存する by 利用者 {
-      describe "保存ボタンを押す"
+    on 保存ボタンを押す by 利用者 {
       go back 一覧
     }
   }
@@ -170,18 +168,15 @@ system アプリ as 端末の中 {
     describe "設定の画面"
     show "設定が表示される"
 
-    on ログアウトする by 利用者 {
-      describe "ログアウトボタンを押す"
+    on ログアウトボタンを押す by 利用者 {
       go reset 一覧
     }
 
-    on 戻る by 利用者 {
-      describe "戻るボタンを押す"
+    on 戻るボタンを押す by 利用者 {
       go back
     }
 
-    on 閉じる by 利用者 {
-      describe "閉じるボタンを押す"
+    on 閉じるボタンを押す by 利用者 {
       go exit
     }
   }
@@ -193,19 +188,19 @@ system アプリ as 端末の中 {
 ```furumospec
 actor 利用者
 
-shape ネットワーク越し { fail 届かない }
+shape ネットワーク越し { fail 通信エラー }
 shape 端末の中 { }
 
 system サーバー as ネットワーク越し {
-  operation 新着を読む query { result 読めた }
+  operation 新着を取得する query { result 取得完了 }
 }
 
 system アプリ as 端末の中 {
   entity 端末 exit keep {
-    state ログイン: 未ログイン | 済み
+    state ログイン: 未ログイン | ログイン中
   }
   entity 下書き exit reset {
-    state 内容: 無い | 入力中
+    state 入力状態: 未入力 | 入力中
   }
 
   leave { untested "離れたときの値は、このfurumospecでは決めない" }
@@ -217,15 +212,15 @@ system アプリ as 端末の中 {
 
   screen 一覧 {
     describe "メモの一覧の画面"
-    state 読み込み: まだ { show "読み込み中と表示される" }
-              | 読み込み中 { show "読み込み中と表示される"; leave to まだ }
-              | 済み { show "メモの一覧が表示される" }
+    state 読み込み状態: 読み込み前 { show "読み込み中と表示される" }
+                      | 読み込み中 { show "読み込み中と表示される"; leave to 読み込み前 }
+                      | 読み込み済み { show "メモの一覧が表示される" }
 
-    do 最初に読み込む while 読み込み is まだ {
-      move 読み込み: まだ to 読み込み中
-      call サーバー.新着を読む() {
-        when result 読めた { move 読み込み: 読み込み中 to 済み }
-        when fail 届かない { move 読み込み: 読み込み中 to まだ }
+    do 最初に読み込む while 読み込み状態 is 読み込み前 {
+      move 読み込み状態: 読み込み前 to 読み込み中
+      call サーバー.新着を取得する() {
+        when result 取得完了 { move 読み込み状態: 読み込み中 to 読み込み済み }
+        when fail 通信エラー { move 読み込み状態: 読み込み中 to 読み込み前 }
       }
     }
 
@@ -236,15 +231,14 @@ system アプリ as 端末の中 {
 
     on 詳細を開く by 利用者 {
       describe "メモを押す"
-      when 読み込み is 済み {
-        move 読み込み: 済み to まだ
+      when 読み込み状態 is 読み込み済み {
+        move 読み込み状態: 読み込み済み to 読み込み前
         go push 詳細
       }
-      when 読み込み is まだ | 読み込み中 { never "メモは、読み込めたときだけ表示される" }
+      when 読み込み状態 is 読み込み前 | 読み込み中 { never "メモは、読み込めたときだけ表示される" }
     }
 
-    on 閉じる by 利用者 {
-      describe "閉じるボタンを押す"
+    on 閉じるボタンを押す by 利用者 {
       go exit
     }
   }
@@ -252,8 +246,7 @@ system アプリ as 端末の中 {
   screen 設定 {
     describe "設定の画面"
     show "設定が表示される"
-    on 戻る by 利用者 {
-      describe "戻るボタンを押す"
+    on 戻るボタンを押す by 利用者 {
       go back
     }
   }
@@ -261,8 +254,7 @@ system アプリ as 端末の中 {
   screen 詳細 {
     describe "メモの詳細の画面"
     show "メモの本文が表示される"
-    on 戻る by 利用者 {
-      describe "戻るボタンを押す"
+    on 戻るボタンを押す by 利用者 {
       go back
     }
   }
