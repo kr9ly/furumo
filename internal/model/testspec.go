@@ -634,6 +634,9 @@ func callText(party, op string, nth int, result string, fail, applied bool) stri
 // 前は期待結果に「…に「…」を送る」と書いた。テスト対象外へ送ったことは、操作をした人には、その場で見えない（2026-12-24）。
 func sendText(party, op string) string { return party + "に「" + op + "」を送ってある" }
 
+// E2Eテストで、送った先もテスト対象のときに、送信の事後条件の文に足す文。
+const sendUncheckedText = "（応答を待たない送信。処理の結果は、ここでは確かめない）"
+
 // 相手のstateを変える呼び出しの事後条件の文。「決済のサービスの「払われた代金を返金する」を呼び出してある」。
 // 事前条件の文（…の「…」の呼び出しが「…」を返す）と、語を揃える。事後条件のほかの文と並べて読めるように、
 // 操作のあとで成り立っていることを言う形にする。前は期待結果に「…を呼び出す」と書いた。
@@ -1039,7 +1042,13 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		case "send":
 			// 送信も、事後条件に書く。送った先で誰に何が見えるかは、furumospecからは分からない。
 			if m.external(ev) {
-				outward = uniq(outward, sendText(m.partyText(ev.to), ev.label))
+				text := sendText(m.partyText(ev.to), ev.label)
+				// E2Eテストで、送った先もテスト対象なら、送った先の処理の結果は、このテストケースでは確かめない。
+				// 送った先の処理は、その entry をユースケースのトリガーにしたシナリオでテストする
+				if m.scope == nil && m.hasContent(m.Systems[ev.to]) {
+					text += sendUncheckedText
+				}
+				outward = uniq(outward, text)
 			}
 		case "return":
 			// この結果を待っていた呼び出しを探す。
