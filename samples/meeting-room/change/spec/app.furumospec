@@ -50,14 +50,14 @@ system アプリ as 端末の中 {
     describe "予約の確認の画面"
 
     state 表示: 確認中 { describe "予約の内容を確認している"
-                         show "会議室、時間帯、予約するボタンが表示される" }
+                         show "会議室、時間帯、予約ボタンが表示される" }
               | 送信中 { describe "予約を送信している"
-                         show "送信中と表示される。予約するボタンは押せない"; transient }
+                         show "送信中と表示される。予約ボタンは押せない"; transient }
               | 失敗   { describe "予約を送信できなかった"
                          show "予約できなかったことと、もう一度試すボタンが表示される" }
 
     on 予約ボタンを押す by 社員 {
-      describe "予約するボタンを押す"
+      describe "予約ボタンを押す"
       when 表示 is 送信中 { ignore }
       when 表示 is 確認中 | 失敗 {
         move 表示: 確認中 | 失敗 to 送信中

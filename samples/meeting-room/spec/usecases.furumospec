@@ -29,7 +29,7 @@ usecase 会議室を予約する by 社員 {
     }
   }
   case 表示 is 送信中 {
-    scenario 送信中に予約するボタンを押す
+    scenario 送信中に予約ボタンを押す
   }
 }
 
