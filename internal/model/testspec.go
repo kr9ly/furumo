@@ -338,8 +338,15 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 	shown := 0
 	for n, sq := range seqs {
 		var rows []tcase
-		for _, c := range m.casesOf(sq) {
-			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells, dos: c.dos})
+		cases, merged := m.casesWithPaths(sq)
+		for k, c := range cases {
+			conds := c.conds
+			// 前の手順のあとの値では起きないテストケース。その手順の次の行に、実行不可能と書く（2026-12-27）。
+			// テストデータと coverage は、前から実行不可能と言っていたが、テスト仕様書には何も書かれていなかった
+			if step, text := m.stepUnreachable(&sq, merged[k], c.trig+1, c.pick); step > 0 {
+				conds = insertPreCond(conds, preCond{about: "値の条件", text: fmt.Sprintf("実行不可能（手順%dのあとの値では、%s）", step, text), row: step})
+			}
+			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: conds, cells: c.cells, dos: c.dos})
 		}
 		// E2Eテストの仕様書には、E2Eテストとして実行不可能なテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
 		// 1から続けて振る。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
@@ -2234,16 +2241,7 @@ func addDoOrders(cases []caseDos) {
 			if len(d) < 2 || k == "" || len(seen[k]) < 2 {
 				continue
 			}
-			cond := preCond{about: "do\x00" + k, text: doOrderText(d), row: row}
-			at := len(*c.conds)
-			for i, x := range *c.conds {
-				if x.row > row {
-					at = i
-					break
-				}
-			}
-			list := append((*c.conds)[:at:at], cond)
-			*c.conds = append(list, (*c.conds)[at:]...)
+			*c.conds = insertPreCond(*c.conds, preCond{about: "do\x00" + k, text: doOrderText(d), row: row})
 		}
 	}
 }
@@ -2254,4 +2252,17 @@ func doOrderText(d []string) string {
 		return "「" + d[0] + "」が、「" + d[1] + "」より先に終わる"
 	}
 	return "「" + strings.Join(d, "」、「") + "」の順に終わる"
+}
+
+// 事前条件の並び（行の順）に、condを、同じ行の事前条件の後ろに入れた新しい並びを返す。もとの並びは変えない（持っておいたテストケースと共有している）。
+func insertPreCond(conds []preCond, cond preCond) []preCond {
+	at := len(conds)
+	for i, x := range conds {
+		if x.row > cond.row {
+			at = i
+			break
+		}
+	}
+	list := append(conds[:at:at], cond)
+	return append(list, conds[at:]...)
 }
