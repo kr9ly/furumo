@@ -128,8 +128,9 @@ var allowedEnvAccess = map[string]string{
 		"結果は、外さない場合と、入っているキーの集まりでしか違わない（前の実装は keys で全部のキーを見ていた）。経路を読むあいだにも、flow.move が同じように外す。env.keys と同じく、memoRunが差分を当てる側で同じように消す（fromMemo）",
 	"graphStore.value vartab.ids": "graphStore.value と同じ",
 	// 読んだキーを記録していないときだけ使うもの（copyByIndex）。記録しているあいだは、名前で get を通して読む
-	"keepByIndex envData.v": "組み合わせの一部を、番号のまま写す（graph.inSlice、dropScreen、normalize）。copyByIndex が、読んだキーを記録していない（tab.trace が無い）ことを確かめてから呼ぶ",
-	"mustSameEnv envData.v": "検証のモードで、番号のまま写した組み合わせと、名前で写したものを比べる",
+	"keepByIndexAt envData.v":   "組み合わせの一部を、番号のまま写す（graph.inSlice、dropScreen、normalize）。copyByIndex が、読んだキーを記録していない（tab.trace が無い）ことを確かめてから呼ぶ",
+	"graph.normalize envData.v": "初期値と同じstateを除く（keepByIndexAt）。初期値を、番号のまま親の値から求める（initialAt。normalizeVals と同じ）。copyByIndex を確かめてから読む",
+	"mustSameEnv envData.v":     "検証のモードで、番号のまま写した組み合わせと、名前で写したものを比べる",
 	// 経路を読む前に使うもの
 	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）

@@ -121,10 +121,15 @@ func copyByIndex(e, ne env) bool { return e.tab == ne.tab && e.tab.trace == nil 
 // eの値のうち、keepが真を返すものだけを、作ったばかりの組み合わせneに、番号のまま写して返す。copyByIndexが真のときだけ使う。
 // 名前で読んで put するのと同じ組み合わせになる（並びの長さも、最後に入れた番号まで）。
 func keepByIndex(e, ne env, keep func(k string, v int16) bool) env {
+	return keepByIndexAt(e, ne, func(i int, v int16) bool { return keep(e.tab.names[i], v) })
+}
+
+// keepByIndex と同じ。keep には、名前の代わりに番号を渡す（名前の表を引かずに決められるとき）。
+func keepByIndexAt(e, ne env, keep func(i int, v int16) bool) env {
 	last := -1
 	var nv []int16
 	for i, v := range e.v {
-		if v == unset || !keep(e.tab.names[i], v) {
+		if v == unset || !keep(i, v) {
 			continue
 		}
 		if nv == nil {

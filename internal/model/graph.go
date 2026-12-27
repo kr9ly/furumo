@@ -112,8 +112,10 @@ type graph struct {
 	called    map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry。自分からは起きない
 	byEntry   map[*syntax.Entry]*unit
 	nodes     []gnode
-	nodes2    nodeIndex
-	unitList  map[*Screen][]*unit
+	// 組み合わせの番号ごとの、stateの変数（g.f.vars を名前で引いたもの）。varAt が埋める。f.vars のキーは、登録したあと変わらない
+	varIdx   []*fvar
+	nodes2   nodeIndex
+	unitList map[*Screen][]*unit
 	// 待っている呼び出しのキーごとの、結果を受け取るエッジのラベルと、その番号（番号は、初めてエッジを作るときに振る）
 	recvLabels map[int32]struct {
 		text string
@@ -884,8 +886,8 @@ func (g *graph) inSlice(e env) env {
 	if !copyByIndex(e, ne) {
 		return g.inSliceByName(e)
 	}
-	ne = keepByIndex(e, ne, func(k string, _ int16) bool {
-		v := g.f.vars[k]
+	ne = keepByIndexAt(e, ne, func(i int, _ int16) bool {
+		v := g.varAt(e, i)
 		return v == nil || g.sl.states[v.st]
 	})
 	if verifyGraphMemo {
@@ -2060,8 +2062,8 @@ func (g *graph) dropScreen(e env) env {
 	if !copyByIndex(e, ne) {
 		return g.dropScreenByName(e)
 	}
-	ne = keepByIndex(e, ne, func(k string, _ int16) bool {
-		v := g.f.vars[k]
+	ne = keepByIndexAt(e, ne, func(i int, _ int16) bool {
+		v := g.varAt(e, i)
 		return v == nil || v.prefix != ""
 	})
 	if verifyGraphMemo {
@@ -2088,7 +2090,7 @@ func (g *graph) normalize(e env) env {
 	if !copyByIndex(e, ne) {
 		return g.normalizeByName(e)
 	}
-	ne = keepByIndex(e, ne, func(k string, val int16) bool { return int(val) != g.initial(e, k) })
+	ne = keepByIndexAt(e, ne, func(i int, val int16) bool { return val != g.initialAt(e.v, i) })
 	if verifyGraphMemo {
 		mustSameEnv("normalize", ne, g.normalizeByName(e))
 	}
@@ -2104,6 +2106,23 @@ func (g *graph) normalizeByName(e env) env {
 		}
 	}
 	return ne
+}
+
+// 組み合わせの番号 i のstateの変数。名前の表（g.f.vars）を引いた結果を、番号ごとに覚える。まだ登録されていない名前はnilで、覚えない。
+func (g *graph) varAt(e env, i int) *fvar {
+	if i < len(g.varIdx) {
+		if v := g.varIdx[i]; v != nil {
+			return v
+		}
+	}
+	v := g.f.vars[e.tab.names[i]]
+	if v != nil {
+		for len(g.varIdx) <= i {
+			g.varIdx = append(g.varIdx, nil)
+		}
+		g.varIdx[i] = v
+	}
+	return v
 }
 
 func (g *graph) initial(e env, key string) int {
