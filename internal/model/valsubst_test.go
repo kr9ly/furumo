@@ -1,0 +1,188 @@
+package model
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+const minlastSpec = `shape 中 { }
+system 係 as 中 { }
+system 倉庫 as 中 {
+  entity 棚 { }
+  decision 残りを確かめる() { describe "残りがあるかを確かめる"; result 残りがある; result 空になった }
+  decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
+  entry 一つ減らす command by 倉庫窓口 { describe "一つ減らす"; given 棚: 棚 "減らす棚"
+    call 出せるかを確かめる() { when result 出せる { result 減らした } when fail 物が無い { fail 物が無い } }
+  }
+  entry 残りを見る query by 倉庫窓口 { describe "残りを見る"; given 棚: 棚 "見る棚"
+    call 残りを確かめる() { when result 残りがある { result 残りがある } when result 空になった { result 空 } }
+  }
+}
+system 倉庫窓口 as 中 {
+  entry 出す command by 係 { describe "一つ出す"
+    call 倉庫.一つ減らす() { when result 減らした { } when fail 物が無い { fail 出せない } }
+    call 倉庫.残りを見る() { when result 残りがある { result まだある } when result 空 { result 最後だった } }
+  }
+}
+values 数 {
+  item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
+  倉庫.出せるかを確かめる is 出せる when 数 >= 1
+  倉庫.出せるかを確かめる is 物が無い when 数 is 0
+  倉庫.残りを確かめる is 残りがある when 数 >= 1
+  倉庫.残りを確かめる is 空になった when 数 is 0
+  after 倉庫.一つ減らす is 減らした { 数 to 数 - 1 }
+}
+usecase 出す {
+  from 倉庫窓口.出す {
+    case 倉庫.一つ減らす is 減らした {
+      case 倉庫.残りを見る is 残りがある { scenario 出してもまだある { e2e } }
+      case 倉庫.残りを見る is 空 { scenario 最後の一つを出す { e2e } }
+    }
+    case 倉庫.一つ減らす is 物が無い { scenario 物が無いので出せない }
+  }
+}
+`
+
+// シナリオ name の経路を、前に着いた after を代入して解いた結果と、代入しないで解いた結果。
+func solveOrdered(t *testing.T, m *Model, name string) (with, without solveStatus, bad bool) {
+	t.Helper()
+	vl := m.vals
+	k := &vChecker{vl: vl, b: vl.all}
+	conds := make([][]vDestCond, len(vl.points))
+	for pi := range vl.points {
+		conds[pi] = k.conds(vl.points[pi])
+	}
+	pm := m.newPathMaps()
+	for si := range m.seqs {
+		sq := &m.seqs[si]
+		if sq.scen.Name != name {
+			continue
+		}
+		paths := sq.all
+		if len(paths) == 0 {
+			paths = []keptPath{sq.path}
+		}
+		hits, reached, _, pos := m.pathHitsPos(pm, sq, &paths[0])
+		po := orderOf(hits, reached, pos)
+		f, b := k.pathFormulaOrdered(hits, conds, po)
+		g := k.pathFormula(hits, conds)
+		return k.solve(k.withAssumes(nonNil(f))).status, k.solve(k.withAssumes(nonNil(g))).status, b
+	}
+	t.Fatalf("シナリオ %q が無い", name)
+	return
+}
+
+// 同じ操作の中で、一つ減らす（数 to 数 - 1）のあとに残りを見る（数 is 0 なら空）。代入すると、数が1で、最後の一つを出せる。
+func TestSubstAfterInOperation(t *testing.T) {
+	m := buildModel(t, minlastSpec)
+	with, without, bad := solveOrdered(t, m, "最後の一つを出す")
+	if bad || with != solveSat {
+		t.Errorf("代入した経路が解けない: %v（代入できない after: %v）", with, bad)
+	}
+	if without != solveUnsat {
+		t.Errorf("代入しない経路が、前と違う: %v", without)
+	}
+	// 減らしたあとに1以上残るには、始める前に2以上
+	with, _, _ = solveOrdered(t, m, "出してもまだある")
+	if with != solveSat {
+		t.Errorf("出してもまだあるが解けない: %v", with)
+	}
+}
+
+// 等式にできない after（文字列）が書いた項目を、あとの分岐が読むときは、代入しない。
+func TestSubstAfterNotEquation(t *testing.T) {
+	src := replaceOnce(t, minlastSpec, `{ 数 to 数 - 1 }`, `{ 数 to 数 - 1; 札 to "済" }`)
+	src = replaceOnce(t, src, `item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }`, `item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
+  item 札: text 1..3 of 倉庫.棚 { example "未" }`)
+	src = replaceOnce(t, src, `倉庫.残りを確かめる is 残りがある when 数 >= 1
+  倉庫.残りを確かめる is 空になった when 数 is 0`, `倉庫.残りを確かめる is 残りがある when 札 is "未"
+  倉庫.残りを確かめる is 空になった when 札 is "済"`)
+	m := buildModel(t, src)
+	_, _, bad := solveOrdered(t, m, "最後の一つを出す")
+	if !bad {
+		t.Errorf("等式にできない after を、代入できないと言わない")
+	}
+}
+
+func replaceOnce(t *testing.T, s, old, new string) string {
+	t.Helper()
+	i := indexOfString(s, old)
+	if i < 0 {
+		t.Fatalf("%q が無い", old)
+	}
+	return s[:i] + new + s[i+len(old):]
+}
+
+func indexOfString(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+// 見本と題材で、代入で条件が変わる経路を数える（FURUMO_COUNT_SUBST に、furumospec のディレクトリを : でつないで渡したときだけ）。
+func TestCountSubstPaths(t *testing.T) {
+	dirs := os.Getenv("FURUMO_COUNT_SUBST")
+	if dirs == "" {
+		t.Skip()
+	}
+	for _, dir := range filepath.SplitList(dirs) {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.furumospec"))
+		var fs []*syntax.File
+		for _, f := range files {
+			b, _ := os.ReadFile(f)
+			pf, _ := syntax.Parse(f, string(b))
+			fs = append(fs, pf)
+		}
+		m, _ := Build(fs)
+		if m.vals == nil || m.vals.all == nil {
+			t.Logf("%s: 値のブロックなし", dir)
+			continue
+		}
+		vl := m.vals
+		k := &vChecker{vl: vl, b: vl.all}
+		conds := make([][]vDestCond, len(vl.points))
+		for pi := range vl.points {
+			conds[pi] = k.conds(vl.points[pi])
+		}
+		pm := m.newPathMaps()
+		total, changed, bad := 0, 0, 0
+		for si := range m.seqs {
+			sq := &m.seqs[si]
+			paths := sq.all
+			if len(paths) == 0 {
+				paths = []keptPath{sq.path}
+			}
+			for pi := range paths {
+				hits, reached, _, pos := m.pathHitsPos(pm, sq, &paths[pi])
+				total++
+				po := orderOf(hits, reached, pos)
+				if po == nil {
+					continue
+				}
+				diff, b := false, false
+				for i, h := range hits {
+					g := k.hitFormula(h, conds)
+					if g == nil || len(po.afters[i]) == 0 {
+						continue
+					}
+					s, ok := k.substAfters(g, po.afters[i])
+					diff = diff || s != g
+					b = b || !ok
+				}
+				if diff {
+					changed++
+				}
+				if b {
+					bad++
+				}
+			}
+		}
+		t.Logf("%s: 経路 %d、代入で条件が変わる %d、代入できない %d", dir, total, changed, bad)
+	}
+}

@@ -73,6 +73,12 @@ func (m *Model) newPathMaps() *pathMaps {
 // 経路1本が通った値の層の分岐（全部のブロック）と、着いた after と、fail を返さずに終わったか。並行でない処理。
 // 分岐の並びは、state の事前条件のデータ（キーの順）のあとに、呼び出しの結果（経路の順）。
 func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []pathHit, reached []afterRef, success bool) {
+	hits, reached, success, _ = m.pathHitsPos(pm, sq, p)
+	return
+}
+
+// pathHitsOf と同じもの。afterPos は、着いた after ごとの、その after より前に並んだ分岐の数（経路の順。valsubst.go）。
+func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pathHit, reached []afterRef, success bool, afterPos []int) {
 	vl := m.vals
 	// state の事前条件のデータ。キーの順に並べる（map の順にしない）
 	keys := make([]string, 0, len(p.origin))
@@ -139,6 +145,7 @@ func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []path
 			for _, ar := range pm.afterAt[key] {
 				if vl.blocks[ar.block].afters[ar.idx].result == e.label {
 					reached = append(reached, ar)
+					afterPos = append(afterPos, len(hits))
 				}
 			}
 			if pi, ok := pm.callPt[key]; ok {
@@ -159,6 +166,7 @@ func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []path
 				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
 					if vl.blocks[ar.block].afters[ar.idx].result == e.label {
 						reached = append(reached, ar)
+						afterPos = append(afterPos, len(hits))
 					}
 				}
 				pi, ok := pm.callPt[top.sys+"\x00"+top.callee]
@@ -171,7 +179,7 @@ func (m *Model) pathHitsOf(pm *pathMaps, sq *sequence, p *keptPath) (hits []path
 			}
 		}
 	}
-	return hits, reached, success
+	return hits, reached, success, afterPos
 }
 
 // 分岐の並びのうち、1つのまとまり（vl.groups）のもの。
