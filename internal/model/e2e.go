@@ -46,6 +46,8 @@ type e2eCtx struct {
 	ent []entityNeed
 	// 手順の探索を、この並びのアクターの操作の行に沿う状態だけに絞る（reuseGuided）。nilなら絞らない
 	guide []string
+	// 手順の探索のゴールに、データの食い違いの判定（agrees）を入れない。データに合う手順が見つからなかったときに、探し直すのに使う
+	loose bool
 }
 
 // 手順の探索を、アクターの操作の行の並びに沿う状態だけに絞っているか。eはnilでもよい（E2Eテストでない探索）。
@@ -164,6 +166,40 @@ func originByState(p keptPath, skip map[string]bool) map[*syntax.State]map[int]b
 		}
 	}
 	return out
+}
+
+// 手順が残したサーバーのデータ（srv）が、テストケースの事前条件のデータ（ユースケースのトリガーの経路が読むデータ）と食い違わないか。
+// E2Eテストの手順の探索は、これを満たす状態だけをゴールにする（2026-12-27）。前は、データに依らずに見つけた手順を、あとで当てはめ直し、
+// 食い違えば、そのテストケースを E2Eテストの仕様書から外して警告していた（手順でお気に入りに入れたあとで、入っていない商品を外す経路）。
+// 待つのをやめた呼び出しが書いた値は、見ない。どの結果で終えたかは、テスト仕様書がテストケースを分けて決める（cancelVariants）ので、
+// 探索が選んだ1つの結果で外すと、ほかの結果のテストケースまで消える。
+// eがnilか、範囲を渡した仕様書の探索（free）なら、いつも満たす。
+func (e *e2eCtx) agrees(s stepState) bool {
+	if e == nil || e.free || e.loose || e.origin == nil {
+		return true
+	}
+	var cancelled map[*syntax.State]bool
+	for _, ch := range s.choices {
+		if ch.when != nil {
+			continue
+		}
+		for _, wn := range ch.others {
+			if best, _ := e.pick(ch.call, wn); best != nil {
+				for st := range best.writes {
+					if cancelled == nil {
+						cancelled = map[*syntax.State]bool{}
+					}
+					cancelled[st] = true
+				}
+			}
+		}
+	}
+	for st, i := range s.srv {
+		if set, ok := e.origin[st]; ok && !set[i] && !cancelled[st] {
+			return false
+		}
+	}
+	return true
 }
 
 // entryの経路が、テストケースの事前条件のデータと重なるか。両方が見ているstateで、値が1つでも重なれば、重なる。
@@ -430,6 +466,7 @@ func (m *Model) casePath(sq sequence, p keptPath) (keptPath, stepResult, bool) {
 // 範囲を渡さない手順の探索（結果を選べるものとして扱ったもの）が選んだ結果が、全部、このテストケースの
 // サーバーのデータで起きるなら、探し直さずに、その手順を使う。結果の行だけを書き直す。
 // 探し直しても、探索がたどる順は同じで、選べない結果の先が抜けるだけなので、同じ長さの手順になる。
+// 終わった状態（end）のサーバーのデータ（srv）は、このテストケースのデータで当てはめたもの。データの食い違いの判定（agrees）が読む。
 func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 	var lines []stepLine
 	var passed []string
@@ -458,16 +495,43 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 	}
 	lines = append(lines, r.lines[li:]...)
 	passed = append(passed, r.passed[pi:]...)
-	return stepResult{lines: lines, back: r.back, ok: true, passed: passed, choices: r.choices, end: r.end}, true
+	end := r.end
+	end.srv = srv
+	return stepResult{lines: lines, back: r.back, ok: true, passed: passed, choices: r.choices, end: end}, true
 }
 
-// 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確認する。
+// 手順を導き直す。先に、範囲を渡さない手順（r）をそのまま使えるかを確認する（e2eComputeLoose）。見つけた手順が残したサーバーの
+// データが、トリガーの経路が読むデータと食い違えば、データに合う手順を探し直す。
 // 並行に呼ばれるので、rは呼び出し元が求めて渡す。ここでm.stepsを引くと、無いときに書き込むことになる。
+func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
+	if e.free || !e.agreeing() {
+		return m.e2eComputeLoose(sq, e, r)
+	}
+	// まず、データの食い違いを見ずに求める（前と同じ手順と、同じ手間）
+	l := *e
+	l.loose = true
+	got := m.e2eComputeLoose(sq, &l, r)
+	if !got.ok || e.agrees(got.end) {
+		return got
+	}
+	// 手順が残したデータが、トリガーの経路が読むデータと食い違う（2026-12-27）。データに合う手順を、小さい上限で探し直す。
+	// 前は、ここでテストケースを外して警告していた。データに合う手順が無いテストケース（ほかの端末の操作でしか作れないデータ）は、
+	// 上限（1500）まで探すと、見本の検査の命令数が3割、coverage が2倍になったので、上限を小さくする（agreeSearchPops）。見つからなければ、
+	// 前のとおり、当てはめ直しが外して警告する
+	c := *e
+	c.limit = agreeSearchPops
+	if again := m.computeStepsWith(sq, &c); again.ok {
+		return again
+	}
+	return got
+}
+
+// e2eCompute の、データの食い違いを見ない求め方。範囲を渡さない手順を使い回し、操作に沿って探し、起動から探す。
 //
 // 使い回せる手順があれば、手順があるので、実行不可能かの判定（e2eCannot）はしない。使い回せるテストケースが多く、
 // 判定は本体を歩くので、先に判定していたときは、使い回すテストケースのたびに歩いていた。検証のモード（VerifyE2ECannot）では、
 // 使い回したときも判定して、実行不可能と判定しないことを確かめる。
-func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
+func (m *Model) e2eComputeLoose(sq sequence, e *e2eCtx, r stepResult) stepResult {
 	if e.free {
 		return m.computeStepsWith(sq, e)
 	}
@@ -1473,3 +1537,10 @@ func (e *e2eCtx) cancelWrites(ch stepChoice) map[*syntax.State]int {
 	}
 	return nil
 }
+
+// 手順の探索のゴールに、データの食い違いの判定（agrees）を入れるか。
+func (e *e2eCtx) agreeing() bool { return e != nil && !e.free && !e.loose && e.origin != nil }
+
+// データの食い違う手順を見つけたあとに、データに合う手順を探し直す上限（取り出す状態の数）。題材で見つかったものは、どれも20以内
+// （pos の 07、08 の4つ）。上限を200にすると、ネットショップの見本の coverage の命令数が13%増えた（データに合う手順の無い3件が、上限まで探す）。
+const agreeSearchPops = 20

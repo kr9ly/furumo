@@ -1031,7 +1031,17 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			// 画面を持つsystemのentityのstate（アプリの中のデータ）は、手順が作る。準備するものではない。
 			return "", true
 		}
-		text, ok := originText(key, v, p.origin[key])
+		set := p.origin[key]
+		// E2Eテストで、導いた手順の中の呼び出しが、書く前に読む値（当てはめ直しの ini）があれば、その重なりに絞る（2026-12-27）。
+		// 手順が、その値でしか選んだ結果を返さないので、重ならない値で準備すると、手順の期待結果と合わない
+		// （確定が「記録済みだった」を返すのは、売上がある か取り消されているときだけ）。setup の narrowStartConds と同じ考え方
+		// トリガーの経路が条件を書かない（どの値でもよい）データは、絞らない。手順の行の条件（stepRowFacts）が、読む行に書く
+		text, ok := originText(key, v, set)
+		if ini, has := r.ini[v.st]; has && !v.many && text != "" {
+			if both := intersect(set, ini); len(both) > 0 && len(both) < len(set) {
+				text, ok = originText(key, v, both)
+			}
+		}
 		// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く（2026-12-24）。前は、いつもの届け先を変える
 		// テストケースに「届け先が登録されている」「届け先が登録されていない」が、どちらの届け先かを書かずに並んだ。
 		if text != "" && sameStateGivens(p)[v.st] {

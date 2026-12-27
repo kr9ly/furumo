@@ -1789,6 +1789,11 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 		}
 		return true
 	}
+	// E2Eテストでは、手順が残したサーバーのデータが、トリガーの経路が読むデータと食い違わない状態だけをゴールにする
+	if e2e.agreeing() {
+		base := matches
+		matches = func(s stepState) bool { return base(s) && e2e.agrees(s) }
+	}
 	switch t := trigger.(type) {
 	case *syntax.On:
 		if m.Actors[t.By] == nil {
@@ -2197,14 +2202,16 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		// 同じ操作が、別の分岐で go replace か go reset で画面を作るなら（起動していなければ起動する）、画面が無い状態からも探す。
 		// どちらの状態になるかは、トリガーの経路が読むアプリのentityの値で決まる
 		if push, creates := screenGos(on); push && !sp.launcher(on) {
-			inUse := func(s stepState) bool { return s.top() != nil && s.wait == nil && entityNeedsMet(needs, s) }
+			inUse := func(s stepState) bool {
+				return s.top() != nil && s.wait == nil && entityNeedsMet(needs, s) && e2e.agrees(s)
+			}
 			goal := inUse
 			if creates {
-				if initial.top() == nil && initial.wait == nil && entityNeedsMet(needs, initial) {
+				if initial.top() == nil && initial.wait == nil && entityNeedsMet(needs, initial) && e2e.agrees(initial) {
 					return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 				}
 				goal = func(s stepState) bool {
-					return inUse(s) || s.top() == nil && (s.exited || s.headless) && s.wait == nil && entityNeedsMet(needs, s)
+					return inUse(s) || s.top() == nil && (s.exited || s.headless) && s.wait == nil && entityNeedsMet(needs, s) && e2e.agrees(s)
 				}
 			}
 			if e2e != nil && e2e.start != nil && inUse(initial) {
@@ -2217,7 +2224,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 			return st.lines.add(sp.act(on, false)).slice(), backUnknown, st.passed, st.choices, true, st
 		}
 		// setupが終わった状態で、アプリが画面を表示していれば、先に閉じる
-		if entityNeedsMet(needs, initial) && (initial.wait == nil || len(sys.Screens) == 0) && (initial.top() == nil || len(sys.Screens) == 0) {
+		if entityNeedsMet(needs, initial) && (initial.wait == nil || len(sys.Screens) == 0) && (initial.top() == nil || len(sys.Screens) == 0) && e2e.agrees(initial) {
 			return []stepLine{sp.act(on, false)}, backUnknown, nil, nil, true, initial
 		}
 		screenless := len(sys.Screens) == 0
@@ -2226,7 +2233,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		// 画面を持たないsystemでは、応答を待つあいだにも操作できる（画面のあるsystemの、画面の操作と同じ）。そのときの行は
 		// 「応答が届く前に、…」
 		st, found := sp.search(func(s stepState) bool {
-			return s.top() == nil && (s.exited || s.headless || screenless) && (s.wait == nil || screenless) && entityNeedsMet(needs, s)
+			return s.top() == nil && (s.exited || s.headless || screenless) && (s.wait == nil || screenless) && entityNeedsMet(needs, s) && e2e.agrees(s)
 		})
 		if !found {
 			return nil, "", nil, nil, false, stepState{capped: sp.capped}
