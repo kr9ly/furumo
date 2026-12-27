@@ -2810,10 +2810,12 @@ func (sp *stepper) currentShows(f *stepFrame, name string) []shownText {
 		for _, t := range screenShows(sp.sys, name) {
 			out = append(out, shownText{t, nil})
 		}
-		for _, it := range scr.Def.Items {
-			st, ok := it.(*syntax.State)
-			if !ok || len(st.Values) == 0 {
-				continue
+		// 値の中のstateの、いまの値の show も、中の中までたどる。前は1レベル目の値だけを見て、値の中のstateに show を
+		// 移した画面（検索の 商品の有無）で、戻ったときの期待結果から、その show が消えた（2026-12-28）
+		var state func(st *syntax.State)
+		state = func(st *syntax.State) {
+			if len(st.Values) == 0 {
+				return
 			}
 			idx := 0
 			if f != nil {
@@ -2827,7 +2829,14 @@ func (sp *stepper) currentShows(f *stepFrame, name string) []shownText {
 					out = append(out, shownText{x.Text, st})
 				case *syntax.Screen:
 					walk(x.Name, depth+1)
+				case *syntax.State:
+					state(x)
 				}
+			}
+		}
+		for _, it := range scr.Def.Items {
+			if st, ok := it.(*syntax.State); ok {
+				state(st)
 			}
 		}
 	}
