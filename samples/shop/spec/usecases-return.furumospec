@@ -5,12 +5,12 @@ group 返品 {
     from アプリ.注文詳細.返品を申し込むボタンを押す { scenario 返品を申し込む画面を開く }
 
     from アプリ.返品の申し込み.理由を選ぶ {
-      case 表示 is 入力中 { scenario 返品の理由を選ぶ }
-      case 表示 is 送信中 { scenario 申し込んでいる途中は理由を選べない }
+      case 送信状態 is 入力中 { scenario 返品の理由を選ぶ }
+      case 送信状態 is 送信中 { scenario 申し込んでいる途中は理由を選べない }
     }
 
     from アプリ.返品の申し込み.申し込むボタンを押す {
-      case 表示 is 入力中 {
+      case 送信状態 is 入力中 {
         case 理由 is 選択済み {
           case サーバー.返品を申し込む is 申込完了 | 申込済み { scenario 理由を選んで返品を申し込む }
           case サーバー.返品を申し込む is 返品期間切れ { scenario 返品の期間を過ぎて申し込めない }
@@ -22,12 +22,12 @@ group 返品 {
         }
         case 理由 is 未選択 { scenario 理由を選ばずに申し込むを押しても何も起きない }
       }
-      case 表示 is 送信中 { scenario 申し込んでいる途中にもう1度押しても何も起きない }
+      case 送信状態 is 送信中 { scenario 申し込んでいる途中にもう1度押しても何も起きない }
     }
 
     from アプリ.返品の申し込み.戻るボタンを押す {
-      case 表示 is 入力中 { scenario 返品を申し込まずに戻る }
-      case 表示 is 送信中 { scenario 申し込んでいる途中は戻れない }
+      case 送信状態 is 入力中 { scenario 返品を申し込まずに戻る }
+      case 送信状態 is 送信中 { scenario 申し込んでいる途中は戻れない }
     }
   }
 

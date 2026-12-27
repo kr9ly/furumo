@@ -28,34 +28,34 @@ system アプリ as 端末の中 {
     describe "ログインの画面"
     given 端末: 端末 "この端末"
     given 遷移先の注文: 通知の遷移先の注文 "プッシュ通知から開く注文"
-    state 表示: 入力中 {
-                describe "メールアドレスとパスワードを入力している"
-                show "メールアドレスとパスワードの入力欄と、ログインボタンが表示される"
-              }
-              | 送信中 {
-                transient
-                leave to 入力中
-                describe "ログインしている途中"
-                show "ログインしている途中と表示される。ログインボタンは押せない"
-              }
+    state 送信状態: 入力中 {
+                    describe "メールアドレスとパスワードを入力している"
+                    show "メールアドレスとパスワードの入力欄と、ログインボタンが表示される"
+                  }
+                  | 送信中 {
+                    transient
+                    leave to 入力中
+                    describe "ログインしている途中"
+                    show "ログインしている途中と表示される。ログインボタンは押せない"
+                  }
 
     on ログインボタンを押す by 購入者 {
       describe "メールアドレスとパスワードを入力して、ログインボタンを押す"
-      when 表示 is 送信中 { ignore }
-      when 表示 is 入力中 {
-        move 表示: 入力中 to 送信中
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 入力中 {
+        move 送信状態: 入力中 to 送信中
         call サーバー.ログインする() {
           when result ログイン完了 { }
           when fail 認証失敗 {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "メールアドレスかパスワードが違うと表示される"
           }
           when fail 通信エラー {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
           when fail 結果不明 {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
         }
@@ -72,34 +72,34 @@ system アプリ as 端末の中 {
   screen 再ログイン {
     describe "再ログインの画面"
     @note "ログインが切れたあとに、サーバーを呼び出す操作をしたときに開く。ログインし直すと、その操作をした画面へ戻る"
-    state 表示: 入力中 {
-                describe "メールアドレスとパスワードを入力している"
-                show "ログインが切れたことと、メールアドレスとパスワードの入力欄と、ログインボタンが表示される"
-              }
-              | 送信中 {
-                transient
-                leave to 入力中
-                describe "ログインしている途中"
-                show "ログインしている途中と表示される。ログインボタンは押せない"
-              }
+    state 送信状態: 入力中 {
+                    describe "メールアドレスとパスワードを入力している"
+                    show "ログインが切れたことと、メールアドレスとパスワードの入力欄と、ログインボタンが表示される"
+                  }
+                  | 送信中 {
+                    transient
+                    leave to 入力中
+                    describe "ログインしている途中"
+                    show "ログインしている途中と表示される。ログインボタンは押せない"
+                  }
 
     on 再ログインボタンを押す by 購入者 {
       describe "メールアドレスとパスワードを入力して、ログインボタンを押す"
-      when 表示 is 送信中 { ignore }
-      when 表示 is 入力中 {
-        move 表示: 入力中 to 送信中
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 入力中 {
+        move 送信状態: 入力中 to 送信中
         call サーバー.ログインする() {
           when result ログイン完了 { }
           when fail 認証失敗 {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "メールアドレスかパスワードが違うと表示される"
           }
           when fail 通信エラー {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
           when fail 結果不明 {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
         }
@@ -394,31 +394,31 @@ system アプリ as 端末の中 {
 
   screen 届け先の追加 {
     describe "届け先の追加の画面"
-    state 表示: 入力中 {
-                describe "届け先を入力している"
-                show "住所の入力欄と、保存ボタンが表示される"
-              }
-              | 送信中 {
-                transient
-                leave to 入力中
-                describe "届け先を保存している途中"
-                show "保存している途中と表示される。保存ボタンは押せない"
-              }
+    state 送信状態: 入力中 {
+                    describe "届け先を入力している"
+                    show "住所の入力欄と、保存ボタンが表示される"
+                  }
+                  | 送信中 {
+                    transient
+                    leave to 入力中
+                    describe "届け先を保存している途中"
+                    show "保存している途中と表示される。保存ボタンは押せない"
+                  }
 
     on 保存ボタンを押す by 購入者 {
       describe "住所を入力して、保存ボタンを押す"
-      when 表示 is 送信中 { ignore }
-      when 表示 is 入力中 {
-        move 表示: 入力中 to 送信中
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 入力中 {
+        move 送信状態: 入力中 to 送信中
         call サーバー.届け先を追加する() {
           policy 再ログイン
           when result 追加完了 { }
           when fail 通信エラー {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
           when fail 結果不明 {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
         }
@@ -428,39 +428,39 @@ system アプリ as 端末の中 {
 
     on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
-      when 表示 is 入力中 { go back }
-      when 表示 is 送信中 { ignore }
+      when 送信状態 is 入力中 { go back }
+      when 送信状態 is 送信中 { ignore }
     }
   }
 
   screen 届け先の変更 {
     describe "届け先の変更の画面"
-    state 表示: 入力中 {
-                describe "届け先を変更している"
-                show "いまの住所が入った入力欄と、保存ボタンが表示される"
-              }
-              | 送信中 {
-                transient
-                leave to 入力中
-                describe "届け先を保存している途中"
-                show "保存している途中と表示される。保存ボタンは押せない"
-              }
+    state 送信状態: 入力中 {
+                    describe "届け先を変更している"
+                    show "いまの住所が入った入力欄と、保存ボタンが表示される"
+                  }
+                  | 送信中 {
+                    transient
+                    leave to 入力中
+                    describe "届け先を保存している途中"
+                    show "保存している途中と表示される。保存ボタンは押せない"
+                  }
 
     on 保存ボタンを押す by 購入者 {
       describe "住所を変更して、保存ボタンを押す"
-      when 表示 is 送信中 { ignore }
-      when 表示 is 入力中 {
-        move 表示: 入力中 to 送信中
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 入力中 {
+        move 送信状態: 入力中 to 送信中
         call サーバー.届け先を変更する() {
           policy 再ログイン
           when result 変更完了 { }
           when fail 該当する届け先なし { show "届け先が消されていたと表示される"; go back }
           when fail 通信エラー {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
           when fail 結果不明 {
-            move 表示: 送信中 to 入力中
+            move 送信状態: 送信中 to 入力中
             show "通信できなかったと表示される"
           }
         }
@@ -470,8 +470,8 @@ system アプリ as 端末の中 {
 
     on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
-      when 表示 is 入力中 { go back }
-      when 表示 is 送信中 { ignore }
+      when 送信状態 is 入力中 { go back }
+      when 送信状態 is 送信中 { ignore }
     }
   }
 }

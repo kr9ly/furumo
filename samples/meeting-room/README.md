@@ -29,34 +29,34 @@ furumoの報告は、エラーと警告の2種類である。
 この見本の題材で、furumoが実際に報告する例を挙げる。AIが、空きの一覧の画面を、次のように書いたとする。
 
 ```
-state 表示: 読み込み中 | 一覧 | 読み込み失敗
+state 読み込み状態: 読み込み中 | 読み込み済み | 読み込み失敗
 
-do 空きを読み込む while 表示 is 読み込み中 {
+do 空きを読み込む while 読み込み状態 is 読み込み中 {
   call 予約サーバー.空きを調べる() {
-    when result 取得完了 { move 表示: 読み込み中 to 一覧 }
-    when fail 通信エラー { move 表示: 読み込み中 to 読み込み失敗 }
-    when fail 結果不明 { move 表示: 読み込み中 to 読み込み失敗 }
+    when result 取得完了 { move 読み込み状態: 読み込み中 to 読み込み済み }
+    when fail 通信エラー { move 読み込み状態: 読み込み中 to 読み込み失敗 }
+    when fail 結果不明 { move 読み込み状態: 読み込み中 to 読み込み失敗 }
   }
 }
 ```
 
-`while 表示 is 読み込み中` は、表示が読み込み中の間に読み込みを始める、という条件である。読み込みを始めても、表示は読み込み中のまま変わらない。そのため、応答を待つ間に、同じ読み込みがもう1度始まることがある。
+`while 読み込み状態 is 読み込み中` は、読み込み状態が読み込み中の間に読み込みを始める、という条件である。読み込みを始めても、読み込み状態は読み込み中のまま変わらない。そのため、応答を待つ間に、同じ読み込みがもう1度始まることがある。
 
-`move 表示: 読み込み中 to 一覧` は、応答が届いたら表示を読み込み中から一覧に変える、という文である。1つ目の応答で、表示は一覧になる。そのあとに2つ目の応答が届くと、表示はもう読み込み中ではない。
+`move 読み込み状態: 読み込み中 to 読み込み済み` は、応答が届いたら読み込み状態を読み込み中から読み込み済みに変える、という文である。1つ目の応答で、読み込み状態は読み込み済みになる。そのあとに2つ目の応答が届くと、読み込み状態はもう読み込み中ではない。
 
 furumoは、3つの `move` の行を、エラーとして報告する。次の1行は、そのうち、1つ目の `move` の行についての報告である。
 
 ```
-spec/app.furumospec:22: "表示" may be "一覧" at this point, which is not written as a source value. this happens when another trigger changes the state while waiting for the call to another system
+spec/app.furumospec:16: "読み込み状態" may be "読み込み済み" at this point, which is not written as a source value. it happens when "予約サーバー.空きを調べる" returning result "取得完了" to "アプリ.空きの一覧.空きを読み込む" changes the state while waiting for the call to another system
 ```
 
-「この時点で、表示が一覧のことがある。変える前の値に、一覧が書かれていない」という報告である。
+「この時点で、読み込み状態が読み込み済みのことがある。変える前の値に、読み込み済みが書かれていない」という報告である。
 
-このエラーは、直し方によって利用者に見える動きが変わる。見本のfurumospecは、読み込みを始めた時点で、表示を別の値に変える形に直してある。
+このエラーは、直し方によって利用者に見える動きが変わる。見本のfurumospecは、読み込みを始めた時点で、読み込み状態を別の値に変える形に直してある。
 
 ```
-do 空きを読み込む while 表示 is 読み込み前 {
-  move 表示: 読み込み前 to 読み込み中
+do 空きを読み込む while 読み込み状態 is 読み込み前 {
+  move 読み込み状態: 読み込み前 to 読み込み中
   call 予約サーバー.空きを調べる() {
 ```
 
@@ -84,31 +84,31 @@ no errors. 2 warning(s). 4 file(s), 3 system(s), 3 screen(s), 3 usecase(s)
 「送信中」のような値は、処理が終われば別の値に変わるはずの値である。この値のまま残ると、社員は、その画面で操作できなくなる。見本のfurumospecは、そういう値に `transient` と書いてある。次の例は、予約の確認の画面の抜き出しである。
 
 ```
-state 表示: 確認中 { describe "予約の内容を確認している"
-                     show "会議室、時間帯、予約ボタンが表示される" }
-          | 送信中 { describe "予約を送信している"
-                     show "送信中と表示される。予約ボタンは押せない"; transient }
-          | 失敗   { describe "予約を送信できなかった"
-                     show "予約できなかったことと、もう一度試すボタンが表示される" }
+state 送信状態: 確認中   { describe "予約の内容を確認している"
+                           show "会議室、時間帯、予約ボタンが表示される" }
+              | 送信中   { describe "予約を送信している"
+                           show "送信中と表示される。予約ボタンは押せない"; transient }
+              | 送信失敗 { describe "予約を送信できなかった"
+                           show "予約できなかったことと、もう一度試すボタンが表示される" }
 ```
 
-見本のfurumospecは、予約の送信が失敗する分岐の全部で、表示を「失敗」に変えている。そのため、この警告は報告されない。AIが、通信できなかったときの分岐を、表示を変えずに次のように書いたとする。
+見本のfurumospecは、予約の送信が失敗する分岐の全部で、送信状態を「送信失敗」に変えている。そのため、この警告は報告されない。AIが、通信できなかったときの分岐を、送信状態を変えずに次のように書いたとする。
 
 ```
 when fail 通信エラー { show "通信できなかった、と表示される" }
 ```
 
-furumoは、表示が「送信中」のまま止まる経路を報告する。
+furumoは、送信状態が「送信中」のまま止まる経路を報告する。
 
 ```
-spec/app.furumospec:49: warning: "アプリ.予約の確認.表示" can stay "送信中", which is declared transient: no call is waiting and nothing in progress moves it out. example: in screen "予約の確認", "アプリ.予約の確認.表示" is "送信中"
+spec/app.furumospec:49: warning: "アプリ.予約の確認.送信状態" can stay "送信中", which is declared transient: no call is waiting and nothing in progress moves it out. example: in screen "予約の確認", "アプリ.予約の確認.送信状態" is "送信中"
   one path from the initial state (other paths may lead there too):
     1. screen "予約の確認" becomes active
     2. "アプリ.予約の確認.予約ボタンを押す" runs, then waits for "予約サーバー.枠を予約する"
     3. "予約サーバー.枠を予約する" returns fail "通信エラー" to "アプリ.予約の確認.予約ボタンを押す"
 ```
 
-「表示が送信中のまま残る。待っている呼び出しが無く、この値を変える処理も無い」という警告である。番号の付いた3行が、そこへ至る経路で、3行目が、表示を変えていない分岐を指している。
+「送信状態が送信中のまま残る。待っている呼び出しが無く、この値を変える処理も無い」という警告である。番号の付いた3行が、そこへ至る経路で、3行目が、送信状態を変えていない分岐を指している。
 
 furumoは、アプリが、どの状態からでも終了しうるものとして調べる。処理の途中でアプリが終了し、起動したあとも値が残る経路は、同じ警告で報告する。
 

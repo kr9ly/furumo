@@ -70,10 +70,10 @@ pressPay(): Promise<void> {
 注文の確認の画面は、見えるものを、`view()` の1箇所で組み立てている。状態の値のマーカーは、1つの値に1つ入っている。次は、`view()` の一部である。
 
 ```ts
-// furumo: アプリ.注文確認.読み込み.読み込み済み #591894
+// furumo: アプリ.注文確認.読み込み状態.読み込み済み #591894
 case "loaded":
   return { screen: "orderConfirm", kind: "order", order: this.load.order, proceedButton: true };
-// furumo: アプリ.注文確認.読み込み.失敗 #1448e5
+// furumo: アプリ.注文確認.読み込み状態.読み込み失敗 #1448e5
 case "failed":
   return { screen: "orderConfirm", kind: "loadFailed", reloadButton: true };
 ```

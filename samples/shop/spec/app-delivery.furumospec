@@ -203,30 +203,30 @@ system アプリ as 端末の中 {
                 @note "選んだ理由は、選び直せる。理由を選ばない状態には戻らない"
                 show "選んだ理由に印が付き、申し込むボタンが押せる"
               }
-    state 表示: 入力中 {
-                describe "返品の理由を選んでいる"
-                show "申し込むボタンが表示される"
-              }
-              | 送信中 {
-                transient
-                leave to 入力中
-                describe "返品を申し込んでいる途中"
-                show "申し込んでいる途中と表示される。申し込むボタンは押せない"
-              }
+    state 送信状態: 入力中 {
+                    describe "返品の理由を選んでいる"
+                    show "申し込むボタンが表示される"
+                  }
+                  | 送信中 {
+                    transient
+                    leave to 入力中
+                    describe "返品を申し込んでいる途中"
+                    show "申し込んでいる途中と表示される。申し込むボタンは押せない"
+                  }
 
     on 理由を選ぶ by 購入者 {
       describe "返品の理由を選ぶ"
-      when 表示 is 送信中 { ignore }
-      when 表示 is 入力中 { move 理由: 未選択 | 選択済み to 選択済み }
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 入力中 { move 理由: 未選択 | 選択済み to 選択済み }
     }
 
     on 申し込むボタンを押す by 購入者 {
       describe "返品を申し込むボタンを押す"
-      when 表示 is 送信中 { ignore }
-      when 表示 is 入力中 {
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 入力中 {
         when 理由 is 未選択 { ignore }
         when 理由 is 選択済み {
-          move 表示: 入力中 to 送信中
+          move 送信状態: 入力中 to 送信中
           call サーバー.返品を申し込む() {
             policy 再ログイン
             when result 申込完了 { show "返品を受け付けたことと、集荷に伺うことが表示される" }
@@ -240,19 +240,19 @@ system アプリ as 端末の中 {
               go back
             }
             when fail 申込処理中 {
-              move 表示: 送信中 to 入力中
+              move 送信状態: 送信中 to 入力中
               show "申し込んでいる途中なので、しばらくしてから確かめるように表示される"
             }
             when fail 一時的に利用不可 {
-              move 表示: 送信中 to 入力中
+              move 送信状態: 送信中 to 入力中
               show "申し込めなかったので、しばらくしてから申し込み直すように表示される"
             }
             when fail 通信エラー {
-              move 表示: 送信中 to 入力中
+              move 送信状態: 送信中 to 入力中
               show "通信できなかったと表示される"
             }
             when fail 結果不明 {
-              move 表示: 送信中 to 入力中
+              move 送信状態: 送信中 to 入力中
               show "通信できなかったと表示される"
             }
           }
@@ -263,8 +263,8 @@ system アプリ as 端末の中 {
 
     on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
-      when 表示 is 入力中 { go back }
-      when 表示 is 送信中 { ignore }
+      when 送信状態 is 入力中 { go back }
+      when 送信状態 is 送信中 { ignore }
     }
   }
 }

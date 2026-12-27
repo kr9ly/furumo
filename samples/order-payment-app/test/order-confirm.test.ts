@@ -16,7 +16,7 @@ test("通信できずに注文を読み込めない", async () => {
   assert.deepEqual(app.view(), { screen: "orderConfirm", kind: "loadFailed", reloadButton: true });
 });
 
-// furumo: 注文を確認する.読み込み直して注文の内容を確かめる #d4b751
+// furumo: 注文を確認する.読み込み直して注文の内容を確かめる #e0ddb2
 test("読み込み直して注文の内容を確かめる", async () => {
   const { app, server } = setup();
   await launch(app, server, { kind: "unreachable" });
@@ -27,7 +27,7 @@ test("読み込み直して注文の内容を確かめる", async () => {
   assert.deepEqual(app.view(), { screen: "orderConfirm", kind: "order", order, proceedButton: true });
 });
 
-// furumo: 注文を確認する.読み込み直しても注文を読み込めない #0f898c
+// furumo: 注文を確認する.読み込み直しても注文を読み込めない #067700
 test("読み込み直しても注文を読み込めない", async () => {
   const { app, server } = setup();
   await launch(app, server, { kind: "unreachable" });
@@ -37,7 +37,7 @@ test("読み込み直しても注文を読み込めない", async () => {
   assert.deepEqual(app.view(), { screen: "orderConfirm", kind: "loadFailed", reloadButton: true });
 });
 
-// furumo: 注文を確認する.利用者が支払いへ進む #9d205b
+// furumo: 注文を確認する.利用者が支払いへ進む #a544b8
 test("利用者が支払いへ進む", async () => {
   const { app, server } = setup();
   await launch(app, server, loaded);

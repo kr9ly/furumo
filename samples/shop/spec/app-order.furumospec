@@ -127,16 +127,16 @@ system アプリ as 端末の中 {
     describe "注文の確認の画面"
     given 下書き: 注文の下書き "注文の手続きで選んだもの"
     show "届け先と、支払い方法と、商品と、合計の金額が表示される"
-    state 表示: 確認中 {
-                describe "注文の内容を確認している"
-                show "注文確定ボタンが表示される"
-              }
-              | 確定中 {
-                transient
-                leave to 確認中
-                describe "注文を確定している途中"
-                show "注文を確定している途中と表示される。注文確定ボタンは押せない"
-              }
+    state 送信状態: 確認中 {
+                    describe "注文の内容を確認している"
+                    show "注文確定ボタンが表示される"
+                  }
+                  | 送信中 {
+                    transient
+                    leave to 確認中
+                    describe "注文を確定している途中"
+                    show "注文を確定している途中と表示される。注文確定ボタンは押せない"
+                  }
 
     policy 確定失敗時 {
       when fail 在庫不足 {
@@ -148,41 +148,41 @@ system アプリ as 端末の中 {
         go back ホーム
       }
       when fail 該当する届け先なし {
-        move 表示: 確定中 to 確認中
+        move 送信状態: 送信中 to 確認中
         show "届け先が消されていたので、戻って届け先を選び直すように表示される"
       }
       when fail 確定処理中 {
-        move 表示: 確定中 to 確認中
+        move 送信状態: 送信中 to 確認中
         show "注文を確定している途中なので、しばらくしてから確かめるように表示される"
       }
       when fail 決済不可 {
-        move 表示: 確定中 to 確認中
+        move 送信状態: 送信中 to 確認中
         show "支払いの手続きができなかったと表示される"
       }
       when fail 通信エラー {
-        move 表示: 確定中 to 確認中
+        move 送信状態: 送信中 to 確認中
         show "通信できなかったと表示される"
       }
       when fail 結果不明 {
-        move 表示: 確定中 to 確認中
+        move 送信状態: 送信中 to 確認中
         show "通信できなかったと表示される"
       }
     }
 
     on 注文確定ボタンを押す by 購入者 {
       describe "注文確定ボタンを押す"
-      when 表示 is 確定中 { ignore }
-      when 表示 is 確認中 {
+      when 送信状態 is 送信中 { ignore }
+      when 送信状態 is 確認中 {
         when 下書き.支払い方法 is 未選択 { never "確認の画面へは、支払い方法を選んでから進む" }
         when 下書き.支払い方法 is カード払い {
-          move 表示: 確認中 to 確定中
+          move 送信状態: 確認中 to 送信中
           call サーバー.カードで注文を確定する() {
             policy 再ログイン
             policy 確定失敗時
             when result 確定完了 { }
             when result 確定済み { }
             when fail カードが利用不可 {
-              move 表示: 確定中 to 確認中
+              move 送信状態: 送信中 to 確認中
               show "カードが使えなかったと表示される"
               go back
             }
@@ -192,7 +192,7 @@ system アプリ as 端末の中 {
           go replace 注文完了
         }
         when 下書き.支払い方法 is コンビニ払い {
-          move 表示: 確認中 to 確定中
+          move 送信状態: 確認中 to 送信中
           call サーバー.コンビニ払いで注文を確定する() {
             policy 再ログイン
             policy 確定失敗時
@@ -208,8 +208,8 @@ system アプリ as 端末の中 {
 
     on 戻るボタンを押す by 購入者 {
       describe "前の画面へ戻る"
-      when 表示 is 確認中 { go back }
-      when 表示 is 確定中 { ignore }
+      when 送信状態 is 確認中 { go back }
+      when 送信状態 is 送信中 { ignore }
     }
   }
 
