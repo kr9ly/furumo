@@ -21,7 +21,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 完了の条件は、次の4つ。
 
 - `furumo check` が、エラーを報告しない
-- `furumo coverage` の `neither` が、全部0
+- `furumo coverage` の `neither` が、全部0で、「path(s) end without reaching a scenario」の行が出ない
 - `furumo drift` が、何も報告しない
 - テストが通る
 

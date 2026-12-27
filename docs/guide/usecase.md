@@ -182,7 +182,7 @@ group 送信 {
 
 ## 確認すること
 
-エージェントは、`furumo coverage` で `neither` が0、`paths that no scenario covers` と `operations that no scenario performs` が出ないことを確認する。前者には、別の画面から戻る経路とキャンセルする経路についての報告も含まれる（`furumo guide paths`）。そのあと `furumo views scenario-tests` の手順を読み、そのとおりに実施できるかを確認する。テスト仕様書が作りたいものと合っているかは、人に確認する。
+エージェントは、`furumo coverage` で `neither` が0、「path(s) end without reaching a scenario」の行が出ないこと、`paths that no scenario covers` と `operations that no scenario performs` が出ないことを確認する。前者には、別の画面から戻る経路とキャンセルする経路についての報告も含まれる（`furumo guide paths`）。そのあと `furumo views scenario-tests` の手順を読み、そのとおりに実施できるかを確認する。テスト仕様書が作りたいものと合っているかは、人に確認する。
 
 ## 例の全体
 
