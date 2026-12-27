@@ -190,7 +190,7 @@ system 倉庫 as 同じプロセスの中 {
 
     many 明細 {
       state 確定: 未確定 {
-                  describe "仮の明細"
+                  describe "未確定の明細"
                   external "利用者のアプリが、明細を足す。このfurumospecには書かない"
                 }
                 | 確定済み { describe "確定した明細" }

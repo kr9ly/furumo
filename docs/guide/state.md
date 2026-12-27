@@ -83,10 +83,10 @@ state 状況: 受付 { describe "注文を受け付けた" }
 
 ### `many` の値の `describe` は、名詞で書く
 
-`many` の値の `describe` は「仮の明細」のように名詞の形で書く。仕様書には、件数の言い方を足した文で載る。
+`many` の値の `describe` は「未確定の明細」のように名詞の形で書く。仕様書には、件数の言い方を足した文で載る。
 
 ```furumospec excerpt
-describe "仮の明細"
+describe "未確定の明細"
 ```
 
 ## `many`
@@ -122,7 +122,7 @@ move all 注文.明細.確定: 未確定 to 確定済み
 
 ```furumospec excerpt
 state 確定: 未確定 {
-            describe "仮の明細"
+            describe "未確定の明細"
             external "利用者のアプリが、明細を足す。このfurumospecには書かない"
           }
 ```
@@ -225,7 +225,7 @@ system 倉庫 as 同じプロセスの中 {
 
     many 明細 {
       state 確定: 未確定 {
-                  describe "仮の明細"
+                  describe "未確定の明細"
                   external "利用者のアプリが、明細を足す。このfurumospecには書かない"
                 }
                 | 確定済み { describe "確定した明細" }

@@ -286,7 +286,7 @@ system サーバー as 端末の中 {
 
   entity 注文 {
     many 明細 {
-      state 確定: 未確定 { describe "仮の明細"; external "明細が加わる" }
+      state 確定: 未確定 { describe "未確定の明細"; external "明細が加わる" }
                 | 確定済み { describe "確定した明細" }
     }
   }
