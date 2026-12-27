@@ -1,0 +1,178 @@
+package model
+
+import (
+	"fmt"
+	"sort"
+)
+
+// テストケース（シナリオ sq の経路 p。p.setup が setup の組）の、手順の行ごとの、値の層の項目の事前条件の文。
+// テスト仕様書の setup の行に、指したシナリオの事前条件の代わりに書く。
+//
+// rows のキーは、テスト仕様書の手順の行の番号（0から。setup の行を含み、setupRows で数える）。
+// 1行目（キー0）は、始める前の値（「件数が0」）。2行目から setup の最後の行までは、前の手順が書いた値だけを、その時点の値で書く（「（手順1のあと）件数が1」）。
+// 書いた値の無い行は、キーが無い。trig は、ユースケースのトリガーの行の番号（1から。caseStepsOf と同じ）、pick は caseOf.pick。
+//
+// テストデータの行が2つ以上あり、1つの値に決まらないときは、many が真で、rows は nil。
+// 値が求まらない（前の手順の値をつながない、行が起きない）ときは、どちらも空。
+//
+// テスト仕様書のテストケースを作る処理（testCaseRows）から呼べるように、節のテストデータ（valueRows）を使わず、
+// このテストケースだけで行を導く。setup の無いテストケースには、呼ばなくてよい。
+func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []string) (rows map[int][]string, many bool) {
+	vl := m.vals
+	if vl == nil || len(vl.groups) == 0 || len(p.setup) == 0 {
+		return nil, false
+	}
+	pm := m.newPathMaps()
+	hits, afters, succ := m.pathHitsOf(pm, sq, p)
+	hits = m.hitsInScope(hits)
+	cs := m.caseStepsOf(sq, p, trig, pick)
+	if len(cs.prior) == 0 {
+		return nil, false
+	}
+	chains := m.chainsOf(pm, cs)
+	if chains == nil {
+		return nil, false
+	}
+	// テストケース1つの節。誤りの分岐先は、この経路のもの（valueRows の sectionErrDests と同じ作り方）
+	errDests := sectionErrDests([]sectionPath{{hits: hits, success: succ}})
+	ownCond := false
+	if !succ {
+		for _, h := range hits {
+			if e := errDests[h.point] & h.dests; e != 0 {
+				ownCond = destHasCond(vl.points[h.point], e)
+			}
+		}
+	}
+	rank, hint := m.valueRanks()
+	calls := m.outgoingCalls()
+	near := m.nearItems(calls)
+	ok := func(i int32) bool { return near[i] && m.providable(&vl.items[i], calls) && vl.items[i].aux == 0 }
+	root := func(i int32) int32 {
+		if pa := vl.items[i].parent; pa >= 0 {
+			return pa
+		}
+		return i
+	}
+	pins := m.statePins(p)
+	// setup の行の数（setupRows で数える）。書くのは setup の行だけ。そのあとの行（導いた手順とトリガー）の条件は、テスト条件の文に時点が付いている
+	setupLines := 0
+	for _, n := range setupRows(p.setup) {
+		setupLines += n
+	}
+	rows = map[int][]string{}
+	for bi, g := range vl.groups {
+		ch := chains[bi]
+		if ch == nil {
+			continue
+		}
+		rc := vRowCase{success: succ, own: pathHit{point: -1}, ownCond: ownCond}
+		if !succ {
+			for _, h := range groupHits(vl, hits, bi) {
+				if e := errDests[h.point] & h.dests; e != 0 {
+					rc.own = pathHit{point: h.point, dests: e}
+				}
+			}
+		}
+		rc.paths = [][]pathHit{groupHits(vl, hits, bi)}
+		var ars []afterRef
+		for _, ar := range afters {
+			if vl.groupOf[ar.block] == int32(bi) {
+				ars = append(ars, ar)
+			}
+		}
+		rc.afters = [][]afterRef{ars}
+		rc.pins = [][]vPin{pins}
+		rc.chains = []*vChain{ch}
+		out := deriveValueRowsWith(vl, g, []vRowCase{rc}, rank[bi], hint[bi], blockConds(vl, g))
+		var got []*vValRow
+		seen := map[string]bool{}
+		for i := range out.rows {
+			r := &out.rows[i]
+			if r.model == nil || r.chain == nil || r.full == nil {
+				continue
+			}
+			k := fmt.Sprint(r.full.ints, r.full.enums)
+			if !seen[k] {
+				seen[k] = true
+				got = append(got, r)
+			}
+		}
+		if len(got) == 0 {
+			continue
+		}
+		if len(got) > 1 {
+			return nil, true
+		}
+		r := got[0]
+		tm := r.chain.times
+		b := vl.all
+		// 書く項目: 前の手順の条件と after の式が読むものと、トリガーが読むもの（テストデータの列と同じ線引き）
+		items := map[int32]bool{}
+		for ref := range r.chain.reads {
+			items[root(ref.item)] = true
+		}
+		for _, is := range [][]int32{r.reads, r.afterReads, r.assumed} {
+			for _, i := range is {
+				items[root(i)] = true
+			}
+		}
+		var order []int32
+		for i := range items {
+			// 中の項目のある一覧は、文1つに書けない（テストデータの列にある）
+			if ok(i) && tm.kind(b, i) == timeState && !(vl.items[i].kind == vMany && len(listKids(vl, i)) > 0) {
+				order = append(order, i)
+			}
+		}
+		sort.Slice(order, func(a, c int) bool { return order[a] < order[c] })
+		text := func(i int32, at int8) (string, bool) {
+			at = tm.ref(b, vref{item: i}, at).at
+			if !hasAt(r.full, i, at) {
+				return "", false
+			}
+			return vl.items[i].name + "が" + modelValue(vl, modelAt(r.full, at), i, listKids(vl, i)), true
+		}
+		for _, i := range order {
+			if t, found := text(i, tm.first); found {
+				rows[0] = append(rows[0], t)
+			}
+		}
+		// 手順 n（1から）のあとの値は、手順 n より後ろの、いちばん前の手順の時点で読む値（無ければ、トリガーの時点）
+		last := 0
+		for _, st := range r.chain.steps {
+			last = max(last, st.num)
+		}
+		for n := 1; n <= last && n+1 < trig && n < setupLines; n++ {
+			at := int8(0)
+			for _, st := range r.chain.steps {
+				if st.num > n {
+					at = st.at
+					break
+				}
+			}
+			for _, i := range order {
+				ref := tm.ref(b, vref{item: i}, at)
+				if !tm.derived(b, ref) {
+					continue
+				}
+				// 手順 n の時点で、前の手順が書いた値。すでに前の行に書いた値と同じ区間なら、書かない
+				lo, _ := tm.span(b, ref)
+				written := false
+				for _, st := range r.chain.steps {
+					if st.num == n && st.at+1 == lo {
+						written = true
+					}
+				}
+				if !written {
+					continue
+				}
+				if t, found := text(i, at); found {
+					rows[n] = append(rows[n], fmt.Sprintf("（手順%dのあと）%s", n, t))
+				}
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return nil, false
+	}
+	return rows, false
+}
