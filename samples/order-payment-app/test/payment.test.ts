@@ -9,7 +9,7 @@ const ready = { screen: "payment", methods: { kind: "selected", method: card }, 
 const sending = { screen: "payment", methods: { kind: "hidden" }, payButton: "disabled", status: { kind: "sending" } };
 const failed = { screen: "payment", methods: { kind: "hidden" }, payButton: "disabled", status: { kind: "failed", retryButton: true } };
 
-// furumo: 注文の支払いをする.利用者が支払い方法を選ぶ #1fe276
+// furumo: 注文の支払いをする.利用者が支払い方法を選ぶ #2b0935
 test("利用者が支払い方法を選ぶ", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -18,7 +18,7 @@ test("利用者が支払い方法を選ぶ", async () => {
   assert.deepEqual(app.view(), ready);
 });
 
-// furumo: 注文の支払いをする.利用者が支払い方法を選び直す #829ac7
+// furumo: 注文の支払いをする.利用者が支払い方法を選び直す #578654
 test("利用者が支払い方法を選び直す", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -27,7 +27,7 @@ test("利用者が支払い方法を選び直す", async () => {
   assert.deepEqual(app.view(), ready);
 });
 
-// furumo: 注文の支払いをする.通信できなかったあとで支払い方法を選び直す #900097
+// furumo: 注文の支払いをする.通信できなかったあとで支払い方法を選び直す #c15050
 test("通信できなかったあとで支払い方法を選び直す", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -91,7 +91,7 @@ test("支払えたかどうかが分からない", async () => {
   assert.deepEqual(app.view(), failed);
 });
 
-// furumo: 注文の支払いをする.支払い方法を選ぶ前は支払うボタンを押せない #8fb7ae
+// furumo: 注文の支払いをする.支払い方法を選ぶ前は支払うボタンを押せない #3a21b0
 test("支払い方法を選ぶ前は支払うボタンを押せない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -100,7 +100,7 @@ test("支払い方法を選ぶ前は支払うボタンを押せない", async ()
   assert.equal(server.pays.length, 0);
 });
 
-// furumo: 注文の支払いをする.送信中に支払うボタンを押しても何も起きない #34e346
+// furumo: 注文の支払いをする.送信中に支払うボタンを押しても何も起きない #7d9a55
 test("送信中に支払うボタンを押しても何も起きない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -110,7 +110,7 @@ test("送信中に支払うボタンを押しても何も起きない", async ()
   assert.equal(server.pays.length, 1);
 });
 
-// furumo: 注文の支払いをする.通信できなかったあとは支払うボタンでは送らない #93163d
+// furumo: 注文の支払いをする.通信できなかったあとは支払うボタンでは送らない #220453
 test("通信できなかったあとは支払うボタンでは送らない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);

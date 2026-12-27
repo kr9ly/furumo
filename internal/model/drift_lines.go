@@ -100,7 +100,12 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 		if !it.Self && !it.Inline {
 			exp := p.d.m.expected(it, p.sc)
 			for _, name := range sortedKeys(exp) {
-				p.emit(inner(head), "callee may return: "+exp[name].kind+" "+name)
+				line := "callee may return: " + exp[name].kind + " " + name
+				if p.d.m.maybeApplied(it.Target, name) {
+					// 呼び出し先が処理を終えたかもしれない誤り。呼ぶ側の取り消しや再送の作りに関わる
+					line += " (maybe applied)"
+				}
+				p.emit(inner(head), line)
 			}
 		}
 		p.items(inner(head), it.Body)
@@ -213,7 +218,11 @@ func traceLines(paths []keptPath) []string {
 			case ev.from != "" || ev.to != "":
 				line += ev.from + ev.to + ": "
 			}
-			line += strings.Join(strings.FieldsFunc(ev.label, func(r rune) bool { return r == '\n' }), " ")
+			label := ev.label
+			if ev.kind == "given" && ev.gstate != nil {
+				label = narrowedGiven(ev, p)
+			}
+			line += strings.Join(strings.FieldsFunc(label, func(r rune) bool { return r == '\n' }), " ")
 			if !seen[line] {
 				seen[line] = true
 				out = append(out, line)
@@ -243,4 +252,51 @@ func DiffLines(before, after []string) (added, removed []string) {
 		}
 	}
 	return added, removed
+}
+
+// ほかの system を呼んだときの、shape の fail name が maybe applied か。
+func (m *Model) maybeApplied(target []string, name string) bool {
+	if len(target) < 2 {
+		return false
+	}
+	sys := m.Systems[target[0]]
+	if sys == nil {
+		return false
+	}
+	shape := m.Shapes[sys.Shape]
+	if shape == nil {
+		return false
+	}
+	for _, it := range shape.Items {
+		if f, ok := it.(*syntax.ShapeFail); ok && f.Name == name {
+			return f.Applied == "maybe"
+		}
+	}
+	return false
+}
+
+// 2つ以上の値を書いた条件の文を、経路が通った値（case で絞った値）だけで書き直す。絞っていなければ、元の文。
+func narrowedGiven(ev traceEvent, p keptPath) string {
+	set := p.origin[ev.key]
+	if len(set) == 0 {
+		return ev.label
+	}
+	var kept []string
+	for _, name := range ev.gvals {
+		if idx := valueIndex(ev.gstate, name); idx != absent && set[idx] {
+			kept = append(kept, name)
+		}
+	}
+	if len(kept) == 0 || len(kept) == len(ev.gvals) {
+		return ev.label
+	}
+	var texts []string
+	for _, name := range kept {
+		t := describeOf(ev.gstate.Values[valueIndex(ev.gstate, name)])
+		if t == "" {
+			return pathCond{subject: ev.gsubject, value: strings.Join(kept, " | ")}.sentence()
+		}
+		texts = append(texts, t)
+	}
+	return strings.Join(texts, "。または、")
 }

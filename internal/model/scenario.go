@@ -557,6 +557,9 @@ type traceEvent struct {
 	always    bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
 	on        *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
 	state     *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る
+	gvals     []string      // "given"で、1つのstateについての、2つ以上の値を書いた条件の値（driftの文を、経路が通った値に絞る）
+	gstate    *syntax.State
+	gsubject  string
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
@@ -2125,6 +2128,10 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 		if ev.key, v = w.f.key(a.Path, fc); v != nil {
 			ev.many = v.many
 			ev.always = !v.many && a.Quant == "" && !a.Not && len(a.Values) == len(v.st.Values)
+			if !v.many && a.Quant == "" && !a.Not && len(a.Values) > 1 {
+				ev.gvals, ev.gstate = a.Values, v.st
+				ev.gsubject = strings.Join(append([]string{fc.norm(a.Path[0])}, a.Path[1:]...), ".")
+			}
 		}
 	}
 	return ev

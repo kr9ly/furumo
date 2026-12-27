@@ -29,11 +29,11 @@ export class OrderConfirmScreen {
     return this.loadOrder();
   }
 
-  // furumo: アプリ.注文確認.読み込む #1cbd36
+  // furumo: アプリ.注文確認.読み込む #7417e4
   private async loadOrder(): Promise<void> {
     if (this.load.kind !== "notYet" && this.load.kind !== "failed") return;
     this.load = { kind: "loading" };
-    // furumo: アプリ.注文確認.読み込む > 注文サーバー.注文を読み込む #2b9ce5
+    // furumo: アプリ.注文確認.読み込む > 注文サーバー.注文を読み込む #b3814a
     const result = await this.server.loadOrder();
     if (!this.nav.isActive(this)) return; // 画面を離れたら、結果を捨てる
     switch (result.kind) {

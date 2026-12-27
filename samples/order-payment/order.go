@@ -44,7 +44,7 @@ type Server struct {
 	Payment Payment
 }
 
-// furumo: 注文サーバー.支払う #6a1990
+// furumo: 注文サーバー.支払う #ceaf34
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
@@ -58,7 +58,7 @@ func (s *Server) Pay(o *Order) Result {
 		return Result{Name: "取り消されている", Fail: true}
 	}
 	o.Status = Charging
-	// furumo: 注文サーバー.支払う > 決済.請求する #821fad
+	// furumo: 注文サーバー.支払う > 決済.請求する #e78ec9
 	switch err := s.Payment.Charge(o); {
 	case errors.Is(err, ErrCardDeclined):
 		o.Status = Accepted
@@ -78,7 +78,7 @@ func (s *Server) Pay(o *Order) Result {
 	return Result{Name: "支払えた"}
 }
 
-// furumo: 注文サーバー.取り消す #d0302b
+// furumo: 注文サーバー.取り消す #4fcd52
 func (s *Server) Cancel(o *Order) Result {
 	switch o.Status {
 	case Cancelled:

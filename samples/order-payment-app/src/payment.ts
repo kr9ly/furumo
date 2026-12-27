@@ -74,10 +74,10 @@ export class PaymentScreen {
     this.nav.back();
   }
 
-  // furumo: アプリ.支払い.支払いを送る #91b54f
+  // furumo: アプリ.支払い.支払いを送る #392de9
   private async send(method: PaymentMethod): Promise<void> {
     this.display = { kind: "sending", method };
-    // furumo: アプリ.支払い.支払いを送る > 注文サーバー.支払う #8cfc8b
+    // furumo: アプリ.支払い.支払いを送る > 注文サーバー.支払う #2bfe84
     const result = await this.server.pay(this.orderId, method);
     if (!this.nav.isActive(this)) return; // 画面を離れたら、結果を捨てる
     switch (result.kind) {

@@ -90,6 +90,12 @@ func TestDriftHashes(t *testing.T) {
 			[]string{"アプリ.予約の確認.表示.送信中", "会議室を予約する.社員が会議室を予約する", "会議室を予約する.先に予約されていて予約できない", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.通信できずに予約できない",
 				// トリガーより前の手順で、送信中の表示を見る。
 				"会議室を予約する.送信中に予約するボタンを押す", "会議室の空きを見る.予約の完了の画面から空きの一覧を開く"}},
+		// maybe applied の誤りは、呼ぶ側の取り消しと送り直しの作りに関わる。not applied との違いも、見直しの理由になる
+		{"呼び出し先の誤りを maybe applied に変える", replace("fail 通信できない not applied", "fail 通信できない maybe applied"),
+			[]string{"アプリ.空きの一覧.空きを読み込む", "アプリ.予約の確認.予約するを押す",
+				"アプリ.空きの一覧.空きを読み込む > 予約サーバー.空きを調べる", "アプリ.予約の確認.予約するを押す > 予約サーバー.予約する",
+				// テスト仕様書の期待結果（成否が分からない）が変わる
+				"会議室を予約する.通信できずに予約できない"}},
 		{"呼び出し先が返すものを足す", replace("fail 通信できない not applied", "fail 通信できない not applied\n  fail 混んでいる not applied"),
 			[]string{"アプリ.空きの一覧.空きを読み込む", "アプリ.予約の確認.予約するを押す",
 				// 画面の中の呼び出しの項目。呼び出し先が返すものの一覧が変わる。
@@ -310,5 +316,46 @@ func TestDriftScenariosInScope(t *testing.T) {
 		if !all[name] {
 			t.Errorf("全体で見るときに、%q にマーカーを求めていない", name)
 		}
+	}
+}
+
+// scenario のハッシュの経路の条件は、case で絞った値で比べる。when に値を足して1つにまとめても、
+// 事前条件と返す誤りが変わらない scenario は、報告しない。
+func TestDriftNarrowedCondition(t *testing.T) {
+	const before = `shape 中 { }
+system 窓口 as 中 { }
+system サーバー as 中 {
+  entity 注文 { state 状況: 受付 { describe "受け付けた" } | 請求中 { describe "請求している"; external "x" } | 保留中 { describe "保留している"; external "y" } }
+  entry 払う query by 窓口 {
+    given 注文: 注文 "払う注文"
+    when 注文.状況 is 受付 { result 払える }
+    when 注文.状況 is 請求中 { fail 途中 }
+    when 注文.状況 is 保留中 { fail 保留 }
+  }
+}
+usecase 払う { from サーバー.払う
+  case 注文.状況 is 受付 { scenario 払う }
+  case 注文.状況 is 請求中 { scenario 途中 }
+  case 注文.状況 is 保留中 { scenario 保留 }
+}
+`
+	after := strings.Replace(before, "when 注文.状況 is 請求中 { fail 途中 }\n    when 注文.状況 is 保留中 { fail 保留 }", "when 注文.状況 is 請求中 | 保留中 { fail 途中 }", 1)
+	hashes := func(src string) map[string]string {
+		f, errs := syntax.Parse("a.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		out := map[string]string{}
+		for _, it := range BuildForDrift([]*syntax.File{f}).DriftItems() {
+			out[it.Name] = it.Hash
+		}
+		return out
+	}
+	b, a := hashes(before), hashes(after)
+	if b["払う.途中"] == "" || b["払う.途中"] != a["払う.途中"] {
+		t.Errorf("事前条件も返す誤りも変わらない scenario を、変わったと数えた: %q → %q", b["払う.途中"], a["払う.途中"])
+	}
+	if b["払う.保留"] == a["払う.保留"] {
+		t.Errorf("返す誤りが変わった scenario を、変わっていないと数えた")
 	}
 }

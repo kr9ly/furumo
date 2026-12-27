@@ -279,7 +279,11 @@ func (d *drifter) scenario(sq sequence) {
 			if ev.kind == "call" && d.m.commandOperation(ev) {
 				cmd = "|command"
 			}
-			fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%s|%v%s\n", ev.kind, ev.from, ev.to, unordered(ev.label), ev.fail, key, ev.inner, cmd)
+			label := ev.label
+			if ev.kind == "given" && ev.gstate != nil {
+				label = narrowedGiven(ev, p)
+			}
+			fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%s|%v%s\n", ev.kind, ev.from, ev.to, unordered(label), ev.fail, key, ev.inner, cmd)
 		}
 		paths = append(paths, b.String())
 	}
@@ -396,6 +400,9 @@ func (d *drifter) write(b *strings.Builder, v reflect.Value, sc scope, expanding
 					b.WriteString("returns[")
 					for _, name := range sortedKeys(exp) {
 						fmt.Fprintf(b, "%s %q,", exp[name].kind, name)
+						if d.m.maybeApplied(it.Target, name) {
+							b.WriteString("maybe applied,")
+						}
 					}
 					b.WriteString("]")
 				}
