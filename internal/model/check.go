@@ -43,7 +43,19 @@ func returnKind(fail bool) string {
 	return "result"
 }
 
+// アノテーションを除いた文の並び。アノテーションが無ければ、並びを写さずに返す（容量を長さで切るので、足すと写る）。
+// 返した並びの要素は、書き換えない。
 func statements(items []syntax.Item) []syntax.Item {
+	plain := len(items) > 0
+	for _, it := range items {
+		if _, ok := it.(*syntax.Annotation); ok {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return items[:len(items):len(items)]
+	}
 	var out []syntax.Item
 	for _, it := range items {
 		if _, ok := it.(*syntax.Annotation); !ok {
