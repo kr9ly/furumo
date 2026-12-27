@@ -44,10 +44,24 @@ func (m *Model) derivedStepPaths(sq sequence, p keptPath, sr stepResult) []stepP
 		r = m.replay(e, p, m.replayChoices(p, sr), sr.cancelPick)
 	}
 	for ci, ch := range sr.choices {
-		if ch.when == nil {
-			continue // 待つのをやめた呼び出し。結果を受け取っていない
-		}
 		if len(ch.call.Target) != 2 {
+			continue
+		}
+		if ch.when == nil {
+			// 待つのをやめた呼び出し。結果を受け取っていないが、呼び出し先のテスト対象の entry は、処理を最後まで行う。
+			// このテストケースで選んだ結果（cancelPick）の entry の経路を、呼び出しをした行に置く。返りは挟まない（呼び出し元は受け取らない）
+			if e == nil || !m.entryCall(ch.call) {
+				continue
+			}
+			best := r.picks[ci]
+			if best == nil {
+				continue
+			}
+			call := traceEvent{kind: "call", from: sq.system, to: ch.call.Target[0], callee: ch.call.Target[1]}
+			tr := append([]traceEvent{call}, best.trace...)
+			k := *best.kept
+			k.trace = tr
+			items = append(items, item{ch.at, stepPath{num: ch.issued, label: labelOf(ch.issued), trace: tr, state: &k, givens: m.traceGivens(nil, tr)}})
 			continue
 		}
 		call := traceEvent{kind: "call", from: sq.system, to: ch.call.Target[0], callee: ch.call.Target[1]}
