@@ -11,7 +11,7 @@
 ```furumospec excerpt
 item 割引券: many 0..5 by 利用者 {
   describe "出された割引券"
-  item 割引の分: int 30..180 { example 60 }
+  item 割引時間: int 30..180 { example 60 }
 ```
 
 ### 一覧の中の項目は、`any`、`all`、`count` で比べる
@@ -19,13 +19,13 @@ item 割引券: many 0..5 by 利用者 {
 `any 一覧.項目` はどれかの要素で、`all 一覧.項目` は全部の要素で成り立つ条件。`all` は、0件でも成り立つ。件数は `count 一覧` で比べる。
 
 ```furumospec excerpt
-記録.割引券を確かめる is 使える when count 割引券 <= 3 and all 割引券.割引の分 <= 割引の上限
-記録.割引券を確かめる is 使えない when count 割引券 > 3 or any 割引券.割引の分 > 割引の上限
+記録.割引券を確認する is 割引券が利用可 when count 割引券 <= 3 and all 割引券.割引時間 <= 割引の上限
+記録.割引券を確認する is 割引券が利用不可 when count 割引券 > 3 or any 割引券.割引時間 > 割引の上限
 ```
 
 ### 要素の値の合計は、`sum` で書く
 
-`sum 一覧.項目` は、全部の要素の値の合計。要素ごとの計算の合計も書ける（`sum 明細.単価 * 明細.数`）。和や比べる式の中に書ける（`sum 割引券.割引の分 + 送料 <= 上限`）。furumoは、件数を1件ずつ分けて調べるので、件数の上の端が8を超える一覧では、9件から先を調べず、「解けなかった」と、上の端を書くべき一覧を言う。
+`sum 一覧.項目` は、全部の要素の値の合計。要素ごとの計算の合計も書ける（`sum 明細.単価 * 明細.数`）。和や比べる式の中に書ける（`sum 割引券.割引時間 + 送料 <= 上限`）。furumoは、件数を1件ずつ分けて調べるので、件数の上の端が8を超える一覧では、9件から先を調べず、「解けなかった」と、上の端を書くべき一覧を言う。
 
 ### 一覧には、件数の例を `example count` で書く
 
@@ -84,15 +84,15 @@ parking.furumospec:99: warning: rule "入庫した車にある" says nothing abo
 型は `month`、`date`、`time minute`、`time second`、`datetime minute`、`datetime second`。定数は `2027-01`、`2027-01-15`、`10:00`、`2027-01-15T10:00` と書く。時刻は0時からその日の最後までで、日をまたがない。
 
 ```furumospec excerpt
-item 入庫した時刻: datetime minute of 駐車場.駐車 { describe "車が入庫した時刻"; example 2027-01-15T10:00 }
+item 入庫時刻: datetime minute of 駐車場.駐車 { describe "車が入庫時刻"; example 2027-01-15T10:00 }
 ```
 
 ### 日付と時刻の足し引きは、単位を付けて書く
 
-足し引きの単位は `second`、`minute`、`hour`、`day`、`month`。テスト仕様書とテストデータの文は、「入庫した時刻の30分後」の形になる。
+足し引きの単位は `second`、`minute`、`hour`、`day`、`month`。テスト仕様書とテストデータの文は、「入庫時刻の30分後」の形になる。
 
 ```furumospec excerpt
-記録.料金を確かめる is 無料 when 精算した時刻 <= 入庫した時刻 + 30 minute
+記録.料金を確認する is 無料 when 精算時刻 <= 入庫時刻 + 30 minute
 ```
 
 ### 時間帯は `range` に名前を付け、`in` で比べる
@@ -101,7 +101,7 @@ item 入庫した時刻: datetime minute of 駐車場.駐車 { describe "車が�
 
 ```furumospec excerpt
 range 夜間: 00:00 ..< 06:00
-出口.ゲート is 閉じている when 通る時刻 in 夜間
+出口.ゲート is 閉鎖中 when 通過時刻 in 夜間
 ```
 
 ```
@@ -113,7 +113,7 @@ parking.furumospec:114: range "夜間" has its lower end 22:00 after its upper e
 足し引きをした比較の境界の点に、月末、うるう年の2月29日、年、0時をまたぐ値を持つ行を、テストデータに足す。日付の計算の誤りを見つけるための行で、足し引きの無い比較には出ない。
 
 ```
-| 4 | 4-c | 精算した時刻が、入庫した時刻の30分後。入庫した時刻と精算した時刻の日付が違う | 2027-01-16T00:29 |  | 2027-01-15T23:59 | "1234" | 0件 |
+| 4 | 4-h | 精算時刻が、入庫時刻の30分後。入庫時刻と精算時刻の日付が違う | 2027-01-16T00:29 |  | 2027-01-15T23:59 | "1234" | 0件 |
 ```
 
 ## 割り算と余り
@@ -141,7 +141,7 @@ bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引け
 例が無ければ、境界の値は書けない。テストデータは、境界との差が決まる項目を「割引の上限 + 1」の形で書き、行が成り立つ境界の値を、テスト条件に足す（「割引の上限が59」）。
 
 ```
-| 3 | 3-b | 割引の分が割引の上限より1大きい割引券がある。割引の上限が59 | - |  | - | "1234" | (60) (60) (60) (60) |
+| 3 | 3-b | 割引時間が割引の上限より1大きい割引券がある。割引の上限が59 | - | - | - | "1234" | (60) (60) (60) (60) |
 ```
 
 ## 型ごとの観点
@@ -166,7 +166,7 @@ untested under "精算機は、空のままでは精算させない"
 
 ## 例の全体
 
-駐車場のサーバーの例。furumoは、「精算」と「ゲート」から出る遷移が無いという警告と、「閉じている」に入る遷移が無いという警告を報告する。テスト条件の検査では、エラーも警告も出ない。
+駐車場のサーバーの例。furumoは、「精算」と「ゲート」から出る遷移が無いという警告と、「閉鎖中」に入る遷移が無いという警告を報告する。テスト条件の検査では、エラーも警告も出ない。
 
 ```furumospec
 actor 利用者
@@ -174,18 +174,18 @@ actor 利用者
 shape 駐車場の中 { }
 
 system 記録 as 駐車場の中 {
-  operation 車を探す query {
+  operation 車を検索する query {
     describe "入れたナンバーの車が、入庫した車の中にあるかを探す"
-    result 見つかった
-    fail 見つからない
-    fail 形が違う
+    result 該当する車あり
+    fail 該当する車なし
+    fail ナンバーの形式が不正
   }
-  operation 割引券を確かめる query {
+  operation 割引券を確認する query {
     describe "出された割引券が、使えるかを確かめる"
-    result 使える
-    fail 使えない
+    result 割引券が利用可
+    fail 割引券が利用不可
   }
-  operation 料金を確かめる query {
+  operation 料金を確認する query {
     describe "入庫してからの時間で、料金がかかるかを確かめる"
     result 無料
     result 有料
@@ -194,57 +194,57 @@ system 記録 as 駐車場の中 {
 
 system 駐車場 as 駐車場の中 {
   entity 駐車 {
-    state 精算: まだ { describe "精算していない" }
+    state 精算: 未精算 { describe "精算していない" }
   }
   entity 出口 {
-    state ゲート: 開く { describe "出口のゲートが開く" }
-                | 閉じている { describe "夜間で、出口のゲートが閉じている" }
+    state ゲート: 開放中 { describe "出口のゲートが開く" }
+                | 閉鎖中 { describe "夜間で、出口のゲートが閉じている" }
   }
 
-  entry 精算する query by 利用者 {
+  entry 駐車料金を精算する query by 利用者 {
     describe "ナンバーと割引券で、料金を精算する"
     given 駐車: 駐車 "精算する車"
-    call 記録.車を探す() {
-      when result 見つかった { }
-      when fail 見つからない { fail 車が見つからない }
-      when fail 形が違う { fail ナンバーの形が違う }
+    call 記録.車を検索する() {
+      when result 該当する車あり { }
+      when fail 該当する車なし { fail 該当する車なし }
+      when fail ナンバーの形式が不正 { fail ナンバーの形式が不正 }
     }
-    call 記録.割引券を確かめる() {
-      when result 使える { }
-      when fail 使えない { fail 割引券が使えない }
+    call 記録.割引券を確認する() {
+      when result 割引券が利用可 { }
+      when fail 割引券が利用不可 { fail 割引券が利用不可 }
     }
-    call 記録.料金を確かめる() {
-      when result 無料 { result 無料で出られる }
-      when result 有料 { result 料金を払う }
+    call 記録.料金を確認する() {
+      when result 無料 { result 無料で出庫可 }
+      when result 有料 { result 支払いが必要 }
     }
   }
 
-  entry 出る query by 利用者 {
+  entry 出庫する query by 利用者 {
     describe "出口のゲートを通る"
     given 出口: 出口 "通る出口"
-    when 出口.ゲート is 開く { result 出られる }
-    when 出口.ゲート is 閉じている { fail 夜間は出られない }
+    when 出口.ゲート is 開放中 { result 出庫可 }
+    when 出口.ゲート is 閉鎖中 { fail ゲートが閉鎖中 }
   }
 }
 
-usecase 精算する {
-  from 駐車場.精算する {
-    case 記録.車を探す is 見つからない { scenario 車が見つからない }
-    case 記録.車を探す is 形が違う { scenario ナンバーの形が違う }
-    case 記録.車を探す is 見つかった {
-      case 記録.割引券を確かめる is 使えない { scenario 割引券が使えない }
-      case 記録.割引券を確かめる is 使える {
-        case 記録.料金を確かめる is 無料 { scenario 無料で出る }
-        case 記録.料金を確かめる is 有料 { scenario 料金を払う }
+usecase 駐車料金を精算する {
+  from 駐車場.駐車料金を精算する {
+    case 記録.車を検索する is 該当する車なし { scenario 車が見つからない }
+    case 記録.車を検索する is ナンバーの形式が不正 { scenario ナンバーの形が違う }
+    case 記録.車を検索する is 該当する車あり {
+      case 記録.割引券を確認する is 割引券が利用不可 { scenario 割引券が使えない }
+      case 記録.割引券を確認する is 割引券が利用可 {
+        case 記録.料金を確認する is 無料 { scenario 無料で出る }
+        case 記録.料金を確認する is 有料 { scenario 料金を払う }
       }
     }
   }
 }
 
 usecase 出口を通る {
-  from 駐車場.出る {
-    case 出口.ゲート is 開く { scenario 出口を通る }
-    case 出口.ゲート is 閉じている { scenario 夜間は出られない }
+  from 駐車場.出庫する {
+    case 出口.ゲート is 開放中 { scenario 出口を通る }
+    case 出口.ゲート is 閉鎖中 { scenario 夜間は出られない }
   }
 }
 
@@ -259,32 +259,32 @@ values 精算 {
   }
   item 割引券: many 0..5 by 利用者 {
     describe "出された割引券"
-    item 割引の分: int 30..180 { example 60 }
+    item 割引時間: int 30..180 { example 60 }
     example count 1
   }
-  item 入庫した時刻: datetime minute of 駐車場.駐車 { describe "車が入庫した時刻"; example 2027-01-15T10:00 }
-  item 精算した時刻: datetime minute of environment { describe "精算機で精算した時刻"; example 2027-01-15T12:00 }
+  item 入庫時刻: datetime minute of 駐車場.駐車 { describe "車が入庫時刻"; example 2027-01-15T10:00 }
+  item 精算時刻: datetime minute of environment { describe "精算機で精算時刻"; example 2027-01-15T12:00 }
   bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引ける時間の上限（分）" }
 
   rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches "[0-9]{1,4}"; example "12"; example not "12a" }
   rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v) }
 
-  記録.車を探す is 見つかった when 入庫した車にある(ナンバー)
-  記録.車を探す is 見つからない when ナンバーの形(ナンバー) and not 入庫した車にある(ナンバー)
-  記録.車を探す is 形が違う when not ナンバーの形(ナンバー)
-  記録.割引券を確かめる is 使える when count 割引券 <= 3 and all 割引券.割引の分 <= 割引の上限
-  記録.割引券を確かめる is 使えない when count 割引券 > 3 or any 割引券.割引の分 > 割引の上限
-  記録.料金を確かめる is 無料 when 精算した時刻 <= 入庫した時刻 + 30 minute
-  記録.料金を確かめる is 有料 when 精算した時刻 > 入庫した時刻 + 30 minute
+  記録.車を検索する is 該当する車あり when 入庫した車にある(ナンバー)
+  記録.車を検索する is 該当する車なし when ナンバーの形(ナンバー) and not 入庫した車にある(ナンバー)
+  記録.車を検索する is ナンバーの形式が不正 when not ナンバーの形(ナンバー)
+  記録.割引券を確認する is 割引券が利用可 when count 割引券 <= 3 and all 割引券.割引時間 <= 割引の上限
+  記録.割引券を確認する is 割引券が利用不可 when count 割引券 > 3 or any 割引券.割引時間 > 割引の上限
+  記録.料金を確認する is 無料 when 精算時刻 <= 入庫時刻 + 30 minute
+  記録.料金を確認する is 有料 when 精算時刻 > 入庫時刻 + 30 minute
 }
 
 values 出口 {
   describe "出口のゲートが開く時間帯"
 
-  item 通る時刻: time minute of environment { describe "出口を通る時刻"; example 10:00 }
+  item 通過時刻: time minute of environment { describe "出口を通過時刻"; example 10:00 }
   range 夜間: 00:00 ..< 06:00
 
-  出口.ゲート is 閉じている when 通る時刻 in 夜間
-  出口.ゲート is 開く when 通る時刻 not in 夜間
+  出口.ゲート is 閉鎖中 when 通過時刻 in 夜間
+  出口.ゲート is 開放中 when 通過時刻 not in 夜間
 }
 ```

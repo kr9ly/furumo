@@ -97,10 +97,10 @@ func TestTestDesignText(t *testing.T) {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDesign(t, m, []string{"駐車場"})
 	for _, want := range []string{
-		"| 無効: 割引券の件数 | 割引券が4件以上 | エラー「割引券が使えない」を返す |",
-		"| 無効: 割引券の割引の分と割引の上限 | 割引の分が割引の上限より大きい割引券がある |",
+		"| 無効: 割引券の件数 | 割引券が4件以上 | エラー「割引券が利用不可」を返す |",
+		"| 無効: 割引券の割引時間と割引の上限 | 割引時間が割引の上限より大きい割引券がある |",
 		"| ナンバーの文字数の下限 | ナンバーの文字数が1 | 有効: ナンバーの文字数 | ナンバーの文字数が0 |",
-		"| 通る時刻 | 通る時刻が06:00 | 有効: 通る時刻 | 通る時刻が05:59 | 無効: 通る時刻 |",
+		"| 通過時刻 | 通過時刻が06:00 | 有効: 通過時刻 | 通過時刻が05:59 | 無効: 通過時刻 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
@@ -112,8 +112,8 @@ func TestTestDesignText(t *testing.T) {
 	// 日をまたぐ時間帯（範囲2つを or でつなぐ）は、境界が2つ。同じ期待結果の無効同値パーティションには番号
 	night := strings.NewReplacer(
 		"  range 夜間: 00:00 ..< 06:00", "  range 夜の前半: 22:00 .. 23:59\n  range 夜の後半: 00:00 ..< 06:00",
-		"通る時刻 in 夜間", "通る時刻 in 夜の前半 or 通る時刻 in 夜の後半",
-		"通る時刻 not in 夜間", "通る時刻 not in 夜の前半 and 通る時刻 not in 夜の後半").Replace(src)
+		"通過時刻 in 夜間", "通過時刻 in 夜の前半 or 通過時刻 in 夜の後半",
+		"通過時刻 not in 夜間", "通過時刻 not in 夜の前半 and 通過時刻 not in 夜の後半").Replace(src)
 	f, perrs = syntax.Parse("parking.furumospec", night)
 	if len(perrs) > 0 {
 		t.Fatalf("構文のエラー: %v", perrs[0])
@@ -121,10 +121,10 @@ func TestTestDesignText(t *testing.T) {
 	m, _ = Build([]*syntax.File{f})
 	doc = renderTestDesign(t, m, []string{"駐車場"})
 	for _, want := range []string{
-		"| 通る時刻 | 通る時刻が21:59 | 有効: 通る時刻 | 通る時刻が22:00 | 無効: 通る時刻（夜間は出られない、1） |",
-		"| 通る時刻 | 通る時刻が06:00 | 有効: 通る時刻 | 通る時刻が05:59 | 無効: 通る時刻（夜間は出られない、2） |",
+		"| 通過時刻 | 通過時刻が21:59 | 有効: 通過時刻 | 通過時刻が22:00 | 無効: 通過時刻（ゲートが閉鎖中、1） |",
+		"| 通過時刻 | 通過時刻が06:00 | 有効: 通過時刻 | 通過時刻が05:59 | 無効: 通過時刻（ゲートが閉鎖中、2） |",
 		// 同じ主語の「範囲に入らない」を and でつないだ条件は、主語を1つにする
-		"通る時刻が、夜の前半にも夜の後半にも入らない",
+		"通過時刻が、夜の前半にも夜の後半にも入らない",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
