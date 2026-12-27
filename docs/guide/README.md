@@ -29,7 +29,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 
 エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。サーバーだけを書くときは、`screen` と `go` と、`paths` の別の画面から戻る経路の節は読まなくてよい。
 
-- `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この決まりで書いてある
+- `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この規則で書いてある
 - `system`: `system`、`shape`、`actor`、`entry`、`operation`、`decision`。ほかの全部を、この骨組みの中に書く
 - `state`: `entity`、`state`、値の入れ子、`many`、`given`、`external`、`invariant`。`system` の中に置き、`when` と `move` が使う
 - `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`）。`state` を使い、`call` の結果の受け取りも同じ形で書く

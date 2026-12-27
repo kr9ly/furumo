@@ -14,7 +14,7 @@
 | 利用上限回数 | その会員の利用回数が、クーポンの利用上限回数より少ない |
 | 最低購入金額 | 注文の合計金額が、クーポンの最低購入金額以上 |
 
-このfurumospecは、furumoを知らないAIのエージェントが、`furumo guide` と `furumo reference` の出力だけを読んで書いた。エージェントに渡したのは、上の表にあたる業務の決まりの文である。
+このfurumospecは、furumoを知らないAIのエージェントが、`furumo guide` と `furumo reference` の出力だけを読んで書いた。エージェントに渡したのは、上の表にあたる業務の規則の文である。
 
 ## furumospecに書く条件
 

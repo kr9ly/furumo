@@ -49,7 +49,7 @@ parking.furumospec:89: many "割引券" has no upper bound, so it needs an examp
 item ナンバー: text 1..4 by 利用者 {
 ```
 
-### 形の決まりは、正規表現を `matches` で書く
+### 形の規則は、正規表現を `matches` で書く
 
 `項目 matches "正規表現"` は、文字列の全体が正規表現に当てはまる条件。furumoは、正規表現どうしの重なりと漏れも調べ、テストデータの文字列は、正規表現に当てはまるかを検査しながら、例の文字列から作る。
 
@@ -57,7 +57,7 @@ item ナンバー: text 1..4 by 利用者 {
 rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches "[0-9]{1,4}"; example "12"; example not "12a" }
 ```
 
-### 形の決まりには、`rule` で名前を付ける
+### 形の規則には、`rule` で名前を付ける
 
 `rule 名前(引数: 型) { 式 }` は、名前を付けた条件。`describe` は、テスト仕様書の条件の文になる（ナンバーが「1桁から4桁の数字」を満たす）。`describe` を書かないと、`rule` の名前がそのまま文に出る。正規表現をそのまま条件に書くと、文とテストデータに正規表現が出るので、人が読む条件は `rule` に包む。`example` は満たす値、`example not` は満たさない値で、`check` が、式と合うかを検査する。
 
