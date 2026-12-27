@@ -129,6 +129,24 @@ type stepState struct {
 	cancels []*syntax.Cancel
 	// 自分のsystemの中の判断で選んだ結果（callは判断の呼び出し、whenは選んだ結果、rowは手順の行の番号）。値の層が読む。キーに入らない
 	decided []stepChoice
+	// 読んでいる途中の tx（外から順）。中で fail が起きたとき、中の呼び出しを待つのをやめたときに、中の遷移を戻す（txUndo）
+	txs []stepTx
+}
+
+// 読んでいる途中の tx 1つ。中で変える state の、始まる時点の値（状態のグラフの txSave と同じく、tx の本体に書いた move の対象）。
+type stepTx struct {
+	item  *syntax.Tx
+	saved []txSaved
+}
+
+// tx が始まる時点の値1つ。ent が nil なら、画面の値（frame は画面の重なりの位置、scr はそのときの画面）。
+type txSaved struct {
+	ent   *syntax.Entity
+	sd    *syntax.State
+	frame int
+	scr   string
+	key   string
+	value string
 }
 
 // entityのstateを、手順の探索で区別するキー。
@@ -285,6 +303,14 @@ func (s stepState) keyWith(left bool, ignore, hidden map[string]bool) string {
 	if s.wait != nil {
 		_, line := s.wait.call.Pos()
 		fmt.Fprintf(&b, "wait@%d", line)
+	}
+	// 読んでいる途中の tx。待つのをやめたときに戻す値が違えば、別の状態
+	for _, t := range s.txs {
+		_, line := t.item.Pos()
+		fmt.Fprintf(&b, "|tx@%d", line)
+		for _, v := range t.saved {
+			fmt.Fprintf(&b, ",%d:%s=%s", v.frame, v.key, v.value)
+		}
 	}
 	return b.String()
 }
@@ -879,9 +905,20 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 			}
 		case *syntax.Tx:
 			at := i
+			tx := it
+			fails := txFails(it.Body)
+			st.txs = append(st.txs[:len(st.txs):len(st.txs)], sp.txSave(st, it.Body, sc, it))
 			sp.run(statements(it.Body), 0, st, sc, depth, func(s stepState) {
+				s.txs = txDrop(s.txs, tx)
 				sp.run(stmts, at+1, s, sc, depth, k, ret)
-			}, ret)
+			}, func(name string, s stepState) {
+				// 中で fail が起きると、中の遷移は起きなかったものとして読む（シナリオの経路と、状態のグラフと同じ）
+				if fails[name] {
+					sp.txUndo(&s, tx)
+				}
+				s.txs = txDrop(s.txs, tx)
+				ret(name, s)
+			})
 			return
 		case *syntax.Return:
 			ret(it.Name, st)
@@ -2805,6 +2842,11 @@ func timedNotes(notes []stepLine, issued, recv int) []stepLine {
 func (sp *stepper) abandon(st *stepState) {
 	w := st.wait
 	st.wait = nil
+	// 待つのをやめた呼び出しを囲む tx の、中の遷移を戻す（状態のグラフの dropDoneTx と同じ。待ちが無くなった tx は取り消す）
+	for len(st.txs) > 0 {
+		sp.txUndo(st, st.txs[len(st.txs)-1].item)
+		st.txs = st.txs[: len(st.txs)-1 : len(st.txs)-1]
+	}
 	// データを変えない呼び出し（読み込み）は、待つのをやめても、あとの手順にもテストケースにも関わらない。記録しない
 	if w == nil || !sp.m.entryCall(w.call) || !sp.m.callWrites(w.call) {
 		return
@@ -2814,4 +2856,109 @@ func (sp *stepper) abandon(st *stepState) {
 		st.srv = mergeWrites(st.srv, sp.e2e.at(st.srv).cancelWrites(ch))
 	}
 	st.choices = append(st.choices[:len(st.choices):len(st.choices)], ch)
+}
+
+// tx が始まる時点の、本体に書いた move の対象の値を写す。入れ子の tx の move も含める（状態のグラフの txKeys と同じ）。
+// 画面の値は、いまアクティブな画面のもの（move を読むときと同じ）。many の state は写さない。
+func (sp *stepper) txSave(st stepState, body []syntax.Item, sc scope, item *syntax.Tx) stepTx {
+	tx := stepTx{item: item}
+	seen := map[string]bool{}
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Move:
+				if len(it.Target) == 2 {
+					if ent, sd := sp.entState(sc, it.Target); sd != nil && !seen[entKey(ent, sd.Name)] {
+						seen[entKey(ent, sd.Name)] = true
+						tx.saved = append(tx.saved, txSaved{ent: ent, sd: sd, frame: -1, key: entKey(ent, sd.Name), value: st.ent(ent, sd)})
+					}
+					continue
+				}
+				top := st.top()
+				if top == nil || len(it.Target) != 1 {
+					continue
+				}
+				owner, ok := sp.owner(top, sc, it.Target[0])
+				if !ok {
+					continue
+				}
+				key := valKey(owner, it.Target[0])
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				tx.saved = append(tx.saved, txSaved{sd: sp.sys.Screens[owner].States[it.Target[0]], frame: len(st.stack) - 1, scr: top.scr, key: key, value: top.vals[key]})
+			case *syntax.When:
+				walk(it.Body)
+			case *syntax.Call:
+				walk(it.Body)
+			case *syntax.Tx:
+				walk(it.Body)
+			}
+		}
+	}
+	walk(body)
+	return tx
+}
+
+// tx の中の遷移を戻す。item より内側の tx（あとに始まったもの）も、内から戻す。画面の値は、その画面がまだ同じ位置にあるときだけ戻す。
+func (sp *stepper) txUndo(st *stepState, item *syntax.Tx) {
+	at := -1
+	for i := len(st.txs) - 1; i >= 0; i-- {
+		if st.txs[i].item == item {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return
+	}
+	copied := false
+	for i := len(st.txs) - 1; i >= at; i-- {
+		for _, v := range st.txs[i].saved {
+			if v.ent != nil {
+				if st.ent(v.ent, v.sd) != v.value {
+					st.setEnt(v.ent, v.sd, v.value)
+				}
+				continue
+			}
+			if v.frame < 0 || v.frame >= len(st.stack) || st.stack[v.frame].scr != v.scr {
+				continue
+			}
+			if !copied {
+				// 画面の重なりを写す（表は共有し、書く前に mut で写す）。写す前の状態と、並びを共有しない
+				*st = st.clone()
+				copied = true
+			}
+			f := &st.stack[v.frame]
+			cur := f.vals[v.key]
+			if cur == v.value {
+				continue
+			}
+			if v.sd != nil {
+				sp.nested(f, v.sd, cur, false)
+			}
+			f.mut()
+			if v.value == "" {
+				delete(f.vals, v.key)
+			} else {
+				f.vals[v.key] = v.value
+			}
+			if v.sd != nil {
+				sp.nested(f, v.sd, v.value, true)
+			}
+		}
+	}
+	st.txs = st.txs[: at+1 : at+1]
+}
+
+// item の tx を、読んでいる途中の並びから外す（その内側も）。並びは写してから縮める。
+func txDrop(txs []stepTx, item *syntax.Tx) []stepTx {
+	for i := len(txs) - 1; i >= 0; i-- {
+		if txs[i].item == item {
+			return txs[:i:i]
+		}
+	}
+	return txs
 }
