@@ -808,6 +808,10 @@ type preCond struct {
 	row         int // テストケースの中の、何行目の操作の時点の前提か。-1は、最後の行
 	// ユースケースのトリガーより前の手順が呼んだ、呼び出しの結果（その手順の行の前提）
 	prior bool
+	// 値の層の文（テスト条件）。setup の行では、値の層が作る時点ごとの文に置き換える（stepValueConds）
+	value bool
+	// 値の層の文が読む項目（condText の reads。一覧の中の項目は、一覧の番号）。setup の行で、時点ごとの文に置き換える項目の条件かを見る
+	reads []int32
 }
 
 // 経路1本を、テストケース1つにする。返すのは、前提と、手順、期待結果、事後条件の3つの列。
@@ -858,6 +862,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// E2Eテストで、起動からの手順があるテストケースでは、事前条件のデータ（stateの条件）を、手順の1行目に書く。
 	// データは、始める前に準備するもの。手順の途中の読み込みが、そのデータを読む。
 	originRow := -1
+	valueText := false     // 値の層の文を足しているあいだ真
+	var valueReads []int32 // そのときの文が読む項目
 	addPre := func(about, text string) {
 		// manyのstateの前提は、複数の文になる。文ごとに、別の前提にする。
 		for _, line := range strings.Split(text, "\n") {
@@ -870,7 +876,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if about == "" {
 					about = line
 				}
-				pre = append(pre, preCond{about, line, originRow, false})
+				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads})
 			}
 		}
 	}
@@ -1326,7 +1332,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if t.step {
 					valueSteps = uniq(valueSteps, afterStep(t))
 				} else {
+					valueText, valueReads = true, t.reads
 					addPre(about, afterStep(t))
+					valueText, valueReads = false, nil
 				}
 			}
 			continue
@@ -1365,7 +1373,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if t.step {
 				valueSteps = uniq(valueSteps, afterStep(t))
 			} else {
+				valueText, valueReads = true, t.reads
 				addPre("decision\x00"+ev.from+"."+ev.callee, afterStep(t))
+				valueText, valueReads = false, nil
 			}
 		}
 		originRow = -1
@@ -1385,7 +1395,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if t.step {
 			valueSteps = uniq(valueSteps, afterStep(t))
 		} else {
+			valueText, valueReads = true, t.reads
 			addPre(t.text, afterStep(t))
+			valueText, valueReads = false, nil
 		}
 	}
 	// setupとmeanwhileで指したscenarioが、始める前に要るデータ（枠が空いている）。このテストケースでも、始める前に準備する。
@@ -1411,7 +1423,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				originRow = setupLast[k]
 			}
 			n := len(pre)
+			valueText, valueReads = c.value, c.reads
 			addPre(c.about, c.text)
+			valueText, valueReads = false, nil
 			if v != nil && len(pre) == n+1 && !v.many && v.prefix != "" && s.c.p.origin[c.about] != nil {
 				startConds[n] = startCond{v, s.c.p.origin[c.about]}
 			}
@@ -1537,7 +1551,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					if l.Issued > 0 && strings.HasPrefix(l.About, "call\x00") {
 						notes = append(notes, timed{len(pre), l.About, l.Issued, l.Recv})
 					}
-					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true})
+					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil})
 				}
 				continue
 			}
@@ -1625,6 +1639,44 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			dos[trig+len(ops)-1] = d
 		}
 	}
+	// setup の行の、値の層の項目の事前条件は、指したシナリオの条件でなく、その時点の値で書く（2026-12-27）。1行目は始める前の値、
+	// 2行目からは前の手順が書いた値（「（手順Nのあと）…」）。前は、指したシナリオの条件（件数が2以下）を、どの setup の行にも書いていた。
+	// テストデータの行が2つ以上で1つの値に決まらなければ、1行目は、いままでの条件の文（指したシナリオの値の条件。始める前の値の
+	// 条件として正しい）のまま残し、2行目からの setup の行には、値の層の項目の条件を書かない。
+	// 外すのは、値の層が時点の値の文にした項目（written）だけを読む条件。文にしない項目（中の項目のある一覧）の条件は、残す
+	if len(p.setup) > 0 && m.scope == nil {
+		if vrows, many, written := m.stepValueConds(&sq, &p, trig+1, pick); many || vrows != nil {
+			nsetup := 0
+			for _, n := range setupRows(p.setup) {
+				nsetup += n
+			}
+			first := 0 // 置き換える setup の行の始まり。1つの値に決まらなければ、1行目を残す
+			if many {
+				first = 1
+			}
+			kept := pre[:0:0]
+			for _, c := range pre {
+				// 外すのは、値の層が時点の値の文にした項目だけを読む条件。文にしなかった項目の条件（全部の明細で、数が在庫数以下）は残す
+				if c.value && c.row >= first && c.row < nsetup && readsWithin(c.reads, written) {
+					continue
+				}
+				kept = append(kept, c)
+			}
+			pre = kept
+			if !many {
+				rows := make([]int, 0, len(vrows))
+				for row := range vrows {
+					rows = append(rows, row)
+				}
+				sort.Ints(rows)
+				for _, row := range rows {
+					for _, t := range vrows[row] {
+						pre = append(pre, preCond{t, t, row, false, true, nil})
+					}
+				}
+			}
+		}
+	}
 	actions, expects = append(actions, final), append(expects, numbered(expect))
 	for j := 0; j+1 < len(ops); j++ {
 		actions, expects = append(actions, ops[j].action), append(expects, numbered(ops[j+1].before))
@@ -1638,7 +1690,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if firstIn >= 0 {
 			row = 0
 		}
-		pre = append(pre, preCond{"値の条件", t, row, false})
+		pre = append(pre, preCond{"値の条件", t, row, false, false, nil})
 	}
 	for i := range pre {
 		if k, ok := opRowIndex(pre[i].row); ok {
@@ -2119,7 +2171,7 @@ func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *
 		}
 		if l.Note {
 			if n := len(*actions); n > 0 {
-				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true})
+				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil})
 			}
 			continue
 		}
@@ -2265,4 +2317,17 @@ func insertPreCond(conds []preCond, cond preCond) []preCond {
 	}
 	list := append(conds[:at:at], cond)
 	return append(list, conds[at:]...)
+}
+
+// readsが空でなく、どれもitemsに入るか。
+func readsWithin(reads []int32, items map[int32]bool) bool {
+	if len(reads) == 0 {
+		return false
+	}
+	for _, i := range reads {
+		if !items[i] {
+			return false
+		}
+	}
+	return true
 }

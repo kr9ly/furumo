@@ -265,7 +265,7 @@ func (m *Model) stepRowFacts(sq sequence, p keptPath, sr stepResult, r replayed,
 				continue
 			}
 			if text, ok := originText(key, v, set); ok && text != "" {
-				*pre = append(*pre, preCond{key, text, i, true})
+				*pre = append(*pre, preCond{key, text, i, true, false, nil})
 				first[v.st] = i
 			}
 		}
@@ -278,7 +278,7 @@ func (m *Model) stepRowFacts(sq sequence, p keptPath, sr stepResult, r replayed,
 				}
 				if x.ret.fail || x.call.results > 1 {
 					party, op := m.partyText(x.call.to), x.call.label
-					*pre = append(*pre, preCond{callAbout(party, op), callText(party, op, 0, x.ret.label, x.ret.fail, x.ret.applied), i, true})
+					*pre = append(*pre, preCond{callAbout(party, op), callText(party, op, 0, x.ret.label, x.ret.fail, x.ret.applied), i, true, false, nil})
 				}
 			}
 		}

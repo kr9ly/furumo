@@ -259,10 +259,10 @@ func TestPreSymbols(t *testing.T) {
 	}
 	conds := func(coupon string) []preCond {
 		return []preCond{
-			{"トークン.状態", "トークンが有効", 0, false},
-			{"権限.有無", "権限がある", 0, false},
-			{"注文.出庫依頼.状況", "出庫済みのものが1件以上ある", 0, false},
-			{"クーポン", "クーポンを" + coupon, 0, false},
+			{"トークン.状態", "トークンが有効", 0, false, false, nil},
+			{"権限.有無", "権限がある", 0, false, false, nil},
+			{"注文.出庫依頼.状況", "出庫済みのものが1件以上ある", 0, false, false, nil},
+			{"クーポン", "クーポンを" + coupon, 0, false, false, nil},
 		}
 	}
 	cases := []numConds{{"1-1", conds("使った"), 1}, {"1-2", conds("使っていない"), 1}}
