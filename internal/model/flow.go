@@ -237,6 +237,8 @@ type flowFacts struct {
 	moveFrom    map[*syntax.Move]map[string]bool
 	entered     map[*syntax.State]map[string]bool // moveで入った値
 	left        map[*syntax.State]map[string]bool // moveで出た値
+	leftVia     map[*syntax.State]map[string]bool // 外側の値が変わって無くなった、値の中のstateの値
+	unknownVia  map[*syntax.State]bool            // 外側の値が変わったときに、値の中のstateの値が分からなかった
 	bad         map[syntax.Item]map[string]bool
 	// トリガーの始まり（最初のほかのsystemの呼び出しより前）のmoveの、遷移元の食い違い。文ごとに、文から、
 	// その経路を読んだトリガーのラベルへ。状態のグラフで検査してから報告する（reportStartBads）
@@ -317,6 +319,14 @@ func (a *flowFacts) merge(b *flowFacts) {
 			mark(a.left, st, v)
 		}
 	}
+	for st, set := range b.leftVia {
+		for v := range set {
+			mark(a.leftVia, st, v)
+		}
+	}
+	for st := range b.unknownVia {
+		a.unknownVia[st] = true
+	}
 	for scr, set := range b.leaves {
 		if a.leaves[scr] == nil {
 			a.leaves[scr] = map[string][]leaveVal{}
@@ -370,6 +380,8 @@ func newFlowFacts() flowFacts {
 		moveFrom:    map[*syntax.Move]map[string]bool{},
 		entered:     map[*syntax.State]map[string]bool{},
 		left:        map[*syntax.State]map[string]bool{},
+		leftVia:     map[*syntax.State]map[string]bool{},
+		unknownVia:  map[*syntax.State]bool{},
 		bad:         map[syntax.Item]map[string]bool{},
 		cycles:      map[*syntax.Process]string{},
 		skipped:     map[syntax.Item]bool{},
@@ -833,6 +845,9 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 			f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, name)
 		}
 		edge(v.st, name, mv.To)
+		if cur != to && f.quiet == 0 {
+			f.markLeftVia(graphStore{f, e, v.prefix}, v.st.Values[cur])
+		}
 		ne := e.with(key, to)
 		if cur != to {
 			// 値が変わると、元の値の入れ子のstateは無くなる。新しい値の入れ子のstateは、初期値になる。
@@ -900,6 +915,23 @@ func (f *flow) initNested(e env, prefix string, val *syntax.Value) {
 		e.put(ck, 0)
 		f.written[inner] = true
 		f.initNested(e, prefix, inner.Values[0])
+	}
+}
+
+// 値 val から出るとき、その中のstateの、そのときの値を記録する（中の中も）。
+func (f *flow) markLeftVia(gs graphStore, val *syntax.Value) {
+	for _, it := range val.Items {
+		inner, ok := it.(*syntax.State)
+		if !ok {
+			continue
+		}
+		i, ok := gs.value(inner)
+		if !ok || i < 0 || i >= len(inner.Values) {
+			f.facts.unknownVia[inner] = true
+			continue
+		}
+		mark(f.facts.leftVia, inner, inner.Values[i].Name)
+		f.markLeftVia(gs, inner.Values[i])
 	}
 }
 
@@ -1475,12 +1507,15 @@ func (m *Model) reportFlow() {
 // 初期値とexternalの値は、遷移が無くてもその値になるので、入る遷移を求めない。
 // manyの子は、最初は1件も無いので、最初の値にも入る遷移を求める。
 // externalの値へは、どの値からも遷移するので、ほかの値にexternalがあれば、出られるものとする。
-// 入れ子のstateの値は、親の値から出られれば、出られるものとする。
+// 入れ子のstateの値は、自分のmoveで出るか、親の値が、中がその値のときに出れば、出られるものとする（2026-12-28）。
+// 前は、親の値から出られれば、中の値は全部出られるものとしていた。カートの画面の 読み込み済み を、中の state（カートの内容）に分けると、
+// 空 のときには親が出ないのに、警告が出なくなった（分ける前は 空 に出ていた）。中の値が分からない組み合わせ（unknownVia）は、前のまま。
 //
 // leave to は、画面を離れたときの遷移。leave to の先の値へは、入る遷移があるものとする。
 // exit reset のentityのstateは、go exit のあるsystemなら、閉じると初期値に戻るので、初期値でない値からは出られるものとする。
 //
 // leave to のほかに出る遷移の無い値は、画面を表示しているあいだは出られないので、そのことを書いて警告する。
+// 外側の値だけが leave to を持つ中の値も、戻ったときは外側の leave to が当たるので、同じ文で警告する。
 // transient を書いた値に出る遷移が無ければ、宣言と両立しないので、エラーにする。
 func (m *Model) reportEdges() {
 	infos := m.stateInfos()
@@ -1516,7 +1551,7 @@ func (m *Model) reportEdges() {
 			case isTransient(v):
 				// 止まっていてはいけないと宣言したのに、出る遷移が無い。leave to は、画面を離れたときだけの遷移なので、数えない
 				m.errf(transientOf(v), "%q is declared transient, but %q has no outgoing transition from %q", v.Name, st.Name, v.Name)
-			case leaveToOf(v) != nil:
+			case leaveToOf(v) != nil || m.leaveOuter(st):
 				m.notef(v, "%q has no outgoing transition from %q other than leave to. while the screen is shown, %q stays %q", st.Name, v.Name, st.Name, v.Name)
 			default:
 				m.notef(v, "%q has no outgoing transition from %q", st.Name, v.Name)
@@ -1534,8 +1569,25 @@ func (m *Model) leaves(st *syntax.State, value string) bool {
 			return true
 		}
 	}
+	if m.flow.leftVia[st][value] {
+		return true
+	}
 	sl, ok := m.nest[st]
-	return ok && m.leaves(sl.State, sl.Value)
+	return ok && m.flow.unknownVia[st] && m.leaves(sl.State, sl.Value)
+}
+
+// 値の中のstateで、外側のどれかの値が leave to を持つか。
+func (m *Model) leaveOuter(st *syntax.State) bool {
+	for x := st; ; {
+		sl, ok := m.nest[x]
+		if !ok || sl.State == nil {
+			return false
+		}
+		if i := valueIndex(sl.State, sl.Value); i != absent && leaveToOf(sl.State.Values[i]) != nil {
+			return true
+		}
+		x = sl.State
+	}
 }
 
 func isExternal(v *syntax.Value) bool {
