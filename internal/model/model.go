@@ -253,6 +253,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkDroppedE2E()
 	m.checkUnexpandedSetups()
 	m.checkDoOrders()
+	m.checkScreenRecords()
 	sort.SliceStable(m.diags, func(i, j int) bool {
 		a, b := m.diags[i], m.diags[j]
 		if a.Path != b.Path {
