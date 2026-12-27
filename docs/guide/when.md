@@ -9,15 +9,15 @@
 `when 名前 is 値 { … }` と書く。同じ `state` の複数の値は `|` で並べる。`|` は `is` の右側にだけ書ける。
 
 ```furumospec excerpt
-when 枠.状況 is 仮押さえ | 予約済み { fail 押さえられない }
+when 枠.状況 is 仮押さえ | 予約済み { fail 仮押さえ不可 }
 ```
 
 ### 複数の `state` にまたがる条件を、`and` と `or` でつなぐ
 
-`and` と `or` でつなぐ。`and` のほうが強く結びつく。順序を変えるときは `( )` を書く。比べるときは `is`。値を決めるとき（`move` の `to 失敗 { 理由 = オフライン }`）は `=` を書く。
+`and` と `or` でつなぐ。`and` のほうが強く結びつく。順序を変えるときは `( )` を書く。比べるときは `is`。値を決めるとき（`move` の `to 送信失敗 { 理由 = オフライン }`）は `=` を書く。
 
 ```furumospec excerpt
-when 注文.状況 is 確定 and 注文.発送 is 済み { result 発送済みだった }
+when 注文.状況 is 確定 and 注文.発送 is 発送済み { result 発送済み }
 ```
 
 ### 続けて並べた `when` で、全部の組み合わせを処理する
@@ -25,10 +25,10 @@ when 注文.状況 is 確定 and 注文.発送 is 済み { result 発送済み�
 続けて並べた `when` が、1つの分岐になる。重ならないこと。どれにも一致しない組み合わせがあると、furumoがエラーにする。
 
 ```furumospec excerpt
-when 枠.状況 is 仮押さえ | 予約済み { fail 押さえられない }
+when 枠.状況 is 仮押さえ | 予約済み { fail 仮押さえ不可 }
 when 枠.状況 is 空き {
   move 枠.状況: 空き to 仮押さえ
-  result 押さえた
+  result 仮押さえ完了
 }
 ```
 
@@ -41,7 +41,7 @@ when 枠.状況 is 空き {
 `when` のブロックを読み終えたら、分岐の次の文へ進む。`result` か `fail` の文に着けば、そこで終わる。先へ進むだけなら、空の `{ }` を書く。
 
 ```furumospec excerpt
-when 枠.状況 is 空き { result 解放済みだった }
+when 枠.状況 is 空き { result 解放済み }
 ```
 
 ### 入れ子の `when` は「両方」の意味
@@ -50,8 +50,8 @@ when 枠.状況 is 空き { result 解放済みだった }
 
 ```furumospec excerpt
 when 注文.状況 is 受付 {
-  when none 注文.明細.状態 is 仮 { fail 明細が無い }
-  when any 注文.明細.状態 is 仮 {
+  when none 注文.明細.確定 is 未確定 { fail 未確定の明細なし }
+  when any 注文.明細.確定 is 未確定 {
 ```
 
 ### 書かなかった `state` は、どの値でもよい
@@ -69,7 +69,7 @@ when 注文.状況 is 受付 {
 `when 条件 { never "理由" }` は、その組み合わせが起きないことを表す。ボタンが表示されていない、など。同じブロックに書けるのは、アノテーションだけ。furumoが導くテスト仕様書の手順は、`never` でない値から始まる。
 
 ```furumospec excerpt
-when 表示 is 送信中 | 失敗 { never "送信中か失敗のときは、送信するボタンが表示されない" }
+when 送信状態 is 送信中 | 送信失敗 { never "送信中か失敗のときは、送信ボタンが表示されない" }
 ```
 
 ### `state` を変えたあとに `never` に到達すると、エラーになる
@@ -88,7 +88,7 @@ move 枠.状況: 空き to 仮押さえ
 
 ### `entity` の `state` と、画面の `state` を書き分ける
 
-`entity` の `state` は、`given` の名前を付けて `move 枠.状況: …` と書く。画面の `state` には `given` が無いので、`move 表示: …` と名前だけで書く。
+`entity` の `state` は、`given` の名前を付けて `move 枠.状況: …` と書く。画面の `state` には `given` が無いので、`move 送信状態: …` と名前だけで書く。
 
 ```furumospec excerpt
 move 枠.状況: 空き to 仮押さえ
@@ -107,7 +107,7 @@ move 枠.状況: 仮押さえ | 予約済み to 空き
 遷移先が、中に `state` を持つ値なら、`{ }` で中の値を指定できる。書かなかった `state` は初期値になる。ただし、値が変わらない `move`（遷移元に遷移先と同じ値を並べ、その値だったとき）では、書かなかった中の `state` はそのまま残る。初期値に戻したいなら、`{ }` に初期値を書く。
 
 ```furumospec excerpt
-move 表示: 送信中 to 失敗 { 理由 = オフライン }
+move 送信状態: 送信中 to 送信失敗 { 理由 = オフライン }
 ```
 
 ### 呼び出しを待つ前に、待っている間の値へ移す
@@ -117,7 +117,7 @@ move 表示: 送信中 to 失敗 { 理由 = オフライン }
 ```furumospec excerpt
 when 枠.状況 is 仮押さえ | 予約済み {
   move 枠.状況: 仮押さえ | 予約済み to 空き
-  result 解放した
+  result 解放完了
 }
 ```
 
@@ -135,40 +135,40 @@ system 予約 as 同じプロセスの中 {
               | 予約済み { describe "枠が予約されている" }
   }
 
-  entry 押さえる command by 管理者 {
-    given 枠: 枠 "押さえる枠"
+  entry 枠を仮押さえする command by 管理者 {
+    given 枠: 枠 "仮押さえする枠"
 
-    when 枠.状況 is 仮押さえ | 予約済み { fail 押さえられない }
+    when 枠.状況 is 仮押さえ | 予約済み { fail 仮押さえ不可 }
     when 枠.状況 is 空き {
       move 枠.状況: 空き to 仮押さえ
-      result 押さえた
+      result 仮押さえ完了
     }
   }
 
-  entry 確定する command by 管理者 {
+  entry 予約を確定する command by 管理者 {
     given 枠: 枠 "確定する枠"
 
-    when 枠.状況 is 空き { fail 押さえていない }
-    when 枠.状況 is 予約済み { result 確定済みだった }
+    when 枠.状況 is 空き { fail 仮押さえされていない }
+    when 枠.状況 is 予約済み { result 確定済み }
     when 枠.状況 is 仮押さえ {
       move 枠.状況: 仮押さえ to 予約済み
-      result 確定した
+      result 確定完了
     }
   }
 
-  entry 解放する command by 管理者 {
+  entry 枠を解放する command by 管理者 {
     given 枠: 枠 "解放する枠"
 
-    when 枠.状況 is 空き { result 解放済みだった }
+    when 枠.状況 is 空き { result 解放済み }
     when 枠.状況 is 仮押さえ | 予約済み {
       move 枠.状況: 仮押さえ | 予約済み to 空き
-      result 解放した
+      result 解放完了
     }
   }
 }
 ```
 
-入れ子の `when` と、複数の `state` にまたがる条件の例。furumoは、「取り消し済み」から出る遷移が無いという警告を報告する（取り消しは `external` で、このfurumospecの外で起きるため）。
+入れ子の `when` と、複数の `state` にまたがる条件の例。furumoは、「取消済み」から出る遷移が無いという警告を報告する（取り消しは `external` で、このfurumospecの外で起きるため）。
 
 ```furumospec
 actor 管理者
@@ -180,53 +180,53 @@ system 倉庫 as 同じプロセスの中 {
     state 状況: 受付 { describe "注文を受け付けた" }
               | 確定 {
                   describe "注文が確定した"
-                  state 発送: まだ { describe "まだ発送していない" }
-                            | 済み { describe "発送した" }
+                  state 発送: 未発送 { describe "まだ発送していない" }
+                            | 発送済み { describe "発送した" }
                 }
-              | 取り消し済み {
+              | 取消済み {
                   describe "注文が取り消されている"
                   external "顧客の窓口の仕組みが、いつでも取り消す。このfurumospecには書かない"
                 }
 
     many 明細 {
-      state 状態: 仮 {
+      state 確定: 未確定 {
                   describe "仮の明細"
                   external "利用者のアプリが、明細を足す。このfurumospecには書かない"
                 }
-                | 済み { describe "確定した明細" }
+                | 確定済み { describe "確定した明細" }
     }
   }
 
-  entry 確定する command by 管理者 {
+  entry 注文を確定する command by 管理者 {
     given 注文: 注文 "確定する注文"
 
-    when 注文.状況 is 確定 | 取り消し済み { fail 確定できない }
+    when 注文.状況 is 確定 | 取消済み { fail 確定不可 }
     when 注文.状況 is 受付 {
-      when none 注文.明細.状態 is 仮 { fail 明細が無い }
-      when any 注文.明細.状態 is 仮 {
-        move all 注文.明細.状態: 仮 to 済み
+      when none 注文.明細.確定 is 未確定 { fail 未確定の明細なし }
+      when any 注文.明細.確定 is 未確定 {
+        move all 注文.明細.確定: 未確定 to 確定済み
         move 注文.状況: 受付 to 確定
-        result 確定した
+        result 確定完了
       }
     }
 
-    invariant 注文.状況 is 確定 implies none 注文.明細.状態 is 仮
+    invariant 注文.状況 is 確定 implies none 注文.明細.確定 is 未確定
   }
 
-  entry 発送する command by 管理者 {
+  entry 注文を発送する command by 管理者 {
     given 注文: 注文 "発送する注文"
 
-    when 注文.状況 is 受付 | 取り消し済み { fail 発送できない }
-    when 注文.状況 is 確定 and 注文.発送 is 済み { result 発送済みだった }
-    when 注文.状況 is 確定 and 注文.発送 is まだ {
-      move 注文.発送: まだ to 済み
-      result 発送した
+    when 注文.状況 is 受付 | 取消済み { fail 発送不可 }
+    when 注文.状況 is 確定 and 注文.発送 is 発送済み { result 発送済み }
+    when 注文.状況 is 確定 and 注文.発送 is 未発送 {
+      move 注文.発送: 未発送 to 発送済み
+      result 発送完了
     }
   }
 }
 ```
 
-`never` と、中に `state` を持つ値への `move` の例。furumoは、「失敗」と、中の「オフライン」から出る遷移が無いという警告を報告する（どちらも、利用者がその画面で止まる終端のため）。
+`never` と、中に `state` を持つ値への `move` の例。furumoは、「送信失敗」と、中の「オフライン」から出る遷移が無いという警告を報告する（どちらも、利用者がその画面で止まる終端のため）。
 
 ```furumospec
 actor 利用者
@@ -237,25 +237,25 @@ system 支払い as 端末の中 {
   on 起動する by 利用者 { go replace 支払い画面 }
 
   screen 支払い画面 {
-    state 表示: 入力中 { show "入力の画面が表示される" }
-              | 送信中 { show "送信中と表示される" }
-              | 失敗 {
-                  state 理由: オフライン { show "オフラインと表示される" }
-                }
+    state 送信状態: 入力中 { show "入力の画面が表示される" }
+                  | 送信中 { show "送信中と表示される" }
+                  | 送信失敗 {
+                      state 理由: オフライン { show "オフラインと表示される" }
+                    }
 
-    on 送信する by 利用者 {
-      when 表示 is 入力中 { move 表示: 入力中 to 送信中 }
-      when 表示 is 送信中 | 失敗 { never "送信中か失敗のときは、送信するボタンが表示されない" }
+    on 送信ボタンを押す by 利用者 {
+      when 送信状態 is 入力中 { move 送信状態: 入力中 to 送信中 }
+      when 送信状態 is 送信中 | 送信失敗 { never "送信中か失敗のときは、送信ボタンが表示されない" }
     }
 
     on 切断する by 利用者 {
-      when 表示 is 送信中 {
-        move 表示: 送信中 to 失敗 { 理由 = オフライン }
+      when 送信状態 is 送信中 {
+        move 送信状態: 送信中 to 送信失敗 { 理由 = オフライン }
       }
-      when 表示 is 入力中 | 失敗 { never "送信中でなければ切断できない" }
+      when 送信状態 is 入力中 | 送信失敗 { never "送信中でなければ切断できない" }
     }
 
-    on 閉じる by 利用者 { go exit }
+    on 閉じるボタンを押す by 利用者 { go exit }
   }
 }
 ```

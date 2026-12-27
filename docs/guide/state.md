@@ -19,7 +19,7 @@ state 状況: 受付 { describe "注文を受け付けた" }
 
 ```furumospec excerpt
 state 状況: 受付 { describe "注文を受け付けた" }
-state 発送: まだ { describe "まだ発送していない" }
+state 発送: 未発送 { describe "まだ発送していない" }
 ```
 
 ### 初期値を決める
@@ -37,17 +37,17 @@ state 状況: 受付 { describe "注文を受け付けた" }
 ```furumospec excerpt
 | 確定 {
     describe "注文が確定した"
-    state 発送: まだ { describe "まだ発送していない" }
-              | 済み { describe "発送した" }
+    state 発送: 未発送 { describe "まだ発送していない" }
+              | 発送済み { describe "発送した" }
   }
 ```
 
 ### 生成と削除は、値で書く
 
-`entity` に生成と削除は無い。「無い」のような値を持たせて、`move` で出入りすることで表す。
+`entity` に生成と削除は無い。「未登録」のような値を持たせて、`move` で出入りすることで表す。
 
 ```furumospec excerpt
-move 鍵.登録: 無い to 登録済み
+move 鍵.登録: 未登録 to 登録済み
 ```
 
 ### `entity` は `system` に書く
@@ -97,7 +97,7 @@ describe "仮の明細"
 
 ```furumospec excerpt
 many 明細 {
-  state 状態: 仮 {
+  state 確定: 未確定 {
 ```
 
 ### 子の件数を、`none` ・ `any` ・ `all` で条件にする
@@ -105,7 +105,7 @@ many 明細 {
 `many` の子の `state` の値を条件にするときは、`none`（1件も無い）、`any`（1件以上ある）、`all`（全部がそう。0件のときも成り立つ）を書く。件数そのもの（「ちょうど2件」）は書けない。
 
 ```furumospec excerpt
-when none 注文.明細.状態 is 仮 { fail 明細が無い }
+when none 注文.明細.確定 is 未確定 { fail 未確定の明細なし }
 ```
 
 ### `move all` で、子を全部まとめて移す
@@ -113,7 +113,7 @@ when none 注文.明細.状態 is 仮 { fail 明細が無い }
 `move all 名前: 元 to 先` は、その値を持つ子を全部、先の値へ移す。1件も無ければ、何も起きない。
 
 ```furumospec excerpt
-move all 注文.明細.状態: 仮 to 済み
+move all 注文.明細.確定: 未確定 to 確定済み
 ```
 
 ### 子ができることを、最初の値に書く
@@ -121,7 +121,7 @@ move all 注文.明細.状態: 仮 to 済み
 `many` の子は、最初は1件も無い。子ができることは、最初の値に `external "理由"` を書いて表す。書かなければ、その値の子はできない。
 
 ```furumospec excerpt
-state 状態: 仮 {
+state 確定: 未確定 {
             describe "仮の明細"
             external "利用者のアプリが、明細を足す。このfurumospecには書かない"
           }
@@ -171,11 +171,11 @@ furumoは、`external` を書いた値に、同じ `state` のほかのどの値
 値の `{ }` の中の `transient` は、その値のまま止まっていてはいけないことを表す。furumospecに書いた処理が、その値から出す。呼び出しの前に移す値（送信中、外し中、読み込み中）に書く。理由は書かない。何が進んでいる値かは、`describe` で書く。
 
 ```furumospec excerpt
-state 表示: 読み込み中 { describe "ホームを読み込んでいる"; show "読み込み中"; transient }
-          | 済み { describe "ホームを読み込んだ"; show "ホーム" }
+state 読み込み状態: 読み込み中 { describe "ホームを読み込んでいる"; show "読み込み中"; transient }
+                  | 読み込み済み { describe "ホームを読み込んだ"; show "ホーム" }
 ```
 
-この例では、画面が自分で始める処理（`do 読み込む while 表示 is 読み込み中`）が、読み込み中から出す。
+この例では、画面が自分で始める処理（`do ホームを読み込む while 読み込み状態 is 読み込み中`）が、読み込み中から出す。
 
 ### 止まりうれば、警告される
 
@@ -198,12 +198,12 @@ furumoは、その値のまま、待っている呼び出しが無く、画面�
 `invariant 条件 implies 条件` は、トリガーが終わった時点で成り立つべき関係。`entry` か `screen` の中に書く。条件は `when` の条件と同じ書き方。furumoは、破る経路を探し、見つかればエラーにする。
 
 ```furumospec excerpt
-invariant 注文.状況 is 確定 implies none 注文.明細.状態 is 仮
+invariant 注文.状況 is 確定 implies none 注文.明細.確定 is 未確定
 ```
 
 ## 例の全体
 
-furumoは、「取り消し済み」と「登録済み」から出る遷移が無いという警告を報告する（どちらも、このfurumospecでは終わりの値のため）。
+furumoは、「取消済み」と「登録済み」から出る遷移が無いという警告を報告する（どちらも、このfurumospecでは終わりの値のため）。
 
 ```furumospec
 actor 管理者
@@ -215,35 +215,35 @@ system 倉庫 as 同じプロセスの中 {
     state 状況: 受付 { describe "注文を受け付けた" }
               | 確定 {
                   describe "注文が確定した"
-                  state 発送: まだ { describe "まだ発送していない" }
-                            | 済み { describe "発送した" }
+                  state 発送: 未発送 { describe "まだ発送していない" }
+                            | 発送済み { describe "発送した" }
                 }
-              | 取り消し済み {
+              | 取消済み {
                   describe "注文が取り消されている"
                   external "顧客の窓口の仕組みが、いつでも取り消す。このfurumospecには書かない"
                 }
 
     many 明細 {
-      state 状態: 仮 {
+      state 確定: 未確定 {
                   describe "仮の明細"
                   external "利用者のアプリが、明細を足す。このfurumospecには書かない"
                 }
-                | 済み { describe "確定した明細" }
+                | 確定済み { describe "確定した明細" }
     }
   }
 
   entity 鍵 {
-    state 登録: 無い { describe "鍵を登録していない" }
+    state 登録: 未登録 { describe "鍵を登録していない" }
               | 登録済み { describe "鍵を登録した" }
   }
 
   entry 鍵を登録する command by 管理者 {
     given 鍵: 鍵 "登録する鍵"
 
-    when 鍵.登録 is 登録済み { fail 登録済みだった }
-    when 鍵.登録 is 無い {
-      move 鍵.登録: 無い to 登録済み
-      result 登録した
+    when 鍵.登録 is 登録済み { fail 登録済み }
+    when 鍵.登録 is 未登録 {
+      move 鍵.登録: 未登録 to 登録済み
+      result 登録完了
     }
   }
 
@@ -253,34 +253,34 @@ system 倉庫 as 同じプロセスの中 {
 
     when 前の鍵 is 送られた鍵 { never "同じ鍵を引き継ぐことは無い" }
     when 前の鍵 is not 送られた鍵 {
-      result 引き継いだ
+      result 引き継ぎ完了
     }
   }
 
-  entry 確定する command by 管理者 {
+  entry 注文を確定する command by 管理者 {
     given 注文: 注文 "確定する注文"
 
-    when 注文.状況 is 確定 | 取り消し済み { fail 確定できない }
+    when 注文.状況 is 確定 | 取消済み { fail 確定不可 }
     when 注文.状況 is 受付 {
-      when none 注文.明細.状態 is 仮 { fail 明細が無い }
-      when any 注文.明細.状態 is 仮 {
-        move all 注文.明細.状態: 仮 to 済み
+      when none 注文.明細.確定 is 未確定 { fail 未確定の明細なし }
+      when any 注文.明細.確定 is 未確定 {
+        move all 注文.明細.確定: 未確定 to 確定済み
         move 注文.状況: 受付 to 確定
-        result 確定した
+        result 確定完了
       }
     }
 
-    invariant 注文.状況 is 確定 implies none 注文.明細.状態 is 仮
+    invariant 注文.状況 is 確定 implies none 注文.明細.確定 is 未確定
   }
 
-  entry 発送する command by 管理者 {
+  entry 注文を発送する command by 管理者 {
     given 注文: 注文 "発送する注文"
 
-    when 注文.状況 is 受付 | 取り消し済み { fail 発送できない }
-    when 注文.状況 is 確定 and 注文.発送 is 済み { result 発送済みだった }
-    when 注文.状況 is 確定 and 注文.発送 is まだ {
-      move 注文.発送: まだ to 済み
-      result 発送した
+    when 注文.状況 is 受付 | 取消済み { fail 発送不可 }
+    when 注文.状況 is 確定 and 注文.発送 is 発送済み { result 発送済み }
+    when 注文.状況 is 確定 and 注文.発送 is 未発送 {
+      move 注文.発送: 未発送 to 発送済み
+      result 発送完了
     }
   }
 }
@@ -295,23 +295,23 @@ shape 端末の中 { }
 
 system アプリ as 端末の中 {
   entity 端末 exit keep {
-    state 登録: 無い { describe "端末を登録していない" }
+    state 登録: 未登録 { describe "端末を登録していない" }
               | 登録済み { describe "端末を登録した" }
   }
 
   entity 下書き exit reset {
-    state 状態: 無い { describe "下書きが無い" }
-              | 有る { describe "下書きがある" }
+    state 有無: なし { describe "下書きが無い" }
+              | あり { describe "下書きがある" }
   }
 
   on 起動する by 利用者 { go replace ホーム }
 
   screen ホーム {
-    state 表示: 読み込み中 { describe "ホームを読み込んでいる"; show "読み込み中"; transient }
-              | 済み { describe "ホームを読み込んだ"; show "ホーム" }
+    state 読み込み状態: 読み込み中 { describe "ホームを読み込んでいる"; show "読み込み中"; transient }
+                      | 読み込み済み { describe "ホームを読み込んだ"; show "ホーム" }
 
-    do 読み込む while 表示 is 読み込み中 { describe "ホームを読み込む"; move 表示: 読み込み中 to 済み }
-    on 閉じる by 利用者 { go exit }
+    do ホームを読み込む while 読み込み状態 is 読み込み中 { describe "ホームを読み込む"; move 読み込み状態: 読み込み中 to 読み込み済み }
+    on 閉じるボタンを押す by 利用者 { go exit }
   }
 }
 ```
