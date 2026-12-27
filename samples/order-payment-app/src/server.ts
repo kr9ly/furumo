@@ -7,7 +7,7 @@ export type Order = {
   total: number;
 };
 
-// 通信の失敗。furumospecの shape ネットワーク越し の「通信できない」と「成否が分からない」にあたる。
+// 通信の失敗。furumospecの shape ネットワーク越し の「通信エラー」と「結果不明」にあたる。
 export type NetworkFailure = { kind: "unreachable" } | { kind: "unknown" };
 
 export type LoadOrderResult = { kind: "loaded"; order: Order } | NetworkFailure;

@@ -258,8 +258,8 @@ func TestDriftScreenCalls(t *testing.T) {
 		t.Errorf("processの呼び出しが、項目になっている")
 	}
 	got := driftHashesIn(t, dir, func(s string) string {
-		s = strings.Replace(s, "    result 支払い済みだった\n", "    result 支払い済みだった\n    result 確認待ちになった\n", 1)
-		return strings.Replace(s, "        when result 支払い済みだった { }\n", "        when result 支払い済みだった { }\n        when result 確認待ちになった { }\n", 1)
+		s = strings.Replace(s, "    result 支払済み\n", "    result 支払済み\n    result 確認待ちになった\n", 1)
+		return strings.Replace(s, "        when result 支払済み { }\n", "        when result 支払済み { }\n        when result 確認待ちになった { }\n", 1)
 	})
 	if got[name] == base[name] {
 		t.Errorf("結果を受け取るブロックを足して、項目「%s」のハッシュが変わらない", name)

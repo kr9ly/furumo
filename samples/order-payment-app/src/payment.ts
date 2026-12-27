@@ -55,7 +55,7 @@ export class PaymentScreen {
     this.display = { kind: "selected", method };
   }
 
-  // furumo: アプリ.支払い.支払うを押す #a5af5b
+  // furumo: アプリ.支払い.支払うボタンを押す #f78920
   pressPay(): Promise<void> {
     if (this.display.kind !== "selected") return Promise.resolve();
     return this.send(this.display.method);
@@ -74,10 +74,10 @@ export class PaymentScreen {
     this.nav.back();
   }
 
-  // furumo: アプリ.支払い.支払いを送る #392de9
+  // furumo: アプリ.支払い.支払いを送る #6329d5
   private async send(method: PaymentMethod): Promise<void> {
     this.display = { kind: "sending", method };
-    // furumo: アプリ.支払い.支払いを送る > 注文サーバー.支払う #2bfe84
+    // furumo: アプリ.支払い.支払いを送る > 注文サーバー.支払う #9ef4cd
     const result = await this.server.pay(this.orderId, method);
     if (!this.nav.isActive(this)) return; // 画面を離れたら、結果を捨てる
     switch (result.kind) {

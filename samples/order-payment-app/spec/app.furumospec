@@ -9,25 +9,25 @@ system アプリ as 端末の中 {
   screen 注文確認 {
     describe "注文の確認の画面"
 
-    state 読み込み: まだ       { describe "注文の内容をまだ読み込んでいない"; show "読み込み中と表示される" }
-                  | 読み込み中 { describe "注文の内容を読み込んでいる"; show "読み込み中と表示される"; transient }
-                  | 済み       {
+    state 読み込み: 読み込み前   { describe "注文の内容をまだ読み込んでいない"; show "読み込み中と表示される" }
+                  | 読み込み中   { describe "注文の内容を読み込んでいる"; show "読み込み中と表示される"; transient }
+                  | 読み込み済み {
                     describe "注文の内容を読み込めた"
                     show "注文の内容と、支払いへ進むボタンが表示される"
-                    @note "読み込めたあとは、それ以上の変化が無い。済みから出る遷移が無いのは、意図どおり"
+                    @note "読み込めたあとは、それ以上の変化が無い。読み込み済みから出る遷移が無いのは、意図どおり"
                   }
-                  | 失敗       { describe "注文の内容を読み込めなかった"; show "注文を読み込めなかったことと、読み込み直すボタンが表示される" }
+                  | 失敗         { describe "注文の内容を読み込めなかった"; show "注文を読み込めなかったことと、読み込み直すボタンが表示される" }
 
     process 読み込む() {
-      move 読み込み: まだ | 失敗 to 読み込み中
+      move 読み込み: 読み込み前 | 失敗 to 読み込み中
       call 注文サーバー.注文を読み込む() {
-        when result 読み込めた { move 読み込み: 読み込み中 to 済み }
-        when fail 通信できない { move 読み込み: 読み込み中 to 失敗 }
-        when fail 成否が分からない { move 読み込み: 読み込み中 to 失敗 }
+        when result 取得完了 { move 読み込み: 読み込み中 to 読み込み済み }
+        when fail 通信エラー { move 読み込み: 読み込み中 to 失敗 }
+        when fail 結果不明 { move 読み込み: 読み込み中 to 失敗 }
       }
     }
 
-    do 最初に読み込む while 読み込み is まだ {
+    do 最初に読み込む while 読み込み is 読み込み前 {
       describe "画面を開いたときに、注文の内容を読み込む"
       call 読み込む()
     }
@@ -35,13 +35,13 @@ system アプリ as 端末の中 {
     on 読み込み直す by 利用者 {
       describe "読み込み直すボタンを押す"
       when 読み込み is 失敗 { call 読み込む() }
-      when 読み込み is まだ | 読み込み中 | 済み { never "読み込み直すボタンは、読み込めなかったときだけ表示される" }
+      when 読み込み is 読み込み前 | 読み込み中 | 読み込み済み { never "読み込み直すボタンは、読み込めなかったときだけ表示される" }
     }
 
     on 支払いへ進む by 利用者 {
       describe "支払いへ進むボタンを押す"
-      when 読み込み is 済み { go push 支払い }
-      when 読み込み is まだ | 読み込み中 | 失敗 { never "支払いへ進むボタンは、注文の内容を読み込めたときだけ表示される" }
+      when 読み込み is 読み込み済み { go push 支払い }
+      when 読み込み is 読み込み前 | 読み込み中 | 失敗 { never "支払いへ進むボタンは、注文の内容を読み込めたときだけ表示される" }
     }
   }
 
@@ -62,19 +62,19 @@ system アプリ as 端末の中 {
     process 支払いを送る() {
       move 表示: 選択済み | 失敗 to 送信中
       call 注文サーバー.支払う() {
-        when result 支払えた { }
-        when result 支払い済みだった { }
-        when fail カードが使えない {
+        when result 支払完了 { }
+        when result 支払済み { }
+        when fail カード利用不可 {
           move 表示: 送信中 to 未選択
           show "カードが使えなかったと表示される"
         }
-        when fail 通信できない { move 表示: 送信中 to 失敗 }
-        when fail 成否が分からない { move 表示: 送信中 to 失敗 }
+        when fail 通信エラー { move 表示: 送信中 to 失敗 }
+        when fail 結果不明 { move 表示: 送信中 to 失敗 }
       }
       go replace 完了
     }
 
-    on 支払うを押す by 利用者 {
+    on 支払うボタンを押す by 利用者 {
       describe "支払うボタンを押す"
       when 表示 is 選択済み { call 支払いを送る() }
       when 表示 is 未選択 | 送信中 | 失敗 { ignore }

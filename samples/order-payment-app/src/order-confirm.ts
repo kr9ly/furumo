@@ -23,17 +23,17 @@ export class OrderConfirmScreen {
     this.nav = nav;
   }
 
-  // furumo: アプリ.注文確認.最初に読み込む #3c30d9
+  // furumo: アプリ.注文確認.最初に読み込む #a6c63d
   started(): Promise<void> {
     if (this.load.kind !== "notYet") return Promise.resolve();
     return this.loadOrder();
   }
 
-  // furumo: アプリ.注文確認.読み込む #7417e4
+  // furumo: アプリ.注文確認.読み込む #677a62
   private async loadOrder(): Promise<void> {
     if (this.load.kind !== "notYet" && this.load.kind !== "failed") return;
     this.load = { kind: "loading" };
-    // furumo: アプリ.注文確認.読み込む > 注文サーバー.注文を読み込む #b3814a
+    // furumo: アプリ.注文確認.読み込む > 注文サーバー.注文を読み込む #c97fc1
     const result = await this.server.loadOrder();
     if (!this.nav.isActive(this)) return; // 画面を離れたら、結果を捨てる
     switch (result.kind) {
@@ -47,14 +47,14 @@ export class OrderConfirmScreen {
     }
   }
 
-  // furumo: アプリ.注文確認.読み込み直す #7d0374
+  // furumo: アプリ.注文確認.読み込み直す #f5aa74
   reload(): Promise<void> {
     // 読み込み直すボタンは、読み込めなかったときだけ表示される。
     if (this.load.kind !== "failed") return Promise.resolve();
     return this.loadOrder();
   }
 
-  // furumo: アプリ.注文確認.支払いへ進む #9a1495
+  // furumo: アプリ.注文確認.支払いへ進む #c5e748
   proceedToPayment(): void {
     // 支払いへ進むボタンは、注文の内容を読み込めたときだけ表示される。
     if (this.load.kind !== "loaded") return;
@@ -64,12 +64,12 @@ export class OrderConfirmScreen {
   view(): OrderConfirmView {
     switch (this.load.kind) {
       // 表示した時点で、すぐ読み込み中になる。まだ読み込んでいないときも、読み込み中と同じに描く。
-      // furumo: アプリ.注文確認.読み込み.まだ #980817
+      // furumo: アプリ.注文確認.読み込み.読み込み前 #980817
       // furumo: アプリ.注文確認.読み込み.読み込み中 #980817
       case "notYet":
       case "loading":
         return { screen: "orderConfirm", kind: "loading" };
-      // furumo: アプリ.注文確認.読み込み.済み #591894
+      // furumo: アプリ.注文確認.読み込み.読み込み済み #591894
       case "loaded":
         return { screen: "orderConfirm", kind: "order", order: this.load.order, proceedButton: true };
       // furumo: アプリ.注文確認.読み込み.失敗 #1448e5
