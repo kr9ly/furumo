@@ -924,8 +924,8 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	}
 	// E2Eテストで、手順の中で呼び出したentryが、トリガーの経路が読む値に変えたサーバーのデータ。手順が作るので、事前条件に書かない。
 	var writes map[*syntax.State]int
+	var r replayed // E2Eテストの、導いた手順の当てはめ直し。行ごとの事前条件と事後条件にも使う
 	if m.scope == nil && derived {
-		var r replayed
 		_, e := m.e2eKey(sq, p, sr)
 		if e != nil {
 			r = m.replay(e, p, sr.choices)
@@ -1418,6 +1418,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			}
 		}
 	}
+	var rowState []string // E2Eテストの、導いた手順の行ごとの事後条件。行の区切りでつないで、事後条件のセルにする
 	perform("setup")
 	if derived {
 		prior, first, _ := m.priorStepsOf(sq, sr)
@@ -1466,6 +1467,9 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 				}
 			}
 		}
+		if m.scope == nil {
+			rowState = m.stepRowFacts(sq, p, sr, r, base, len(actions), &pre)
+		}
 	} else if m.underived(sq) {
 		// 起動からの手順を導けなかった。黙ってユースケースのトリガーだけを載せると、実施できない行に見えない。
 		actions, expects = append(actions, underivedText), append(expects, "")
@@ -1510,7 +1514,15 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 		}
 	}
 	pre = kept
-	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), bullets(state)}, trig
+	stateCell := bullets(state)
+	if rowState != nil {
+		for len(rowState) < len(actions) {
+			rowState = append(rowState, "")
+		}
+		rowState[len(actions)-1] = stateCell
+		stateCell = strings.Join(rowState, rowSep)
+	}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig
 }
 
 // usecaseのトリガーがentryのとき、経路の中で、そのトリガーであるentryを呼び出す出来事の番号を返す。無ければ-1。

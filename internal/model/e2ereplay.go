@@ -141,7 +141,9 @@ func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice) replayed {
 				if _, ok := srv[v.st]; ok {
 					continue
 				}
-				h, ok := have2(v.st, strict)
+				// 行の事前条件の文に使う。手順の中で書きうる state は、トリガーの時点の値で絞らない（経路を選ぶときだけ絞る）。
+				// 絞ると、ログインする行に「ログインしている」と出る
+				h, ok := have(v.st)
 				if !ok {
 					h = allValues(v.st)
 				}
@@ -193,4 +195,108 @@ func allValues(st *syntax.State) map[int]bool {
 		out[i] = true
 	}
 	return out
+}
+
+// E2Eテストの、導いた手順の行ごとの事前条件と事後条件（2026-12-27）。行は、呼び出しをした操作の行。
+//   - 事後条件: その行の操作が呼んだテスト対象の entry が変えた state の、終わったときの値。外への呼び出しは書かない。データを変えうる
+//     entry（どれかの経路で state を変える）を呼んだのに何も変えなければ「変わらない」。読み込むだけの entry の行と、呼ばない行は空
+//   - 事前条件: その entry が読んだ値のうち、前の手順が書いていないもの。どの値でもよいもの、externalの値（時間で切れる）、
+//     前の行の事前条件にある state は書かない
+//
+// 事前条件は pre に足す。返すのは、手順の行の数（n）だけの事後条件のセル。手順の行が無ければ nil。base は、導いた手順の最初の行の番号（0から）。
+func (m *Model) stepRowFacts(sq sequence, p keptPath, sr stepResult, r replayed, base, n int, pre *[]preCond) []string {
+	if len(r.picks) == 0 {
+		return nil
+	}
+	posts := make([][]string, n)
+	called := make([]bool, n)
+	// state ごとに、事前条件に書いたいちばん前の行。行の決まっていない事前条件（トリガーの行）は数えない
+	first := map[*syntax.State]int{}
+	for _, c := range *pre {
+		if cv := p.vars[c.about]; cv != nil && c.row >= 0 {
+			if r, ok := first[cv.st]; !ok || c.row < r {
+				first[cv.st] = c.row
+			}
+		}
+	}
+	for ci, ch := range sr.choices {
+		ep := r.picks[ci]
+		i := base + ch.issued - 1
+		if ep == nil || i < base || i >= n {
+			continue
+		}
+		// 「変わらない」と書くのは、データを変えうる処理（どれかの経路で state を変える entry）を呼んだ行だけ。読み込むだけの処理の行は空
+		called[i] = called[i] || m.callWrites(ch.call)
+		// 事前条件
+		reads := r.reads[ci]
+		for _, key := range sortedKeys(reads) {
+			v := ep.kept.vars[key]
+			if v == nil || v.many || v.prefix == "" {
+				continue
+			}
+			set := map[int]bool{}
+			for x := range reads[key] {
+				if !externalValue(v.st.Values[x]) {
+					set[x] = true
+				}
+			}
+			all := 0
+			for _, val := range v.st.Values {
+				if !externalValue(val) {
+					all++
+				}
+			}
+			if len(set) == 0 || len(set) == all {
+				continue
+			}
+			if r, ok := first[v.st]; ok && r <= i {
+				continue
+			}
+			if text, ok := originText(key, v, set); ok && text != "" {
+				*pre = append(*pre, preCond{key, text, i, true})
+				first[v.st] = i
+			}
+		}
+		// 事後条件。1件のstateを続けて変えたときは、終わったときの値だけ（トリガーの事後条件と同じ）
+		last := map[string]int{}
+		for _, ev := range ep.trace {
+			if ev.kind != "move" || ev.label == "" {
+				continue
+			}
+			if j, ok := last[ev.key]; ok && !ev.many {
+				posts[i][j] = ev.label
+				continue
+			}
+			if !contains(posts[i], ev.label) {
+				last[ev.key] = len(posts[i])
+				posts[i] = append(posts[i], ev.label)
+			}
+		}
+	}
+	out := make([]string, n)
+	any := false
+	for i := range out {
+		if called[i] {
+			any = true
+			if len(posts[i]) == 0 {
+				out[i] = unchangedText
+			} else {
+				out[i] = bullets(posts[i])
+			}
+		}
+	}
+	if !any {
+		return nil
+	}
+	return out
+}
+
+// テスト対象の entry の経路のどれかが、state を変えるか。
+func (m *Model) callWrites(c *syntax.Call) bool {
+	for _, ep := range m.entryPaths(c.Target[0], c.Target[1]) {
+		if len(ep.writes) > 0 {
+			return true
+		}
+	}
+	return false
 }
