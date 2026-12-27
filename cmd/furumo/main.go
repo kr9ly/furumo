@@ -1147,6 +1147,12 @@ func explain(key string, it model.DriftItem, before, items map[string]model.Drif
 	for _, name := range inner {
 		fmt.Fprintf(stdout, "  call changed inside: %s. it appears at that call's marker\n", name)
 	}
+	// 文を1つの段で囲んだ（外した）だけの行は、まとめて1行にする
+	var wraps []string
+	added, removed, wraps = groupWraps(added, removed)
+	for _, w := range wraps {
+		fmt.Fprintf(stdout, "  %s\n", w)
+	}
 	for _, l := range removed {
 		fmt.Fprintf(stdout, "  removed: %s\n", l)
 	}
@@ -1156,7 +1162,7 @@ func explain(key string, it model.DriftItem, before, items map[string]model.Drif
 	for _, l := range data {
 		fmt.Fprintf(stdout, "  %s\n", l)
 	}
-	if len(inner)+len(added)+len(removed)+len(data) == 0 {
+	if len(inner)+len(added)+len(removed)+len(data)+len(wraps) == 0 {
 		fmt.Fprintln(stdout, "  only the order of statements changed")
 	}
 }
@@ -1178,4 +1184,65 @@ func dropIf(lines []string, f func(string) bool) []string {
 		}
 	}
 	return out
+}
+
+// removed の行に、段（" > " で区切った1つ）を1つ挟むと added の行になる組を、挟んだ段ごとにまとめる。
+// 2行以上の組だけをまとめる。外したときは、added と removed を入れ替えて同じに調べる。返す added と removed は、まとめなかった行。
+func groupWraps(added, removed []string) (a, r, out []string) {
+	pair := func(from, to []string, verb string) ([]string, []string, []string) {
+		usedFrom, usedTo := map[int]bool{}, map[int]bool{}
+		groups := map[string][][2]int{} // 挟んだ段までのパスごとの、from と to の番号の組
+		var order []string
+		for i, f := range from {
+			fs := strings.Split(f, " > ")
+		find:
+			for j, t := range to {
+				if usedTo[j] {
+					continue
+				}
+				ts := strings.Split(t, " > ")
+				if len(ts) != len(fs)+1 {
+					continue
+				}
+				for k := range ts {
+					rest := append(append([]string{}, ts[:k]...), ts[k+1:]...)
+					if strings.Join(rest, " > ") != f {
+						continue
+					}
+					p := strings.Join(ts[:k+1], " > ")
+					if _, ok := groups[p]; !ok {
+						order = append(order, p)
+					}
+					groups[p] = append(groups[p], [2]int{i, j})
+					usedFrom[i], usedTo[j] = true, true
+					break find
+				}
+			}
+		}
+		var lines []string
+		for _, p := range order {
+			g := groups[p]
+			if len(g) < 2 {
+				delete(usedFrom, g[0][0])
+				delete(usedTo, g[0][1])
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s: %s (%d statements)", verb, p, len(g)))
+		}
+		var f2, t2 []string
+		for i, f := range from {
+			if !usedFrom[i] {
+				f2 = append(f2, f)
+			}
+		}
+		for j, t := range to {
+			if !usedTo[j] {
+				t2 = append(t2, t)
+			}
+		}
+		return f2, t2, lines
+	}
+	removed, added, w1 := pair(removed, added, "wrapped in")
+	added, removed, w2 := pair(added, removed, "unwrapped from")
+	return added, removed, append(w1, w2...)
 }
