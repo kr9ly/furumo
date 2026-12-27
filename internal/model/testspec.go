@@ -925,17 +925,27 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	// E2Eテストで、手順の中で呼び出したentryが、トリガーの経路が読む値に変えたサーバーのデータ。手順が作るので、事前条件に書かない。
 	var writes map[*syntax.State]int
 	if m.scope == nil && derived {
-		writes = m.stepWrites(sq, p, sr)
+		var r replayed
+		_, e := m.e2eKey(sq, p, sr)
+		if e != nil {
+			r = m.replay(e, p, sr.choices)
+		}
+		writes = r.written
 		// 手順が書いた値と、トリガーの経路の事前条件のデータが合わなければ、E2Eテストとして実行不可能（2026-12-24）。
 		// 手順でお気に入りに入れたあとで、入っていない商品を外す経路、など。
 		for _, key := range sortedKeys(p.origin) {
 			set := p.origin[key]
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
 				if i, ok := writes[v.st]; ok && !set[i] {
-					m.noteDroppedE2E(sq, p, v.st, set, i)
+					m.noteDroppedE2E(sq, p, v.st, set, i, nil)
 					return nil, nil, -1
 				}
 			}
+		}
+		// 手順の中の呼び出しが、書く前に読んだ値（始める前の値）が、トリガーの経路が読む値と重ならない（2026-12-27）
+		if e != nil && !r.agree && r.badLeft < 0 {
+			m.noteDroppedE2E(sq, p, r.bad, e.origin[r.bad], -1, r.ini[r.bad])
+			return nil, nil, -1
 		}
 	}
 	origin := func(key string) (string, bool) {
@@ -1541,7 +1551,8 @@ func omitSameScenario(rows [][]string) {
 const rowSep = "\x00"
 
 // テストケース1つを、表の行にする。アクターの操作1つが、1行。
-// 番号は、最初の行にだけ書く。事後条件は、最後の行に書く。事前条件は、行ごと。
+// 番号は、最初の行にだけ書く。事前条件は、行ごと。事後条件は、行の区切りで行ごとに分けてあれば行ごと（E2Eテストの導いた手順の行）、
+// そうでなければ最後の行に書く。
 func caseRows(num, scen, pre, action, expect, state string) [][]string {
 	ps, as, es := strings.Split(pre, rowSep), strings.Split(action, rowSep), strings.Split(expect, rowSep)
 	var out [][]string
@@ -1553,7 +1564,9 @@ func caseRows(num, scen, pre, action, expect, state string) [][]string {
 		if i < len(ps) {
 			row[2] = ps[i]
 		}
-		if i == len(as)-1 {
+		if ss := strings.Split(state, rowSep); len(ss) == len(as) {
+			row[5] = ss[i]
+		} else if i == len(as)-1 {
 			row[5] = state
 		}
 		out = append(out, row)

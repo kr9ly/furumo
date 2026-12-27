@@ -1114,16 +1114,7 @@ func (m *Model) stepWrites(sq sequence, p keptPath, sr stepResult) map[*syntax.S
 	if e == nil {
 		return nil
 	}
-	out := map[*syntax.State]int{}
-	for _, ch := range sr.choices {
-		if !m.entryCall(ch.call) {
-			continue
-		}
-		if best, _ := e.at(out).pick(ch.call, ch.when); best != nil {
-			out = mergeWrites(out, best.writes)
-		}
-	}
-	return out
+	return m.replay(e, p, sr.choices).written
 }
 
 // 経路が、終わったときに変えてあるstateと、その値の番号。同じstateを続けて変えたときは、最後の値。
@@ -1183,6 +1174,8 @@ type e2eDrop struct {
 	st   *syntax.State
 	read map[int]bool
 	left int
+	// leftが-1のとき、手順の中の呼び出しが、書く前に読んだ値（始める前の値）
+	start map[int]bool
 }
 
 var e2eDropMu sync.Mutex
@@ -1196,7 +1189,7 @@ func dropKey(p keptPath) string {
 	return k
 }
 
-func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read map[int]bool, left int) {
+func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read map[int]bool, left int, start map[int]bool) {
 	e2eDropMu.Lock()
 	defer e2eDropMu.Unlock()
 	if m.e2eDropped == nil {
@@ -1208,7 +1201,7 @@ func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read m
 			return
 		}
 	}
-	m.e2eDropped[sq.scen] = append(m.e2eDropped[sq.scen], e2eDrop{key: k, st: st, read: read, left: left})
+	m.e2eDropped[sq.scen] = append(m.e2eDropped[sq.scen], e2eDrop{key: k, st: st, read: read, left: left, start: start})
 }
 
 // 載せなかったテストケースを、シナリオごとに1回警告する。経路の検査はそのテストケースを通ったと数えるが、E2Eテストでは、
@@ -1239,13 +1232,23 @@ func (m *Model) checkDroppedE2E() {
 			continue
 		}
 		d := drops[0]
-		var read []string
-		for i, v := range d.st.Values {
-			if d.read[i] {
-				read = append(read, fmt.Sprintf("%q", v.Name))
+		names := func(set map[int]bool) string {
+			var out []string
+			for i, v := range d.st.Values {
+				if set[i] {
+					out = append(out, fmt.Sprintf("%q", v.Name))
+				}
 			}
+			return strings.Join(out, " or ")
 		}
-		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps leave it %q. the e2e test spec leaves out %d test case(s) like this. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, strings.Join(read, " or "), d.st.Values[d.left].Name, len(drops))
+		var left string
+		if d.left >= 0 {
+			left = fmt.Sprintf("leave it %q", d.st.Values[d.left].Name)
+		} else {
+			// 手順は書いていないが、手順の中の呼び出しが、始める前の値として別の値を読む
+			left = "read it as " + names(d.start) + " before the trigger, and do not change it"
+		}
+		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps %s. the e2e test spec leaves out %d test case(s) like this. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, names(d.read), left, len(drops))
 	}
 }
 

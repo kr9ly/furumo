@@ -208,8 +208,8 @@ func (m *Model) stepTraces(sq sequence, p keptPath, sr stepResult) [][]traceEven
 		return nil
 	}
 	var out [][]traceEvent
-	var srv map[*syntax.State]int
-	for _, ch := range sr.choices {
+	r := m.replay(e, p, sr.choices)
+	for ci, ch := range sr.choices {
 		if !m.entryCall(ch.call) {
 			if len(ch.call.Target) == 2 {
 				out = append(out, []traceEvent{
@@ -219,8 +219,7 @@ func (m *Model) stepTraces(sq sequence, p keptPath, sr stepResult) [][]traceEven
 			}
 			continue
 		}
-		if best, _ := e.at(srv).pick(ch.call, ch.when); best != nil {
-			srv = mergeWrites(srv, best.writes)
+		if best := r.picks[ci]; best != nil {
 			out = append(out, best.trace)
 		}
 	}

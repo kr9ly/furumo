@@ -2,8 +2,6 @@ package model
 
 import (
 	"sort"
-
-	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // 導いた手順の、行ごとの経路。値の層（caseStepsOf）が読む。実行の順に並べる。
@@ -41,8 +39,11 @@ func (m *Model) derivedStepPaths(sq sequence, p keptPath, sr stepResult) []stepP
 	if e != nil && e.free {
 		e = nil // 範囲を渡した仕様書では、テスト対象外の結果をデータから決めない
 	}
-	var srv map[*syntax.State]int
-	for _, ch := range sr.choices {
+	var r replayed
+	if e != nil {
+		r = m.replay(e, p, sr.choices)
+	}
+	for ci, ch := range sr.choices {
 		if len(ch.call.Target) != 2 {
 			continue
 		}
@@ -51,8 +52,7 @@ func (m *Model) derivedStepPaths(sq sequence, p keptPath, sr stepResult) []stepP
 		tr := []traceEvent{call, ret}
 		var state *keptPath
 		if e != nil && m.entryCall(ch.call) {
-			if best, _ := e.at(srv).pick(ch.call, ch.when); best != nil {
-				srv = mergeWrites(srv, best.writes)
+			if best := r.picks[ci]; best != nil {
 				tr = append(append([]traceEvent{call}, best.trace...), ret)
 				// 値の層は、state の trace を経路として読む。呼び出しと返りを挟んだものにする
 				k := *best.kept

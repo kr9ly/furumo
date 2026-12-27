@@ -87,6 +87,8 @@ type stepWait struct {
 	screen string
 	// cancel の文でキャンセルされたときの続き（when cancel を読む）。when cancel が無ければnil
 	stop func(st stepState)
+	// 呼び出しをした操作の、手順の行の番号（1から）。そのときまでのアクターの操作の数
+	row int
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -133,6 +135,8 @@ type stepChoice struct {
 	notes   int
 	passed  int // そのときのpassedの数
 	row     int // 手順の行の番号（1から）。そのときまでのアクターの操作の数。E2Eテストで行を書き直しても変わらない
+	// 呼び出しをした操作の、手順の行の番号（1から）。応答を待つあいだに操作した手順では、rowより小さい
+	issued int
 }
 
 // カバーしたつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
@@ -972,7 +976,7 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 				sp.run(statements(wc.Body), 0, s, sc, depth, func(s2 stepState) { sp.sink(s2) }, ret)
 			}
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop, row: st.acts}
 		sp.sink(st)
 	}
 }
@@ -1511,7 +1515,7 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 			}
 			s.pass(passed...)
 			before := s.lines.len()
-			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed), row: cur.acts}
+			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed), row: cur.acts, issued: w.row}
 			// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
 			if handled {
 				s.lines = s.lines.add(notes...)
