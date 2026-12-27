@@ -918,7 +918,25 @@ func (m *Model) decisionTable(s vSectionRows, parts []vPartition, order []int32)
 		for i := range cells {
 			cells[i] = "N"
 		}
-		addRule(cells, s.cases[succ].expect, s.cases[succ].num)
+		// 同じアクション（期待結果が同じ）で、条件の分岐点を全部通る成功のテストケースは、どれもこのルールに入る。全部並べる
+		nums := []string{s.cases[succ].num}
+		for ci, c := range s.cases {
+			if ci == succ || !c.succ || c.expect != s.cases[succ].expect || containsString(nums, c.num) {
+				continue
+			}
+			all := true
+			for _, p := range pts {
+				hit := false
+				for _, h := range c.hits {
+					hit = hit || h.point == p
+				}
+				all = all && hit
+			}
+			if all {
+				nums = append(nums, c.num)
+			}
+		}
+		addRule(cells, s.cases[succ].expect, strings.Join(nums, "、"))
 	}
 	var notes []string
 	for k, c := range conds {

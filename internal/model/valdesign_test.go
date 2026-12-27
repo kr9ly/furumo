@@ -337,3 +337,42 @@ usecase サーバーで保存する {
 		t.Errorf("テストケースが分かれている:\n%s", doc)
 	}
 }
+
+// デシジョンテーブルの、どの条件もNのルールに、同じアクションで条件の分岐点を全部通る成功のテストケースを、全部並べる。
+// クーポンが無いテストケースと、有って期限内のテストケースは、どちらも「払えた」を返し、期限切れの条件はN。
+func TestDecisionTableRuleCases(t *testing.T) {
+	src := `shape 中 { }
+system 窓口 as 中 { }
+system サーバー as 中 {
+  entity 注文 { }
+  decision 確かめる() { result 無い; result 使える; fail 期限切れ }
+  entry 払う command by 窓口 {
+    given 注文: 注文 "払う注文"
+    call 確かめる() {
+      when result 無い { }
+      when result 使える { }
+      when fail 期限切れ { fail 期限切れ }
+    }
+    result 払えた
+  }
+}
+usecase 払う {
+  from サーバー.払う
+  case サーバー.確かめる is 無い { scenario 無しで払う }
+  case サーバー.確かめる is 使える { scenario 使って払う }
+  case サーバー.確かめる is 期限切れ { scenario 期限切れ }
+}
+values v {
+  item クーポン: 無し | 有り of サーバー.注文 { example 有り }
+  item 残り日数: int 0..30 of サーバー.注文 { example 9 }
+  item 経過: int 0..60 of environment { example 3 }
+  サーバー.確かめる is 無い when クーポン is 無し
+  サーバー.確かめる is 使える when クーポン is 有り and 経過 <= 残り日数
+  サーバー.確かめる is 期限切れ when クーポン is 有り and 経過 > 残り日数
+}
+`
+	design := renderScoped(t, src, "サーバー", (*Model).testDesignDoc)
+	if !strings.Contains(design, "| テストケース | 1、2 | 3 |") {
+		t.Errorf("成功のルールに、同じルールに入るテストケースが全部無い:\n%s", design)
+	}
+}
