@@ -997,7 +997,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			set := p.origin[key]
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
 				if i, ok := writes[v.st]; ok && !set[i] {
-					m.noteDroppedE2E(sq, p, v.st, set, i, nil)
+					m.noteDroppedE2E(sq, p, v.st, set, i, nil, sr.agreeSearch)
 					return nil, nil, -1, rowsAt{}
 				}
 			}
@@ -1008,7 +1008,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			return nil, nil, -1, rowsAt{}
 		}
 		if e != nil && !r.agree && r.badLeft < 0 {
-			m.noteDroppedE2E(sq, p, r.bad, e.origin[r.bad], -1, r.ini[r.bad])
+			m.noteDroppedE2E(sq, p, r.bad, e.origin[r.bad], -1, r.ini[r.bad], sr.agreeSearch)
 			return nil, nil, -1, rowsAt{}
 		}
 	}

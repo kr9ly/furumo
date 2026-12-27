@@ -520,8 +520,13 @@ func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
 	// 前のとおり、当てはめ直しが外して警告する
 	c := *e
 	c.limit = agreeSearchPops
-	if again := m.computeStepsWith(sq, &c); again.ok {
+	again := m.computeStepsWith(sq, &c)
+	if again.ok {
 		return again
+	}
+	got.agreeSearch = -1
+	if again.capped > 0 {
+		got.agreeSearch = again.capped
 	}
 	return got
 }
@@ -1349,6 +1354,8 @@ type e2eDrop struct {
 	left int
 	// leftが-1のとき、手順の中の呼び出しが、書く前に読んだ値（始める前の値）
 	start map[int]bool
+	// データに合う手順を探し直した結果（stepResult.agreeSearch）
+	search int
 }
 
 var e2eDropMu sync.Mutex
@@ -1362,7 +1369,7 @@ func dropKey(p keptPath) string {
 	return k
 }
 
-func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read map[int]bool, left int, start map[int]bool) {
+func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read map[int]bool, left int, start map[int]bool, search int) {
 	e2eDropMu.Lock()
 	defer e2eDropMu.Unlock()
 	if m.e2eDropped == nil {
@@ -1374,7 +1381,7 @@ func (m *Model) noteDroppedE2E(sq sequence, p keptPath, st *syntax.State, read m
 			return
 		}
 	}
-	m.e2eDropped[sq.scen] = append(m.e2eDropped[sq.scen], e2eDrop{key: k, st: st, read: read, left: left, start: start})
+	m.e2eDropped[sq.scen] = append(m.e2eDropped[sq.scen], e2eDrop{key: k, st: st, read: read, left: left, start: start, search: search})
 }
 
 // 載せなかったテストケースを、シナリオごとに1回警告する。経路の検査はそのテストケースを通ったと数えるが、E2Eテストでは、
@@ -1421,7 +1428,23 @@ func (m *Model) checkDroppedE2E() {
 			// 手順は書いていないが、手順の中の呼び出しが、始める前の値として別の値を読む
 			left = "read it as " + names(d.start) + " before the trigger, and do not change it"
 		}
-		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps %s. the e2e test spec leaves out %d test case(s) like this. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, names(d.read), left, len(drops))
+		// データに合う手順を探し直したテストケースがあれば、その結果を書く。上限で打ち切ったものが1つでもあれば、
+		// setup で手順を示せば載る見込みがあるので、そちらを書く
+		var search string
+		capped, exhausted := 0, false
+		for _, x := range drops {
+			if x.search > 0 {
+				capped = x.search
+			} else if x.search < 0 {
+				exhausted = true
+			}
+		}
+		if capped > 0 {
+			search = fmt.Sprintf(" furumo searched up to %d states for steps that agree with the data and found none. write setup to give the steps.", capped)
+		} else if exhausted {
+			search = " no steps agree with the data."
+		}
+		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps %s. the e2e test spec leaves out %d test case(s) like this.%s to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, names(d.read), left, len(drops), search)
 	}
 }
 

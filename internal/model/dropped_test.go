@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,7 @@ import (
 // サーバーに入っていることを読むが、手順は、入っていると表示されたあとに外して、入っていないにしている。
 func TestDroppedE2EWarning(t *testing.T) {
 	m := buildE2E(t, droppedSrc)
-	want := `scenario "もう入っていた": the steps derived for it and its path disagree. on the path, the trigger reads entity "印" state "登録" as "入っている", but the steps leave it "無い". the e2e test spec leaves out 1 test case(s) like this. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario`
+	want := `scenario "もう入っていた": the steps derived for it and its path disagree. on the path, the trigger reads entity "印" state "登録" as "入っている", but the steps leave it "無い". the e2e test spec leaves out 1 test case(s) like this. no steps agree with the data. to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario`
 	found := false
 	for _, d := range m.diags {
 		found = found || d.Note && d.Msg == want
@@ -56,6 +57,33 @@ usecase 入れる by 利用者 { from アプリ.主.入れる {
 usecase 見る by 利用者 { from アプリ.主.見る { case 表示 is 未読 { case 印.登録 is 無い { scenario 無い } case 印.登録 is 入っている { scenario 有る } } case 表示 is 待ち | 無し | 有り { untested "読んである" } } }
 usecase 外す by 利用者 { from アプリ.主.外す { case 表示 is 有り { case 印.登録 is 入っている { scenario 外す } case 印.登録 is 無い { scenario もう無かった } } case 表示 is 未読 | 待ち | 無し { untested "押せない" } } }
 `
+
+// データに合う手順を探し直して、上限で打ち切ったときは、上限と、setup で手順を示すことを警告に書く。
+// 主の画面に、25回押すと別の画面へ進むボタンを足して、探す状態を上限より多くする（データに合う手順は、それでも無い）。
+func TestDroppedE2ESearchCapped(t *testing.T) {
+	var vals, whens []string
+	for i := 0; i < 25; i++ {
+		vals = append(vals, fmt.Sprintf("c%d { describe \"%d回\"; show \"%d回\" }", i, i, i))
+		if i < 24 {
+			whens = append(whens, fmt.Sprintf("when 数 is c%d { move 数: c%d to c%d }", i, i, i+1))
+		}
+	}
+	whens = append(whens, "when 数 is c24 { go push 別 }")
+	src := strings.Replace(droppedSrc, "  screen 主 {\n", "  screen 主 {\n    state 数: "+strings.Join(vals, " | ")+"\n    on 数える by 利用者 { "+strings.Join(whens, " ")+" }\n", 1)
+	src = strings.Replace(src, "  screen 主 {\n", "  screen 別 { show \"別\"; on 戻る by 利用者 { go back } }\n  screen 主 {\n", 1)
+	src = strings.Replace(src, `待ち { describe "待っている"; show "待っている" }`, `待ち { describe "待っている"; show "待っている"; leave to 未読 }`, 1)
+	m := buildE2E(t, src)
+	want := `the e2e test spec leaves out 1 test case(s) like this. furumo searched up to 20 states for steps that agree with the data and found none. write setup to give the steps. to test these paths end to end`
+	found := false
+	var got []string
+	for _, d := range m.diags {
+		found = found || d.Note && strings.Contains(d.Msg, `scenario "もう入っていた"`) && strings.Contains(d.Msg, want)
+		got = append(got, d.Msg)
+	}
+	if !found {
+		t.Errorf("警告が無い: %q\n%s", want, strings.Join(got, "\n"))
+	}
+}
 
 // e2e のブロックの case で外した経路は、書く側が外したもので、黙って載せなかったものではないので、警告しない。
 // 外す は、台帳に記帳する。手順が外すときに受けた記帳の結果（記帳した）と違う結果を、case で求めると、その経路は外れる。
