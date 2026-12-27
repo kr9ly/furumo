@@ -360,7 +360,9 @@ func (s *stepState) showOf(items ...shownText) {
 			continue
 		}
 		if !copied {
-			shows, sts, copied = append([]string(nil), shows...), append([]*syntax.State(nil), sts...), true
+			// 足す文の数だけ、先に場所を取って写す（足すたびに並びを広げない）
+			n := len(shows) + len(items)
+			shows, sts, copied = append(make([]string, 0, n), shows...), append(make([]*syntax.State, 0, n), sts...), true
 		}
 		for len(sts) < len(shows) {
 			sts = append(sts, nil)
