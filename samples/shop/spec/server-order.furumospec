@@ -225,7 +225,7 @@ system サーバー as ネットワーク越し {
 
   entry 出荷を再依頼する command by 定期処理 idempotent {
     describe "出荷を依頼していない注文について、配送のサービスに再依頼する"
-    given 注文: 注文 "出荷を頼めていない注文"
+    given 注文: 注文 "出荷を依頼できていない注文"
 
     when 注文.状況 is 支払い済み {
       when 注文.取り消し is 取消中 { result 依頼対象なし }
