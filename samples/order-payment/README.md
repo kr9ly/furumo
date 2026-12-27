@@ -26,8 +26,8 @@ AIに実装を任せるときは、次の2つを完了の条件にする。
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
-		// furumo: 注文サーバー.支払う.支払い済みだった #503351
-		return Result{Name: "支払い済みだった"}
+		// furumo: 注文サーバー.支払う.支払済み #503351
+		return Result{Name: "支払済み"}
 ```
 
 マーカーを置く箇所は4種類ある。
@@ -35,7 +35,7 @@ func (s *Server) Pay(o *Order) Result {
 | マーカーを置く箇所 | 名前の例 |
 |---|---|
 | 操作を実装した関数 | `注文サーバー.支払う` |
-| 操作が結果を返す行 | `注文サーバー.支払う.支払い済みだった` |
+| 操作が結果を返す行 | `注文サーバー.支払う.支払済み` |
 | ほかのサービスを呼び出す行。置かなくてもよい | `注文サーバー.支払う > 決済.請求する` |
 | シナリオのテスト | `注文の代金を支払う.カードが使えず支払えない` |
 
@@ -43,7 +43,7 @@ func (s *Server) Pay(o *Order) Result {
 
 ## furumospecを変えてから、乖離が無くなるまで
 
-例として、支払う操作で、カードが使えなかったときの注文の状況を、受付済みから取り消し済みに変える。
+例として、支払う操作で、カードが使えなかったときの注文の状況を、受付済みから取消済みに変える。
 
 手順は4つある。
 
@@ -58,16 +58,16 @@ AIが、furumospecの支払う操作の中の、`move` の文を1行直す。直
 
 ```
 call 決済.請求する() {
-  when result 請求できた { }
-  when fail カードが使えない {
+  when result 請求完了 { }
+  when fail カード利用不可 {
     move 注文.状況: 請求中 to 受付済み
-    fail カードが使えない
+    fail カード利用不可
   }
   …
 }
 ```
 
-AIは、`move` の行の「受付済み」を「取り消し済み」に直す。この時点で、furumospecとコードは乖離している。
+AIは、`move` の行の「受付済み」を「取消済み」に直す。この時点で、furumospecとコードは乖離している。
 
 ### 2. furumoが、乖離しているコードとテストを報告する
 
@@ -77,8 +77,8 @@ AIが `furumo drift -code . -since main spec/` を実行すると、furumoは、
 
 ```
 order.go:61: changed in furumospec: 注文サーバー.支払う > 決済.請求する
-  removed: call 決済.請求する() > when fail カードが使えない > move 注文.状況: 請求中 to 受付済み
-  added: call 決済.請求する() > when fail カードが使えない > move 注文.状況: 請求中 to 取り消し済み
+  removed: call 決済.請求する() > when fail カード利用不可 > move 注文.状況: 請求中 to 受付済み
+  added: call 決済.請求する() > when fail カード利用不可 > move 注文.状況: 請求中 to 取消済み
 ```
 
 `removed` の行はfurumospecから消えた文で、`added` の行は足された文である。文の前に、その文を囲んでいる `call` と `when` が `>` でつないである。コードをどう直すかは、この2行に書いてある。
@@ -90,7 +90,7 @@ order.go:61: changed in furumospec: 注文サーバー.支払う > 決済.請求
 ```
 order_test.go:48: changed in furumospec: 注文の代金を支払う.カードが使えず支払えない
   removed: state changes: 注文サーバー: 状態「注文.状況」が、「受付済み」になる
-  added: state changes: 注文サーバー: 状態「注文.状況」が、「取り消し済み」になる
+  added: state changes: 注文サーバー: 状態「注文.状況」が、「取消済み」になる
 ```
 
 furumoは、テストの報告に、そのシナリオの中で変わった状態の変更を出力する。
@@ -139,20 +139,20 @@ furumoが報告する乖離は、3種類ある。
 
 「furumospecを変えてから、乖離が無くなるまで」の手順2で見た3つの報告が、この種類である。出力には `changed in furumospec` と付く。
 
-呼び出し先が返す結果が増えたときも、それを呼び出しているコードが報告される。たとえば、決済のサービスが、請求の結果として「限度額を超えた」を返すようになったとする。AIがfurumospecの決済のサービスの部分にこの結果を足すと、`furumo check` がエラーを報告する。
+呼び出し先が返す結果が増えたときも、それを呼び出しているコードが報告される。たとえば、決済のサービスが、請求の結果として「限度額超過」を返すようになったとする。AIがfurumospecの決済のサービスの部分にこの結果を足すと、`furumo check` がエラーを報告する。
 
 ```
 $ furumo check spec/
-spec/server.furumospec:50: call 決済.請求する() does not handle the fail "限度額を超えた"
+spec/server.furumospec:50: call 決済.請求する() does not handle the fail "限度額超過"
 ```
 
 支払う操作の中の決済の呼び出しが、増えた結果を処理していない、というエラーである。AIがfurumospecの支払う操作に、この結果を処理する文を足す。そのあと `furumo drift` を実行すると、furumoは、決済を呼び出している行を報告する。支払う関数の先頭も報告されるが、下の出力では省いてある。
 
 ```
 order.go:61: changed in furumospec: 注文サーバー.支払う > 決済.請求する
-  added: call 決済.請求する() > callee may return: fail 限度額を超えた
-  added: call 決済.請求する() > when fail 限度額を超えた > move 注文.状況: 請求中 to 受付済み
-  added: call 決済.請求する() > when fail 限度額を超えた > fail カードが使えない
+  added: call 決済.請求する() > callee may return: fail 限度額超過
+  added: call 決済.請求する() > when fail 限度額超過 > move 注文.状況: 請求中 to 受付済み
+  added: call 決済.請求する() > when fail 限度額超過 > fail カード利用不可
 ```
 
 `callee may return` の行は、呼び出し先が返す結果が増えたことを示している。その下の2行は、AIがfurumospecに足した文である。
@@ -164,17 +164,17 @@ furumospecに操作を足すと、furumoは、マーカーが1つも無い操作
 ```
 $ furumo drift -code . spec/
 spec/server.furumospec:69: no marker: 注文サーバー.状況を調べる
-spec/server.furumospec:71: no marker: 注文サーバー.状況を調べる.調べた
+spec/server.furumospec:71: no marker: 注文サーバー.状況を調べる.取得完了
 ```
 
 1行目が操作で、2行目がその操作が返す結果である。行の先頭は、furumospecのファイル名と行番号である。シナリオを足した場合は、テストの無いシナリオが同じ形で報告される。
 
 ### furumospecから消えたのに残っているコードとテスト
 
-furumospecから結果を消すと、furumoは、その結果の名前を参照しているマーカーのある行を報告する。次の出力は、AIが、取り消す操作が返す結果のうち「取り消しの途中」をfurumospecから消したときの報告から、この種類の2行を抜き出したものである。
+furumospecから結果を消すと、furumoは、その結果の名前を参照しているマーカーのある行を報告する。次の出力は、AIが、取り消す操作が返す結果のうち「取消処理中」をfurumospecから消したときの報告から、この種類の2行を抜き出したものである。
 
 ```
-order.go:95: removed from furumospec: 注文サーバー.取り消す.取り消しの途中
+order.go:95: removed from furumospec: 注文サーバー.取り消す.取消処理中
 order_test.go:99: removed from furumospec: 注文を取り消す.取り消しの途中の注文は取り消せない
 ```
 

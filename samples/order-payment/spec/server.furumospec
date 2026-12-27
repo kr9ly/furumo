@@ -7,13 +7,13 @@ system 決済 as ネットワーク越し {
 
   operation 請求する command {
     describe "カードに代金を請求する"
-    result 請求できた
-    fail カードが使えない
+    result 請求完了
+    fail カード利用不可
   }
 
   operation 返金する command {
     describe "請求した代金を返金する"
-    result 返金できた
+    result 返金完了
   }
 }
 
@@ -21,11 +21,11 @@ system 注文サーバー as ネットワーク越し {
   describe "注文のサーバー"
 
   entity 注文 {
-    state 状況: 受付済み     { describe "注文を受け付けた。まだ支払っていない" }
-              | 請求中       { describe "代金を請求している" }
-              | 支払い済み   { describe "支払いが済んでいる" }
-              | 返金中       { describe "代金を返金している" }
-              | 取り消し済み { describe "注文が取り消されている" }
+    state 状況: 受付済み   { describe "注文を受け付けた。まだ支払っていない" }
+              | 請求中     { describe "代金を請求している" }
+              | 支払い済み { describe "支払いが済んでいる" }
+              | 返金中     { describe "代金を返金している" }
+              | 取消済み   { describe "注文が取り消されている" }
   }
 
   entry 支払う command by アプリ idempotent {
@@ -33,36 +33,36 @@ system 注文サーバー as ネットワーク越し {
     given 注文: 注文 "購入者が支払う注文"
 
     when 注文.状況 is 支払い済み {
-      result 支払い済みだった
+      result 支払済み
     }
 
     when 注文.状況 is 請求中 {
-      fail 支払いの途中
+      fail 支払処理中
     }
 
-    when 注文.状況 is 返金中 | 取り消し済み {
-      fail 取り消されている
+    when 注文.状況 is 返金中 | 取消済み {
+      fail 取消済み注文
     }
 
     when 注文.状況 is 受付済み {
       move 注文.状況: 受付済み to 請求中
       call 決済.請求する() {
-        when result 請求できた { }
-        when fail カードが使えない {
+        when result 請求完了 { }
+        when fail カード利用不可 {
           move 注文.状況: 請求中 to 受付済み
-          fail カードが使えない
+          fail カード利用不可
         }
-        when fail 通信できない {
+        when fail 通信エラー {
           move 注文.状況: 請求中 to 受付済み
-          fail 一時的に利用できない
+          fail 一時利用不可
         }
-        when fail 成否が分からない {
+        when fail 結果不明 {
           @todo "請求できたかどうかが分からない。注文は請求中のまま残る。あとで決済に問い合わせて確定する処理が要る"
-          fail 支払いの成否が分からない
+          fail 支払結果不明
         }
       }
       move 注文.状況: 請求中 to 支払い済み
-      result 支払えた
+      result 支払完了
     }
   }
 
@@ -70,38 +70,38 @@ system 注文サーバー as ネットワーク越し {
     describe "注文を取り消す"
     given 注文: 注文 "購入者が取り消す注文"
 
-    when 注文.状況 is 取り消し済み {
-      result 取り消し済みだった
+    when 注文.状況 is 取消済み {
+      result 取消済み
     }
 
     when 注文.状況 is 受付済み {
-      move 注文.状況: 受付済み to 取り消し済み
-      result 取り消した
+      move 注文.状況: 受付済み to 取消済み
+      result 取消完了
     }
 
     when 注文.状況 is 請求中 {
-      fail 支払いの途中
+      fail 支払処理中
     }
 
     when 注文.状況 is 返金中 {
-      fail 取り消しの途中
+      fail 取消処理中
     }
 
     when 注文.状況 is 支払い済み {
       move 注文.状況: 支払い済み to 返金中
       call 決済.返金する() {
-        when result 返金できた { }
-        when fail 通信できない {
+        when result 返金完了 { }
+        when fail 通信エラー {
           move 注文.状況: 返金中 to 支払い済み
-          fail 一時的に利用できない
+          fail 一時利用不可
         }
-        when fail 成否が分からない {
+        when fail 結果不明 {
           @todo "返金できたかどうかが分からない。注文は返金中のまま残る"
-          fail 返金の成否が分からない
+          fail 返金結果不明
         }
       }
-      move 注文.状況: 返金中 to 取り消し済み
-      result 返金して取り消した
+      move 注文.状況: 返金中 to 取消済み
+      result 返金取消完了
     }
   }
 }
