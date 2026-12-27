@@ -40,23 +40,23 @@ system アプリ as 端末の中 {
                 show "読み込めなかったことと、再読み込みボタンが表示される"
               }
 
-    process 読み込む() {
+    process カートを読み込む() {
       move 表示: 読み込み前 | 失敗 | 更新中 to 読み込み中
       call サーバー.カートを取得する() {
         policy 再ログイン
         when result カートが空 { move 表示: 読み込み中 to 空 }
         when result 購入可 { move 表示: 読み込み中 to 注文可 }
-        when result 購入不可商品あり { move 表示: 読み込み中 to 注文不可 }
+        when result 購入できない商品あり { move 表示: 読み込み中 to 注文不可 }
         when fail 通信エラー { move 表示: 読み込み中 to 失敗 }
         when fail 結果不明 { move 表示: 読み込み中 to 失敗 }
       }
     }
 
-    do 最初に読み込む while 表示 is 読み込み前 { call 読み込む() }
+    do 最初に読み込む while 表示 is 読み込み前 { call カートを読み込む() }
 
     on 再読み込みボタンを押す by 購入者 {
       describe "カートの再読み込みボタンを押す"
-      when 表示 is 失敗 { call 読み込む() }
+      when 表示 is 失敗 { call カートを読み込む() }
       when 表示 is 読み込み前 | 読み込み中 | 空 | 注文可 | 注文不可 | 更新中 { never "再読み込みボタンは、読み込めなかったときだけ表示される" }
     }
 
@@ -71,22 +71,22 @@ system アプリ as 端末の中 {
           when result 変更完了 { }
           when fail 在庫不足 {
             show "在庫より多くはカートに入れられないと表示される"
-            call 読み込む()
+            call カートを読み込む()
           }
-          when fail 該当商品なし {
+          when fail 該当する商品なし {
             show "その商品は、もうカートに無いと表示される"
-            call 読み込む()
+            call カートを読み込む()
           }
           when fail 通信エラー {
             show "通信できなかったと表示される"
-            call 読み込む()
+            call カートを読み込む()
           }
           when fail 結果不明 {
             show "通信できなかったと表示される"
-            call 読み込む()
+            call カートを読み込む()
           }
         }
-        call 読み込む()
+        call カートを読み込む()
       }
     }
 
@@ -101,14 +101,14 @@ system アプリ as 端末の中 {
           when result 削除完了 { }
           when fail 通信エラー {
             show "通信できなかったと表示される"
-            call 読み込む()
+            call カートを読み込む()
           }
           when fail 結果不明 {
             show "通信できなかったと表示される"
-            call 読み込む()
+            call カートを読み込む()
           }
         }
-        call 読み込む()
+        call カートを読み込む()
       }
     }
 

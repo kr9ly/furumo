@@ -94,9 +94,9 @@ system サーバー as ネットワーク越し {
       when 商品.販売 is 販売中 and 商品.在庫 is 在庫なし { result 在庫なし }
     }
     when お気に入り.登録 is 登録済み {
-      when 商品.販売 is 販売終了 { result お気に入り販売終了 }
-      when 商品.販売 is 販売中 and 商品.在庫 is 在庫あり { result お気に入り在庫あり }
-      when 商品.販売 is 販売中 and 商品.在庫 is 在庫なし { result お気に入り在庫なし }
+      when 商品.販売 is 販売終了 { result お気に入りで販売終了 }
+      when 商品.販売 is 販売中 and 商品.在庫 is 在庫あり { result お気に入りで在庫あり }
+      when 商品.販売 is 販売中 and 商品.在庫 is 在庫なし { result お気に入りで在庫なし }
     }
   }
 }

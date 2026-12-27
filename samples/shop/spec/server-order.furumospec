@@ -26,7 +26,7 @@ system サーバー as ネットワーク越し {
                                 | 取消中 { describe "購入者が取り消している途中の注文" }
                 }
               | 発送済み { describe "発送した注文" }
-              | 不達返金中 { describe "届けられなかったので、返金している途中の注文"; transient }
+              | 配達不能で返金中 { describe "届けられなかったので、返金している途中の注文"; transient }
               | 配達済み {
                   describe "届いた注文"
                   @note "届いた注文は、ほかの状況に移らない。返品は、中の返品の状態で表す"
@@ -59,7 +59,7 @@ system サーバー as ネットワーク越し {
         when 注文.状況 is 支払い済み {
           when 注文.出荷依頼 is 未依頼 | 出荷依頼済み { move 注文.出荷依頼: 未依頼 | 出荷依頼済み to 出荷依頼済み }
         }
-        when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 不達返金中 | 配達済み | 取消済み { }
+        when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { }
       }
       when fail 通信エラー { result 依頼失敗 }
       when fail 結果不明 {
@@ -72,11 +72,11 @@ system サーバー as ネットワーク越し {
 
   process 注文を始める(注文: 注文, カート: カート, 届け先: 届け先) {
     when 注文.状況 is 確定中 { fail 確定処理中 }
-    when 注文.状況 is 支払い待ち | 支払い済み | 発送済み | 不達返金中 | 配達済み | 取消済み { result 確定済み }
+    when 注文.状況 is 支払い待ち | 支払い済み | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { result 確定済み }
     when 注文.状況 is 未作成 {
       when カート.中身 is 空 { fail カートが空 }
       when カート.中身 is 商品あり {
-        when 届け先.登録 is 未登録 { fail 該当届け先なし }
+        when 届け先.登録 is 未登録 { fail 該当する届け先なし }
         when 届け先.登録 is 登録済み {
           move 注文.状況: 未作成 to 確定中
           call データベース.在庫を引き当てる() {
@@ -114,18 +114,18 @@ system サーバー as ネットワーク越し {
       when result 確定済み { result 確定済み }
       when fail 確定処理中 { fail 確定処理中 }
       when fail カートが空 { fail カートが空 }
-      when fail 該当届け先なし { fail 該当届け先なし }
+      when fail 該当する届け先なし { fail 該当する届け先なし }
       when fail 在庫不足 { fail 在庫不足 }
     }
     call 決済.与信を確保する() {
       when result 与信確保 { }
-      when fail カード利用不可 {
+      when fail カードが利用不可 {
         call 注文をやめる(注文)
-        fail カード利用不可
+        fail カードが利用不可
       }
       when fail 限度額超過 {
         call 注文をやめる(注文)
-        fail カード利用不可
+        fail カードが利用不可
       }
       when fail 通信エラー {
         call 注文をやめる(注文)
@@ -163,7 +163,7 @@ system サーバー as ネットワーク越し {
       when result 確定済み { result 確定済み }
       when fail 確定処理中 { fail 確定処理中 }
       when fail カートが空 { fail カートが空 }
-      when fail 該当届け先なし { fail 該当届け先なし }
+      when fail 該当する届け先なし { fail 該当する届け先なし }
       when fail 在庫不足 { fail 在庫不足 }
     }
     call 決済.支払い番号を発行する() {
@@ -189,10 +189,10 @@ system サーバー as ネットワーク越し {
     given 注文: 注文 "払われた注文"
 
     when 注文.状況 is 未作成 | 確定中 { fail 受付不可 }
-    when 注文.状況 is 支払い済み | 発送済み | 不達返金中 | 配達済み { result 受付完了 }
+    when 注文.状況 is 支払い済み | 発送済み | 配達不能で返金中 | 配達済み { result 受付完了 }
     when 注文.状況 is 取消済み {
       @note "期限が過ぎるか取り消したあとに払われたので、返金する"
-      call 決済.返金する() {
+      call 決済.代金を返金する() {
         when result 返金完了 { result 受付完了 }
         when fail 通信エラー { fail 受付不可 }
         when fail 結果不明 { fail 受付不可 }
@@ -214,7 +214,7 @@ system サーバー as ネットワーク越し {
     given 注文: 注文 "期限が過ぎた注文"
 
     when 注文.状況 is 未作成 | 確定中 { fail 受付不可 }
-    when 注文.状況 is 支払い済み | 発送済み | 不達返金中 | 配達済み | 取消済み { result 受付完了 }
+    when 注文.状況 is 支払い済み | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { result 受付完了 }
     when 注文.状況 is 支払い待ち {
       move 注文.状況: 支払い待ち to 取消済み
       call データベース.引当を解除する()
@@ -239,6 +239,6 @@ system サーバー as ネットワーク越し {
         when 注文.出荷依頼 is 出荷依頼済み { result 依頼対象なし }
       }
     }
-    when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 不達返金中 | 配達済み | 取消済み { result 依頼対象なし }
+    when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { result 依頼対象なし }
   }
 }

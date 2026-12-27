@@ -4,7 +4,7 @@ system 決済 as ネットワーク越し {
   operation 与信を確保する command {
     describe "カードの与信を確保する"
     result 与信確保
-    fail カード利用不可
+    fail カードが利用不可
     fail 限度額超過
   }
 
@@ -18,7 +18,7 @@ system 決済 as ネットワーク越し {
     result 発行完了
   }
 
-  operation 返金する command {
+  operation 代金を返金する command {
     describe "払われた代金を返金する"
     result 返金完了
   }

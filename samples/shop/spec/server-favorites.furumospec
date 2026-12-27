@@ -2,7 +2,7 @@ system データベース as サーバーの中 {
   operation お気に入りの一覧を検索する query {
     describe "会員のお気に入りの商品の一覧を探す"
     result お気に入りあり
-    result 販売終了商品あり
+    result 販売終了の商品あり
     result お気に入りなし
   }
 
@@ -41,7 +41,7 @@ system サーバー as ネットワーク越し {
     }
     call データベース.お気に入りの一覧を検索する() {
       when result お気に入りあり { result お気に入りあり }
-      when result 販売終了商品あり { result 販売終了商品あり }
+      when result 販売終了の商品あり { result 販売終了の商品あり }
       when result お気に入りなし { result お気に入りなし }
     }
   }

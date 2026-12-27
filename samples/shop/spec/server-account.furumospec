@@ -119,7 +119,7 @@ system サーバー as ネットワーク越し {
       when result ログイン中 { }
       when fail ログイン期限切れ { fail ログイン期限切れ }
     }
-    when 届け先.登録 is 未登録 { fail 該当届け先なし }
+    when 届け先.登録 is 未登録 { fail 該当する届け先なし }
     when 届け先.登録 is 登録済み { result 変更完了 }
   }
 
@@ -149,7 +149,7 @@ system サーバー as ネットワーク越し {
       when result ログイン中 { }
       when fail ログイン期限切れ { fail ログイン期限切れ }
     }
-    when 届け先.登録 is 未登録 { fail 該当届け先なし }
+    when 届け先.登録 is 未登録 { fail 該当する届け先なし }
     when 届け先.登録 is 登録済み {
       when 前の既定の届け先 is 届け先 { }
       when 前の既定の届け先 is not 届け先 {

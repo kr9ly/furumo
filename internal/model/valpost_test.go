@@ -29,7 +29,7 @@ func hasPostPair(posts []string, a, b string) bool {
 	return false
 }
 
-// 事後条件の値は、テスト仕様書の事後条件に、state の文のあとに出る。テスト対象で準備できない項目（アプリから見たサーバーのカート内数量）は出ない。
+// 事後条件の値は、テスト仕様書の事後条件に、state の文のあとに出る。テスト対象で準備できない項目（アプリから見たサーバーのカート内の数量）は出ない。
 func TestAfterTextsInTestSpec(t *testing.T) {
 	m := loadShopSample(t, nil)
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
@@ -37,8 +37,8 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	}
 	posts := postTexts(m)
 	for _, want := range [][2]string{
-		{"カートに商品が入っている", "カート内数量が1増える"},
-		{"カート内数量が、変更後数量になる", "データベースの「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
+		{"カートに商品が入っている", "カート内の数量が1増える"},
+		{"カート内の数量が、変更後の数量になる", "データベースの「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
 	} {
 		if !hasPostPair(posts, want[0], want[1]) {
 			t.Errorf("%q のあとに %q が続く事後条件が無い:\n%s", want[0], want[1], strings.Join(posts, "\n"))
@@ -47,8 +47,8 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	if err := m.SetScope([]string{"アプリ"}); err != nil {
 		t.Fatal(err)
 	}
-	if all := strings.Join(postTexts(m), "\n"); strings.Contains(all, "カート内数量が") {
-		t.Errorf("アプリの仕様書に、サーバーのカート内数量の文が出た")
+	if all := strings.Join(postTexts(m), "\n"); strings.Contains(all, "カート内の数量が") {
+		t.Errorf("アプリの仕様書に、サーバーのカート内の数量の文が出た")
 	}
 }
 

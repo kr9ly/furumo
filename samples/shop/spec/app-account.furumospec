@@ -298,7 +298,7 @@ system アプリ as 端末の中 {
                 show "読み込めなかったことと、再読み込みボタンが表示される"
               }
 
-    process 読み込む() {
+    process 届け先の一覧を読み込む() {
       move 表示: 読み込み前 | 失敗 | 更新中 to 読み込み中
       call サーバー.届け先の一覧を取得する() {
         policy 再ログイン
@@ -310,11 +310,11 @@ system アプリ as 端末の中 {
       }
     }
 
-    do 最初に読み込む while 表示 is 読み込み前 { call 読み込む() }
+    do 最初に読み込む while 表示 is 読み込み前 { call 届け先の一覧を読み込む() }
 
     on 再読み込みボタンを押す by 購入者 {
       describe "届け先の一覧の再読み込みボタンを押す"
-      when 表示 is 失敗 { call 読み込む() }
+      when 表示 is 失敗 { call 届け先の一覧を読み込む() }
       when 表示 is 読み込み前 | 読み込み中 | 一覧 | 空 | 更新中 { never "再読み込みボタンは、読み込めなかったときだけ表示される" }
     }
 
@@ -355,7 +355,7 @@ system アプリ as 端末の中 {
             show "通信できなかったと表示される"
           }
         }
-        call 読み込む()
+        call 届け先の一覧を読み込む()
       }
     }
 
@@ -374,9 +374,9 @@ system アプリ as 端末の中 {
         call サーバー.既定の届け先に設定する() {
           policy 再ログイン
           when result 設定完了 { }
-          when fail 該当届け先なし {
+          when fail 該当する届け先なし {
             show "届け先が消されていたと表示される"
-            call 読み込む()
+            call 届け先の一覧を読み込む()
           }
           when fail 通信エラー {
             move 表示: 更新中 to 一覧
@@ -387,7 +387,7 @@ system アプリ as 端末の中 {
             show "通信できなかったと表示される"
           }
         }
-        call 読み込む()
+        call 届け先の一覧を読み込む()
       }
     }
   }
@@ -454,7 +454,7 @@ system アプリ as 端末の中 {
         call サーバー.届け先を変更する() {
           policy 再ログイン
           when result 変更完了 { }
-          when fail 該当届け先なし { show "届け先が消されていたと表示される"; go back }
+          when fail 該当する届け先なし { show "届け先が消されていたと表示される"; go back }
           when fail 通信エラー {
             move 表示: 送信中 to 入力中
             show "通信できなかったと表示される"
