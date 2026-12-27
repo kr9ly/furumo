@@ -9,7 +9,7 @@
 エージェントは、利用者の目的1つにつき `usecase` を1つ書く。`scenario` 1つが、テスト仕様書のテストケース（経路が複数なら枝番）になり、テスト1つにあたる。途中の遷移、終わりの `state`、見えることは書かない。furumoが手順と期待結果を導く。
 
 ```furumospec excerpt
-usecase 送る by 利用者 {
+usecase 問い合わせを送信する by 利用者 {
 ```
 
 ### `usecase` に `actor` を付けて、`show` を見る人を決める
@@ -21,7 +21,7 @@ usecase 送る by 利用者 {
 エージェントは、`usecase` のトリガーを `from` に書く。書けるのは `actor` の `on` と `entry`。`do` は書けない。`on` のあとに続く `do`（遷移した先の画面と、初めに選ばれているタブの `do` を含む）まで、経路は続く。
 
 ```furumospec excerpt
-from アプリ.送信.送る {
+from アプリ.問い合わせの送信.送信ボタンを押す {
 ```
 
 ### ユースケースのトリガーが複数あればブロックにする
@@ -29,7 +29,7 @@ from アプリ.送信.送る {
 ユースケースのトリガーを複数書くときは、`from トリガー { … }` と全部をブロックにする。トリガーが1つなら、`from` のあとに `case` と `scenario` を並べてよい。2つの書き方は混ぜない。
 
 ```furumospec excerpt
-from アプリ.完了.閉じる
+from アプリ.完了.閉じるボタンを押す
 scenario 完了の画面を閉じる
 ```
 
@@ -42,7 +42,7 @@ scenario 完了の画面を閉じる
 エージェントは、アプリの操作の `usecase` と、それを受けるサーバーの `entry` を `from` にした `usecase` を、両方書く。サーバーの中の分岐（注文の状況、決済の結果）は、サーバーの `usecase` で検証する。
 
 ```furumospec excerpt
-from サーバー.送る {
+from サーバー.問い合わせを受け付ける {
 ```
 
 ## `case` で経路を分ける
@@ -52,31 +52,31 @@ from サーバー.送る {
 `case 条件 is 値 { … }` は「この条件がこの値の場合」。条件は、経路の中の `when` の `state` か、結果を受け取る `call` の名前（`decision` の結果は `system名.decision名`）。`case` を入れ子にする形と、兄弟に並べる形は、同じ意味。`{ }` を読み終えたら、次の文へ進む。
 
 ```furumospec excerpt
-case サーバー.送る is 送れた | 受付済みだった { scenario 利用者が送る { e2e } }
+case サーバー.問い合わせを送信する is 送信完了 | 受付済み { scenario 利用者が送る { e2e } }
 ```
 
 ### `and` でつないだ `when` は、`state` ごとに `case` に書く
 
-`when 宿泊.支払い is 支払済み and 宿泊.部屋 is 用意済み` は、`case 宿泊.支払い is 支払済み` にも、その中の `case 宿泊.部屋 is 用意済み` にも入る。`or` でつないだ `when` は、`case` で分けられない。`case` に書く `state` は、1つの `state` を見る `when` を入れ子にして書く。
+`when 宿泊.支払い is 支払い済み and 宿泊.部屋 is 用意済み` は、`case 宿泊.支払い is 支払い済み` にも、その中の `case 宿泊.部屋 is 用意済み` にも入る。`or` でつないだ `when` は、`case` で分けられない。`case` に書く `state` は、1つの `state` を見る `when` を入れ子にして書く。
 
 ```furumospec
 shape 中 { }
 system フロント as 中 { }
 system サーバー as 中 {
   entity 宿泊 {
-    state 支払い: 未払い { describe "まだ払っていない" } | 支払済み { describe "払った" }
+    state 支払い: 未払い { describe "まだ払っていない" } | 支払い済み { describe "払った" }
     state 部屋: 清掃中 { describe "部屋を清掃している" } | 用意済み { describe "部屋の用意ができた" }
   }
   entry チェックインする command by フロント {
     given 宿泊: 宿泊 "チェックインする宿泊"
-    when 宿泊.支払い is 未払い { fail 支払いが済んでいない }
-    when 宿泊.支払い is 支払済み and 宿泊.部屋 is 清掃中 { fail 部屋の用意ができていない }
-    when 宿泊.支払い is 支払済み and 宿泊.部屋 is 用意済み { result チェックインした }
+    when 宿泊.支払い is 未払い { fail 未払い }
+    when 宿泊.支払い is 支払い済み and 宿泊.部屋 is 清掃中 { fail 部屋が清掃中 }
+    when 宿泊.支払い is 支払い済み and 宿泊.部屋 is 用意済み { result チェックイン完了 }
   }
 }
 usecase チェックインする {
   from サーバー.チェックインする {
-    case 宿泊.支払い is 支払済み {
+    case 宿泊.支払い is 支払い済み {
       case 宿泊.部屋 is 用意済み { scenario チェックインする }
       case 宿泊.部屋 is 清掃中 { scenario 部屋の用意ができるまで待ってもらう }
     }
@@ -90,16 +90,16 @@ usecase チェックインする {
 同じ条件の `case` を並べたものが、1つの分岐。`case` に書いた値の分岐先だけが、その `scenario` に入る。聞いた分岐で `case` に無い分岐先に入った経路は、どの `scenario` にも入らない。`furumo coverage` が報告する。
 
 ```furumospec excerpt
-case 表示 is 送信中 { scenario 送信中に送るボタンを押しても何も起きない }
-case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押せない。もう1度試すボタンのテストで確かめる" }
+case 送信状態 is 送信中 { scenario 送信中に送信ボタンを押しても何も起きない }
+case 送信状態 is 送信失敗 { untested "失敗の表示では、送信ボタンは押せない。再送信ボタンのテストで確かめる" }
 ```
 
 ### 値ごとに `case` を分けると、経路が分かれる
 
-`when 表示 is 送信中 | 失敗` に対して `case 表示 is 送信中` と `case 表示 is 失敗` を別に書くと、furumoは値ごとに別の経路として扱う。
+`when 送信状態 is 送信中 | 送信失敗` に対して `case 送信状態 is 送信中` と `case 送信状態 is 送信失敗` を別に書くと、furumoは値ごとに別の経路として扱う。
 
 ```furumospec excerpt
-case 表示 is 送信中 { scenario 送信中に送るボタンを押しても何も起きない }
+case 送信状態 is 送信中 { scenario 送信中に送信ボタンを押しても何も起きない }
 ```
 
 ### 書かなかった条件は、経路を絞らない
@@ -115,7 +115,7 @@ case 表示 is 送信中 { scenario 送信中に送るボタンを押しても�
 `many` の条件は `case any 名前 is 値 { }` のように `none`、`any`、`all` を付ける。`given` どうしを比べる条件は、2つの名前を並べる。
 
 ```furumospec excerpt
-case any 注文.明細.状態 is 仮 { scenario 仮の明細がある場合に確定する }
+case any 注文.明細.確定 is 未確定 { scenario 仮の明細がある場合に確定する }
 ```
 
 ## `scenario` に名前を付ける
@@ -125,7 +125,7 @@ case any 注文.明細.状態 is 仮 { scenario 仮の明細がある場合に�
 `scenario 名前` は「ここまでの場合に、この名前を付ける」。1つの `scenario` に、合流した複数の経路が入ってよい。名前は、`from` のブロックが複数あっても `usecase` の中で一意にする。同じ名前を2つ書くと、furumoがエラーにする。
 
 ```furumospec excerpt
-case サーバー.送る is 送れた { scenario もう1度試して送る }
+case サーバー.問い合わせを送信する is 送信完了 { scenario もう1度試して送る }
 ```
 
 ### テストしないと人が決めた場合は `untested` に書く
@@ -133,7 +133,7 @@ case サーバー.送る is 送れた { scenario もう1度試して送る }
 `untested "理由"` は、人がシナリオテストにしないと決めた場合に書く。エージェントは、テストしないことを自分で決めず、人に確認する。理由は必ず書く。
 
 ```furumospec excerpt
-case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押せない。もう1度試すボタンのテストで確かめる" }
+case 送信状態 is 送信失敗 { untested "失敗の表示では、送信ボタンは押せない。再送信ボタンのテストで確かめる" }
 ```
 
 ### 人が手で実施すると決めたテストは `manual` に書く
@@ -141,7 +141,7 @@ case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押�
 `scenario 名前 { manual "理由" }` は、人が手で実施すると決めたテスト。エージェントは、人に確認してから書く。furumoは、このテストのマーカーを求めない。
 
 ```furumospec excerpt
-case サーバー.送る is 受付済みだった { scenario もう1度試すと受付済みだった { manual "二重送信の確認を人が行うため" } }
+case サーバー.問い合わせを送信する is 受付済み { scenario もう1度試すと受付済みだった { manual "二重送信の確認を人が行うため" } }
 ```
 
 ### E2Eテストに載せる `e2e` の指定を `scenario` に書く
@@ -149,7 +149,7 @@ case サーバー.送る is 受付済みだった { scenario もう1度試すと
 `scenario 名前 { e2e }` は、E2Eテストの仕様書に載せるシナリオの `e2e` の指定。選び方と、実行する経路の絞り方は `furumo guide e2e` にある。
 
 ```furumospec excerpt
-case サーバー.送る is 送れた | 受付済みだった { scenario 利用者が送る { e2e } }
+case サーバー.問い合わせを送信する is 送信完了 | 受付済み { scenario 利用者が送る { e2e } }
 ```
 
 ### `scenario` の警告に理由を添える
@@ -157,7 +157,7 @@ case サーバー.送る is 送れた | 受付済みだった { scenario 利用�
 `scenario` の `{ }` に `@note "…"` を書くと、`furumo check` が、同じテストケースについて報告する警告に、その文を添える。
 
 ```furumospec excerpt
-case サーバー.送る is 通信できない { scenario 通信できずに送れない { @note "通信環境を再現できないため、手元では確かめにくい" } }
+case サーバー.問い合わせを送信する is 通信エラー { scenario 通信できずに送れない { @note "通信環境を再現できないため、手元では確かめにくい" } }
 ```
 
 ### 経路が1本も無ければエラーにする
@@ -191,77 +191,75 @@ group 送信 {
 ```furumospec
 actor 利用者
 
-shape ネットワーク越し { fail 通信できない not applied }
+shape ネットワーク越し { fail 通信エラー not applied }
 shape 端末の中 { }
 
 system サーバー as ネットワーク越し {
-  operation 送る command {
-    result 送れた
-    result 受付済みだった
+  operation 問い合わせを送信する command {
+    result 送信完了
+    result 受付済み
   }
 }
 
 system アプリ as 端末の中 {
-  on 起動する by 利用者 { go replace 送信 }
+  on 起動する by 利用者 { go replace 問い合わせの送信 }
 
-  screen 送信 {
+  screen 問い合わせの送信 {
     describe "送信の画面"
-    state 表示: 入力中 { describe "送る前"; show "送るボタンが表示される" }
-              | 送信中 { describe "送っている"; show "送信中と表示される" }
-              | 失敗 { describe "送れなかった"; show "送れなかったことと、もう1度試すボタンが表示される" }
+    state 送信状態: 入力中 { describe "送る前"; show "送信ボタンが表示される" }
+                  | 送信中 { describe "送っている"; show "送信中と表示される" }
+                  | 送信失敗 { describe "送れなかった"; show "送れなかったことと、再送信ボタンが表示される" }
 
     process 送信する() {
-      move 表示: 入力中 | 失敗 to 送信中
-      call サーバー.送る() {
-        when result 送れた { }
-        when result 受付済みだった { }
-        when fail 通信できない { move 表示: 送信中 to 失敗 }
+      move 送信状態: 入力中 | 送信失敗 to 送信中
+      call サーバー.問い合わせを送信する() {
+        when result 送信完了 { }
+        when result 受付済み { }
+        when fail 通信エラー { move 送信状態: 送信中 to 送信失敗 }
       }
       go replace 完了
     }
 
-    on 送る by 利用者 {
-      describe "送るボタンを押す"
-      when 表示 is 入力中 { call 送信する() }
-      when 表示 is 送信中 | 失敗 { ignore }
+    on 送信ボタンを押す by 利用者 {
+      when 送信状態 is 入力中 { call 送信する() }
+      when 送信状態 is 送信中 | 送信失敗 { ignore }
     }
 
-    on もう1度試す by 利用者 {
-      describe "もう1度試すボタンを押す"
-      when 表示 is 失敗 { call 送信する() }
-      when 表示 is 入力中 | 送信中 { never "ボタンは、送れなかったときだけ表示される" }
+    on 再送信ボタンを押す by 利用者 {
+      when 送信状態 is 送信失敗 { call 送信する() }
+      when 送信状態 is 入力中 | 送信中 { never "ボタンは、送れなかったときだけ表示される" }
     }
   }
 
   screen 完了 {
     describe "完了の画面"
     show "送れたと表示される"
-    on 閉じる by 利用者 { go exit }
+    on 閉じるボタンを押す by 利用者 { go exit }
   }
 }
 
 group 送信 {
   describe "送信の機能"
 
-  usecase 送る by 利用者 {
-    from アプリ.送信.送る {
-      case 表示 is 入力中 {
-        case サーバー.送る is 送れた | 受付済みだった { scenario 利用者が送る { e2e } }
-        case サーバー.送る is 通信できない { scenario 通信できずに送れない { @note "通信環境を再現できないため、手元では確かめにくい" } }
+  usecase 問い合わせを送信する by 利用者 {
+    from アプリ.問い合わせの送信.送信ボタンを押す {
+      case 送信状態 is 入力中 {
+        case サーバー.問い合わせを送信する is 送信完了 | 受付済み { scenario 利用者が送る { e2e } }
+        case サーバー.問い合わせを送信する is 通信エラー { scenario 通信できずに送れない { @note "通信環境を再現できないため、手元では確かめにくい" } }
       }
-      case 表示 is 送信中 { scenario 送信中に送るボタンを押しても何も起きない }
-      case 表示 is 失敗 { untested "失敗の表示では、送るボタンは押せない。もう1度試すボタンのテストで確かめる" }
+      case 送信状態 is 送信中 { scenario 送信中に送信ボタンを押しても何も起きない }
+      case 送信状態 is 送信失敗 { untested "失敗の表示では、送信ボタンは押せない。再送信ボタンのテストで確かめる" }
     }
 
-    from アプリ.送信.もう1度試す {
-      case サーバー.送る is 送れた { scenario もう1度試して送る }
-      case サーバー.送る is 受付済みだった { scenario もう1度試すと受付済みだった { manual "二重送信の確認を人が行うため" } }
-      case サーバー.送る is 通信できない { scenario もう1度試しても送れない }
+    from アプリ.問い合わせの送信.再送信ボタンを押す {
+      case サーバー.問い合わせを送信する is 送信完了 { scenario もう1度試して送る }
+      case サーバー.問い合わせを送信する is 受付済み { scenario もう1度試すと受付済みだった { manual "二重送信の確認を人が行うため" } }
+      case サーバー.問い合わせを送信する is 通信エラー { scenario もう1度試しても送れない }
     }
   }
 
-  usecase 閉じる by 利用者 {
-    from アプリ.完了.閉じる
+  usecase 完了の画面を閉じる by 利用者 {
+    from アプリ.完了.閉じるボタンを押す
     scenario 完了の画面を閉じる
   }
 }
@@ -275,49 +273,49 @@ actor 利用者
 shape 端末の中 { }
 
 system アプリ as 端末の中 {
-  on 送る by 利用者 {
-    send サーバー.送る()
+  on 送信ボタンを押す by 利用者 {
+    send サーバー.問い合わせを受け付ける()
     show "送信したと表示される"
   }
 }
 
 system サーバー as 端末の中 {
-  entry 送る command by アプリ {
-    result 送れた
+  entry 問い合わせを受け付ける command by アプリ {
+    result 受付完了
   }
 
   entity 注文 {
     many 明細 {
-      state 状態: 仮 { describe "仮の明細"; external "明細が加わる" }
-                | 確定 { describe "確定した明細" }
+      state 確定: 未確定 { describe "仮の明細"; external "明細が加わる" }
+                | 確定済み { describe "確定した明細" }
     }
   }
 
-  entry 確定する command by 利用者 {
+  entry 注文を確定する command by 利用者 {
     given 注文: 注文 "確定する注文"
-    when any 注文.明細.状態 is 仮 {
-      move all 注文.明細.状態: 仮 to 確定
-      result 確定した
+    when any 注文.明細.確定 is 未確定 {
+      move all 注文.明細.確定: 未確定 to 確定済み
+      result 確定完了
     }
-    when none 注文.明細.状態 is 仮 { result 確定した }
+    when none 注文.明細.確定 is 未確定 { result 確定完了 }
   }
 }
 
-usecase 送る by 利用者 {
-  from アプリ.送る
+usecase 問い合わせを送信する by 利用者 {
+  from アプリ.送信ボタンを押す
   scenario 利用者が送る
 }
 
 usecase サーバーで受ける {
-  from サーバー.送る {
+  from サーバー.問い合わせを受け付ける {
     scenario サーバーで受ける
   }
 }
 
-usecase 確定する by 利用者 {
-  from サーバー.確定する {
-    case any 注文.明細.状態 is 仮 { scenario 仮の明細がある場合に確定する }
-    case none 注文.明細.状態 is 仮 { untested "仮の明細が無い場合はテストしない" }
+usecase 注文を確定する by 利用者 {
+  from サーバー.注文を確定する {
+    case any 注文.明細.確定 is 未確定 { scenario 仮の明細がある場合に確定する }
+    case none 注文.明細.確定 is 未確定 { untested "仮の明細が無い場合はテストしない" }
   }
 }
 ```
