@@ -486,6 +486,16 @@ func (m *Model) hitsInScope(hits []pathHit) []pathHit {
 }
 
 // テストケースの経路で、分岐点 point の条件に、同じ操作の中の after を代入したか（valsubst.go）。
+// テストケースの最初の経路が、分岐点 point の分岐先 dest を通るか。
+func (c vTestCase) passes(point, dest int32) bool {
+	for _, h := range c.hits {
+		if h.point == point && h.dests&(1<<uint(dest)) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (c vTestCase) substAt(point int32) bool {
 	for _, h := range c.hits {
 		if h.point == point && h.sub != 0 {

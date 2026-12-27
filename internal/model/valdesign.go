@@ -197,6 +197,16 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		seen[k] = true
 		list = append(list, p)
 	}
+	// 同じ操作の中で after が変えた値を読む判断の条件は、テスト条件の文と同じに、どの呼び出しのあとかを添える
+	afterText := func(pi int32, ci int, x *vExpr, text string) string {
+		for _, h := range s.cases[ci].hits {
+			if h.point == pi && h.sub != 0 {
+				texts, _ := vl.labelAfterTexts([]condText{{text: text, reads: vl.readsOf(x)}}, vl.subs.at(h.sub))
+				return texts[0].text
+			}
+		}
+		return text
+	}
 	for _, pi := range order {
 		pt := vl.points[pi]
 		// 全部の分岐先が有効で、期待結果も同じ分岐点は、値で振る舞いが分かれない（どの値でも同じ結果）。表に出さない
@@ -247,6 +257,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 						x = &vExpr{kind: exAnd, a: x, b: y}
 					}
 					p := m.partitionOf(w, x)
+					p.text = afterText(pi, succ, x, p.text)
 					p.valid, p.expect = true, s.cases[succ].expect
 					p.point, p.dest, p.tcase = pi, r.dest, succ
 					add(p)
@@ -255,6 +266,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 				// or の1つずつが、それだけでその誤りになる。1つずつ無効同値パーティションにする
 				for _, x := range disjuncts(r.expr) {
 					p := m.partitionOf(w, x)
+					p.text = afterText(pi, fail, x, p.text)
 					p.expect = s.cases[fail].expect
 					p.point, p.dest, p.tcase = pi, r.dest, fail
 					add(p)
@@ -519,7 +531,12 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 		for _, rf := range refs {
 			r := &s.blocks[rf.g].rows[rf.i]
-			if r.aim != aimBound || r.model == nil || s.cases[r.tcase].succ != p.valid || s.cases[r.tcase].expect != p.expect {
+			if r.aim != aimBound || r.model == nil || s.cases[r.tcase].succ != p.valid {
+				continue
+			}
+			// 期待結果で、この同値パーティションの行かを決める。有効同値パーティションは、テストケースが同じ分岐先を通れば、
+			// 期待結果が違っても、この判断の振る舞いは同じ（期待結果の違いは、あとの判断で分かれたもの）
+			if s.cases[r.tcase].expect != p.expect && !(p.valid && p.point >= 0 && s.cases[r.tcase].passes(p.point, p.dest)) {
 				continue
 			}
 			// 行の値が、この同値パーティションの条件を満たさなければ、この同値パーティションの境界値ではない
