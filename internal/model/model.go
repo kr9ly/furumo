@@ -137,6 +137,9 @@ type Screen struct {
 	Policies   map[string]*syntax.PolicyDef
 	Triggers   map[string]syntax.Item
 	Invariants []*syntax.Invariant
+	// chain の結果。画面の親が決まったあと（placeScreens）に1回だけ作る。chainOf は、作ったsystem
+	chainOf    *System
+	chainCache []*Screen
 }
 
 // stateの値1つを参照する。
@@ -616,8 +619,31 @@ func (m *Model) addScreenState(sys *System, scr *Screen, st *syntax.State) []scr
 	return refs
 }
 
-// そのscreenと、親のscreenを、近い順に返す。
+// そのscreenと、親のscreenを、近い順に返す。呼び出し元は、返した並びを書き換えない（画面ごとに覚えたものを返す）。
 func (s *System) chain(scr *Screen) []*Screen {
+	if scr != nil && scr.chainOf == s {
+		if verifyGraphMemo && !sameScreens(scr.chainCache, s.chainSlow(scr)) {
+			panic(fmt.Sprintf("the remembered parent chain of screen %q differs from the one found again", scr.Def.Name))
+		}
+		return scr.chainCache
+	}
+	return s.chainSlow(scr)
+}
+
+func sameScreens(a, b []*Screen) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// chain を、親の名前をたどって求める。
+func (s *System) chainSlow(scr *Screen) []*Screen {
 	var out []*Screen
 	for scr != nil && len(out) <= len(s.Screens) {
 		out = append(out, scr)
@@ -681,6 +707,13 @@ func (m *Model) placeScreens(refs []screenRef) {
 		default:
 			scr.Parent, scr.In = r.parent, r.in
 			placed[scr] = r.ref
+		}
+	}
+	// 親が決まったので、画面ごとに親の並びを覚える（chain。経路の検査、グラフ、手順の探索が、画面ごとに何度も引く）
+	for _, sys := range m.Systems {
+		for _, scr := range sys.Screens {
+			c := sys.chainSlow(scr)
+			scr.chainCache, scr.chainOf = c[:len(c):len(c)], sys
 		}
 	}
 }

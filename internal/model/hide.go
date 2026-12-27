@@ -114,6 +114,22 @@ func (m *Model) hiderText(label string) string {
 
 // トップレベルの画面を持つsystem。グラフを作るあいだはModelに書かないので、Model.systemOf を使わない。
 func (g *graph) sysOf(top *Screen) *System {
+	if sys, ok := g.sysCache[top]; ok {
+		if verifyGraphMemo && sys != g.sysOfSlow(top) {
+			panic(fmt.Sprintf("the remembered system of screen %q differs from the one found again", top.Def.Name))
+		}
+		return sys
+	}
+	sys := g.sysOfSlow(top)
+	if g.sysCache == nil {
+		g.sysCache = map[*Screen]*System{}
+	}
+	g.sysCache[top] = sys
+	return sys
+}
+
+// sysOf を、systemを順に調べて求める。
+func (g *graph) sysOfSlow(top *Screen) *System {
 	for _, t := range g.targets {
 		if t.sys.Screens[top.Def.Name] == top {
 			return t.sys

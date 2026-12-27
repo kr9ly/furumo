@@ -113,7 +113,9 @@ type graph struct {
 	byEntry   map[*syntax.Entry]*unit
 	nodes     []gnode
 	// 組み合わせの番号ごとの、stateの変数（g.f.vars を名前で引いたもの）。varAt が埋める。f.vars のキーは、登録したあと変わらない
-	varIdx   []*fvar
+	varIdx []*fvar
+	// トップレベルの画面ごとの、それを持つsystem（sysOf）
+	sysCache map[*Screen]*System
 	nodes2   nodeIndex
 	unitList map[*Screen][]*unit
 	// 待っている呼び出しのキーごとの、結果を受け取るエッジのラベルと、その番号（番号は、初めてエッジを作るときに振る）
