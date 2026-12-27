@@ -116,6 +116,8 @@ type vValRow struct {
 	afterReads []int32
 	// assume で、行の値の組から値が1つに決まる項目（reads に無いもの）。値の表は、節のどれかの行が読む項目だけを出す
 	assumed []int32
+	// 値の分岐も after も無く、state の値と assume で値が決まるだけの行（pinOnlyRows）。決まる値の列が無い表には出さない
+	pinOnly bool
 }
 
 // 事後条件の値。項目 item が、値 v になる（列挙は値の番号）。
@@ -630,6 +632,9 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 		if len(rows) == 0 {
 			rows = d.chainOnlyRows(ci, c)
 		}
+		if len(rows) == 0 {
+			rows = d.pinOnlyRows(ci, c)
+		}
 	}
 	if len(rows) == 0 && firstF != nil {
 		if r := d.solve(firstF); r.status == solveSat {
@@ -637,6 +642,49 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 		}
 	}
 	return rows
+}
+
+// 値の分岐も after も無いが、経路が読んだ state の値と assume で、値が決まるか範囲が狭まる項目があるテストケースの行
+// （予約が無いなら、予約の件数は0）。テスト仕様書の事前条件に値の条件が出るので、準備する値を、テストデータにも1行出す。
+// 決まる項目が無ければ、行を作らない。
+func (d *rowDeriver) pinOnlyRows(ci int, c vRowCase) []vValRow {
+	for pi := range c.paths {
+		if pi >= len(c.pins) {
+			break
+		}
+		pn := d.k.pinNode(c.pins[pi])
+		if pn == nil {
+			continue
+		}
+		d.cur = c.chainAt(pi)
+		r := d.solve(pn)
+		if r.status != solveSat {
+			continue
+		}
+		row := vValRow{tcase: ci, path: -1, at: pi, aim: aimRep, model: r.model}
+		d.assumedReads(&row)
+		// state の値で左が成り立つ assume の、右の項目が狭まるときだけ（事前条件に値の条件が出る。assumeCondTexts と同じ線引き）。
+		// state の値によらない assume で狭まる項目（「使える回数は1以上」）だけなら、行を作らない
+		rights := d.k.vl.pinnedAssumeItems(c.pins[pi])
+		more := false
+		for _, it := range row.assumed {
+			more = more || containsInt32(rights, it)
+		}
+		if !more {
+			continue
+		}
+		if len(row.assumed) == 0 {
+			continue
+		}
+		// 事前条件の値の条件（「日の売上合計が、合計金額以上」）が読む項目を、assume で決まる項目として、行の値に書く。
+		// 経路の条件が読む項目（reads）にはしない。列と節は、いままでどおり、経路か事後条件が読む項目で決まる
+		row.assumed, row.pinOnly = nil, true
+		for _, it := range rights {
+			row.assumed = insertSorted(row.assumed, it)
+		}
+		return []vValRow{row}
+	}
+	return nil
 }
 
 // 経路1本の行。

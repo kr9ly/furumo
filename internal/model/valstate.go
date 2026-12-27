@@ -251,3 +251,37 @@ func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []c
 	}
 	return out
 }
+
+// state の値（ピン）で左が成り立つ `state is 値 implies 条件` の、右の条件が読む項目（一覧の中の項目は、一覧の番号）。
+func (vl *valueLayer) pinnedAssumeItems(pins []vPin) []int32 {
+	if vl.top == nil || len(pins) == 0 {
+		return nil
+	}
+	var holds func(x *vExpr) bool
+	holds = func(x *vExpr) bool {
+		switch x.kind {
+		case exAnd:
+			return holds(x.a) && holds(x.b)
+		case exEnum:
+			if x.l.item < 0 || vl.items[x.l.item].src != srcState {
+				return false
+			}
+			for _, pn := range pins {
+				if pn.item == x.l.item {
+					return pn.set&^x.set == 0
+				}
+			}
+		}
+		return false
+	}
+	var out []int32
+	for _, x := range vl.top.assumes {
+		if x == nil || x.kind != exImplies || !holds(x.a) {
+			continue
+		}
+		for _, it := range vl.readsOf(x.b) {
+			out = appendUnique(out, it)
+		}
+	}
+	return out
+}

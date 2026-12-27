@@ -453,3 +453,12 @@ values v {
 		t.Errorf("クーポンの無い行に、判定に使わない項目の値がある:\n%s", data)
 	}
 }
+
+// 値の分岐を通らないテストケースでも、state の値と assume で事前条件に値の条件が出る（「注文にクーポンを使っている」なら
+// 「使った回数が1以上」）なら、テストデータに、その値の行を出す。
+func TestPinOnlyRow(t *testing.T) {
+	data := renderTestDataScope(t, loadSample(t, "coupon/spec", nil), []string{"サーバー"})
+	if !strings.Contains(data, "| 1 | 1-a |  | - | - | 1 | - | - | - | - |") {
+		t.Errorf("事前条件に値の条件があるテストケースの行が無い:\n%s", data)
+	}
+}

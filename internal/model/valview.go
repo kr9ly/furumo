@@ -432,6 +432,10 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	nth := map[int]int{}
 	for _, rf := range refs {
 		r := s.blocks[rf.g].rows[rf.i]
+		if r.pinOnly && !anyUsed(r.assumed, used) {
+			// state の値と assume で決まる値が、この表の列に無い（見ている範囲で準備しない値）
+			continue
+		}
 		num := s.cases[r.tcase].num
 		row := []string{num, "", rw.rowCondition(&r)}
 		reads := map[int32]bool{}
@@ -771,4 +775,14 @@ func (m *Model) unprepared(s vSectionRows, near map[int32]bool) []vUnprepared {
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].item < out[b].item })
 	return out
+}
+
+// 項目のどれかが、表の列にあるか。
+func anyUsed(items []int32, used map[int32]bool) bool {
+	for _, i := range items {
+		if used[i] {
+			return true
+		}
+	}
+	return false
 }
