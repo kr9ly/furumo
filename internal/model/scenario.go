@@ -918,7 +918,11 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				s := st
 				s.env = branch
 				if w.tracing {
-					s = s.traced(w, w.givenEvent(wn.Cond, fc))
+					// and でつないだ条件は、条件ごとに1つずつ記録する。stateごとに、事前条件のデータの条件に直せる
+					// （画面のstateの条件は、手順を導けたときに、手順が作る）
+					for _, c := range andParts(wn.Cond) {
+						s = s.traced(w, w.givenEvent(c, fc))
+					}
 				}
 				if a, ok := wn.Cond.(*syntax.Atom); ok {
 					path := append([]string{fc.norm(a.Path[0])}, a.Path[1:]...)
@@ -3077,4 +3081,12 @@ func dropOwnMoves(trace []traceEvent, from int, sys string) []traceEvent {
 		out = append(out, ev)
 	}
 	return out
+}
+
+// and でつないだ条件を、1つずつに分ける。and でなければ、そのもの1つ。
+func andParts(e syntax.Expr) []syntax.Expr {
+	if b, ok := e.(*syntax.Binary); ok && b.Kind == "and" {
+		return append(andParts(b.Left), andParts(b.Right)...)
+	}
+	return []syntax.Expr{e}
 }

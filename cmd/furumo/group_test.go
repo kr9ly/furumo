@@ -198,8 +198,8 @@ usecase 試す {
 	}
 }
 
-// andでつないだ条件の片方で値を2つ以上書いたとき、事前条件の文は、値ごとの説明を「か、」でつなぐ。
-// 「。または、」でつなぐと、どこまでがandの片方か読めない。
+// andでつないだ条件は、条件ごとに、別の事前条件にする。値を2つ以上書いた片方は、その事前条件の中で「。または、」でつなぐ。
+// 前は、1つの文にして、片方の値ごとの説明を「か、」でつないでいた（「。または、」でつなぐと、どこまでがandの片方か読めない）。
 func TestPreconditionAndWithValues(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(`shape 中 { }
@@ -230,7 +230,7 @@ usecase 取り消す {
 	if code := run([]string{"views", "scenario-tests", "-system", "サーバー", dir}, &o, &e); code != 0 {
 		t.Fatalf("終了コード %d: %s", code, e.String())
 	}
-	if !strings.Contains(o.String(), "取り消しを受けていない注文。かつ、払われるのを待っている注文か、支払いが済んだ注文 |") {
+	if !strings.Contains(o.String(), "| - 取り消しを受けていない注文<br>- 払われるのを待っている注文。または、支払いが済んだ注文 |") {
 		t.Errorf("事前条件の文が違う:\n%s", o.String())
 	}
 }
