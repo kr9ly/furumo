@@ -865,6 +865,11 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 				}
 				if old != init {
 					leaveValue(&f.m.trans, gs, inner, old, nil)
+					// 中のstateは、前の値から出た。出る遷移に数える（transient の検査と、出る遷移の無い値の警告）。
+					// 前は数えず、親の値を同じ値に移して中を決める書き方で、中の値に出る遷移が無いと報告していた（2026-12-28）
+					if f.quiet == 0 && old >= 0 && old < len(inner.Values) {
+						mark(facts.left, inner, inner.Values[old].Name)
+					}
 				}
 			}
 			if cur != to || given {
