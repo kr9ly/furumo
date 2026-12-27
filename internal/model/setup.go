@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -38,6 +39,43 @@ type setupCase struct {
 	// （setupEnd）。setupの行の期待結果に書く
 	shows  []string
 	traces [][]traceEvent // 手順の中で呼んだ entry の経路。e2e の条件（外の結果）を調べるのに使う
+	// 2つ目からの setup で、前の setup が終わった状態から、指したシナリオのテストケースを、書いてある手順のまま行えないとき、
+	// その状態からトリガーまでを導き直した（expandSetup）。テスト仕様書の setup の1行は、steps の行（最後の行がトリガー）に置き換わる。
+	// path は、導き直した経路（setup に前の setup の組を持つ。c.p は、起動から導いたときのまま）。expanded でなければ、どちらも使わない
+	expanded bool
+	steps    stepResult
+	path     keptPath
+}
+
+// 2つ目からの setup を、そのまま行えないときに、導いた手順に展開するか。値の層が、展開した行の番号を数えるようになるまで、立てない。
+// テストが、展開の結果を確かめるときに立てる
+var expandSetups = false
+
+// setup ごとの、テスト仕様書の行の数。展開した setup は、導いた手順の行の数（トリガーの行を含む）。ほかは1。
+func setupRows(cs []setupCase) []int {
+	out := make([]int, len(cs))
+	for i, c := range cs {
+		out[i] = 1
+		if c.expanded {
+			n := 0
+			for _, l := range c.steps.lines {
+				if !l.Note {
+					n++
+				}
+			}
+			out[i] = max(n, 1)
+		}
+	}
+	return out
+}
+
+// 展開した setup の、導いた手順の行ごとの経路（derivedStepPaths の形。num は、展開した行の中の番号で、1から）。
+// トリガーの経路は、いままでどおり c.p。展開していなければ nil。値の層が、展開した行の番号を数えるのに使う
+func (m *Model) setupStepPaths(c setupCase) []stepPath {
+	if !c.expanded {
+		return nil
+	}
+	return m.derivedStepPaths(*c.ps, c.path, c.steps)
 }
 
 var setupMu sync.Mutex
@@ -142,6 +180,9 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 			return
 		}
 		for _, c := range cands[k] {
+			if expandSetups && k > 0 {
+				c = m.expandSetup(c, chosen)
+			}
 			fits := true
 			nextReq, copied := required, false
 			for st, need := range c.need {
@@ -215,6 +256,17 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 		if !ok {
 			continue
 		}
+		out = append(out, m.setupCaseOf(ps, i, c, p, sr))
+	}
+	setupMu.Lock()
+	m.setupCache[ck] = out
+	setupMu.Unlock()
+	return out
+}
+
+// 指したシナリオのテストケース c（i番目）を、経路 p と手順 sr で行ったときの、setup のテストケース。
+func (m *Model) setupCaseOf(ps *sequence, i int, c caseOf, p keptPath, sr stepResult) setupCase {
+	{
 		writes := map[*syntax.State]int{}
 		if m.inScope(ps.system) && sr.ok {
 			for st, x := range m.stepWrites(*ps, p, sr) {
@@ -242,12 +294,84 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 			}
 		}
 		end, shows := m.setupEnd(*ps, p, sr)
-		out = append(out, setupCase{ps: ps, c: caseOf{p, c.conds, c.cells, c.trig, c.pick, c.rowAt, c.rowTrace}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)})
+		return setupCase{ps: ps, c: caseOf{p, c.conds, c.cells, c.trig, c.pick, c.rowAt, c.rowTrace}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
+	}
+}
+
+// 展開を持っておく鍵。指したシナリオのテストケースと、前の setup の組。
+type expandKey struct {
+	scen  *syntax.Scenario
+	num   int
+	prior string
+	scope string
+}
+
+// 2つ目からの setup の c を、前の setup の組 chosen が終わった状態から行う。前の setup が同じ system を動かしていて、
+// 指したシナリオのテストケースの手順を、その状態から同じアクターの操作の並びのまま行えなければ、その状態からトリガーまでを導き直す。
+// 導けなければ、そのまま返す（テスト仕様書は、いまの1行のまま）。
+func (m *Model) expandSetup(c setupCase, chosen []setupCase) setupCase {
+	prev := setupStart(chosen, c.ps.system)
+	if prev == nil || !m.inScope(c.ps.system) {
+		return c
+	}
+	key := expandKey{c.ps.scen, c.num, setupID(chosen), scopeKey(m.scope)}
+	setupMu.Lock()
+	if got, ok := m.expandCache[key]; ok {
+		setupMu.Unlock()
+		return got
+	}
+	setupMu.Unlock()
+	out := c
+	q := c.c.p
+	q.setup = append([]setupCase(nil), chosen...)
+	if _, sr0, ok := m.casePath(*c.ps, c.c.p); ok && sr0.ok && !m.followsFrom(*c.ps, q, sr0) {
+		if p2, sr2, ok := m.casePath(*c.ps, q); ok && sr2.ok {
+			out = m.setupCaseOf(c.ps, c.num, c.c, p2, sr2)
+			out.c = c.c
+			out.pr = c.pr
+			out.expanded, out.steps, out.path = true, sr2, p2
+		}
 	}
 	setupMu.Lock()
-	m.setupCache[ck] = out
+	if m.expandCache == nil {
+		m.expandCache = map[expandKey]setupCase{}
+	}
+	m.expandCache[key] = out
 	setupMu.Unlock()
 	return out
+}
+
+// 起動から導いた手順 sr0 を、q の setup が終わった状態から、同じアクターの操作の並びのまま行えるか（reuseGuided と同じ、操作の並びに沿う探索）。
+func (m *Model) followsFrom(ps sequence, q keptPath, sr0 stepResult) bool {
+	_, e := m.e2eKey(ps, q, m.stepResultOf(ps))
+	if e == nil || e.start == nil {
+		return true
+	}
+	var guide, want []string
+	for p := sr0.end.lines; p != nil; p = p.prev {
+		if !p.l.Note {
+			guide = append(guide, p.l.Text)
+		}
+	}
+	slices.Reverse(guide)
+	for _, l := range sr0.lines {
+		if !l.Note {
+			want = append(want, l.Text)
+		}
+	}
+	g := *e
+	g.guide = guide
+	got := m.computeStepsWith(ps, &g)
+	if !got.ok {
+		return false
+	}
+	var have []string
+	for _, l := range got.lines {
+		if !l.Note {
+			have = append(have, l.Text)
+		}
+	}
+	return slices.Equal(have, want)
 }
 
 // setupで行ったテストケースのうち、systemのシナリオで、最後にアプリの状態を動かしたものが終わった状態。どれも動かさなければnil。
