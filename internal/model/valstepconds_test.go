@@ -58,8 +58,12 @@ func stepCondsOf(t *testing.T, m *Model, name string) []string {
 		rows, _ := m.casesWithPaths(sq)
 		for _, c := range rows {
 			c := c
-			conds, many := m.stepValueConds(&sq, &c.p, c.trig+1, c.pick)
-			out = append(out, fmt.Sprintf("%v %v", conds, many))
+			conds, many, written := m.stepValueConds(&sq, &c.p, c.trig+1, c.pick)
+			var names []string
+			for _, i := range sortedKeys32(written) {
+				names = append(names, m.vals.items[i].name)
+			}
+			out = append(out, fmt.Sprintf("%v %v %v", conds, many, names))
 		}
 	}
 	return out
@@ -68,7 +72,7 @@ func stepCondsOf(t *testing.T, m *Model, name string) []string {
 func TestStepValueConds(t *testing.T) {
 	m := buildSrc(t, stepCondsSpec)
 	got := stepCondsOf(t, m, "上限")
-	want := "map[0:[件数が0] 1:[（手順1のあと）件数が1] 2:[（手順2のあと）件数が2]] false"
+	want := "map[0:[件数が0] 1:[（手順1のあと）件数が1] 2:[（手順2のあと）件数が2]] false [件数]"
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("上限の setup の行の値が %q。%q のはず", got, want)
 	}
@@ -81,7 +85,7 @@ func TestStepValueCondsOneSetup(t *testing.T) {
 }
 `
 	m := buildSrc(t, src)
-	if got := stepCondsOf(t, m, "二回目に予約する"); len(got) != 1 || got[0] != "map[0:[件数が1]] false" {
+	if got := stepCondsOf(t, m, "二回目に予約する"); len(got) != 1 || got[0] != "map[0:[件数が1]] false [件数]" {
 		t.Errorf("二回目に予約するの setup の行の値が %q", got)
 	}
 }
@@ -100,7 +104,17 @@ func TestStepValueCondsMany(t *testing.T) {
 		b.WriteString("\n")
 	}
 	m := buildSrc(t, b.String())
-	if got := stepCondsOf(t, m, "クーポンを外す"); len(got) != 1 || got[0] != "map[] true" {
+	if got := stepCondsOf(t, m, "クーポンを外す"); len(got) != 1 || got[0] != "map[] true [使った回数]" {
 		t.Errorf("クーポンを外すが %q。1つの値に決まらない、のはず", got)
 	}
+}
+
+// 番号の順に並べた、集合の要素。
+func sortedKeys32(set map[int32]bool) []int32 {
+	var out []int32
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
+	return out
 }

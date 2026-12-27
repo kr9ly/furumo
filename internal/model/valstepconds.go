@@ -14,18 +14,22 @@ import (
 // 書いた値の無い行は、キーが無い。trig は、ユースケースのトリガーの行の番号（1から。caseStepsOf と同じ）、pick は caseOf.pick。
 //
 // テストデータの行が2つ以上あり、1つの値に決まらないときは、many が真で、rows は nil。
-// 値が求まらない（前の手順の値をつながない、行が起きない）ときは、どちらも空。
+// 値が求まらない（前の手順の値をつながない、行が起きない）ときは、3つとも空。
+//
+// written は、時点の値の文にした項目（many なら、テストデータの行によって、始める前の値が違う項目）。一覧の中の項目は、一覧の番号
+// （condText.reads と同じ番号の付け方）。テスト仕様書は、setup の行の、指したシナリオの値の層の条件のうち、読む項目が全部 written に入るものを外し、
+// rows の文に置き換える。ほかの項目の条件（文にできない一覧の条件。「全部の明細で、数が在庫数以下」）は残す。
 //
 // テスト仕様書のテストケースを作る処理（testCaseRows）から呼べるように、節のテストデータ（valueRows）を使わず、
 // このテストケースだけで行を導く。setup の無いテストケースには、呼ばなくてよい。
-func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []string) (rows map[int][]string, many bool) {
+func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []string) (rows map[int][]string, many bool, written map[int32]bool) {
 	vl := m.vals
 	if vl == nil || len(vl.groups) == 0 || len(p.setup) == 0 {
-		return nil, false
+		return nil, false, nil
 	}
 	outs := m.caseValueRows(sq, p, trig, pick)
 	if outs == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	calls := m.outgoingCalls()
 	near := m.nearItems(calls)
@@ -42,6 +46,7 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 		setupLines += n
 	}
 	rows = map[int][]string{}
+	written = map[int32]bool{}
 	for _, out := range outs {
 		if out == nil {
 			continue
@@ -62,40 +67,66 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 		if len(got) == 0 {
 			continue
 		}
-		if len(got) > 1 {
-			return nil, true
-		}
-		r := got[0]
-		tm := r.chain.times
 		b := vl.all
 		// 書く項目: 前の手順の条件と after の式が読むものと、トリガーが読むもの（テストデータの列と同じ線引き）
-		items := map[int32]bool{}
-		for ref := range r.chain.reads {
-			items[root(ref.item)] = true
-		}
-		for _, is := range [][]int32{r.reads, r.afterReads, r.assumed} {
-			for _, i := range is {
-				items[root(i)] = true
+		orderOf := func(r *vValRow) []int32 {
+			tm := r.chain.times
+			items := map[int32]bool{}
+			for ref := range r.chain.reads {
+				items[root(ref.item)] = true
 			}
-		}
-		var order []int32
-		for i := range items {
-			// 中の項目のある一覧は、文1つに書けない（テストデータの列にある）
-			if ok(i) && tm.kind(b, i) == timeState && !(vl.items[i].kind == vMany && len(listKids(vl, i)) > 0) {
-				order = append(order, i)
+			for _, is := range [][]int32{r.reads, r.afterReads, r.assumed} {
+				for _, i := range is {
+					items[root(i)] = true
+				}
 			}
+			var order []int32
+			for i := range items {
+				// 中の項目のある一覧は、文1つに書けない（テストデータの列にある）
+				if ok(i) && tm.kind(b, i) == timeState && !(vl.items[i].kind == vMany && len(listKids(vl, i)) > 0) {
+					order = append(order, i)
+				}
+			}
+			sort.Slice(order, func(a, c int) bool { return order[a] < order[c] })
+			return order
 		}
-		sort.Slice(order, func(a, c int) bool { return order[a] < order[c] })
-		text := func(i int32, at int8) (string, bool) {
-			at = tm.ref(b, vref{item: i}, at).at
+		text := func(r *vValRow, i int32, at int8) (string, bool) {
+			at = r.chain.times.ref(b, vref{item: i}, at).at
 			if !hasAt(r.full, i, at) {
 				return "", false
 			}
 			return vl.items[i].name + "が" + modelValue(vl, modelAt(r.full, at), i, listKids(vl, i)), true
 		}
+		if len(got) > 1 {
+			// 1つの値に決まらない。行によって、始める前の値が違う項目（どの行でも同じ値の項目は、指したシナリオの条件のままでよい）
+			many = true
+			vals := map[int32]map[string]bool{}
+			for _, r := range got {
+				for _, i := range orderOf(r) {
+					t, found := text(r, i, r.chain.times.first)
+					if !found {
+						continue
+					}
+					if vals[i] == nil {
+						vals[i] = map[string]bool{}
+					}
+					vals[i][t] = true
+				}
+			}
+			for i, vs := range vals {
+				if len(vs) > 1 {
+					written[i] = true
+				}
+			}
+			continue
+		}
+		r := got[0]
+		tm := r.chain.times
+		order := orderOf(r)
 		for _, i := range order {
-			if t, found := text(i, tm.first); found {
+			if t, found := text(r, i, tm.first); found {
 				rows[0] = append(rows[0], t)
+				written[i] = true
 			}
 		}
 		// 手順 n（1から）のあとの値は、手順 n より後ろの、いちばん前の手順の時点で読む値（無ければ、トリガーの時点）
@@ -118,25 +149,29 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 				}
 				// 手順 n の時点で、前の手順が書いた値。すでに前の行に書いた値と同じ区間なら、書かない
 				lo, _ := tm.span(b, ref)
-				written := false
+				byStep := false
 				for _, st := range r.chain.steps {
 					if st.num == n && st.at+1 == lo {
-						written = true
+						byStep = true
 					}
 				}
-				if !written {
+				if !byStep {
 					continue
 				}
-				if t, found := text(i, at); found {
+				if t, found := text(r, i, at); found {
 					rows[n] = append(rows[n], fmt.Sprintf("（手順%dのあと）%s", n, t))
+					written[i] = true
 				}
 			}
 		}
 	}
-	if len(rows) == 0 {
-		return nil, false
+	if many {
+		return nil, true, written
 	}
-	return rows, false
+	if len(rows) == 0 {
+		return nil, false, nil
+	}
+	return rows, false, written
 }
 
 // テストケース1つの、まとまりごとのテストデータの行（前の手順の値をつないで導いたもの）。前の手順の値をつながないまとまりは nil。
