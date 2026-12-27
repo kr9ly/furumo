@@ -147,8 +147,8 @@ test("もう1度試すと支払い済みだった", async () => {
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
 });
 
-// furumo: 注文の支払いをする.もう1度試すとカードが使えない #5ff817
-test("もう1度試すとカードが使えない", async () => {
+// furumo: 注文の支払いをする.もう1度試すとカードが利用不可 #5ff817
+test("もう1度試すとカードが利用不可", async () => {
   const app = await retryWith({ kind: "cardDeclined" });
   assert.deepEqual(app.view(), choose);
   assert.deepEqual(app.notices, ["cardDeclined"]);

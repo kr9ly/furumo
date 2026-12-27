@@ -146,11 +146,11 @@ func TestDiffUntested(t *testing.T) {
 	}
 	untested := func(reason string) func(string) string {
 		return func(s string) string {
-			return strings.Replace(s, "scenario 合計金額が足りないと使えない", `untested "`+reason+`"`, 1)
+			return strings.Replace(s, "scenario 合計金額が足りないと適用できない", `untested "`+reason+`"`, 1)
 		}
 	}
 	got := changes(nil, untested("省く"))
-	if !strings.Contains(got, "| テスト対象外にした | 合計金額が足りないと使えない | テスト対象外の理由: 省く<br>【削除】~~") {
+	if !strings.Contains(got, "| テスト対象外にした | 合計金額が足りないと適用できない | テスト対象外の理由: 省く<br>【削除】~~") {
 		t.Errorf("テスト対象外にした行が無い:\n%s", got)
 	}
 	got = changes(untested("省く"), untested("あとで決める"))
