@@ -1087,7 +1087,20 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 		}
 		triggers = s.Triggers
 	}
-	for _, name := range sortedKeys(triggers) {
+	// 試作: systemの直下の操作（起動の操作を含む）は、名前の順ではなく、furumospecに書いた順（ファイル、行）に並べる
+	names := sortedKeys(triggers)
+	sort.SliceStable(names, func(i, j int) bool {
+		if scr != "" {
+			return false
+		}
+		pi, li := triggers[names[i]].Pos()
+		pj, lj := triggers[names[j]].Pos()
+		if pi != pj {
+			return pi < pj
+		}
+		return li < lj
+	})
+	for _, name := range names {
 		switch t := triggers[name].(type) {
 		case *syntax.On:
 			if sp.m.Actors[t.By] != nil {
