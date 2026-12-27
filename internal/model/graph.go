@@ -126,6 +126,9 @@ type graph struct {
 	envSeen   map[*Screen]bool
 	keysAt    map[*Screen][]stateKey
 	screenIDs map[*Screen]int32
+	// 画面がアクティブになるエッジと、画面に戻るエッジのラベルの番号。ノードごとに名前を連結して引かないように、画面ごとに覚える
+	activeIDs map[*Screen]int32
+	backIDs   map[*Screen]int32
 	kbuf      []int32
 	vbuf      []int16
 	// エッジは、全部は持たない。持つのは、ノードごとの初めて着いたエッジ（in）、ほかのノードへ出るエッジがあるか（out）、
@@ -317,6 +320,8 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		called:    map[*syntax.Entry]bool{},
 		byEntry:   map[*syntax.Entry]*unit{},
 		screenIDs: map[*Screen]int32{},
+		activeIDs: map[*Screen]int32{},
+		backIDs:   map[*Screen]int32{},
 		unitList:  map[*Screen][]*unit{},
 		recvLabels: map[int32]struct {
 			text string
@@ -797,6 +802,16 @@ func sortedLate(m map[int32]int) []int32 {
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
 	return out
+}
+
+// 画面 s の、prefix で始まるラベルの番号。番号は、初めて引いたときに振る（g.id と同じ順）。
+func (g *graph) labelID(ids map[*Screen]int32, prefix string, s *Screen) int32 {
+	if id, ok := ids[s]; ok {
+		return id
+	}
+	id := g.id(prefix + s.Def.Name)
+	ids[s] = id
+	return id
 }
 
 // 文字列の番号を返す。
@@ -1916,7 +1931,7 @@ func (g *graph) environment(id int) {
 	f := g.f
 	for _, t := range g.targets {
 		e := g.activate(n.active, n.env, t.sys, t.scr)
-		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits}, g.left(n.active, t.sys, t.scr), nil, g.id(labelActive+t.scr.Def.Name), "")
+		g.settle(id, gnode{t.sys.topOf(t.scr), e, n.waits}, g.left(n.active, t.sys, t.scr), nil, g.labelID(g.activeIDs, labelActive, t.scr), "")
 	}
 	// スライスの外のトリガーのgo backで、スライスのscreenに戻る。戻った先のstateは、離れたときの値。
 	for _, t := range g.targets {
@@ -1925,7 +1940,7 @@ func (g *graph) environment(id int) {
 			continue
 		}
 		for _, back := range g.returned(top, g.dropScreen(n.env)) {
-			g.settle(id, gnode{top, back, n.waits}, nil, nil, g.id(labelBack+top.Def.Name), "")
+			g.settle(id, gnode{top, back, n.waits}, nil, nil, g.labelID(g.backIDs, labelBack, top), "")
 		}
 	}
 	if n.active != nil {
@@ -2146,7 +2161,7 @@ func (g *graph) initial(e env, key string) int {
 func (g *graph) nodeKey(n gnode) string {
 	buf := make([]byte, 0, 16)
 	if n.active != nil {
-		buf = strconv.AppendInt(buf, int64(g.id("screen: "+n.active.Def.Name)), 10)
+		buf = strconv.AppendInt(buf, int64(g.screenID(n.active)), 10)
 	}
 	for _, w := range n.waits {
 		buf = strconv.AppendInt(append(buf, 'w'), int64(w), 10)
