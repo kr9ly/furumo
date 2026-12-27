@@ -377,6 +377,10 @@ type caseOf struct {
 	trig  int // ユースケースのトリガーの行の番号（0から）
 	// E2Eテストで、待つのをやめた呼び出しの結果の組み合わせ（cancelVariants）。無ければnil
 	pick []string
+	// 行ごとの、経路の記録（rowTrace）の始まりの位置。ユースケースのトリガーの行から後ろだけ。ほかの行は -1（testCaseRows）。
+	// rowTrace は、テストケースを作った経路の記録。E2Eテストで続き（戻った画面の読み込み直し）を選び直すと、p.trace と違う
+	rowAt    []int
+	rowTrace []traceEvent
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
@@ -443,7 +447,7 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 	for _, p := range m.casePaths(sq) {
 		// E2Eテストで、待つのをやめた呼び出しがあれば、呼び出し先が処理を終えた結果の組み合わせごとに、テストケースを分ける（2026-12-27）
 		for _, pick := range m.cancelVariants(sq, p) {
-			conds, cells, trig := m.testCaseTrigPick(sq, p, pick)
+			conds, cells, trig, rowAt := m.testCaseRows(sq, p, pick)
 			if cells == nil {
 				continue
 			}
@@ -462,13 +466,13 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 				// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
 				// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
 				if betterTrace(p.trace, rows[i].p.trace) {
-					rows[i] = caseOf{p, conds, cells, trig, pick}
+					rows[i] = caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace}
 				}
 				merged[i] = append(merged[i], p)
 				continue
 			}
 			dup[key] = len(rows)
-			rows = append(rows, caseOf{p, conds, cells, trig, pick})
+			rows = append(rows, caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace})
 			merged = append(merged, []keptPath{p})
 		}
 	}
@@ -798,6 +802,20 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 
 // testCaseTrig と同じ。pick は、E2Eテストで、待つのをやめた呼び出しの結果の組み合わせ（cancelVariants の1つ）。nil なら、成功の結果から選ぶ。
 func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preCond, []string, int) {
+	conds, cells, trig, _ := m.testCaseRows(sq, p, pick)
+	return conds, cells, trig
+}
+
+// テストケースの行ごとの、経路の記録の始まりの位置と、その記録（caseOf の rowAt と rowTrace）。
+type rowsAt struct {
+	at    []int
+	trace []traceEvent
+}
+
+// testCaseTrigPick と同じ。4つ目は、テストケースの行ごとの、経路の記録（p.trace。続きを選んだあとのもの）の始まりの位置。
+// ユースケースのトリガーの行から後ろだけ。導いた手順と setup の行は -1。値の層が、判断を含む行の期待結果を引くのに使う
+// （外からの呼び出しごとに行を分けたとき、1つのテストケースに、行ごとに違う期待結果がある）。
+func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond, []string, int, rowsAt) {
 	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
 	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、
 	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、ユースケースのトリガーでは呼び出さないsystemの仕様書に、
@@ -808,7 +826,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 	// E2Eテストでは、手順を、このテストケースのサーバーのデータに合わせて導き直す。導けなければ、E2Eテストとして実行不可能。
 	p, sr, ok := m.casePath(sq, p)
 	if !ok {
-		return nil, nil, -1
+		return nil, nil, -1, rowsAt{}
 	}
 	sr.cancelPick = pick
 	p = m.pickTailWith(sq, p, sr)
@@ -840,6 +858,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 	type opRow struct {
 		before []string
 		action string
+		at     int // 行が始まる、経路の記録の位置
 	}
 	var ops []opRow
 	// 操作。経路の最初の、利用者の操作。画面を表示した時点でシステムが自分で始める処理は、画面を表示させる操作を書く。
@@ -888,7 +907,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			}
 		}
 		if len(action) == 0 {
-			return nil, nil, -1
+			return nil, nil, -1, rowsAt{}
 		}
 	}
 	e2eFirst := m.scope == nil && derived
@@ -951,18 +970,18 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" && !made[key] {
 				if i, ok := writes[v.st]; ok && !set[i] {
 					m.noteDroppedE2E(sq, p, v.st, set, i, nil)
-					return nil, nil, -1
+					return nil, nil, -1, rowsAt{}
 				}
 			}
 		}
 		// 手順の中の呼び出しが、書く前に読んだ値（始める前の値）が、トリガーの経路が読む値と重ならない（2026-12-27）
 		if e != nil && !r.agree && r.bad == nil {
 			// 待つのをやめた呼び出しが、どの結果でもデータに合わない
-			return nil, nil, -1
+			return nil, nil, -1, rowsAt{}
 		}
 		if e != nil && !r.agree && r.badLeft < 0 {
 			m.noteDroppedE2E(sq, p, r.bad, e.origin[r.bad], -1, r.ini[r.bad])
-			return nil, nil, -1
+			return nil, nil, -1, rowsAt{}
 		}
 	}
 	origin := func(key string) (string, bool) {
@@ -1095,7 +1114,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			// 見ているsystemがトリガーのsystemでないとき、外から2つ目からの呼び出し（アプリの1つの操作が、読んでから書く）は、
 			// 行を分ける。1つの行に、2つの呼び出しの結果が並ばないようにする。テスト対象の中から外を呼んで、そこから呼び返されるものは分けない
 			if firstIn >= 0 && i > firstIn && !ev.inner && !m.inScope(ev.from) && m.inScope(ev.to) && !inside() {
-				ops = append(ops, opRow{before: expect, action: m.partyText(ev.from) + "が" + ev.label})
+				ops = append(ops, opRow{before: expect, action: m.partyText(ev.from) + "が" + ev.label, at: i})
 				expect = nil
 			}
 			stack = append(stack, openCall{ev, m.external(ev) && i != start, i == start})
@@ -1137,7 +1156,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			case c.start && m.inScope(c.ev.to):
 				// ユースケースのトリガーであるentryが返す結果。検証するもの。
 				if ev.direct {
-					return nil, nil, -1
+					return nil, nil, -1, rowsAt{}
 				}
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case c.col:
@@ -1151,7 +1170,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 				// 結果を返したあとで応答が届かなかった経路（maybe appliedのfail）も、ならない。
 				// テスト対象から見ると、その結果を返した経路と同じで、そのfailを返してはいない。
 				if ev.direct || ev.applied {
-					return nil, nil, -1
+					return nil, nil, -1, rowsAt{}
 				}
 				expect = uniq(expect, outcome(ev)+"を返す")
 			case ev.direct || ev.applied:
@@ -1203,7 +1222,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			if !m.inScope(ev.to) {
 				continue
 			}
-			ops = append(ops, opRow{before: expect, action: ev.label})
+			ops = append(ops, opRow{before: expect, action: ev.label, at: i})
 			expect = nil
 		}
 	}
@@ -1572,7 +1591,26 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 		rowState[len(actions)-1] = stateCell
 		stateCell = strings.Join(rowState, rowSep)
 	}
-	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig
+	rowAt := make([]int, len(actions))
+	for k := range rowAt {
+		rowAt[k] = -1
+	}
+	if trig < len(rowAt) {
+		switch {
+		case firstIn >= 0:
+			rowAt[trig] = firstIn
+		case start >= 0:
+			rowAt[trig] = start
+		default:
+			rowAt[trig] = 0
+		}
+	}
+	for k := 0; k+1 < len(ops); k++ {
+		if trig+1+k < len(rowAt) {
+			rowAt[trig+1+k] = ops[k].at
+		}
+	}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace}
 }
 
 // usecaseのトリガーがentryのとき、経路の中で、そのトリガーであるentryを呼び出す出来事の番号を返す。無ければ-1。
