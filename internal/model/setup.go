@@ -295,7 +295,7 @@ func (m *Model) setupCaseOf(ps *sequence, i int, c caseOf, p keptPath, sr stepRe
 			}
 		}
 		end, shows := m.setupEnd(*ps, p, sr)
-		return setupCase{ps: ps, c: caseOf{p, c.conds, c.cells, c.trig, c.pick, c.rowAt, c.rowTrace}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
+		return setupCase{ps: ps, c: caseOf{p, c.conds, c.cells, c.trig, c.pick, c.rowAt, c.rowTrace, c.dos}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
 	}
 }
 

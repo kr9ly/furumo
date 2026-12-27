@@ -40,6 +40,9 @@ type stepLine struct {
 	// 呼び出しの結果の条件の行で、呼び出しをした操作の行の番号と、結果を受け取った時点の行の番号（1から）。0なら分からない。
 	// 同じ呼び出しが2つ以上同時に進んでいるとき、どの呼び出しの結果かを、始めた手順の番号で書くのに使う
 	Issued, Recv int
+	// この操作のあと、次の操作までに、画面が自分で始めた処理（do）。始めた順。名前は describe か、無ければ do の名前。
+	// 表示した時点で始まる2つの do は、どちらが先に終わるかで、テストケースが分かれる。その順を事前条件に書くのに使う
+	Dos []string
 }
 
 // 重なりの中の画面1つと、そのstateの値。
@@ -369,6 +372,26 @@ func (s *stepState) showOf(items ...shownText) {
 	}
 	l := at.l
 	l.Shows, l.showSt = shows, sts
+	p := &lineList{l: l, prev: at.prev, n: at.n}
+	for i := len(after) - 1; i >= 0; i-- {
+		p = &lineList{l: after[i].l, prev: p, n: after[i].n}
+	}
+	s.lines = p
+}
+
+// 画面が自分で始めた処理（do）を、最後の操作の行に記録する。showOf と同じく、最後の操作の行から後ろを写し直して書く。
+func (s *stepState) markDo(label string) {
+	var after []*lineList // 最後の操作の行より後ろの行。後ろから順
+	at := s.lines
+	for at != nil && at.l.Note {
+		after = append(after, at)
+		at = at.prev
+	}
+	if at == nil {
+		return
+	}
+	l := at.l
+	l.Dos = append(l.Dos[:len(l.Dos):len(l.Dos)], label)
 	p := &lineList{l: l, prev: at.prev, n: at.n}
 	for i := len(after) - 1; i >= 0; i-- {
 		p = &lineList{l: after[i].l, prev: p, n: after[i].n}
@@ -1596,7 +1619,10 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 			}
 			if holds, known := sp.cond(t.do.While, cur, t.sc); known && holds {
 				for _, s := range sp.fire(t.do.Name, t.do.Body, cur, t.sc) {
-					pending = pending || s.key() != cur.key()
+					if s.key() != cur.key() {
+						pending = true
+						s.markDo(orName(describeIn(t.do.Body), t.do.Name))
+					}
 					emit(s)
 				}
 			}

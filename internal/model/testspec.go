@@ -331,6 +331,7 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 		num, scen string
 		conds     []preCond
 		cells     []string
+		dos       [][]string
 	}
 	var all []tcase
 	var numbered []numConds
@@ -338,7 +339,7 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 	for n, sq := range seqs {
 		var rows []tcase
 		for _, c := range m.casesOf(sq) {
-			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells})
+			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: c.conds, cells: c.cells, dos: c.dos})
 		}
 		// E2Eテストの仕様書には、E2Eテストとして実行不可能なテストケースを載せないので、テストケースの無いシナリオが出る。番号は、載るシナリオに
 		// 1から続けて振る。範囲を渡したときは、シナリオの順のまま（シーケンス図の番号と同じ）。
@@ -358,6 +359,11 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 			numbered = append(numbered, numConds{r.num, r.conds, strings.Count(r.cells[0], rowSep) + 1})
 		}
 	}
+	orders := make([]caseDos, len(all))
+	for i := range all {
+		orders[i] = caseDos{&numbered[i].conds, all[i].dos}
+	}
+	addDoOrders(orders)
 	// 事前条件は、少なければ、行のセルに文で書く。多ければ、別の表に書いて、記号で参照する。
 	pre, symbols := preSymbols(numbered)
 	for i, r := range all {
@@ -381,6 +387,7 @@ type caseOf struct {
 	// rowTrace は、テストケースを作った経路の記録。E2Eテストで続き（戻った画面の読み込み直し）を選び直すと、p.trace と違う
 	rowAt    []int
 	rowTrace []traceEvent
+	dos      [][]string // 行ごとの、画面が自分で始めて、その行のうちに終えた処理（rowsAt の dos）
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
@@ -466,13 +473,13 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 				// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
 				// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
 				if betterTrace(p.trace, rows[i].p.trace) {
-					rows[i] = caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace}
+					rows[i] = caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace, rowAt.dos}
 				}
 				merged[i] = append(merged[i], p)
 				continue
 			}
 			dup[key] = len(rows)
-			rows = append(rows, caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace})
+			rows = append(rows, caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace, rowAt.dos})
 			merged = append(merged, []keptPath{p})
 		}
 	}
@@ -741,13 +748,14 @@ type testRow struct {
 // ユースケースのトリガー1つについて、テストケースを、中身のまま並べる。
 func (m *Model) testRows(seqs []sequence) []testRow {
 	var out []testRow
+	var dos [][][]string // out と同じ並びの、行ごとの do の順
 	shown := 0
 	for n, sq := range seqs {
 		var rows []testRow
 		dup := map[string]bool{}
 		for _, p := range m.casePaths(sq) {
 			for _, pick := range m.cancelVariants(sq, p) {
-				conds, cells, _ := m.testCaseTrigPick(sq, p, pick)
+				conds, cells, _, at := m.testCaseRows(sq, p, pick)
 				if cells == nil {
 					continue
 				}
@@ -760,6 +768,7 @@ func (m *Model) testRows(seqs []sequence) []testRow {
 				}
 				dup[key] = true
 				rows = append(rows, testRow{scen: sq.scen.Name, pre: conds, action: cells[0], expect: cells[1], state: cells[2]})
+				dos = append(dos, at.dos)
 			}
 		}
 		// 番号の振り方は、testTableと同じ。
@@ -778,6 +787,11 @@ func (m *Model) testRows(seqs []sequence) []testRow {
 		}
 		out = append(out, rows...)
 	}
+	orders := make([]caseDos, len(out))
+	for i := range out {
+		orders[i] = caseDos{&out[i].pre, dos[i]}
+	}
+	addDoOrders(orders)
 	return out
 }
 
@@ -810,6 +824,7 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 type rowsAt struct {
 	at    []int
 	trace []traceEvent
+	dos   [][]string // 行ごとの、画面が自分で始めて、その行のうちに終えた処理（do）。始めた順。順を事前条件に書くのに使う（addDoOrders）
 }
 
 // testCaseTrigPick と同じ。4つ目は、テストケースの行ごとの、経路の記録（p.trace。続きを選んだあとのもの）の始まりの位置。
@@ -1226,9 +1241,13 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			expect = nil
 		}
 	}
+	// 期待結果を、手順の探索で実行し直した結果に置き換えたら、トリガーの行の do の順は、経路の記録の順と合わないことがある
+	replaced := false
 	if len(ops) == 0 {
+		before := expect
 		expect = m.reshowExpect(sq, p, sr, expect)
 		expect = m.cancelExpect(sq, p, sr, expect)
+		replaced = strings.Join(before, "\x00") != strings.Join(expect, "\x00")
 	}
 	if len(ops) > 0 {
 		// 最後の操作の行の期待結果は、いまのexpect。それより前の行は、opsに持っている。
@@ -1464,14 +1483,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// ユースケースのトリガーより前の行は、手順を導く処理が記録したもの。最後の行は、経路そのもの。
 	var actions, expects []string
 	final := strings.Join(action, "。")
-	var setupState []string // 展開した setup の行ごとの事後条件（行の番号ごと）
+	var setupState []string   // 展開した setup の行ごとの事後条件（行の番号ごと）
+	dos := map[int][]string{} // 行の番号ごとの、画面が自分で始めた処理（do）。rowsAt の dos になる
 	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、ユースケースのトリガーの直前に行う。
 	perform := func(kind string) {
 		// E2Eテストでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
 		if kind == "setup" && p.setup != nil {
 			for _, s := range p.setup {
 				if s.expanded {
-					setupState = m.expandedSetupRows(s, &actions, &expects, &pre, setupState)
+					setupState = m.expandedSetupRows(s, &actions, &expects, &pre, setupState, dos)
 					continue
 				}
 				actions, expects = append(actions, m.priorText(s.pr)), append(expects, numbered(s.shows))
@@ -1513,6 +1533,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true})
 				}
 				continue
+			}
+			if strings.HasPrefix(l.Label, earlyText) {
+				delete(dos, len(actions)-1) // 前の行で始めた処理が、終わる前に操作した
+			}
+			if len(l.Dos) > 1 {
+				dos[len(actions)] = l.Dos
 			}
 			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
 		}
@@ -1578,6 +1604,20 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		final += "。" + strings.Join(valueSteps, "。")
 	}
 	trig := len(actions)
+	if strings.HasPrefix(final, earlyText) {
+		delete(dos, trig-1)
+	}
+	// ユースケースのトリガーの行と、そのあとに挟まる操作の行の、画面が自分で始めた処理。経路の記録の順。
+	// 挟まる操作（応答が届く前のキャンセル）の前の行は、始めた処理が終わる前に操作するので、書かない
+	if len(ops) == 0 && !replaced {
+		if d := m.selfDos(trace, 0, len(trace)); len(d) > 1 {
+			dos[trig] = d
+		}
+	} else if len(ops) > 1 {
+		if d := m.selfDos(trace, ops[len(ops)-2].at, len(trace)); len(d) > 1 {
+			dos[trig+len(ops)-1] = d
+		}
+	}
 	actions, expects = append(actions, final), append(expects, numbered(expect))
 	for j := 0; j+1 < len(ops); j++ {
 		actions, expects = append(actions, ops[j].action), append(expects, numbered(ops[j+1].before))
@@ -1654,7 +1694,16 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			rowAt[trig+1+k] = ops[k].at
 		}
 	}
-	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace}
+	var rowDos [][]string
+	if len(dos) > 0 {
+		rowDos = make([][]string, len(actions))
+		for i, d := range dos {
+			if i >= 0 && i < len(rowDos) {
+				rowDos[i] = d
+			}
+		}
+	}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace, rowDos}
 }
 
 // usecaseのトリガーがentryのとき、経路の中で、そのトリガーであるentryを呼び出す出来事の番号を返す。無ければ-1。
@@ -2047,7 +2096,8 @@ func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond) []pre
 // 導いた手順の行は、ユースケースのトリガーの前の導いた手順の行と同じに書く。最後の行（指したシナリオのトリガー）は、指したシナリオの
 // テストケースのトリガーの行の文と期待結果。応答を待つあいだの操作で終わるなら、届いてからの表示（setupEnd）を足す。
 // 返すのは、行ごとの事後条件（行の番号を添字にしたもの。state は受け取ったものに足す）。
-func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *[]preCond, state []string) []string {
+// dos には、行ごとの、画面が自分で始めた処理を足す（rowsAt の dos）。
+func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *[]preCond, state []string, dos map[int][]string) []string {
 	first := len(*actions)
 	lines := s.steps.lines
 	lastAct := -1
@@ -2067,10 +2117,21 @@ func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *
 			continue
 		}
 		text, exp := orName(l.Label, l.Text), numbered(l.Shows)
+		if strings.HasPrefix(l.Label, earlyText) {
+			delete(dos, len(*actions)-1)
+		}
+		if len(l.Dos) > 1 {
+			dos[len(*actions)] = l.Dos
+		}
 		if i == lastAct {
 			acts, exps := strings.Split(s.c.cells[0], rowSep), strings.Split(s.c.cells[1], rowSep)
+			delete(dos, len(*actions))
 			if s.c.trig >= 0 && s.c.trig < len(acts) && s.c.trig < len(exps) {
 				text, exp = itemMark.ReplaceAllString(acts[s.c.trig], ""), exps[s.c.trig]
+				// 指したシナリオのテストケースのトリガーの行の、処理の順。期待結果と同じく、そのテストケースのもの
+				if s.c.trig < len(s.c.dos) && len(s.c.dos[s.c.trig]) > 1 && len(s.shows) == 0 {
+					dos[len(*actions)] = s.c.dos[s.c.trig]
+				}
 			}
 			if len(s.shows) > 0 {
 				exp = numbered(append(expectItems(exp), s.shows...))
@@ -2114,4 +2175,83 @@ func expectItems(cell string) []string {
 		out = append(out, itemMark.ReplaceAllString(t, ""))
 	}
 	return out
+}
+
+// 手順の行のうち、応答を待っているあいだの操作の文の頭（act）。
+const earlyText = "応答が届く前に、"
+
+// 経路の記録の [from, to) で、見ているsystemの画面が自分で始めた処理（do）の名前。始めた順。
+// 経路の最初の出来事が処理なら、それはユースケースのトリガー（画面が自分で始める処理をトリガーにしたもの）なので、数えない。
+func (m *Model) selfDos(trace []traceEvent, from, to int) []string {
+	var out []string
+	for i := from; i < to && i < len(trace); i++ {
+		ev := trace[i]
+		if ev.kind != "self" || ev.inner || i == 0 || !m.inScope(ev.from) {
+			continue
+		}
+		out = append(out, ev.label)
+	}
+	return out
+}
+
+// テストケース1つの、事前条件と、行ごとの do の順（rowsAt の dos）。
+type caseDos struct {
+	conds *[]preCond
+	dos   [][]string
+}
+
+// 同じ行で始まった2つ以上の do が、どの順に終わるかを、その行の事前条件に書く（2026-12-27）。
+//
+// 表示した時点で始まる2つの do は、どちらが先に終わるかで、テストケースが分かれる（経路の検査が、順ごとに経路を作る）。
+// 前は、事前条件も手順も同じで、期待結果の並びだけが違うテストケースが並び、テストをする人が、どちらの順を作るのかを読めなかった。
+// 書くのは、同じ do の組が、表の中のテストケースで2通り以上の順に終わっているときだけ。1つの順にしかならない組
+// （片方の do の条件が、もう片方の終わりを待つ）は、書かない。テストケースの数は変えない。
+func addDoOrders(cases []caseDos) {
+	key := func(d []string) string {
+		s := append([]string(nil), d...)
+		sort.Strings(s)
+		for i := 1; i < len(s); i++ {
+			if s[i] == s[i-1] {
+				return "" // 同じ処理を2回始めた行は、順を書かない
+			}
+		}
+		return strings.Join(s, "\x00")
+	}
+	seen := map[string]map[string]bool{}
+	for _, c := range cases {
+		for _, d := range c.dos {
+			if k := key(d); len(d) > 1 && k != "" {
+				if seen[k] == nil {
+					seen[k] = map[string]bool{}
+				}
+				seen[k][strings.Join(d, "\x00")] = true
+			}
+		}
+	}
+	for _, c := range cases {
+		for row, d := range c.dos {
+			k := key(d)
+			if len(d) < 2 || k == "" || len(seen[k]) < 2 {
+				continue
+			}
+			cond := preCond{about: "do\x00" + k, text: doOrderText(d), row: row}
+			at := len(*c.conds)
+			for i, x := range *c.conds {
+				if x.row > row {
+					at = i
+					break
+				}
+			}
+			list := append((*c.conds)[:at:at], cond)
+			*c.conds = append(list, (*c.conds)[at:]...)
+		}
+	}
+}
+
+// do の終わる順の文。2つなら「「A」が、「B」より先に終わる」。3つ以上なら「「A」、「B」、「C」の順に終わる」。
+func doOrderText(d []string) string {
+	if len(d) == 2 {
+		return "「" + d[0] + "」が、「" + d[1] + "」より先に終わる"
+	}
+	return "「" + strings.Join(d, "」、「") + "」の順に終わる"
 }
