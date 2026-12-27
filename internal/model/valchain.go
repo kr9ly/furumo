@@ -193,6 +193,17 @@ type vChain struct {
 	// 前の手順の条件と after の式が読む変数（時点つき）。表の最初の値の列は、読む値だけを出す。
 	// つなぐ式を作るとき（行の導出。まとまりごとに1つの処理）に書く
 	reads map[vref]bool
+	// 前の手順の分岐で、入れる値の範囲の1つ外の値でだけ入れる分岐先（大きさの上限より大きい写真を送って、断られる）。
+	// その手順の、その項目の値は、範囲の端に差を足した値（解いたあと、全部の時点の値の組に足す）。つなぐ式を作るときに書く
+	outside []chainOutside
+}
+
+// 前の手順の、範囲の1つ外の値。時点 at の項目 item の値は、ref の値に c を足した値。
+type chainOutside struct {
+	at   int8
+	item int32
+	ref  vref
+	c    int64
 }
 
 // 手順の並びから、まとまりごとの材料を作る。並行でない処理（pathHitsOf が pm に書く）。
@@ -390,6 +401,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 	b := d.k.b
 	tm := ch.times
 	ch.reads = map[vref]bool{}
+	ch.outside = nil
 	var all []*fNode
 	for _, st := range ch.steps {
 		var parts []*fNode
@@ -406,6 +418,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 				}
 				continue
 			}
+			f = d.stepOutside(ch, f, st.at)
 			parts = append(parts, f)
 			markReads(b, tm, ch, tm.shiftNode(b, f, st.at))
 		}
@@ -456,6 +469,45 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 		all = append(all, eqs...)
 	}
 	return fAndOf(all...)
+}
+
+// 前の手順の分岐の条件 f（時点0で書いたもの）が、入れる値の範囲の中では成り立たず、範囲の1つ外の値でだけ成り立つなら
+// （1..大きさの上限 の項目で「大きさの上限より大きい」）、その項目を範囲の1つ外の値に置き換えた式を返し、ch.outside に書く。
+// ユースケースのトリガーの分岐（outsideRows）と、到達の検査（solveOutside）と同じ扱い。ほかは f のまま
+func (d *rowDeriver) stepOutside(ch *vChain, f *fNode, at int8) *fNode {
+	b := d.k.b
+	var cands []int32
+	for _, x := range nodeItems(f, nil) {
+		it := &b.items[x]
+		if it.src == srcBy && it.kind == vInt && it.parent < 0 && (it.low != nil && !hasAspect(it, "under") || it.high != nil && !hasAspect(it, "over")) {
+			cands = append(cands, x)
+		}
+	}
+	if len(cands) == 0 || d.k.solve(d.k.withAssumes(f)).status != solveUnsat {
+		return f
+	}
+	for _, x := range cands {
+		it := &b.items[x]
+		for _, side := range []struct {
+			aspect string
+			end    *vOperand
+			delta  int64
+		}{{"under", it.low, -1}, {"over", it.high, 1}} {
+			if side.end == nil || hasAspect(it, side.aspect) {
+				continue
+			}
+			ref, c, ok := d.k.endRef(it, side.end)
+			if !ok {
+				continue
+			}
+			g := substItem(f, x, ref, c+side.delta)
+			if d.k.solve(d.k.withAssumes(g)).status == solveSat {
+				ch.outside = append(ch.outside, chainOutside{at: ch.times.ref(b, vref{item: x}, at).at, item: x, ref: ref, c: c + side.delta})
+				return g
+			}
+		}
+	}
+	return f
 }
 
 // after の「項目 is 値 when 条件」が読む項目と書く項目を、式に出す（いつも成り立つ葉）。
@@ -558,7 +610,17 @@ func (d *rowDeriver) neverAfter(c vRowCase) (int, *vChain) {
 			g = fAndOf(g, d.fixed)
 		}
 		if solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank).status == solveSat {
-			return ch.lastWrite(), ch
+			n := ch.lastWrite()
+			if n == 0 {
+				// 前の手順が値を書かず、前の手順の分岐の条件だけで、トリガーの分岐と両立しない（「枚数の上限に達している」で断られたあとに、
+				// 保存できる）。分岐を通った、いちばん後ろの前の手順
+				for _, st := range ch.steps {
+					if len(st.hits) > 0 && st.num > n {
+						n = st.num
+					}
+				}
+			}
+			return n, ch
 		}
 	}
 	return 0, nil
@@ -611,6 +673,19 @@ func (d *rowDeriver) atTrigger(r solveResult) solveResult {
 		return r
 	}
 	full := r.model
+	if ch := d.cur; ch != nil && len(ch.outside) > 0 {
+		// 前の手順の、範囲の1つ外の値を、全部の時点の値の組に足す（式からは、置き換えて消えている）
+		cp := *full
+		cp.ints = append([]vAssign(nil), full.ints...)
+		for _, o := range ch.outside {
+			base, ok := modelInt(full, o.ref)
+			if !ok && o.ref.item >= 0 {
+				continue
+			}
+			cp.ints = append(cp.ints, vAssign{ref: vref{item: o.item, at: o.at}, v: base + o.c})
+		}
+		full = &cp
+	}
 	m := &vModel{opaque: full.opaque, texts: full.texts}
 	for _, a := range full.ints {
 		if a.ref.at == 0 {

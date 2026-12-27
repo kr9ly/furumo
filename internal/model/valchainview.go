@@ -556,7 +556,7 @@ type E2EValueGap struct {
 	Line     int
 	Scenario string
 	Case     string // テストケースの番号（シナリオテスト仕様書の番号。System があれば、その system のもの）
-	Step     int    // 値を書いた、いちばん後ろの前の手順の番号
+	Step     int    // 値を書いた、いちばん後ろの前の手順の番号（無ければ、分岐を通った、いちばん後ろの前の手順）
 	// 作れなかった点の文。空なら、テストケースのどの値も、分岐に到達しない
 	Value string
 }

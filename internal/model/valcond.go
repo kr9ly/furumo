@@ -809,12 +809,22 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 	}
 	// 経路が読んだ state の値も、assume と一緒に効かせる（check の到達の検査と同じ材料）
 	var texts []string
+	pn := k.pinNode(m.statePins(&p))
 	if k.solve(k.withAssumes(f)).status != solveUnsat {
-		pn := k.pinNode(m.statePins(&p))
 		if pn == nil || k.solve(k.withAssumes(fAndOf(f, pn))).status != solveUnsat {
 			return ""
 		}
 		texts = m.pinnedStateTexts(k, &p)
+	} else {
+		// 入れる値の範囲の1つ外の値でだけ入る分岐（1..大きさの上限 の項目で「大きさの上限より大きい」）は、起きる。
+		// check の到達の検査（solveOutside）と、テストデータの行と同じ扱い
+		g := f
+		if pn != nil {
+			g = fAndOf(f, pn)
+		}
+		if _, ok := k.solveOutside(g); ok {
+			return ""
+		}
 	}
 	w := &condWriter{vl: vl}
 	for _, h := range k.conflictHits(hits, conds) {
