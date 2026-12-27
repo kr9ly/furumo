@@ -20,7 +20,7 @@ system 予約サーバー as ネットワーク越し {
     result 取得完了
   }
 
-  entry 予約する command by アプリ {
+  entry 枠を予約する command by アプリ {
     describe "枠を予約する"
     given 枠: 枠 "社員が選んだ枠"
 

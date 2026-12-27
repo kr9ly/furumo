@@ -104,8 +104,8 @@ furumoは、表示が「送信中」のまま止まる経路を報告する。
 spec/app.furumospec:49: warning: "アプリ.予約の確認.表示" can stay "送信中", which is declared transient: no call is waiting and nothing in progress moves it out. example: in screen "予約の確認", "アプリ.予約の確認.表示" is "送信中"
   one path from the initial state (other paths may lead there too):
     1. screen "予約の確認" becomes active
-    2. "アプリ.予約の確認.予約ボタンを押す" runs, then waits for "予約サーバー.予約する"
-    3. "予約サーバー.予約する" returns fail "通信エラー" to "アプリ.予約の確認.予約ボタンを押す"
+    2. "アプリ.予約の確認.予約ボタンを押す" runs, then waits for "予約サーバー.枠を予約する"
+    3. "予約サーバー.枠を予約する" returns fail "通信エラー" to "アプリ.予約の確認.予約ボタンを押す"
 ```
 
 「表示が送信中のまま残る。待っている呼び出しが無く、この値を変える処理も無い」という警告である。番号の付いた3行が、そこへ至る経路で、3行目が、表示を変えていない分岐を指している。

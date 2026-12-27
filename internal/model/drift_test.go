@@ -50,10 +50,10 @@ func driftHashesIn(t *testing.T, dir string, edit func(string) string) map[strin
 func TestDriftHashes(t *testing.T) {
 	base := driftHashes(t, nil)
 	for _, name := range []string{
-		"予約サーバー.予約する", "予約サーバー.予約する.予約重複", "アプリ.起動する", "アプリ.空きの一覧.空きを読み込む",
-		"アプリ.予約の確認.表示.送信中", "会議室を予約する.社員が会議室を予約する", "予約サーバー.予約する > 通知.予約を知らせる",
+		"予約サーバー.枠を予約する", "予約サーバー.枠を予約する.予約重複", "アプリ.起動する", "アプリ.空きの一覧.空きを読み込む",
+		"アプリ.予約の確認.表示.送信中", "会議室を予約する.社員が会議室を予約する", "予約サーバー.枠を予約する > 通知.予約を知らせる",
 	} {
-		if name == "予約サーバー.予約する > 通知.予約を知らせる" {
+		if name == "予約サーバー.枠を予約する > 通知.予約を知らせる" {
 			if base[name] != "" {
 				t.Errorf("sendは呼び出しの項目にしない: %s", name)
 			}
@@ -77,7 +77,7 @@ func TestDriftHashes(t *testing.T) {
 		{"アノテーションを足す", replace(`describe "枠を予約する"`, "describe \"枠を予約する\"\n@note \"メモ\""), nil},
 		{"describeを書き換える", replace(`describe "予約のサーバー"`, `describe "サーバー"`), nil},
 		{"経路の上の値のdescribeを書き換える", replace(`describe "予約を送信している"`, `describe "送信の途中"`), nil},
-		{"同じ結果を返す文を足す", replace("when 枠.状況 is 予約済み {", "when 枠.状況 is 予約済み {\n      fail 予約重複\n    }\n    when 枠.状況 is 予約済み {"), []string{"予約サーバー.予約する"}},
+		{"同じ結果を返す文を足す", replace("when 枠.状況 is 予約済み {", "when 枠.状況 is 予約済み {\n      fail 予約重複\n    }\n    when 枠.状況 is 予約済み {"), []string{"予約サーバー.枠を予約する"}},
 		{"「|」で並べた値を並べ替える", replace("確認中 | 失敗", "失敗 | 確認中"), nil},
 		// transient は、その値の振る舞い（遷移、見せるもの）を変えない。足しても外しても、コードを見直す必要は無い
 		{"値のtransientを外す", replace(`予約ボタンは押せない"; transient }`, `予約ボタンは押せない" }`), nil},
@@ -85,7 +85,7 @@ func TestDriftHashes(t *testing.T) {
 			"when 表示 is 一覧 { go push 予約の確認 }\n      when 表示 is 読み込み前 | 読み込み中 | 読み込み失敗 { ignore }",
 			"when 表示 is 読み込み前 | 読み込み中 | 読み込み失敗 { ignore }\n      when 表示 is 一覧 { go push 予約の確認 }"), nil},
 		{"entryの中の文を消す", replace("send 通知.予約を知らせる()", ""),
-			[]string{"予約サーバー.予約する", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.社員が会議室を予約する"}},
+			[]string{"予約サーバー.枠を予約する", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.社員が会議室を予約する"}},
 		{"showを書き換える", replace(`show "送信中と表示される。予約ボタンは押せない"`, `show "送信中と表示される"`),
 			[]string{"アプリ.予約の確認.表示.送信中", "会議室を予約する.社員が会議室を予約する", "会議室を予約する.先に予約されていて予約できない", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.通信できずに予約できない",
 				// トリガーより前の手順で、送信中の表示を見る。
@@ -93,13 +93,13 @@ func TestDriftHashes(t *testing.T) {
 		// maybe applied の誤りは、呼ぶ側の取り消しと送り直しの作りに関わる。not applied との違いも、見直しの理由になる
 		{"呼び出し先の誤りを maybe applied に変える", replace("fail 通信エラー not applied", "fail 通信エラー maybe applied"),
 			[]string{"アプリ.空きの一覧.空きを読み込む", "アプリ.予約の確認.予約ボタンを押す",
-				"アプリ.空きの一覧.空きを読み込む > 予約サーバー.空きを調べる", "アプリ.予約の確認.予約ボタンを押す > 予約サーバー.予約する",
+				"アプリ.空きの一覧.空きを読み込む > 予約サーバー.空きを調べる", "アプリ.予約の確認.予約ボタンを押す > 予約サーバー.枠を予約する",
 				// テスト仕様書の期待結果（結果不明）が変わる
 				"会議室を予約する.通信できずに予約できない"}},
 		{"呼び出し先が返すものを足す", replace("fail 通信エラー not applied", "fail 通信エラー not applied\n  fail 混んでいる not applied"),
 			[]string{"アプリ.空きの一覧.空きを読み込む", "アプリ.予約の確認.予約ボタンを押す",
 				// 画面の中の呼び出しの項目。呼び出し先が返すものの一覧が変わる。
-				"アプリ.空きの一覧.空きを読み込む > 予約サーバー.空きを調べる", "アプリ.予約の確認.予約ボタンを押す > 予約サーバー.予約する"}},
+				"アプリ.空きの一覧.空きを読み込む > 予約サーバー.空きを調べる", "アプリ.予約の確認.予約ボタンを押す > 予約サーバー.枠を予約する"}},
 	}
 	for _, tt := range tests {
 		got := driftHashes(t, tt.edit)
@@ -186,7 +186,7 @@ func TestDriftLines(t *testing.T) {
 	}
 	before := load(func(s string) string { return s })
 	after := load(func(s string) string { return strings.ReplaceAll(s, "send 通知.予約を知らせる()", "") })
-	added, removed := DiffLines(before["予約サーバー.予約する"], after["予約サーバー.予約する"])
+	added, removed := DiffLines(before["予約サーバー.枠を予約する"], after["予約サーバー.枠を予約する"])
 	if len(added) != 0 || len(removed) != 1 || removed[0] != "when 枠.状況 is 空き > send 通知.予約を知らせる()" {
 		t.Errorf("足された= %q, 消えた= %q", added, removed)
 	}
@@ -249,7 +249,7 @@ func TestDriftHashesIncludeSteps(t *testing.T) {
 // 結果を受け取るブロックを足すと、その項目のハッシュが変わる。processの呼び出しは、項目にしない。
 func TestDriftScreenCalls(t *testing.T) {
 	const dir = "order-payment-app/spec"
-	const name = "アプリ.支払い.支払いを送る > 注文サーバー.支払う"
+	const name = "アプリ.支払い.支払いを送る > 注文サーバー.注文の代金を支払う"
 	base := driftHashesIn(t, dir, nil)
 	if len(base[name]) != 6 {
 		t.Fatalf("項目「%s」が無い", name)

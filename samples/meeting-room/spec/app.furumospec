@@ -56,7 +56,7 @@ system アプリ as 端末の中 {
       when 表示 is 送信中 { ignore }
       when 表示 is 確認中 | 失敗 {
         move 表示: 確認中 | 失敗 to 送信中
-        call 予約サーバー.予約する() {
+        call 予約サーバー.枠を予約する() {
           when result 予約完了 { }
           when fail 予約重複 {
             show "ほかの人が先に予約した、と表示される"

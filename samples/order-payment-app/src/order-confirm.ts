@@ -23,17 +23,17 @@ export class OrderConfirmScreen {
     this.nav = nav;
   }
 
-  // furumo: アプリ.注文確認.最初に読み込む #a6c63d
+  // furumo: アプリ.注文確認.最初に読み込む #cc99cc
   started(): Promise<void> {
     if (this.load.kind !== "notYet") return Promise.resolve();
     return this.loadOrder();
   }
 
-  // furumo: アプリ.注文確認.読み込む #677a62
+  // furumo: アプリ.注文確認.注文を読み込む #ca6d8d
   private async loadOrder(): Promise<void> {
     if (this.load.kind !== "notYet" && this.load.kind !== "failed") return;
     this.load = { kind: "loading" };
-    // furumo: アプリ.注文確認.読み込む > 注文サーバー.注文を読み込む #c97fc1
+    // furumo: アプリ.注文確認.注文を読み込む > 注文サーバー.注文を読み込む #c97fc1
     const result = await this.server.loadOrder();
     if (!this.nav.isActive(this)) return; // 画面を離れたら、結果を捨てる
     switch (result.kind) {
@@ -47,7 +47,7 @@ export class OrderConfirmScreen {
     }
   }
 
-  // furumo: アプリ.注文確認.読み込み直す #f5aa74
+  // furumo: アプリ.注文確認.読み込み直す #7e1f01
   reload(): Promise<void> {
     // 読み込み直すボタンは、読み込めなかったときだけ表示される。
     if (this.load.kind !== "failed") return Promise.resolve();

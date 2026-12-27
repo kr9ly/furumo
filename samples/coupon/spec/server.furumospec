@@ -34,7 +34,7 @@ system サーバー as ネットワーク越し {
 
     when 注文.クーポン is 適用済み { fail クーポン適用済み }
     when 注文.クーポン is 未適用 {
-      when クーポン.登録 is 未登録 { fail 該当クーポンなし }
+      when クーポン.登録 is 未登録 { fail 該当するクーポンなし }
       when クーポン.登録 is 登録済み {
         call 利用可否を判定する() {
           when result 利用可 {

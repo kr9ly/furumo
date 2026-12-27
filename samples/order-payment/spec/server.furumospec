@@ -5,13 +5,13 @@ system アプリ as 端末の中 {
 system 決済 as ネットワーク越し {
   describe "決済のサービス"
 
-  operation 請求する command {
+  operation 代金を請求する command {
     describe "カードに代金を請求する"
     result 請求完了
-    fail カード利用不可
+    fail カードが利用不可
   }
 
-  operation 返金する command {
+  operation 代金を返金する command {
     describe "請求した代金を返金する"
     result 返金完了
   }
@@ -28,7 +28,7 @@ system 注文サーバー as ネットワーク越し {
               | 取消済み   { describe "注文が取り消されている" }
   }
 
-  entry 支払う command by アプリ idempotent {
+  entry 注文の代金を支払う command by アプリ idempotent {
     describe "注文の代金を支払う"
     given 注文: 注文 "購入者が支払う注文"
 
@@ -41,24 +41,24 @@ system 注文サーバー as ネットワーク越し {
     }
 
     when 注文.状況 is 返金中 | 取消済み {
-      fail 注文取消済み
+      fail 注文が取消済み
     }
 
     when 注文.状況 is 受付済み {
       move 注文.状況: 受付済み to 請求中
-      call 決済.請求する() {
+      call 決済.代金を請求する() {
         when result 請求完了 { }
-        when fail カード利用不可 {
+        when fail カードが利用不可 {
           move 注文.状況: 請求中 to 受付済み
-          fail カード利用不可
+          fail カードが利用不可
         }
         when fail 通信エラー {
           move 注文.状況: 請求中 to 受付済み
-          fail 一時利用不可
+          fail 一時的に利用不可
         }
         when fail 結果不明 {
           @todo "請求できたかどうかが分からない。注文は請求中のまま残る。あとで決済に問い合わせて確定する処理が要る"
-          fail 支払い結果不明
+          fail 支払いの結果が不明
         }
       }
       move 注文.状況: 請求中 to 支払い済み
@@ -66,7 +66,7 @@ system 注文サーバー as ネットワーク越し {
     }
   }
 
-  entry 取り消す command by アプリ idempotent {
+  entry 注文を取り消す command by アプリ idempotent {
     describe "注文を取り消す"
     given 注文: 注文 "購入者が取り消す注文"
 
@@ -89,15 +89,15 @@ system 注文サーバー as ネットワーク越し {
 
     when 注文.状況 is 支払い済み {
       move 注文.状況: 支払い済み to 返金中
-      call 決済.返金する() {
+      call 決済.代金を返金する() {
         when result 返金完了 { }
         when fail 通信エラー {
           move 注文.状況: 返金中 to 支払い済み
-          fail 一時利用不可
+          fail 一時的に利用不可
         }
         when fail 結果不明 {
           @todo "返金できたかどうかが分からない。注文は返金中のまま残る"
-          fail 返金結果不明
+          fail 返金の結果が不明
         }
       }
       move 注文.状況: 返金中 to 取消済み
