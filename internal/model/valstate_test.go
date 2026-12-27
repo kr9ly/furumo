@@ -91,8 +91,8 @@ func TestAssumeStateErrors(t *testing.T) {
 	}
 }
 
-// 経路が読んでいない state のテスト条件は、満たさないとして読む。値が1つだけの state（貸し出し中）でも、
-// 読んでいない経路（借りる）では、implies の左が成り立たず、関係は効かない。
+// 経路が読んでいない state のテスト条件は、満たさないとして読む。値が1つだけの state（貸出中）でも、
+// 読んでいない経路（本を貸し出す）では、implies の左が成り立たず、関係は効かない。
 func TestAssumeStateUnread(t *testing.T) {
 	src, err := os.ReadFile("../../docs/guide/values.md")
 	if err != nil {
@@ -102,7 +102,7 @@ func TestAssumeStateUnread(t *testing.T) {
 	i := strings.Index(text, "## 例の全体")
 	i += strings.Index(text[i:], "```furumospec\n") + len("```furumospec\n")
 	j := i + strings.Index(text[i:], "\n```")
-	f, errs := syntax.Parse("a.furumospec", text[i:j]+"\nassume 本.貸し出し is 貸し出し中 implies 借りている冊数 >= 1\n")
+	f, errs := syntax.Parse("a.furumospec", text[i:j]+"\nassume 本.貸出 is 貸出中 implies 貸出中の冊数 >= 1\n")
 	if len(errs) > 0 {
 		t.Fatal(errs[0])
 	}
@@ -114,7 +114,7 @@ func TestAssumeStateUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "| 1 | 1-b | 借りている冊数が0。借りる冊数が1 |"; !strings.Contains(string(data), want) {
+	if want := "| 1 | 1-b | 貸出中の冊数が0。今回の貸出冊数が1 |"; !strings.Contains(string(data), want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }
