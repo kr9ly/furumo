@@ -55,10 +55,10 @@ func TestSetupValueConds(t *testing.T) {
 }
 
 // テストデータの行が2つ以上で、setup の行の値が1つに決まらないときは、1行目に、いままでの条件の文（指したシナリオの値の条件）を
-// 残す。「最初の値は、テストデータを見る」とは書かない。クーポンの見本の「クーポンを外す」は、前の形のまま。
+// 残す。「最初の値は、テストデータを見る」とは書かない。クーポンの見本の「クーポンを解除する」は、前の形のまま。
 func TestSetupValueCondsMany(t *testing.T) {
 	doc := renderDoc(loadSample(t, "coupon/spec", nil), "scenario-tests")
-	want := "| 1 | クーポンを外す | A1、B1、C1、C2、C3 | 1. 「クーポンを使う」を行う |  |  |"
+	want := "| 1 | クーポンを解除する | A1、B1、C1、C2、C3 | 1. 「クーポンを適用する」を行う |  |  |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

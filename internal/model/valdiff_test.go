@@ -34,11 +34,11 @@ func couponDataDiff(t *testing.T, edit func(string) string) string {
 // 境界の比べ方を変えると、同じIDの行のテスト条件と値が変わる。変わった列だけを「前 → 後」で書く。
 func TestDiffTestDataBoundary(t *testing.T) {
 	got := couponDataDiff(t, strings.NewReplacer(
-		"今日 <= 有効期限 and", "今日 < 有効期限 and",
-		"期限が切れている when 今日 > 有効期限", "期限が切れている when 今日 >= 有効期限").Replace)
+		"利用日 <= 有効期限 and", "利用日 < 有効期限 and",
+		"有効期限切れ when 利用日 > 有効期限", "有効期限切れ when 利用日 >= 有効期限").Replace)
 	for _, want := range []string{
-		"| 3-a | 変更 | テスト条件: 【追加】今日が、有効期限と同じ<br>テスト条件: 【削除】~~今日が、有効期限の1日後~~<br>有効期限: 2027-01-14 → 2027-01-15 |",
-		"| 6-a | 変更 | テスト条件: 【追加】今日が、有効期限の1日前<br>テスト条件: 【削除】~~今日が、有効期限と同じ~~<br>有効期限: 2027-01-15 → 2027-01-16 |",
+		"| 3-a | 変更 | テスト条件: 【追加】利用日が、有効期限と同じ<br>テスト条件: 【削除】~~利用日が、有効期限の1日後~~<br>有効期限: 2027-01-14 → 2027-01-15 |",
+		"| 6-a | 変更 | テスト条件: 【追加】利用日が、有効期限の1日前<br>テスト条件: 【削除】~~利用日が、有効期限と同じ~~<br>有効期限: 2027-01-15 → 2027-01-16 |",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q が出力に無い。出力:\n%s", want, got)
@@ -58,8 +58,8 @@ func TestDiffTestDataExample(t *testing.T) {
 	if strings.Contains(got, "テスト条件:") {
 		t.Errorf("テスト条件は変わっていない:\n%s", got)
 	}
-	got = couponDataDiff(t, strings.NewReplacer("使った回数 to 使った回数 + 1", "使った回数 to 使った回数 + 2").Replace)
-	if !strings.Contains(got, "期待値: 使った回数: 2 → 3") {
+	got = couponDataDiff(t, strings.NewReplacer("利用回数 to 利用回数 + 1", "利用回数 to 利用回数 + 2").Replace)
+	if !strings.Contains(got, "期待値: 利用回数: 2 → 3") {
 		t.Errorf("期待値の変更が出ない:\n%s", got)
 	}
 }
@@ -67,9 +67,9 @@ func TestDiffTestDataExample(t *testing.T) {
 // 行が増えてIDがずれたときは、同じテストケースの、テスト条件の文が同じ行と組にして、IDの変更を書く。
 // テストケースをまたいでは組にしない。
 func TestDiffTestDataShift(t *testing.T) {
-	got := couponDataDiff(t, strings.NewReplacer("item 最低の購入金額: int 0.. of", "item 最低の購入金額: int 0..10000 of").Replace)
+	got := couponDataDiff(t, strings.NewReplacer("item 最低購入金額: int 0.. of", "item 最低購入金額: int 0..10000 of").Replace)
 	for _, want := range []string{
-		"| 6-g | 追加 | テスト条件: 最低の購入金額が10000<br>",
+		"| 6-g | 追加 | テスト条件: 最低購入金額が10000<br>",
 		"| 6-h | 変更 | ID: 6-g → 6-h |",
 	} {
 		if !strings.Contains(got, want) {
@@ -85,15 +85,15 @@ func TestDiffTestDataShift(t *testing.T) {
 // 前の行のIDを後の番号に読み替える。ずれた行は、IDの変更と、変わった列だけになる。
 func TestDiffTestDataRenumber(t *testing.T) {
 	got := couponDataDiff(t, strings.NewReplacer(
-		"    result 使える\n    fail 期限が切れている\n", "    result 使える\n    fail 止められている\n    fail 期限が切れている\n",
-		"          when fail 期限が切れている { fail 期限が切れている }\n", "          when fail 止められている { fail 止められている }\n          when fail 期限が切れている { fail 期限が切れている }\n",
-		"        case サーバー.使えるかを確かめる is 期限が切れている {", "        case サーバー.使えるかを確かめる is 止められている { scenario 止められたクーポンは使えない }\n        case サーバー.使えるかを確かめる is 期限が切れている {",
+		"    result 利用可\n    fail 有効期限切れ\n", "    result 利用可\n    fail 止められている\n    fail 有効期限切れ\n",
+		"          when fail 有効期限切れ { fail 有効期限切れ }\n", "          when fail 止められている { fail 止められている }\n          when fail 有効期限切れ { fail 有効期限切れ }\n",
+		"        case サーバー.利用可否を判定する is 有効期限切れ {", "        case サーバー.利用可否を判定する is 止められている { scenario 止められたクーポンは使えない }\n        case サーバー.利用可否を判定する is 有効期限切れ {",
 		"  item 有効期限: date", "  item 止めた: 止めている | 止めていない of サーバー.クーポン\n  item 有効期限: date",
-		"is 使える when 今日 <= 有効期限 and", "is 使える when 止めた is 止めていない and 今日 <= 有効期限 and",
-		"  サーバー.使えるかを確かめる is 期限が切れている when", "  サーバー.使えるかを確かめる is 止められている when 止めた is 止めている\n  サーバー.使えるかを確かめる is 期限が切れている when",
-		"priority サーバー.使えるかを確かめる: 期限が切れている,", "priority サーバー.使えるかを確かめる: 止められている, 期限が切れている,").Replace)
+		"is 利用可 when 利用日 <= 有効期限 and", "is 利用可 when 止めた is 止めていない and 利用日 <= 有効期限 and",
+		"  サーバー.利用可否を判定する is 有効期限切れ when", "  サーバー.利用可否を判定する is 止められている when 止めた is 止めている\n  サーバー.利用可否を判定する is 有効期限切れ when",
+		"priority サーバー.利用可否を判定する: 有効期限切れ,", "priority サーバー.利用可否を判定する: 止められている, 有効期限切れ,").Replace)
 	for _, want := range []string{
-		"| 3-a | 追加 | テスト条件: 止めたが止めている。今日が、有効期限より後<br>今日: 2027-01-15<br>止めた: 止めている<br>有効期限: 2027-01-14 |",
+		"| 3-a | 追加 | テスト条件: 止めたが止めている。利用日が、有効期限より後<br>利用日: 2027-01-15<br>止めた: 止めている<br>有効期限: 2027-01-14 |",
 		"| 4-a | 変更 | ID: 3-a → 4-a<br>止めた: - → 止めていない |",
 		"| 7-g | 変更 | ID: 6-g → 7-g<br>止めた: - → 止めていない |",
 	} {
@@ -155,7 +155,7 @@ func TestDiffUntested(t *testing.T) {
 	}
 	got = changes(untested("省く"), untested("あとで決める"))
 	want := "| - | 変更 | （テスト対象外: "
-	if !strings.Contains(got, want) || !strings.Contains(got, "の結果が「合計金額が足りない」） | テスト対象外の理由: 【追加】あとで決める<br>テスト対象外の理由: 【削除】~~省く~~ |") {
+	if !strings.Contains(got, want) || !strings.Contains(got, "の結果が「最低購入金額未満」） | テスト対象外の理由: 【追加】あとで決める<br>テスト対象外の理由: 【削除】~~省く~~ |") {
 		t.Errorf("理由だけの変更の行が無い:\n%s", got)
 	}
 }

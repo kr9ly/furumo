@@ -298,7 +298,7 @@ func TestCoverageTestConditions(t *testing.T) {
 	}
 	for _, want := range []string{
 		`  test conditions for the tests of "サーバー": 6 equivalence partition(s), 6 boundary value(s), 4 decision table rule(s). the test data covers all of them`,
-		`values.furumospec:3: infeasible by assume, so no test data has it: "使える回数が0以下"`,
+		`values.furumospec:3: infeasible by assume, so no test data has it: "利用上限回数が0以下"`,
 	} {
 		if !strings.Contains(o.String(), want) {
 			t.Errorf("%q が出力に無い:\n%s", want, o.String())

@@ -455,7 +455,7 @@ values v {
 }
 
 // 値の分岐を通らないテストケースでも、state の値と assume で事前条件に値の条件が出る（「注文にクーポンを使っている」なら
-// 「使った回数が1以上」）なら、テストデータに、その値の行を出す。
+// 「利用回数が1以上」）なら、テストデータに、その値の行を出す。
 func TestPinOnlyRow(t *testing.T) {
 	data := renderTestDataScope(t, loadSample(t, "coupon/spec", nil), []string{"サーバー"})
 	if !strings.Contains(data, "| 1 | 1-a |  | - | - | 1 | - | - | - | - |") {

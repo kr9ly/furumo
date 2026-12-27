@@ -90,7 +90,7 @@ func TestStepValueCondsOneSetup(t *testing.T) {
 	}
 }
 
-// テストデータの行が2つ以上なら、1つの値に決まらない（クーポンの見本の「クーポンを外す」。使った回数が1と0の2行）。
+// テストデータの行が2つ以上なら、1つの値に決まらない（クーポンの見本の「クーポンを解除する」。利用回数が1と0の2行）。
 func TestStepValueCondsMany(t *testing.T) {
 	paths, _ := filepath.Glob("../../samples/coupon/spec/*.furumospec")
 	sort.Strings(paths)
@@ -104,8 +104,8 @@ func TestStepValueCondsMany(t *testing.T) {
 		b.WriteString("\n")
 	}
 	m := buildSrc(t, b.String())
-	if got := stepCondsOf(t, m, "クーポンを外す"); len(got) != 1 || got[0] != "map[] true [使った回数]" {
-		t.Errorf("クーポンを外すが %q。1つの値に決まらない、のはず", got)
+	if got := stepCondsOf(t, m, "クーポンを解除する"); len(got) != 1 || got[0] != "map[] true [利用回数]" {
+		t.Errorf("クーポンを解除するが %q。1つの値に決まらない、のはず", got)
 	}
 }
 
