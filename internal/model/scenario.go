@@ -456,15 +456,13 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 	}
 	if s := scenarioAt(st.pos); s != nil && w.tracing {
 		// scenarioに到達した。シーケンス図には、トリガーの終わりまでを描くので、caseとの照合をやめて、先を読み続ける。
-		// 到達したあとの続きの分岐では、テストケースを分けない。失敗の少ない経路を1つ載せる（keepTrace、pickTail）。
-		// 続きの中の結果（失敗のあとの読み込み直しが、さらに失敗する、など）は、それをトリガーにしたusecaseで検証する。
-		// 分けていた頃は、取り消しの失敗のあとの読み込み直しの結果ごとに、1つのシナリオが28件に分かれた。
+		// 同じトリガーの中で、このあとに分かれる経路（呼び出しの結果ごと）は、テストケースに分ける。caseを書いた位置で、
+		// 分けるかどうかが変わらないようにする（caseを書かずにscenarioを書いたときと同じ）。
+		// 続き（トリガーが終わったあとに、画面が自分で始める処理）は、分けない。続きの始まり（tailAt）は、
+		// トリガーが終わって画面の処理を読み始めるときに立てる（continueDo、cancelOp）。
 		w.scenHits[s]++
 		w.covered(st, s)
 		st.scen, st.pos = s, nil
-		if st.tailAt == 0 {
-			st.tailAt = len(st.trace)
-		}
 		return st, false
 	}
 	if st.pos == deadPos || scenarioAt(st.pos) != nil {

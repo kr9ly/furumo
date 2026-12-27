@@ -183,7 +183,10 @@ usecase 確定する by 利用者 {
   from アプリ.一覧.確定するを押す {
     case 注文.状況 is 未確定 {
       case 注文.方法 is カード {
-        scenario カードで確定する { e2e }
+        case 決済.引き落とす is 引き落とした {
+          scenario カードで確定する { e2e }
+        }
+        case 決済.引き落とす is 残高不足 { untested "残高不足は、この例で省く" }
       }
       case 注文.方法 is 代引き {
         scenario 代引きで確定する {

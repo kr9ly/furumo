@@ -62,9 +62,10 @@ usecase 注文の確定 {
 			{File: "a.furumospec", Line: 17, Subject: "注文.状況", Covered: []string{"受付"}, Missing: []string{"確定"}},
 			{File: "a.furumospec", Line: 19, Subject: "倉庫.引き当てる", Call: true, Covered: []string{"引き当てた", "在庫が無い"}, Untested: []string{"壊れている"}},
 		},
-		// usecaseが聞いていない分岐（急ぎかを見る）で分かれた経路は、同じscenarioに流れ込む。
+		// usecaseが聞いていない分岐（急ぎかを見る）で分かれた経路は、同じscenarioに流れ込む。scenarioに着いたあとの、
+		// 同じトリガーの中の分岐なので、経路を分けて数える。
 		Scenarios: []CoverageScenario{
-			{File: "a.furumospec", Line: 34, Name: "在庫を引き当てて確定する", Paths: 1},
+			{File: "a.furumospec", Line: 34, Name: "在庫を引き当てて確定する", Paths: 2},
 			{File: "a.furumospec", Line: 35, Name: "在庫切れで断念する", Paths: 1},
 		},
 	}}
