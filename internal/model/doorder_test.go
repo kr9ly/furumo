@@ -96,3 +96,23 @@ func TestDoOrderSingleOrder(t *testing.T) {
 		t.Errorf("読み込みのあとに確かめる期待結果が無い:\n%s", doc)
 	}
 }
+
+// do の本体の when fail のブロックが終わると、その do は終わり、同じ画面のほかの do へ続く。
+// 前は経路を終えていたので、先に始まった読み込みが失敗すると、あとの do の表示が期待結果から抜け、
+// scenario に着かない経路として警告していた。
+func TestDoFailContinues(t *testing.T) {
+	m := buildSrc(t, doOrderSpec(`describe "本文を読み込む";`, ""))
+	for _, d := range m.diags {
+		if strings.Contains(d.Msg, "ends without reaching a scenario") {
+			t.Errorf("scenario に着かない経路として警告した: %v", d)
+		}
+	}
+	if err := m.SetScope([]string{"アプリ"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := renderDoc(m, "scenario-tests")
+	want := "| - サーバーの「読む」の呼び出しがエラー「届かない」を返す<br>- 「本文を読み込む」が、「未送信のメッセージを確かめる」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. 読み込み中<br>5. 読めない<br>6. マーク無し | 変わらない |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}

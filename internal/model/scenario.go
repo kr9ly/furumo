@@ -233,6 +233,11 @@ const (
 )
 
 type walker struct {
+	// do の本体を読んでいるあいだの、その do が終わったあとの続き（continueDo）。when fail のブロックが終わると、
+	// do の残りは読まないが、同じ画面のほかの do は続く。doSys は、その do の system。ほかの system の entry の中の
+	// when fail は、entry を終えるだけなので、使わない
+	doEnd    func(pstate)
+	doSys    string
 	f        *flow
 	subjects map[string]bool
 	caseHits map[*syntax.Case]int
@@ -1192,7 +1197,14 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 		}
 		w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) {
 			if wn.Outcome == "fail" {
-				w.end(s2) // when failのブロックが終わると、トリガーが終わる
+				// when failのブロックが終わると、トリガーが終わる。画面が自分で始めた処理（do）なら、その do が終わり、
+				// 同じ画面のほかの do へ続く（2026-12-27）。前は経路を終えていたので、表示した時点で始まった2つの do の、
+				// 先の do が失敗すると、あとの do の表示が期待結果から抜け、scenario に着かない経路として警告していた
+				if w.doEnd != nil && fc.sc.sys.Name == w.doSys {
+					w.doEnd(s2)
+					return
+				}
+				w.end(s2)
 				return
 			}
 			next(s2)
@@ -1758,7 +1770,11 @@ func (m *Model) continueDo(w *walker, st pstate, fc fctx, depth int) {
 		s.env, s.went, s.acted, s.shown, s.back = n.env, nil, false, nil, nil
 		s = s.traced(w, traceEvent{from: sys.Name, label: orName(describeIn(n.do.Body), n.do.Name), kind: "self"})
 		fc2 := fctx{sc: n.sc, alias: map[string]string{}, same: fc.same}
-		w.walk(statements(n.do.Body), 0, s, fc2, nil, func(s2 pstate) { m.continueDo(w, s2, fc2, depth+1) }, func(string, pstate) {})
+		cont := func(s2 pstate) { m.continueDo(w, s2, fc2, depth+1) }
+		savedEnd, savedSys := w.doEnd, w.doSys
+		w.doEnd, w.doSys = cont, sys.Name
+		w.walk(statements(n.do.Body), 0, s, fc2, nil, cont, func(string, pstate) {})
+		w.doEnd, w.doSys = savedEnd, savedSys
 	}
 }
 
