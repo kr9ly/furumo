@@ -181,6 +181,7 @@ type graph struct {
 	sink      *[]gresult // いま読んでいる経路の結果の置き場所
 	cur       *unit      // いま読んでいる経路のトリガー
 	resumed   bool       // 結果を受け取ってからの続きを読んでいる
+	txUndone  bool       // when cancel を、囲む tx を取り消した値で読んでいる。遷移元の食い違いの文に、そのことを書く
 	busy      int        // いま読んでいる経路のほかに、進んでいる呼び出しの数
 	bounded   bool       // 同時に進んでいる呼び出しの数の上限で、探索しなかったエッジがある
 	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
@@ -1019,10 +1020,16 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 				set := envSet{}
 				set.add(e)
 				// 待つ間にstateが変わっていれば、遷移元に合わないことを報告する。結果を受け取ったあとと同じ。
+				// 待つのをやめた呼び出しが tx の中なら、中の遷移を取り消してから読む（2026-12-27）
+				undone := g.f.txUndoSet(set)
+				txUndone := g.txUndone
+				g.txUndone = strings.Join(sortedKeys(undone), "\x01") != strings.Join(sortedKeys(set), "\x01")
+				set = undone
 				resumed := g.resumed
 				g.resumed = true
 				ft, _ := g.f.run(w.Body, set, fc)
 				g.resumed = resumed
+				g.txUndone = txUndone
 				b := g.nextBatch()
 				for _, k := range sortedKeys(ft) {
 					*g.sink = append(*g.sink, gresult{env: ft[k], batch: b})
@@ -1516,6 +1523,9 @@ func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 			g.startBad[site][msg] = g.cur.label + "\x00" + ex
 		}
 		return
+	}
+	if g.txUndone {
+		msg += txUndoneNote
 	}
 	if g.badLog != nil {
 		*g.badLog = append(*g.badLog, badCall{site, msg, g.f.badKey, g.gotNow})
@@ -2188,9 +2198,12 @@ func (g *graph) normalizeVals(e env) []int16 {
 }
 
 // tx が始まる時点の値を写したキーのうち、ノードのどの待ちも中にない tx のものを外す。
-// 待ちをキャンセルしたか、アプリを終了して、tx を最後まで読まずにトリガーが終わったとき。中の遷移は取り消さない（fail ではない）
+// 待ちをキャンセルしたか、アプリを終了して、tx を最後まで読まずにトリガーが終わったとき。中の遷移は、fail と同じく取り消す
+// （2026-12-27）。when cancel を書いた呼び出しは、読む前に取り消してある（aborts）
 func (g *graph) dropDoneTx(e env, waits []int32) env {
-	for _, tag := range txTags(e) {
+	tags := txTags(e)
+	sort.SliceStable(tags, func(i, j int) bool { return txLess(tags[j], tags[i]) })
+	for _, tag := range tags {
 		live := false
 		for _, w := range waits {
 			// 件を入れ替えたキーは、登録したキーに戻して引く（tag は件の名前を含まない）
@@ -2200,11 +2213,21 @@ func (g *graph) dropDoneTx(e env, waits []int32) env {
 			}
 		}
 		if !live {
+			for _, k := range e.keys() {
+				if strings.HasPrefix(k, tag) {
+					if v, ok := e.get(k); ok {
+						e = e.with(k[len(tag):], v-txShift)
+					}
+				}
+			}
 			e = e.without(tag)
 		}
 	}
 	return e
 }
+
+// when cancel の遷移元の食い違いが、囲む tx を取り消したためのときに、文の終わりに足す。
+const txUndoneNote = ". the call is inside a tx, and cancelling it rolls back the moves in the tx, so when cancel reads the values from before the tx"
 
 // ノードを足す。
 func (g *graph) addNode(best gnode, bestPerm *perm) int {
@@ -2560,6 +2583,11 @@ func (m *Model) reportGraphs() {
 					seen[site] = map[string]bool{}
 				}
 				seen[site][msg] = true
+				if strings.HasSuffix(msg, txUndoneNote) {
+					m.errf(site, "%s", msg)
+					m.trail(g.trail(g.badAt[site][msg]))
+					continue
+				}
 				if by != "" {
 					// トリガーの始まりのエラー（reportStartBads）と同じ形で、そうなる経路を1つ添える（2026-12-24）。
 					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確認していた。

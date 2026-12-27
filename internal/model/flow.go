@@ -1028,7 +1028,8 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 	// stateを変えていることがあるので、when cancel が移すstateは、どの値でもよいものとして読む。
 	// 待つ間に変わった値が遷移元に合わないことは、状態遷移グラフが報告する。
 	if w := cancelWhen(c); w != nil && len(f.m.cancels[c]) > 0 {
-		start := cur
+		// 呼び出しが tx の中なら、中の遷移を取り消してから読む（2026-12-27）
+		start := f.txUndoSet(cur)
 		f.moved(w.Body, fc, func(key string, v *fvar) {
 			next := envSet{}
 			for _, e := range f.expand(start, key) {

@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -2805,6 +2807,7 @@ func (w *walker) cancelOp(c *syntax.Call, cw *syntax.When, on *syntax.On, t *can
 	m := w.f.m
 	sys := fc.sc.sys
 	label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
+	opAt := len(s.trace)
 	s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
 	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
 	if t.screen != nil {
@@ -2813,6 +2816,8 @@ func (w *walker) cancelOp(c *syntax.Call, cw *syntax.When, on *syntax.On, t *can
 	tfc := fctx{sc: tsc, alias: map[string]string{}, same: fc.same}
 	w.walk(statements(on.Body), 0, s, tfc, nil, func(s2 pstate) {
 		s2 = s2.traced(w, traceEvent{from: sys.Name, label: m.partyText(c.Target[0]) + "の「" + m.remoteText(c.Target) + "」の呼び出しが止まる", kind: "cond"})
+		// 待つのをやめた呼び出しが tx の中なら、中の遷移を取り消してから、when cancel を読む
+		s2 = w.txCancel(s2, sys.Name, opAt)
 		w.walk(statements(cw.Body), 0, s2, fc, nil, func(s3 pstate) { w.end(s3) }, func(string, pstate) {})
 	}, func(string, pstate) {})
 }
@@ -3047,6 +3052,57 @@ func (f *flow) txEnd(set envSet, keys []string, tag string, undo bool) envSet {
 	return out
 }
 
+// tx の中の呼び出しを待つのをやめたとき（cancel の文、アプリの終了）、中の遷移を取り消す。fail と同じく、起きなかったものとして読む
+// （2026-12-27）。組み合わせが持つ全部の tx の写しを、始まる時点の値に戻して外す。入れ子なら、外の tx の値が残るように、内から戻す。
+func txUndoAll(e env) env {
+	tags := txTags(e)
+	sort.SliceStable(tags, func(i, j int) bool { return txLess(tags[j], tags[i]) })
+	for _, tag := range tags {
+		for _, k := range e.keys() {
+			if strings.HasPrefix(k, tag) {
+				if v, ok := e.get(k); ok {
+					e = e.with(k[len(tag):], v-txShift)
+				}
+			}
+		}
+		e = e.without(tag)
+	}
+	return e
+}
+
+func (f *flow) txUndoSet(set envSet) envSet {
+	out := envSet{}
+	for _, e := range set {
+		out.add(txUndoAll(e))
+	}
+	return out
+}
+
+// tx の写しの名前の、外から内への順。名前の終わりの数（シナリオの経路は始まった位置、状態のグラフは行と番号、フロー解析は深さ）で比べる。
+func txLess(a, b string) bool {
+	na, nb := txRank(a), txRank(b)
+	for i := 0; i < len(na) && i < len(nb); i++ {
+		if na[i] != nb[i] {
+			return na[i] < nb[i]
+		}
+	}
+	return len(na) < len(nb)
+}
+
+func txRank(tag string) []int {
+	body := strings.TrimSuffix(strings.TrimPrefix(tag, txPrefix), "\x00")
+	parts := strings.Split(body, ":")
+	if len(parts) >= 2 {
+		parts = parts[len(parts)-2:]
+	}
+	var out []int
+	for _, p := range parts {
+		n, _ := strconv.Atoi(strings.TrimPrefix(p, "flow"))
+		out = append(out, n)
+	}
+	return out
+}
+
 // tx の中に書いた fail の名前。
 func txFails(body []syntax.Item) map[string]bool {
 	out := map[string]bool{}
@@ -3072,6 +3128,29 @@ func txFails(body []syntax.Item) map[string]bool {
 }
 
 // 経路の記録から、fromより後ろの、自分の system の move を外す（tx の中の失敗で取り消した遷移）。
+// 待つのをやめた呼び出しを囲む tx の、中の遷移を取り消す。値を始まる時点に戻し、経路の記録から、tx の始まりからやめる操作（opAt）
+// までの、自分のsystemの遷移を外す（fail のときと同じく、事後条件に書かない）。
+func (w *walker) txCancel(s pstate, sys string, opAt int) pstate {
+	from := -1
+	for _, e := range s.env {
+		for _, tag := range txTags(e) {
+			// シナリオの経路の tx の写しの名前は、始まった位置
+			if n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(tag, txPrefix), "\x00")); err == nil && (from < 0 || n < from) {
+				from = n
+			}
+		}
+		break
+	}
+	if from < 0 {
+		return s
+	}
+	s.env = w.f.txUndoSet(s.env)
+	if from < opAt && opAt <= len(s.trace) {
+		s.trace = append(dropOwnMoves(s.trace[:opAt], from, sys), s.trace[opAt:]...)
+	}
+	return s
+}
+
 func dropOwnMoves(trace []traceEvent, from int, sys string) []traceEvent {
 	out := append([]traceEvent(nil), trace[:from]...)
 	for _, ev := range trace[from:] {
