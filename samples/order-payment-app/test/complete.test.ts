@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chooseAndPay, screenOf, setup, toPayment } from "./helpers.ts";
 
-// furumo: アプリを閉じる.利用者が完了の画面からアプリを閉じる #34c4bf
+// furumo: アプリを閉じる.利用者が完了の画面からアプリを閉じる #09bc6d
 test("利用者が完了の画面からアプリを閉じる", async () => {
   const { app, server } = setup();
   await toPayment(app, server);

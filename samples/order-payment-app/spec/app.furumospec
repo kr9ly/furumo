@@ -62,8 +62,8 @@ system アプリ as 端末の中 {
     process 支払いを送る() {
       move 表示: 選択済み | 失敗 to 送信中
       call 注文サーバー.支払う() {
-        when result 支払完了 { }
-        when result 支払済み { }
+        when result 支払い完了 { }
+        when result 支払い済み { }
         when fail カード利用不可 {
           move 表示: 送信中 to 未選択
           show "カードが使えなかったと表示される"

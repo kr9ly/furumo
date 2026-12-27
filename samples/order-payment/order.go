@@ -44,21 +44,21 @@ type Server struct {
 	Payment Payment
 }
 
-// furumo: 注文サーバー.支払う #120bb0
+// furumo: 注文サーバー.支払う #6b3a79
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
-		// furumo: 注文サーバー.支払う.支払済み #1af3b5
-		return Result{Name: "支払済み"}
+		// furumo: 注文サーバー.支払う.支払い済み #cabaa5
+		return Result{Name: "支払い済み"}
 	case Charging:
-		// furumo: 注文サーバー.支払う.支払処理中 #8bdca5
-		return Result{Name: "支払処理中", Fail: true}
+		// furumo: 注文サーバー.支払う.支払い処理中 #140f48
+		return Result{Name: "支払い処理中", Fail: true}
 	case Refunding, Cancelled:
-		// furumo: 注文サーバー.支払う.取消済み注文 #36a4df
-		return Result{Name: "取消済み注文", Fail: true}
+		// furumo: 注文サーバー.支払う.注文取消済み #0ed31c
+		return Result{Name: "注文取消済み", Fail: true}
 	}
 	o.Status = Charging
-	// furumo: 注文サーバー.支払う > 決済.請求する #e6f8ae
+	// furumo: 注文サーバー.支払う > 決済.請求する #1c2510
 	switch err := s.Payment.Charge(o); {
 	case errors.Is(err, ErrCardDeclined):
 		o.Status = Accepted
@@ -70,15 +70,15 @@ func (s *Server) Pay(o *Order) Result {
 		return Result{Name: "一時利用不可", Fail: true}
 	case err != nil:
 		// 請求できたかどうかが分からない。注文は請求中のまま残す。
-		// furumo: 注文サーバー.支払う.支払結果不明 #878cb1
-		return Result{Name: "支払結果不明", Fail: true}
+		// furumo: 注文サーバー.支払う.支払い結果不明 #2da72f
+		return Result{Name: "支払い結果不明", Fail: true}
 	}
 	o.Status = Paid
-	// furumo: 注文サーバー.支払う.支払完了 #2d4a58
-	return Result{Name: "支払完了"}
+	// furumo: 注文サーバー.支払う.支払い完了 #2e84ac
+	return Result{Name: "支払い完了"}
 }
 
-// furumo: 注文サーバー.取り消す #787862
+// furumo: 注文サーバー.取り消す #72ecf9
 func (s *Server) Cancel(o *Order) Result {
 	switch o.Status {
 	case Cancelled:
@@ -89,8 +89,8 @@ func (s *Server) Cancel(o *Order) Result {
 		// furumo: 注文サーバー.取り消す.取消完了 #0b2e47
 		return Result{Name: "取消完了"}
 	case Charging:
-		// furumo: 注文サーバー.取り消す.支払処理中 #8bdca5
-		return Result{Name: "支払処理中", Fail: true}
+		// furumo: 注文サーバー.取り消す.支払い処理中 #140f48
+		return Result{Name: "支払い処理中", Fail: true}
 	case Refunding:
 		// furumo: 注文サーバー.取り消す.取消処理中 #e994cf
 		return Result{Name: "取消処理中", Fail: true}

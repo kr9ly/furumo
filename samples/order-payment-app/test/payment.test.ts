@@ -57,7 +57,7 @@ async function payWith(result: PayResult) {
   return app;
 }
 
-// furumo: 注文の支払いをする.利用者が注文の支払いをする #4759ed
+// furumo: 注文の支払いをする.利用者が注文の支払いをする #195a3f
 test("利用者が注文の支払いをする", async () => {
   const app = await payWith({ kind: "paid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
@@ -66,7 +66,7 @@ test("利用者が注文の支払いをする", async () => {
   assert.equal(app.view()?.screen, "orderConfirm");
 });
 
-// furumo: 注文の支払いをする.すでに支払い済みだった注文で完了の画面へ進む #57f11f
+// furumo: 注文の支払いをする.すでに支払い済みだった注文で完了の画面へ進む #466c30
 test("すでに支払い済みだった注文で完了の画面へ進む", async () => {
   const app = await payWith({ kind: "alreadyPaid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
@@ -135,13 +135,13 @@ async function retryWith(result: PayResult) {
   return app;
 }
 
-// furumo: 注文の支払いをする.もう1度試して支払う #ce8be0
+// furumo: 注文の支払いをする.もう1度試して支払う #147340
 test("もう1度試して支払う", async () => {
   const app = await retryWith({ kind: "paid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
 });
 
-// furumo: 注文の支払いをする.もう1度試すと支払い済みだった #23ec52
+// furumo: 注文の支払いをする.もう1度試すと支払い済みだった #8db56f
 test("もう1度試すと支払い済みだった", async () => {
   const app = await retryWith({ kind: "alreadyPaid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される

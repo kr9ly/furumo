@@ -22,8 +22,8 @@ shape ネットワーク越し {
 system 注文サーバー as ネットワーク越し {
   operation 支払う command {
     describe "注文の支払いを頼む"
-    result 支払完了
-    result 支払済み
+    result 支払い完了
+    result 支払い済み
     fail カード利用不可
   }
 }
