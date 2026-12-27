@@ -130,13 +130,11 @@ system アプリ as 端末の中 {
     describe "メモの一覧の画面"
     show "メモの一覧が表示される"
 
-    on メモを開く by 利用者 {
-      describe "メモを押す"
+    on メモを選ぶ by 利用者 {
       go push 詳細
     }
 
-    on 設定を開く by 利用者 {
-      describe "設定ボタンを押す"
+    on 設定ボタンを押す by 利用者 {
       go push 設定
     }
   }
@@ -145,8 +143,7 @@ system アプリ as 端末の中 {
     describe "メモの詳細の画面"
     show "メモの本文が表示される"
 
-    on 編集を開く by 利用者 {
-      describe "編集ボタンを押す"
+    on 編集ボタンを押す by 利用者 {
       go push 編集
     }
 
@@ -224,13 +221,11 @@ system アプリ as 端末の中 {
       }
     }
 
-    on 設定を開く by 利用者 {
-      describe "設定ボタンを押す"
+    on 設定ボタンを押す by 利用者 {
       go push 設定
     }
 
-    on 詳細を開く by 利用者 {
-      describe "メモを押す"
+    on メモを選ぶ by 利用者 {
       when 読み込み状態 is 読み込み済み {
         move 読み込み状態: 読み込み済み to 読み込み前
         go push 詳細

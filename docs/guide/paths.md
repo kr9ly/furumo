@@ -265,7 +265,7 @@ system アプリ as 端末の中 {
       }
     }
 
-    on 履歴へ進む by 利用者 {
+    on 履歴ボタンを押す by 利用者 {
       when 読み込み状態 is 読み込み済み { go push 履歴 }
       when 読み込み状態 is 読み込み前 | 読み込み中 | 読み込み失敗 { ignore }
     }

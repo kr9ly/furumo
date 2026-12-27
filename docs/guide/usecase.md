@@ -115,7 +115,7 @@ case 送信状態 is 送信中 { scenario 送信中に送信ボタンを押し�
 `many` の条件は `case any 名前 is 値 { }` のように `none`、`any`、`all` を付ける。`given` どうしを比べる条件は、2つの名前を並べる。
 
 ```furumospec excerpt
-case any 注文.明細.確定 is 未確定 { scenario 仮の明細がある場合に確定する }
+case any 注文.明細.確定 is 未確定 { scenario 未確定の明細がある場合に確定する }
 ```
 
 ## `scenario` に名前を付ける
@@ -210,7 +210,7 @@ system アプリ as 端末の中 {
                   | 送信中 { describe "送っている"; show "送信中と表示される" }
                   | 送信失敗 { describe "送れなかった"; show "送れなかったことと、再送信ボタンが表示される" }
 
-    process 送信する() {
+    process 問い合わせを送信する() {
       move 送信状態: 入力中 | 送信失敗 to 送信中
       call サーバー.問い合わせを送信する() {
         when result 送信完了 { }
@@ -221,12 +221,12 @@ system アプリ as 端末の中 {
     }
 
     on 送信ボタンを押す by 利用者 {
-      when 送信状態 is 入力中 { call 送信する() }
+      when 送信状態 is 入力中 { call 問い合わせを送信する() }
       when 送信状態 is 送信中 | 送信失敗 { ignore }
     }
 
     on 再送信ボタンを押す by 利用者 {
-      when 送信状態 is 送信失敗 { call 送信する() }
+      when 送信状態 is 送信失敗 { call 問い合わせを送信する() }
       when 送信状態 is 入力中 | 送信中 { never "ボタンは、送れなかったときだけ表示される" }
     }
   }
@@ -314,8 +314,8 @@ usecase サーバーで受ける {
 
 usecase 注文を確定する by 利用者 {
   from サーバー.注文を確定する {
-    case any 注文.明細.確定 is 未確定 { scenario 仮の明細がある場合に確定する }
-    case none 注文.明細.確定 is 未確定 { untested "仮の明細が無い場合はテストしない" }
+    case any 注文.明細.確定 is 未確定 { scenario 未確定の明細がある場合に確定する }
+    case none 注文.明細.確定 is 未確定 { untested "未確定の明細が無い場合はテストしない" }
   }
 }
 ```
