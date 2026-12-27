@@ -376,8 +376,32 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 	// 直前に見せた表示と同じ文なら、見えるものは変わっていないので、描かない。あいだに条件の箱や、ほかの矢印が挟まっていても同じ。
 	// 画面を遷移したら、見えるものが替わるので、直前の表示を忘れる。トリガーの中のshowと「表示は変わらない」は、毎回描く。
 	shown := ""
+	// 判断（decision）の結果を、判断した system の上の条件の箱にする（2026-12-27）。文は、値の層がその結果に書く条件の文。
+	// 値のブロックが結果を決めていなければ、判断の説明と結果の名前。前は描かず、判断の結果だけが違うシナリオの図が同じになった
+	decisions := m.pathDecisions(sq, sq.path)
+	nextDecision := 0
 	for i, ev := range sq.path.trace {
-		if ev.kind == "move" || ev.kind == "given" || ev.kind == "decision" {
+		if ev.kind == "decision" {
+			text := ""
+			for j := nextDecision; j < len(decisions); j++ {
+				if d := decisions[j]; d.decision && d.system == ev.from && d.name == ev.callee && d.result == ev.label {
+					text, nextDecision = d.line(), j+1
+					break
+				}
+			}
+			if text == "" {
+				name := ev.callee
+				if sys := m.Systems[ev.from]; sys != nil {
+					if d := sys.decisionFor(ev.callee, nil); d != nil {
+						name = orName(describeIn(d.Items), ev.callee)
+					}
+				}
+				text = name + "が「" + ev.label + "」"
+			}
+			seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), Label: text, Kind: "cond"})
+			continue
+		}
+		if ev.kind == "move" || ev.kind == "given" {
 			continue
 		}
 		// 待つのをやめた呼び出しの、呼び出し先が処理を終えて返した結果。呼び出し元には届かないので、矢印を描かない
