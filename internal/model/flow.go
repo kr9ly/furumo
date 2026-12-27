@@ -1528,6 +1528,20 @@ func (m *Model) reportEdges() {
 			}
 		}
 	}
+	// 値の中のstateで、それを持つ親の値に、leave to のほかに出る遷移が無い（親の値に「画面を表示しているあいだ止まる」と警告する）か
+	parentStays := func(st *syntax.State) bool {
+		sl, ok := m.nest[st]
+		if !ok || sl.State == nil {
+			return false
+		}
+		i := valueIndex(sl.State, sl.Value)
+		if i == absent || m.leaves(sl.State, sl.Value) || i > 0 && infos[sl.State].many == "" && resets[sl.State] {
+			return false
+		}
+		// 親の値の警告が「画面を表示しているあいだ止まる」と言うとき（leave to のほかに出られない）だけ。entity の state の終わりの値
+		// （届いた注文の中の、返金済み）は、中の値ごとに意味が違うので、重ねて出す
+		return !isTransient(sl.State.Values[i]) && (leaveToOf(sl.State.Values[i]) != nil || m.leaveOuter(sl.State))
+	}
 	for _, st := range m.states {
 		many := infos[st].many != ""
 		leaveTargets := map[string]bool{}
@@ -1551,6 +1565,8 @@ func (m *Model) reportEdges() {
 			case isTransient(v):
 				// 止まっていてはいけないと宣言したのに、出る遷移が無い。leave to は、画面を離れたときだけの遷移なので、数えない
 				m.errf(transientOf(v), "%q is declared transient, but %q has no outgoing transition from %q", v.Name, st.Name, v.Name)
+			case parentStays(st):
+				// 中のstateを持つ親の値に、出る遷移が無い。親の値の警告が、画面を表示しているあいだ止まることを言っているので、中の値には重ねて出さない
 			case leaveToOf(v) != nil || m.leaveOuter(st):
 				m.notef(v, "%q has no outgoing transition from %q other than leave to. while the screen is shown, %q stays %q", st.Name, v.Name, st.Name, v.Name)
 			default:

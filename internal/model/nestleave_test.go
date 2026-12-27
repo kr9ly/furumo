@@ -89,3 +89,19 @@ func TestNestedValueStays(t *testing.T) {
 		t.Errorf("%q が無い", want)
 	}
 }
+
+// 親の値（読み込み済み）が leave to のほかに出られないときは、親の値の警告だけを出す。中の値（空、有）には重ねて出さない。
+// 前は、親の警告に加えて、中の値ごとに「出る遷移が無い」と出ていた（同じことを3回言う）。
+func TestNestedValueUnderStayingParent(t *testing.T) {
+	m := buildSrc(t, nestedLeaveSrc)
+	parent := false
+	for _, d := range m.diags {
+		if strings.Contains(d.Msg, `"内容" has no outgoing transition`) {
+			t.Errorf("中の値に重ねて警告した: %s", d.Msg)
+		}
+		parent = parent || strings.Contains(d.Msg, `"読み込み状態" has no outgoing transition from "読み込み済み" other than leave to`)
+	}
+	if !parent {
+		t.Errorf("親の値の警告が無い")
+	}
+}
