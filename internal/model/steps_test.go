@@ -116,11 +116,11 @@ func TestFromActorContinuesIntoDo(t *testing.T) {
     case 予約サーバー.空きを調べる is 通信エラー | 結果不明 { scenario 起動したが空きを読み込めない }
   }
   from アプリ.空きの一覧.読み込み直す {
-    case 表示 is 一覧 | 読込失敗 {
+    case 表示 is 一覧 | 読み込み失敗 {
       case 予約サーバー.空きを調べる is 取得完了 { scenario 読み込み直して空きの一覧を見る }
       case 予約サーバー.空きを調べる is 通信エラー | 結果不明 { untested "起動したときと同じ処理を通る" }
     }
-    case 表示 is 未読込 | 読み込み中 { untested "読み込みの途中では、何も起きない" }
+    case 表示 is 読み込み前 | 読み込み中 { untested "読み込みの途中では、何も起きない" }
   }
 }
 `

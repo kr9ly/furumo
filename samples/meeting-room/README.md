@@ -29,13 +29,13 @@ furumoの報告は、エラーと警告の2種類である。
 この見本の題材で、furumoが実際に報告する例を挙げる。AIが、空きの一覧の画面を、次のように書いたとする。
 
 ```
-state 表示: 読み込み中 | 一覧 | 読込失敗
+state 表示: 読み込み中 | 一覧 | 読み込み失敗
 
 do 空きを読み込む while 表示 is 読み込み中 {
   call 予約サーバー.空きを調べる() {
     when result 取得完了 { move 表示: 読み込み中 to 一覧 }
-    when fail 通信エラー { move 表示: 読み込み中 to 読込失敗 }
-    when fail 結果不明 { move 表示: 読み込み中 to 読込失敗 }
+    when fail 通信エラー { move 表示: 読み込み中 to 読み込み失敗 }
+    when fail 結果不明 { move 表示: 読み込み中 to 読み込み失敗 }
   }
 }
 ```
@@ -55,8 +55,8 @@ spec/app.furumospec:22: "表示" may be "一覧" at this point, which is not wri
 このエラーは、直し方によって利用者に見える動きが変わる。見本のfurumospecは、読み込みを始めた時点で、表示を別の値に変える形に直してある。
 
 ```
-do 空きを読み込む while 表示 is 未読込 {
-  move 表示: 未読込 to 読み込み中
+do 空きを読み込む while 表示 is 読み込み前 {
+  move 表示: 読み込み前 to 読み込み中
   call 予約サーバー.空きを調べる() {
 ```
 

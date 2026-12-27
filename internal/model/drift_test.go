@@ -82,8 +82,8 @@ func TestDriftHashes(t *testing.T) {
 		// transient は、その値の振る舞い（遷移、見せるもの）を変えない。足しても外しても、コードを見直す必要は無い
 		{"値のtransientを外す", replace(`予約するボタンは押せない"; transient }`, `予約するボタンは押せない" }`), nil},
 		{"同じ分岐のwhenを並べ替える", replace(
-			"when 表示 is 一覧 { go push 予約の確認 }\n      when 表示 is 未読込 | 読み込み中 | 読込失敗 { ignore }",
-			"when 表示 is 未読込 | 読み込み中 | 読込失敗 { ignore }\n      when 表示 is 一覧 { go push 予約の確認 }"), nil},
+			"when 表示 is 一覧 { go push 予約の確認 }\n      when 表示 is 読み込み前 | 読み込み中 | 読み込み失敗 { ignore }",
+			"when 表示 is 読み込み前 | 読み込み中 | 読み込み失敗 { ignore }\n      when 表示 is 一覧 { go push 予約の確認 }"), nil},
 		{"entryの中の文を消す", replace("send 通知.予約を知らせる()", ""),
 			[]string{"予約サーバー.予約する", "会議室を予約する.失敗のあとにもう一度試して予約する", "会議室を予約する.社員が会議室を予約する"}},
 		{"showを書き換える", replace(`show "送信中と表示される。予約するボタンは押せない"`, `show "送信中と表示される"`),
