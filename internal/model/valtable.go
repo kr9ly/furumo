@@ -133,7 +133,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					// 前の手順が値を書くか値の分岐を通るなら、まとまりごとに、その値をつなぐ材料。-system でも同じ
 					var chains []*vChain
 					{
-						cs := m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1)
+						cs := m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1, rows[k].pick)
 						tc := &sec.cases[len(sec.cases)-1]
 						for _, g := range cs.missing {
 							tc.notes = appendUniqueString(tc.notes, g.text())

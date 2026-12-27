@@ -47,7 +47,9 @@ type stepGap struct {
 // 見る範囲があれば、見る範囲の外の system の導いた手順は使わない（テスト仕様書と同じ）。
 //
 // 導いた手順の経路は derivedStepPaths が作る（呼び出し1つか、自分の system の判断1つごと）。
-func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
+// pick は、そのテストケースで、待つのをやめた呼び出しの結果の組み合わせ（caseOf.pick）。導いた手順の経路は、その結果を選ぶ
+// （テスト仕様書の手順の行と同じ）。nil なら、成功の結果から選ぶ。
+func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) caseSteps {
 	var cs caseSteps
 	ops := 0 // 振った操作の番号の最大
 	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）
@@ -58,6 +60,7 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 		}
 		// 指したシナリオの導いた手順の経路は、全部、その setup の行の番号。テスト仕様書と同じに、見る範囲の外の system の手順は導かない
 		if q, sr, ok := m.casePath(*s.ps, s.c.p); ok && m.inScope(s.ps.system) {
+			sr.cancelPick = s.c.pick
 			base := ops
 			for _, sp := range m.derivedStepPaths(*s.ps, q, sr) {
 				if sp.num == 0 {
@@ -78,6 +81,7 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int) caseSteps {
 	if !m.inScope(sq.system) {
 		// 見る範囲の外の system から始まるシナリオ（サーバーのテストの、アプリの操作から始まるシナリオ）には、導いた手順が無い
 	} else if q, sr, ok := m.casePath(*sq, *p); ok {
+		sr.cancelPick = pick
 		base := ops
 		for _, sp := range m.derivedStepPaths(*sq, q, sr) {
 			if sp.num == 0 {
