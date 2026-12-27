@@ -2586,6 +2586,28 @@ func (m *Model) checkScenarioNames(items []syntax.Item, seen map[string]*syntax.
 	}
 }
 
+// 画面のstateの値 sd.Values[idx] を持って画面を離れ、戻ったときに当たる leave to を持つ値。その値が leave to を持てば、その値。
+// 持たなければ、値の中のstateを外側へたどり、leave to を持ついちばん外側の値（戻ったときは、外側から当てる。returnCase）。
+// どこにも無ければ nil。
+func (m *Model) leaveValueOf(sd *syntax.State, idx int) (*syntax.State, int) {
+	if leaveToOf(sd.Values[idx]) != nil {
+		return sd, idx
+	}
+	var out *syntax.State
+	at := absent
+	for x := sd; ; {
+		sl, ok := m.nest[x]
+		if !ok || sl.State == nil {
+			break
+		}
+		if i := valueIndex(sl.State, sl.Value); i != absent && leaveToOf(sl.State.Values[i]) != nil {
+			out, at = sl.State, i
+		}
+		x = sl.State
+	}
+	return out, at
+}
+
 // go back の時点で、usecaseのいまの位置に、戻る先の画面の値についてのcase（case 画面.state is 値）があれば、
 // caseごとに経路を分ける。戻った画面のstateは、離れたときの値を leave to で写した値になる。
 // 経路を分けたら、続きをkで読んで、trueを返す。caseが無ければ、falseを返す（戻る先を追わない）。
@@ -2616,9 +2638,12 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 	one := func(c *syntax.Case, scr *Screen, sd *syntax.State, name string, idx int) {
 		subject := scr.Def.Name + "." + sd.Name
 		s := st
-		if leaveToOf(sd.Values[idx]) != nil {
-			s.leaveRefs = append(s.leaveRefs[:len(s.leaveRefs):len(s.leaveRefs)], sd.Values[idx])
-			s.leaveBys = append(s.leaveBys[:len(s.leaveBys):len(s.leaveBys)], w.f.m.systemLeaver(sys, scr, sd, name, c))
+		// 戻ったときに当たる leave to を持つ値を、別の画面から戻る経路としてカバーしたと数える。値の中のstateの値が leave to を
+		// 持たなければ、外側の値の leave to が当たる（下の outers）。前は、caseに書いた値だけを見ていて、値の中のstateの値で
+		// 書いた case（case カート.内容 is 注文不可 by …）が、外側の値（読み込み済み）の経路を通るのに、coverage が数えなかった
+		if lst, lidx := w.f.m.leaveValueOf(sd, idx); lst != nil {
+			s.leaveRefs = append(s.leaveRefs[:len(s.leaveRefs):len(s.leaveRefs)], lst.Values[lidx])
+			s.leaveBys = append(s.leaveBys[:len(s.leaveBys):len(s.leaveBys)], w.f.m.systemLeaver(sys, scr, lst, lst.Values[lidx].Name, c))
 		}
 		w.curSys, w.curQuant, w.curAt = sys.Name, "", c
 		text := fmt.Sprintf("%sを離れたときに、状態「%s」が「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), sd.Name, name)
