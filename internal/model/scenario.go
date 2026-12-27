@@ -184,6 +184,7 @@ type pstate struct {
 	tracks []invTrack   // 調べているinvariant
 	// シーケンス図を作るときに使うもの。traceは、ここまでに起きたこと。scenは、経路が到達したscenario。
 	trace   []traceEvent
+	trOwn   *traceOwner // traceの並びの、末尾に足してよい持ち主（appendTrace）
 	scen    *syntax.Scenario
 	failed  bool       // 最後に到達したのが、failの文
 	entered []string   // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別のレコードにする
@@ -286,6 +287,8 @@ type walker struct {
 	cancelHits map[*syntax.Call]bool
 	restHits   map[*syntax.Case][]restReturn // case leave rest ごとの、取った戻る先の画面の値（coverage に出す）
 	remote     func(c *syntax.Call, sys *System, st pstate, fc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate))
+	// keptTrace が作った写し。並びの切り口ごと
+	traceCopies map[traceCut][]traceEvent
 }
 
 // usecaseが聞いている分岐1つ。valuesは、経路が通った分岐先。現れた順。
@@ -602,9 +605,57 @@ func (ev traceEvent) at(it syntax.Item) traceEvent {
 
 func (st pstate) traced(w *walker, ev ...traceEvent) pstate {
 	if w.tracing {
-		st.trace = append(st.trace[:len(st.trace):len(st.trace)], ev...)
+		st.trace, st.trOwn = appendTrace(st.trace, st.trOwn, ev)
 	}
 	return st
+}
+
+// 経路の記録（pstate.trace）の並びの持ち主。経路を写した pstate は、同じ並びを共有する。末尾に足してよいのは、並びの
+// いまの長さ（n）まで記録を持つ経路だけで、足すと n が延びる。ほかの経路は、新しい並びに写してから足す。
+// 前は、出来事のたびに記録を全部写していて、経路の長さの2乗の写しになった。
+// 足した経路と足す前の経路は、同じ並びの、長さの違う切り口になる。並びの先頭のアドレスを鍵にする所（dropKey、setup）が
+// 前と同じ鍵を作るように、長く持つ所（keptPath、entryPath）には、keepTrace で、切り口ごとに1つの写しを渡す。
+type traceOwner struct {
+	base *traceEvent
+	n    int
+}
+
+func appendTrace(t []traceEvent, own *traceOwner, ev []traceEvent) ([]traceEvent, *traceOwner) {
+	if len(ev) == 0 {
+		return t, own
+	}
+	if own != nil && len(t) > 0 && own.base == &t[0] && own.n == len(t) && cap(t)-len(t) >= len(ev) {
+		t = append(t, ev...)
+		own.n = len(t)
+		return t, own
+	}
+	nt := make([]traceEvent, len(t), max(2*(len(t)+len(ev)), 8))
+	copy(nt, t)
+	nt = append(nt, ev...)
+	return nt, &traceOwner{&nt[0], len(nt)}
+}
+
+// 経路の記録 t を、長く持つための写しにする。同じ並びの同じ長さの切り口には、同じ写しを返す（前の、出来事ごとに写した並びと
+// 同じく、同じ記録を共有する経路が、同じ先頭のアドレスを持つ）。写しは、ほかの経路が末尾に足しても変わらない。
+func (w *walker) keptTrace(t []traceEvent) []traceEvent {
+	if len(t) == 0 {
+		return t
+	}
+	k := traceCut{&t[0], len(t)}
+	if c, ok := w.traceCopies[k]; ok {
+		return c
+	}
+	c := append(make([]traceEvent, 0, len(t)), t...)
+	if w.traceCopies == nil {
+		w.traceCopies = map[traceCut][]traceEvent{}
+	}
+	w.traceCopies[k] = c
+	return c
+}
+
+type traceCut struct {
+	base *traceEvent
+	n    int
 }
 
 // caseに一致した条件1つ。callは、呼び出しの結果についての条件。
@@ -699,7 +750,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: st.trace, origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText)}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText)}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -737,7 +788,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 	if old, ok := w.scenTrace[s]; ok && !betterTrace(st.trace, old.trace) {
 		return
 	}
-	best := keptPath{trace: st.trace, contAt: st.contAt}
+	best := keptPath{trace: w.keptTrace(st.trace), contAt: st.contAt}
 	if st.tailAt > 0 && st.scen != nil {
 		var pb strings.Builder
 		for _, ev := range st.trace[:st.tailAt] {

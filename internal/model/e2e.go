@@ -145,8 +145,9 @@ func (m *Model) entryPaths(sysName, entry string) []entryPath {
 				origin[v.st][x] = true
 			}
 		}
-		out = append(out, entryPath{name: name, fail: s.failed, origin: origin, trace: s.trace, writes: traceWrites(s.trace, f.vars),
-			kept: &keptPath{trace: s.trace, origin: byKey, vars: f.vars}})
+		tr := w.keptTrace(s.trace)
+		out = append(out, entryPath{name: name, fail: s.failed, origin: origin, trace: tr, writes: traceWrites(tr, f.vars),
+			kept: &keptPath{trace: tr, origin: byKey, vars: f.vars}})
 	})
 	m.entryPathCache[key] = out
 	return out
