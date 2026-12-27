@@ -215,6 +215,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		m.resolveSystem(sys)
 	}
 	m.resolveValues()
+	m.labelAfters()
 	m.prepareDecls()
 	m.collectCancels()
 	m.checkBacks()

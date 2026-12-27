@@ -484,3 +484,13 @@ func (m *Model) hitsInScope(hits []pathHit) []pathHit {
 	}
 	return out
 }
+
+// テストケースの経路で、分岐点 point の条件に、同じ操作の中の after を代入したか（valsubst.go）。
+func (c vTestCase) substAt(point int32) bool {
+	for _, h := range c.hits {
+		if h.point == point && h.sub != 0 {
+			return true
+		}
+	}
+	return false
+}

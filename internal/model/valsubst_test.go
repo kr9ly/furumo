@@ -209,3 +209,56 @@ func TestCheckAfterInOperation(t *testing.T) {
 		t.Errorf("代入できない after のシナリオが、エラーにならない")
 	}
 }
+
+// テスト条件の文: 同じ操作の中で after が変えた値を読む条件は、判断から見た値で書き、どの呼び出しのあとかを添える。
+// テスト設計仕様書の境界値分析は、判断から見た値の点で、同値パーティションと組にする。
+func TestSubstConditionText(t *testing.T) {
+	data := renderScoped(t, minlastSpec, "倉庫", (*Model).valueTestsDoc)
+	for _, want := range []string{
+		"| 1 | 1-a | （「一つ減らす」のあと）数が1 | 2 | 1 |",
+		"| 2 | 2-a | 数が1。（「一つ減らす」のあと）数が0 | 1 | 0 |",
+	} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+	design := renderScoped(t, minlastSpec, "倉庫", (*Model).testDesignDoc)
+	if !strings.Contains(design, "| 数 | 数が1 | 有効: 数 | 数が0 | 無効: 数 | 2-a、3-a |") {
+		t.Errorf("出せるかの境界の行が、始める前の値の行を指していない:\n%s", design)
+	}
+	design = renderScoped(t, twoDecisionsSpec, "倉庫", (*Model).testDesignDoc)
+	if !strings.Contains(design, "| 数 | （「出せるかを確かめる」のあと）数が2 | 有効: 数（まだある、2） | （「出せるかを確かめる」のあと）数が1 | 有効: 数（最後だった） | 2-a、3-b |") {
+		t.Errorf("代入した条件の境界の行が無い:\n%s", design)
+	}
+}
+
+// 1つの entry の中で、判断（出せるか）の after が数を減らし、次の判断（残り）が減らしたあとの数を読む。
+const twoDecisionsSpec = `shape 中 { }
+system 係 as 中 { }
+system 倉庫 as 中 {
+  entity 棚 { }
+  decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
+  decision 残りを確かめる() { describe "残りがあるかを確かめる"; result 残りがある; result 空になった }
+  entry 出す command by 係 { describe "一つ出す"; given 棚: 棚 "出す棚"
+    call 出せるかを確かめる() { when result 出せる { } when fail 物が無い { fail 物が無い } }
+    call 残りを確かめる() { when result 残りがある { result まだある } when result 空になった { result 最後だった } }
+  }
+}
+values 数 {
+  item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
+  倉庫.出せるかを確かめる is 出せる when 数 >= 1
+  倉庫.出せるかを確かめる is 物が無い when 数 is 0
+  倉庫.残りを確かめる is 残りがある when 数 >= 2
+  倉庫.残りを確かめる is 空になった when 数 <= 1
+  after 倉庫.出せるかを確かめる is 出せる { 数 to 数 - 1 }
+}
+usecase 出す {
+  from 倉庫.出す {
+    case 倉庫.出せるかを確かめる is 物が無い { scenario 物が無いので出せない }
+    case 倉庫.出せるかを確かめる is 出せる {
+      case 倉庫.残りを確かめる is 残りがある { scenario 出してもまだある }
+      case 倉庫.残りを確かめる is 空になった { scenario 最後の一つを出す }
+    }
+  }
+}
+`

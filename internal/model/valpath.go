@@ -145,15 +145,16 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pat
 		case "decision":
 			// 自分の system の中の判断。呼び出しと返りの組は無く、記録1つに system、名前、結果がある
 			key := e.from + "\x00" + e.callee
+			// 判断の分岐を先に並べる。判断の after は、その判断の結果のあとに起きる
+			if pi, ok := pm.callPt[key]; ok {
+				if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
+					hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+				}
+			}
 			for _, ar := range pm.afterAt[key] {
 				if vl.blocks[ar.block].afters[ar.idx].result == e.label {
 					reached = append(reached, ar)
 					afterPos = append(afterPos, len(hits))
-				}
-			}
-			if pi, ok := pm.callPt[key]; ok {
-				if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
-					hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
 				}
 			}
 		case "return":
@@ -166,16 +167,17 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath) (hits []pat
 				}
 				top := stack[j]
 				stack = stack[:j]
-				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
-					if vl.blocks[ar.block].afters[ar.idx].result == e.label {
-						reached = append(reached, ar)
-						afterPos = append(afterPos, len(hits))
-					}
-				}
+				// 呼び出しの結果の分岐を先に並べる。after は、その結果のあとに起きる
 				pi, ok := pm.callPt[top.sys+"\x00"+top.callee]
 				if ok {
 					if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 						hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+					}
+				}
+				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
+					if vl.blocks[ar.block].afters[ar.idx].result == e.label {
+						reached = append(reached, ar)
+						afterPos = append(afterPos, len(hits))
 					}
 				}
 				break
@@ -768,7 +770,7 @@ func (k *vChecker) hitFormula(h pathHit, conds [][]vDestCond) *fNode {
 	if len(ors) == 0 || len(ors) == len(cs) {
 		return nil
 	}
-	return k.substHit(h, fOrOf(ors...))
+	return k.substHit(h, fOrOf(ors...), false)
 }
 
 // 成り立たない並びから、矛盾する分岐の組を探す。2つの組で矛盾すればその2つ、無ければ、成り立たなくなるところまで全部。

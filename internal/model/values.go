@@ -236,6 +236,7 @@ type vAfter struct {
 	decl   *syntax.After
 	call   [2]string
 	result string
+	label  string // 呼び出しの名前（describe があれば、その文）。同じ操作の中で代入した条件の文に添える（valsubst.go）
 	tos    []vAfterTo
 	iss    []vAfterIs
 }

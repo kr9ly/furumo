@@ -253,6 +253,7 @@ type vAtomKey struct {
 	c     int64
 	quant int32
 	end   bool
+	subAt int32 // 同じ操作の中の after を代入した点（lit.subAt）。代入しない点と分ける
 }
 
 type rowDeriver struct {
@@ -339,7 +340,7 @@ func (d *rowDeriver) hitCond(h pathHit) (f *fNode, ext bool) {
 	if len(ors) == 0 || n == len(cs) {
 		return nil, ext
 	}
-	return d.k.substHit(h, fOrOf(ors...)), ext
+	return d.k.substHit(h, fOrOf(ors...), true), ext
 }
 
 // 経路の条件。分岐を番号の順に並べ（furumospecに書いた順）、条件の and にする。
@@ -1030,9 +1031,9 @@ func atomKey(a vAtom, end bool) vAtomKey {
 	l := a.l
 	if refLess(l.y, l.x) {
 		// 向きを揃える。x - y <= c の等号の点は、y - x = -c と同じ点
-		return vAtomKey{x: l.y, y: l.x, c: -l.c, quant: a.quant, end: end}
+		return vAtomKey{x: l.y, y: l.x, c: -l.c, quant: a.quant, end: end, subAt: l.subAt}
 	}
-	return vAtomKey{x: l.x, y: l.y, c: l.c, quant: a.quant, end: end}
+	return vAtomKey{x: l.x, y: l.y, c: l.c, quant: a.quant, end: end, subAt: l.subAt}
 }
 
 func refLess(a, b vref) bool {

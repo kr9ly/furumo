@@ -523,22 +523,35 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				continue
 			}
 			// 行の値が、この同値パーティションの条件を満たさなければ、この同値パーティションの境界値ではない
-			// （同じ期待結果の無効同値パーティションが、下と上に2つあるとき）
+			// （同じ期待結果の無効同値パーティションが、下と上に2つあるとき）。
+			// 同じ操作の中の after を代入した点は、行の値（始める前の値）では調べない（判断が読むのは、after のあとの値）
+			holds := true
 			if p.expr != nil {
 				if h, ok := m.simpleHolds(p.expr, r.model); ok && !h {
-					continue
+					holds = false
 				}
 			}
 			for _, c := range r.cites {
 				if c.kind != citeAtom || c.atom.text != "" {
 					continue
 				}
-				if lk := m.litKey(c.atom.l); lk != p.key && (!keySubset(lk, p.key) || !own[atomKey(c.atom, false)]) {
+				// 代入した点は、代入の前の点（判断が読む値の点）で、同値パーティションと突き合わせる
+				ca, cc, _, subst := vl.origAtom(c.atom, c.atom.l.c)
+				if !holds && !subst || subst && vl.substPoint(c.atom.l) != p.point {
 					continue
 				}
-				a := c.atom
-				a.l.c -= c.shift
+				// この同値パーティションの判断が、この行のテストケースで代入した条件なら、代入していない点（別の判断の点）を使わない
+				if !subst && p.point >= 0 && s.cases[r.tcase].substAt(p.point) {
+					continue
+				}
+				if lk := m.litKey(ca.l); lk != p.key && (!keySubset(lk, p.key) || !own[atomKey(ca, false)]) {
+					continue
+				}
+				a := ca
+				a.l.c = cc - c.shift
 				k := atomKey(a, false)
+				// 代入した点（after のあとの値の点）と、始める前の値の点は、境界の組にしない
+				k.subAt = c.atom.l.subAt
 				if seen[k] {
 					continue
 				}
@@ -699,7 +712,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		usedO := map[int]bool{}
 		for a, v := range vs {
 			for b, o := range os {
-				if !usedO[b] && v.key.x == o.key.x && v.key.y == o.key.y && v.key.quant == o.key.quant && absI(v.key.c-o.key.c) == 1 {
+				if !usedO[b] && v.key.x == o.key.x && v.key.y == o.key.y && v.key.quant == o.key.quant && v.key.subAt == o.key.subAt && absI(v.key.c-o.key.c) == 1 {
 					pairs = append(pairs, [2]int{a, b})
 					usedO[b] = true
 					break

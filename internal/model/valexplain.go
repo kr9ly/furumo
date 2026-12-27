@@ -185,6 +185,10 @@ func (rw *rowWriter) hitSentence(pi, d int32) string {
 // 比べる式 a の、x - y = c の点の文。
 func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	vl := rw.vl
+	// 同じ操作の中で after が変えた値の条件は、判断から見た値（代入の前の点）で書き、どの呼び出しのあとかを添える
+	if o, oc, ar, ok := vl.origAtom(a, c); ok {
+		return "（「" + vl.blocks[ar.block].afters[ar.idx].label + "」のあと）" + rw.atomSentence(o, oc)
+	}
 	x, y := a.l.x, a.l.y
 	inList := a.quant >= 0
 	// 定数で割った余り（x - k·floor(x / k)）は、余りの文にする

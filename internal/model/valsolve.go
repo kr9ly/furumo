@@ -63,6 +63,10 @@ type lit struct {
 	many int32   // lQuant: 一覧の項目の番号
 	req  *fNode  // lOpaque: 真のときに成り立つ前提（rule の requires）。無ければnil
 	ops  []int32 // lDiff: x か y が補助の項目のとき、たどれる元の項目（valarith.go）。ほかはnil
+	// lDiff: 同じ操作の中の after を代入して作った葉なら、代入の前の葉の番号（subTable.provs。valsubst.go）。0なら代入していない
+	sub int32
+	// sub があれば、値を変えた after（ブロックの番号<<16 | after の番号）+1。点の鍵を、代入しない葉と分ける
+	subAt int32
 }
 
 // 中身の分からない条件の鍵。kind: 0=rule、1=正規表現、2=文字列の等しさ、3=文字列と定数の等しさ。
