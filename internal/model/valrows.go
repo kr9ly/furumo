@@ -520,6 +520,46 @@ func (d *rowDeriver) readsOf(f *fNode) []int32 {
 	return out
 }
 
+// 行が値を書く項目。式 f が読む項目のうち、行の値の組で成り立つ or の側（priority で足した、前の分岐先の否定。
+// クーポンが無ければ「クーポンが無いか、期限内」は「クーポンが無い」の側で成り立つ）のほかの側だけが読む項目は、
+// その行の判定に使わないので、外す（「-」になる）。成り立つ側が2つ以上なら、読む項目の少ない側を使う。
+func (d *rowDeriver) usedReads(f *fNode, md *vModel) []int32 {
+	if f == nil || md == nil {
+		return d.readsOf(f)
+	}
+	parts := fAndOf(f).kidsOrSelf()
+	hasOr := false
+	for _, p := range parts {
+		hasOr = hasOr || p.op == fOr
+	}
+	if !hasOr {
+		return d.readsOf(f)
+	}
+	out := make([]*fNode, 0, len(parts))
+	for _, p := range parts {
+		if p.op != fOr {
+			out = append(out, p)
+			continue
+		}
+		var best *fNode
+		bestN := 0
+		for _, k := range p.kids {
+			n := len(d.readsOf(k))
+			if best != nil && n >= bestN {
+				continue
+			}
+			if d.rowHolds(md, k) {
+				best, bestN = k, n
+			}
+		}
+		if best == nil {
+			best = p
+		}
+		out = append(out, best)
+	}
+	return d.readsOf(fAndOf(out...))
+}
+
 // 代表値だけの行。まとめた経路ごとに1行。境界値と組み合わせは出さない。
 func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 	var rows []vValRow
@@ -540,7 +580,7 @@ func (d *rowDeriver) hintRows(ci int, c vRowCase) []vValRow {
 		if r.status != solveSat {
 			continue
 		}
-		rows = append(rows, vValRow{tcase: ci, path: pi, at: pi, aim: aimRep, model: r.model, reads: d.readsOf(f)})
+		rows = append(rows, vValRow{tcase: ci, path: pi, at: pi, aim: aimRep, model: r.model, reads: d.usedReads(f, r.model)})
 	}
 	return rows
 }
@@ -593,7 +633,7 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	}
 	if len(rows) == 0 && firstF != nil {
 		if r := d.solve(firstF); r.status == solveSat {
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimRep, model: r.model, reads: d.readsOf(firstF)})
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimRep, model: r.model, reads: d.usedReads(firstF, r.model)})
 		}
 	}
 	return rows
@@ -707,7 +747,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				continue
 			}
 			d.seen[key] = true
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimBound, model: r.model, reads: d.readsOf(f), cites: cites})
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimBound, model: r.model, reads: d.usedReads(f, r.model), cites: cites})
 			if a.text == "" {
 				// 端数の切り替わりの点は、組み合わせの因子にしない（書いた比べる式の点ではない）
 				boundRows = append(boundRows, len(rows)-1)
@@ -731,7 +771,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				continue
 			}
 			d.seen[key] = true
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.readsOf(fAndOf(f, eqNode(e.atom))), cites: []vCite{e}})
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.usedReads(fAndOf(f, eqNode(e.atom)), r.model), cites: []vCite{e}})
 		}
 		// 日付の観点
 		for _, a := range atoms {
@@ -948,7 +988,7 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) [
 		for i := range got {
 			cite.levels[i] = got[i] == 1
 		}
-		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimCombo, model: r.model, reads: d.readsOf(f), cites: []vCite{cite}})
+		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimCombo, model: r.model, reads: d.usedReads(f, r.model), cites: []vCite{cite}})
 		made++
 	}
 	return rows

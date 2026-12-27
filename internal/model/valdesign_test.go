@@ -410,3 +410,46 @@ usecase 取り消す { from サーバー.取り消す { case サーバー.最後
 		t.Errorf("境界の組が2行ある:\n%s", design)
 	}
 }
+
+// priority で足した、前の分岐先の否定（クーポンが無いか、期限内）が、行の値で、読む項目の少ない側（クーポンが無い）で成り立つなら、
+// ほかの側だけが読む項目（経過、残り日数）は、その行の判定に使わない。テストデータの値を「-」にする。
+func TestUnusedItemsInPriorityNegation(t *testing.T) {
+	src := `shape 中 { }
+system 窓口 as 中 { }
+system サーバー as 中 {
+  entity 注文 { }
+  decision 確かめる() { result 無い; result 使える; fail 期限切れ }
+  entry 払う command by 窓口 {
+    given 注文: 注文 "払う注文"
+    call 確かめる() {
+      when result 無い { }
+      when result 使える { }
+      when fail 期限切れ { fail 期限切れ }
+    }
+    result 払えた
+  }
+}
+usecase 払う {
+  from サーバー.払う
+  case サーバー.確かめる is 無い { scenario 無しで払う }
+  case サーバー.確かめる is 使える { scenario 使って払う }
+  case サーバー.確かめる is 期限切れ { scenario 期限切れ }
+}
+values v {
+  item 金額: int 1..100 of サーバー.注文 { example 50 }
+  item クーポン: 無し | 有り of サーバー.注文 { example 有り }
+  item 残り日数: int 0..30 of サーバー.注文 { example 9 }
+  item 経過: int 0..60 of environment { example 3 }
+  item 請求額: int 0..100 of サーバー.注文
+  サーバー.確かめる is 無い when クーポン is 無し
+  サーバー.確かめる is 使える when クーポン is 有り and 経過 <= 残り日数
+  サーバー.確かめる is 期限切れ when クーポン is 有り and 経過 > 残り日数
+  priority サーバー.確かめる: 期限切れ, 無い
+  after サーバー.払う is 払えた { 請求額 to 金額 }
+}
+`
+	data := renderScoped(t, src, "サーバー", (*Model).valueTestsDoc)
+	if !strings.Contains(data, "| 1 | 1-a |  | - | 50 | 無し | - | 50 |") {
+		t.Errorf("クーポンの無い行に、判定に使わない項目の値がある:\n%s", data)
+	}
+}
