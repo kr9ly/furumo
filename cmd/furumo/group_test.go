@@ -346,3 +346,43 @@ usecase 送る by 利用者 { from アプリ.主.書いて送る { case 未送�
 		t.Errorf("着かない経路の無いusecaseに、数の行を出した:\n%s", o.String())
 	}
 }
+
+// アプリを閉じても残る値（exit keep）の初期値を、アプリのテストとE2Eテストの仕様書の初めに1回だけ書く。
+// サーバーだけのテストと、exit keep の entity が無いアプリには書かない。
+func TestExitKeepIntro(t *testing.T) {
+	src := `actor 利用者
+shape 中 { }
+system サーバー as 中 { entity 記録 { state 有無: 無い | 有る } entry 読む query by アプリ { result 読めた } }
+system アプリ as 中 {
+  entity 端末 exit keep { state ログイン: していない { describe "アプリでログインしていない" } | している { describe "アプリでログインしている" } }
+  on 起動する by 利用者 { when 端末.ログイン is していない { go replace 主 } when 端末.ログイン is している { go replace 主 } }
+  screen 主 {
+    given 端末: 端末 "この端末"
+    state 表示: 初め { show "主" }
+    on 入る by 利用者 { when 端末.ログイン is していない { move 端末.ログイン: していない to している } when 端末.ログイン is している { ignore } }
+  }
+}
+usecase 入る by 利用者 { from アプリ.主.入る { case 端末.ログイン is していない { scenario 入る { e2e } } case 端末.ログイン is している { untested "省く" } } }
+`
+	const want = "どのテストケースも、アプリを閉じても残る次の値が、この状態から始める: アプリでログインしていない"
+	for _, c := range []struct {
+		src  string
+		args []string
+		has  bool
+	}{
+		{src, []string{"views", "scenario-tests", "-system", "アプリ"}, true},
+		{src, []string{"views", "scenario-tests"}, true},
+		{src, []string{"views", "scenario-tests", "-system", "サーバー"}, false},
+		{strings.Replace(src, " exit keep", " exit reset", 1), []string{"views", "scenario-tests", "-system", "アプリ"}, false},
+	} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(c.src), 0o644)
+		var o, e bytes.Buffer
+		if code := run(append(c.args, dir), &o, &e); code != 0 {
+			t.Fatalf("%v: %s", c.args, e.String())
+		}
+		if strings.Contains(o.String(), want) != c.has {
+			t.Errorf("%v: 閉じても残る値の文が、あるべき=%v:\n%s", c.args, c.has, o.String())
+		}
+	}
+}

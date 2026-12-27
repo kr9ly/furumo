@@ -51,6 +51,9 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		d.Intro = append(d.Intro, noE2EText)
 		return d, links, cases
 	}
+	if t := m.exitKeepText(); t != "" {
+		d.Intro = append(d.Intro, t)
+	}
 	if m.scope == nil {
 		var listed []sequence
 		for _, sq := range m.seqs {
@@ -220,6 +223,37 @@ func (m *Model) testsKind() (kind, intro string) {
 		names[i] = m.partyText(name)
 	}
 	return strings.Join(names, "、"), targetText(names) + prepare
+}
+
+// アプリを閉じても残る値（exit keep の entity の state）の初期値を、テスト仕様書の初めに1回だけ書く文。テスト対象に、
+// 画面を持つsystemの exit keep の entity が無ければ""。
+// 起動からの手順は、起動する前のアプリの値を、全部初期値として読む。exit keep の値は、前に使ったときの値が残るので、
+// 実施する人が初期値に戻してから始める。起動の行の事前条件に書くと、起動から始まる全部のテストケースの1行目に、
+// 同じ文が並ぶので、仕様書に1回だけ書く（2026-12-27）。
+func (m *Model) exitKeepText() string {
+	var vals []string
+	for _, name := range sortedKeys(m.Systems) {
+		sys := m.Systems[name]
+		if !m.inScope(name) || len(sys.Screens) == 0 {
+			continue
+		}
+		for _, en := range sortedKeys(sys.Entities) {
+			e := sys.Entities[en]
+			if e.Exit != syntax.ExitKeep {
+				continue
+			}
+			for _, it := range e.Items {
+				if st, ok := it.(*syntax.State); ok && len(st.Values) > 0 {
+					v := st.Values[0]
+					vals = append(vals, orName(describeOf(v), v.Name))
+				}
+			}
+		}
+	}
+	if len(vals) == 0 {
+		return ""
+	}
+	return "どのテストケースも、アプリを閉じても残る次の値が、この状態から始める: " + strings.Join(vals, "、")
 }
 
 // 冒頭の1文目。テスト対象（JSTQBのtest object）を並べる。2つなら「AとB」、3つ以上なら「A、B、C」。
