@@ -37,6 +37,9 @@ type stepLine struct {
 	Silent bool
 	// Showsの文ごとに、それを表示するstate（stateの値の show でなければnil）。同じstateの表示が変わって戻ったかを見る（addShown）
 	showSt []*syntax.State
+	// 呼び出しの結果の条件の行で、呼び出しをした操作の行の番号と、結果を受け取った時点の行の番号（1から）。0なら分からない。
+	// 同じ呼び出しが2つ以上同時に進んでいるとき、どの呼び出しの結果かを、始めた手順の番号で書くのに使う
+	Issued, Recv int
 }
 
 // 重なりの中の画面1つと、そのstateの値。
@@ -114,6 +117,11 @@ type stepState struct {
 	// 探索が見つからずに終わった状態でだけ使う。上限で打ち切ったなら、その上限（探し尽くしていない）。0なら探し尽くした。
 	// computeStepsIn が stepResult に写す
 	capped int
+	// 見つけた状態でだけ使う。書いた操作だけの、隠れた値を区別しない1回目の探索ではなく、探し直しで見つけた（search）
+	retried bool
+	// 見つけた状態でだけ使う。別の画面から戻る経路で、離れる前の状態を探した1つ目の探索が見つけた状態の、操作、
+	// 応答を待たずにした操作、失敗の数（searchBack）。E2Eテストで、手順の操作に沿って探した結果を使うかを決めるのに比べる（reuseGuided）
+	leaveAt [3]int
 	// 画面を持つsystemのentityのstateの値。キーはentKey。初期値のものは持たない。
 	// 同じ種類のentityは、givenが違っても1件とみなす（アプリの中のデータは、端末に1つ）
 	ents map[string]string
@@ -557,7 +565,7 @@ func (sp *stepper) dropHidden(st *stepState) {
 		return
 	}
 	if top := st.top(); top != nil && !top.shows(st.wait.screen) {
-		st.wait = nil
+		sp.abandon(st)
 	}
 }
 
@@ -773,7 +781,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 			case "screen":
 				// 画面を離れると、待っている呼び出しは止まる。入れ子の画面への go は、離れない。
 				if it.Mode != "" {
-					st.wait = nil
+					sp.abandon(&st)
 				}
 				// replace は、いまの画面を無くしてから積む。push は、いまの画面を残して積む。
 				if it.Mode == "replace" && len(st.stack) > 0 {
@@ -820,7 +828,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				st.showOf(sp.currentShows(st.top(), it.Screen)...)
 				st.pass(goStmtKey(it))
 			case "back":
-				st.wait = nil
+				sp.abandon(&st)
 				if it.Screen != "" {
 					// 下にあるその画面まで、上の画面を閉じる。重なりに無ければ、この経路は通らない。
 					target := sp.sys.Screens[it.Screen]
@@ -863,7 +871,7 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				}
 				st.showOf(sp.leftShows(st.top())...)
 			default:
-				st.wait = nil
+				sp.abandon(&st)
 				st.stack = nil
 				st.exited = true
 				sp.closeApp(&st)
@@ -1053,16 +1061,7 @@ func (sp *stepper) applyCancels(prev *stepWait, outs []stepState) []stepState {
 			res = append(res, s)
 			continue
 		}
-		s.wait = nil
-		// 待つのをやめても、呼び出し先のテスト対象の entry は、処理を最後まで行う。E2Eテストでは、そのデータの変化を
-		// あとの手順に重ねる（2026-12-27）。探索の中では、成功の結果から、書いた順に、データに合う1つを選ぶ
-		if sp.m.entryCall(w.call) {
-			ch := stepChoice{call: w.call, at: s.lines.len(), passed: len(s.passed), row: s.acts, issued: w.row, others: cancelOthers(w.whens)}
-			if sp.e2e != nil {
-				s.srv = mergeWrites(s.srv, sp.e2e.at(s.srv).cancelWrites(ch))
-			}
-			s.choices = append(s.choices[:len(s.choices):len(s.choices)], ch)
-		}
+		sp.abandon(&s)
 		if w.stop == nil {
 			res = append(res, s)
 			continue
@@ -1138,21 +1137,22 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 // （環境が起こす出来事）。書いた操作で作れる状態は、書いた操作で作る。上限で打ち切ったなら、探し直さない。
 func (sp *stepper) search(goal func(stepState) bool) (stepState, bool) {
 	st, ok := sp.searchWritten(goal)
-	if ok || sp.terminate || sp.fullKey || sp.capped != 0 || len(sp.sys.Screens) == 0 {
+	if ok || sp.terminate || sp.fullKey || sp.capped != 0 || len(sp.sys.Screens) == 0 || sp.e2e.guided() {
 		return st, ok
 	}
 	logs := sp.logs
 	sp.terminate, sp.logs = true, nil
 	st, ok = sp.searchWritten(goal)
 	sp.terminate, sp.logs = false, logs
+	st.retried = ok
 	return st, ok
 }
 
 // searchと同じ。強制終了を手順に使うかは、sp.terminateで決まる。
 func (sp *stepper) searchWritten(goal func(stepState) bool) (stepState, bool) {
 	st, ok := sp.search1(goal)
-	// 上限で打ち切ったなら、探し直さない（打ち切りを報告する）
-	if ok || sp.keepHidden || sp.fullKey || sp.capped != 0 {
+	// 上限で打ち切ったなら、探し直さない（打ち切りを報告する）。手順の操作に沿って探すときは、探し直さない（reuseGuided）
+	if ok || sp.keepHidden || sp.fullKey || sp.capped != 0 || sp.e2e.guided() {
 		return st, ok
 	}
 	// 隠れた画面の値をキーから外したので、隠れた値が goal に効く状態を見落としたかもしれない。値を全部キーに入れて、
@@ -1162,6 +1162,7 @@ func (sp *stepper) searchWritten(goal func(stepState) bool) (stepState, bool) {
 	sp.keepHidden, sp.logs = true, nil
 	st, ok = sp.search1(goal)
 	sp.keepHidden, sp.logs = false, logs
+	st.retried = ok
 	return st, ok
 }
 
@@ -1220,7 +1221,7 @@ func (sp *stepper) launches(cur stepState) []stepState {
 		st := cur.clone()
 		// 起動の操作は、終了している状態から起きる。閉じずに画面が無いだけなら、先に終了したものとして読む（relaunch と同じ）
 		if !cur.exited && sp.launcher(on) {
-			st.wait = nil
+			sp.abandon(&st)
 			sp.closeApp(&st)
 		}
 		st.exited, st.headless = false, true
@@ -1259,7 +1260,8 @@ func (sp *stepper) terminateApp(cur stepState) stepState {
 		text = "応答が届く前に、" + text
 	}
 	st.lines = st.lines.add(stepLine{Text: text, Label: text})
-	st.stack, st.wait, st.exited, st.headless = nil, nil, true, false
+	sp.abandon(&st)
+	st.stack, st.exited, st.headless = nil, true, false
 	sp.closeApp(&st)
 	return st
 }
@@ -1414,6 +1416,9 @@ func (x *stepSearch) push(s stepState) {
 	if len(s.stack) > 0 {
 		s.headless = false
 	}
+	if x.sp.e2e.guided() && !x.sp.e2e.follows(s) {
+		return
+	}
 	key := s.keyWith(x.sp.returning, x.ignore, x.hidden)
 	if m := x.keys[key]; m != nil {
 		if m.taken || !takenBefore(s, m) {
@@ -1530,11 +1535,11 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed), row: cur.acts, issued: w.row}
 			// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
 			if handled {
-				s.lines = s.lines.add(notes...)
+				s.lines = s.lines.add(timedNotes(notes, w.row, cur.acts)...)
 			} else if wn.Outcome == "fail" {
-				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name, Issued: w.row, Recv: cur.acts})
 			} else if results > 1 {
-				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name})
+				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name, Issued: w.row, Recv: cur.acts})
 			}
 			choice.notes = s.lines.len() - before
 			s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)
@@ -1612,7 +1617,9 @@ func (sp *stepper) searchBack(goal func(stepState) bool, ret *returnNeed, deep b
 	if !found {
 		return stepState{}, false
 	}
-	return sp.searchFrom(sp.leavesFrom(st, ret), goal)
+	got, ok := sp.searchFrom(sp.leavesFrom(st, ret), goal)
+	got.retried, got.leaveAt = st.retried, [3]int{st.acts, st.races, st.fails}
+	return got, ok
 }
 
 // 状態sから次の1歩で、別の画面から戻る経路の画面を、求める値のまま、離れた操作（leftByOK）で go push で離れた状態を、全部返す。
@@ -2707,7 +2714,8 @@ func (sp *stepper) relaunch(on *syntax.On, st *stepState) {
 	if len(st.stack) == 0 || !sp.launcher(on) {
 		return
 	}
-	st.stack, st.wait, st.exited = nil, nil, false
+	sp.abandon(st)
+	st.stack, st.exited = nil, false
 	sp.closeApp(st)
 }
 
@@ -2778,4 +2786,32 @@ func cancelOthers(whens []*syntax.When) []*syntax.When {
 		}
 	}
 	return out
+}
+
+// 呼び出しの結果の条件の行に、呼び出しをした行と、受け取った行の番号を付ける。写してから付ける（呼び出し元の並びを書き換えない）。
+func timedNotes(notes []stepLine, issued, recv int) []stepLine {
+	out := make([]stepLine, len(notes))
+	for i, l := range notes {
+		l.Issued, l.Recv = issued, recv
+		out[i] = l
+	}
+	return out
+}
+
+// 待っている呼び出しを、結果を受け取らずに無くす（cancel の文、画面を離れた、画面が隠れた、アプリを終了した）。
+// 待つのをやめても、呼び出し先のテスト対象の entry は、処理を最後まで行う。E2Eテストでは、そのデータの変化を
+// あとの手順に重ねる（2026-12-27）。探索の中では、成功の結果から、書いた順に、データに合う1つを選ぶ。どの結果で終えたかの
+// 組み合わせごとのテストケースは、テスト仕様書の側が分ける（cancelVariants）。
+func (sp *stepper) abandon(st *stepState) {
+	w := st.wait
+	st.wait = nil
+	// データを変えない呼び出し（読み込み）は、待つのをやめても、あとの手順にもテストケースにも関わらない。記録しない
+	if w == nil || !sp.m.entryCall(w.call) || !sp.m.callWrites(w.call) {
+		return
+	}
+	ch := stepChoice{call: w.call, at: st.lines.len(), passed: len(st.passed), row: st.acts, issued: w.row, others: cancelOthers(w.whens)}
+	if sp.e2e != nil {
+		st.srv = mergeWrites(st.srv, sp.e2e.at(st.srv).cancelWrites(ch))
+	}
+	st.choices = append(st.choices[:len(st.choices):len(st.choices)], ch)
 }

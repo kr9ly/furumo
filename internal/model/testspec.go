@@ -1443,6 +1443,14 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			final = first
 		}
 		base := len(actions)
+		// 呼び出しの結果の条件のうち、同じ呼び出し（相手と操作）が2つ以上同時に進んでいるものは、始めた手順の番号を文に書く（2026-12-27）。
+		// 同じ呼び出しの結果が、どの行にも同じ文で並び、どちらの呼び出しに返すのかが読めなかった（一覧の画面とトークの画面の送り直し）
+		type timed struct {
+			at           int // pre の添字
+			about        string
+			issued, recv int
+		}
+		var notes []timed
 		for _, l := range prior {
 			if l.Silent {
 				continue
@@ -1450,11 +1458,36 @@ func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preC
 			if l.Note {
 				// 呼び出しが失敗することは、その呼び出しを起こした操作の行の、事前条件。
 				if n := len(actions); n > 0 {
+					if l.Issued > 0 && strings.HasPrefix(l.About, "call\x00") {
+						notes = append(notes, timed{len(pre), l.About, l.Issued, l.Recv})
+					}
 					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true})
 				}
 				continue
 			}
 			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
+		}
+		// 待つのをやめた呼び出しも、呼び出し先では進んでいる。結果は書かないが、重なりには数える
+		others := notes
+		for _, ch := range m.replayChoices(p, sr) {
+			if ch.when == nil && len(ch.call.Target) == 2 {
+				recv := ch.row
+				if recv == 0 {
+					recv = 1 << 30 // 手順の終わりで待っている呼び出し
+				}
+				others = append(others, timed{-1, callAbout(m.partyText(ch.call.Target[0]), m.remoteText(ch.call.Target)), ch.issued, recv})
+			}
+		}
+		for i, a := range notes {
+			for j, b := range others {
+				// 同じ呼び出しで、始めた行が違い、進んでいるあいだが重なる
+				if i != j && a.about == b.about && a.issued != b.issued && a.issued <= b.recv && b.issued <= a.recv {
+					if c := &pre[a.at]; !strings.HasPrefix(c.text, "手順") {
+						c.text = fmt.Sprintf("手順%dで始めた、%s", base+a.issued, c.text)
+					}
+					break
+				}
+			}
 		}
 		// 導いた手順の行で、テスト対象の判断の結果を選んだなら、その結果になる、入れる値のテスト条件を、その行の文の後ろに書く。
 		// ユースケースのトリガーの行と同じ文。行の番号は、導いた手順の中の番号で、setup の行を数えない。

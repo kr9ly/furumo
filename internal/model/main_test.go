@@ -13,6 +13,7 @@ func TestMain(m *testing.M) {
 	VerifyStepLog(true)
 	VerifyStepKey(true)
 	VerifyE2ECannot(true)
+	VerifyE2EGuide(true)
 	code := m.Run()
 	// 手順の探索のキーから外すstateの検証（VerifyStepKey）で、比べた数と比べなかった数。比べていることは、TestStepKeyVerifyCompares が見る
 	compared, skipped := StepKeyChecks()

@@ -3,9 +3,11 @@ package model
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -42,6 +44,34 @@ type e2eCtx struct {
 	// テストケースの経路が要るアプリのentityの値。シナリオの経路の全部から決めた値（entityNeeds）を、手順が満たさないときに、
 	// テストケースごとに導き直す。nilなら、シナリオの値
 	ent []entityNeed
+	// 手順の探索を、この並びのアクターの操作の行に沿う状態だけに絞る（reuseGuided）。nilなら絞らない
+	guide []string
+}
+
+// 手順の探索を、アクターの操作の行の並びに沿う状態だけに絞っているか。eはnilでもよい（E2Eテストでない探索）。
+func (e *e2eCtx) guided() bool { return e != nil && e.guide != nil }
+
+// sのアクターの操作の行（結果の行でない行）が、guideの先頭からの並びと同じか。
+func (e *e2eCtx) follows(s stepState) bool {
+	n := 0
+	for p := s.lines; p != nil; p = p.prev {
+		if !p.l.Note {
+			n++
+		}
+	}
+	if n > len(e.guide) {
+		return false
+	}
+	for p := s.lines; p != nil; p = p.prev {
+		if p.l.Note {
+			continue
+		}
+		n--
+		if p.l.Text != e.guide[n] {
+			return false
+		}
+	}
+	return true
 }
 
 // entryを通る経路1本。返す結果と、事前条件のデータと、経路で起きたこと。
@@ -418,7 +448,7 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 		srv = mergeWrites(srv, writes)
 		lines = append(lines, r.lines[li:ch.at]...)
 		if handled {
-			lines = append(lines, notes...)
+			lines = append(lines, timedNotes(notes, ch.issued, ch.row)...)
 		} else {
 			lines = append(lines, r.lines[ch.at:ch.at+ch.notes]...)
 		}
@@ -448,6 +478,12 @@ func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
 			}
 			return got
 		}
+		if got, ok := m.reuseGuided(sq, e, r); ok {
+			if verifyE2EGuide {
+				m.checkE2EGuide(sq, e, got)
+			}
+			return got
+		}
 	}
 	// 探す前に、E2Eテストとして実行不可能と分かるもの（e2ecannot.go）は、探さずに、見つからなかったものとする
 	if m.e2eCannot(sq, e) {
@@ -455,6 +491,74 @@ func (m *Model) e2eCompute(sq sequence, e *e2eCtx, r stepResult) stepResult {
 		return stepResult{}
 	}
 	return m.computeStepsWith(sq, e) // setupの続きから探すときは、起動からの手順は使えない
+}
+
+// rの結果がこのテストケースのサーバーのデータで起きないとき（待つのをやめた呼び出しが書いた値を、あとの読み込みが読むとき）に、
+// 起動からの探索をせずに、rと同じアクターの操作の並びに沿う状態だけを、データを当てて探す。見つけた手順の操作、応答を待たずに
+// した操作、失敗の数が、rと同じときだけ使う。データを当てた探索は、rを求めた探索の遷移の一部をたどるので、それより小さい並びの
+// 手順は無い。別の画面から戻る経路では、離れる前の状態を探した1つ目の探索の並びも、rと同じときだけ使う。
+// rを探し直しで見つけたときと、rが画面の重なりを2つ以上持つ（戻る先を書ける状態を先に探した）のに、見つけた手順が持たないときは、
+// 使わない。どちらも、データを当てた探索が、別の段で見つけるかもしれない。
+// 起動から探す探索の、shopの見本の1つのテストケースでの、取り出した状態の数は1106、命令は約2.4億（2026-12-27）。
+// 検証のモード（VerifyE2EGuide）では、起動から探し直して、同じ手順になることを確かめる。
+func (m *Model) reuseGuided(sq sequence, e *e2eCtx, r stepResult) (stepResult, bool) {
+	if !r.ok || r.end.retried {
+		return stepResult{}, false
+	}
+	guide := []string{}
+	for p := r.end.lines; p != nil; p = p.prev {
+		if !p.l.Note {
+			guide = append(guide, p.l.Text)
+		}
+	}
+	slices.Reverse(guide)
+	g := *e
+	g.guide = guide
+	got := m.computeStepsWith(sq, &g)
+	a, b := got.end, r.end
+	if !got.ok || a.acts != b.acts || a.races != b.races || a.fails != b.fails || a.leaveAt != b.leaveAt || len(b.stack) >= 2 && len(a.stack) < 2 {
+		return stepResult{}, false
+	}
+	return got, true
+}
+
+// 検証のモード。手順の操作に沿って探した手順を使うたびに、起動から探し直して、同じ手順になることを確かめる。違えばpanicする。
+var (
+	verifyE2EGuide  bool
+	e2eGuideChecked atomic.Int64
+)
+
+// VerifyE2EGuide は、テストが立てる。
+func VerifyE2EGuide(on bool) { verifyE2EGuide = on }
+
+// E2EGuideChecks は、検証のモードで、起動から探し直して比べた回数。テストが、検証が働いたかを見る。
+func E2EGuideChecks() int64 { return e2eGuideChecked.Load() }
+
+func (m *Model) checkE2EGuide(sq sequence, e *e2eCtx, got stepResult) {
+	want := m.computeStepsWith(sq, e)
+	e2eGuideChecked.Add(1)
+	if a, b := stepResultText(got), stepResultText(want); a != b {
+		panic(fmt.Sprintf("the steps found along the operations of the steps without data differ from a search from the launch in scenario %q:\n  along: %s\n  fresh: %s", sq.scen.Name, a, b))
+	}
+}
+
+// 手順の探索の結果を、比べるための文字列にする。行、カバーしたつながり、受け取った結果の位置。
+func stepResultText(r stepResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ok=%v back=%q", r.ok, r.back)
+	for _, l := range r.lines {
+		fmt.Fprintf(&b, " | %q note=%v shows=%q result=%q issued=%d recv=%d", l.Text, l.Note, l.Shows, l.Result, l.Issued, l.Recv)
+	}
+	fmt.Fprintf(&b, " passed=%q", r.passed)
+	for _, c := range r.choices {
+		w := ""
+		if c.when != nil {
+			w = c.when.Name
+		}
+		fmt.Fprintf(&b, " choice=%s/%s@%d,%d,%d,%d", callKey(c.call), w, c.at, c.notes, c.row, c.issued)
+	}
+	fmt.Fprintf(&b, " end=%s", r.end.key())
+	return b.String()
 }
 
 // 導き直す手順を区別する鍵と、手順の探索に渡すもの。導き直さないテストケースなら、2つ目がnil。

@@ -14,6 +14,7 @@ func TestMain(m *testing.M) {
 	model.VerifyStepLog(true)
 	model.VerifyStepKey(true)
 	model.VerifyE2ECannot(true)
+	model.VerifyE2EGuide(true)
 	code := m.Run()
 	compared, skipped := model.StepKeyChecks()
 	fmt.Printf("step search key check: %d search(es) compared, %d skipped because a search stopped at its limit\n", compared, skipped)

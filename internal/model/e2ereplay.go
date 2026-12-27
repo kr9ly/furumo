@@ -353,7 +353,7 @@ func (m *Model) replayPick(e *e2eCtx, paths []entryPath, name string, strict boo
 // 処理を最後まで行う。どの結果で終えたかは、待つのをやめた呼び出しと同じに、結果の組み合わせで決める。
 func (m *Model) replayChoices(p keptPath, sr stepResult) []stepChoice {
 	w := sr.end.wait
-	if w == nil || !m.entryCall(w.call) {
+	if w == nil || !m.entryCall(w.call) || !m.callWrites(w.call) {
 		return sr.choices
 	}
 	return append(sr.choices[:len(sr.choices):len(sr.choices)], stepChoice{call: w.call, issued: w.row, row: sr.end.acts, others: cancelOthers(w.whens)})

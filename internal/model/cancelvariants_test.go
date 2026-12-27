@@ -93,3 +93,54 @@ func TestCancelVariants(t *testing.T) {
 		t.Errorf("やめるを押すが、止めた送信の結果ごとに分かれていない:\n%s", doc)
 	}
 }
+
+// 送っているあいだに別の画面へ移って、送った画面が隠れる。待つのはやめるが、サーバーは処理を最後まで行う。
+// 移った先の画面も、表示した時点で、同じ呼び出しをする。手順3の行の結果は、手順3で始めた呼び出しのもの。
+const hiddenCallSrc = `actor 人
+shape 中 { }
+system サーバー as 中 {
+  entity 記録 { state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
+  entry 届ける command by アプリ {
+    given 記録: 記録 "記録"
+    when 記録.有無 is 無い { move 記録.有無: 無い to 有る; result 届いた }
+    when 記録.有無 is 有る { result 届いていた }
+  }
+}
+system アプリ as 中 {
+  on 起動する by 人 { describe "起動する"; go replace 送る画面 }
+  screen 送る画面 {
+    state 表示: 前 { show "送るボタン" } | 中 { show "送信中"; leave to 前 } | 済み { show "送った" }
+    on 送る by 人 {
+      describe "送る"
+      when 表示 is 前 { move 表示: 前 to 中; call サーバー.届ける() { when result 届いた { move 表示: 中 to 済み } when result 届いていた { move 表示: 中 to 済み } } }
+      when 表示 is 中 | 済み { ignore }
+    }
+    on 別へ by 人 { describe "別の画面へ"; when 表示 is 中 { go push 別の画面 } when 表示 is 前 | 済み { ignore } }
+  }
+  screen 別の画面 {
+    state 表示: 初め { show "別の画面" } | 中 { show "確かめ中" } | 済み { show "確かめた" }
+    do 確かめる while 表示 is 初め {
+      move 表示: 初め to 中
+      call サーバー.届ける() { when result 届いた { move 表示: 中 to 済み } when result 届いていた { move 表示: 中 to 済み } }
+    }
+    on 戻る by 人 { describe "戻る"; go back }
+  }
+}
+usecase 戻る by 人 { from アプリ.別の画面.戻る { scenario 戻る { e2e } } }
+`
+
+func TestHiddenCallProcessed(t *testing.T) {
+	m := buildSrc(t, hiddenCallSrc)
+	doc := renderDoc(m, "scenario-tests")
+	// 隠れた画面の呼び出しは、サーバーで記録を作る。あとの呼び出しは「届いていた」
+	if !strings.Contains(doc, "| 記録が無い | 2. 送る | 送信中 | 記録がある |") {
+		t.Errorf("隠れて待つのをやめた呼び出しの処理が、手順の行に無い:\n%s", doc)
+	}
+	if err := m.SetScope([]string{"アプリ"}); err != nil {
+		t.Fatal(err)
+	}
+	doc = renderDoc(m, "scenario-tests")
+	if !strings.Contains(doc, "手順3で始めた、サーバーの「届ける」の呼び出しが") {
+		t.Errorf("同じ呼び出しが2つ進んでいるのに、どちらの結果かを書いていない:\n%s", doc)
+	}
+}
