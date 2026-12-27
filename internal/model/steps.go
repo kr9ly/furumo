@@ -137,6 +137,9 @@ type stepChoice struct {
 	row     int // 手順の行の番号（1から）。そのときまでのアクターの操作の数。E2Eテストで行を書き直しても変わらない
 	// 呼び出しをした操作の、手順の行の番号（1から）。応答を待つあいだに操作した手順では、rowより小さい
 	issued int
+	// 待つのをやめた呼び出し（when が nil）で、呼び出し先が処理を終えうる結果（cancel 以外の受け取りうる結果）。
+	// 呼び出し先は、呼び出し元が待つのをやめても、処理を最後まで行う。どの結果で終えたかは、E2Eテストの当てはめ直しが決める
+	others []*syntax.When
 }
 
 // カバーしたつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
@@ -1051,6 +1054,15 @@ func (sp *stepper) applyCancels(prev *stepWait, outs []stepState) []stepState {
 			continue
 		}
 		s.wait = nil
+		// 待つのをやめても、呼び出し先のテスト対象の entry は、処理を最後まで行う。E2Eテストでは、そのデータの変化を
+		// あとの手順に重ねる（2026-12-27）。探索の中では、成功の結果から、書いた順に、データに合う1つを選ぶ
+		if sp.m.entryCall(w.call) {
+			ch := stepChoice{call: w.call, at: s.lines.len(), passed: len(s.passed), row: s.acts, issued: w.row, others: cancelOthers(w.whens)}
+			if sp.e2e != nil {
+				s.srv = mergeWrites(s.srv, sp.e2e.at(s.srv).cancelWrites(ch))
+			}
+			s.choices = append(s.choices[:len(s.choices):len(s.choices)], ch)
+		}
 		if w.stop == nil {
 			res = append(res, s)
 			continue
@@ -1871,6 +1883,9 @@ type stepResult struct {
 	end stepState
 	// 導けなかったのが、探索の上限で打ち切ったためなら、その上限（探し尽くしていない）。そうでなければ0
 	capped int
+	// E2Eテストで、待つのをやめた呼び出しの結果の名前（replayChoices の when が nil の呼び出しの順）。nil なら、成功の結果から、
+	// データに合うものを選ぶ。テストケースを、結果の組み合わせごとに分けるときに、テスト仕様書の側が入れる
+	cancelPick []string
 }
 
 // 画面の操作から始まるscenarioのうち、アプリの起動からの手順を導けないものを、警告する。
@@ -2750,4 +2765,17 @@ func backsFirst(trace []traceEvent) bool {
 		}
 	}
 	return false
+}
+
+// 待つのをやめた呼び出しの、呼び出し先が処理を終えうる結果。成功の結果を先に、書いた順に並べる。
+func cancelOthers(whens []*syntax.When) []*syntax.When {
+	var out []*syntax.When
+	for _, fail := range []bool{false, true} {
+		for _, wn := range whens {
+			if wn.Outcome != "cancel" && (wn.Outcome == "fail") == fail {
+				out = append(out, wn)
+			}
+		}
+	}
+	return out
 }

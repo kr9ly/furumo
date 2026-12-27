@@ -91,7 +91,7 @@ func TestGroupSplit(t *testing.T) {
 		return string(data)
 	}
 	index := render(docs[0].Doc)
-	if !strings.Contains(index, "| [予約](予約.md) | 会議室を予約して、やめる | 2 | 6 | 6 |\n| [空き](空き.md) | 空きを見る | 1 | 4 | 5 |") {
+	if !strings.Contains(index, "| [予約](予約.md) | 会議室を予約して、やめる | 2 | 6 | 7 |\n| [空き](空き.md) | 空きを見る | 1 | 4 | 5 |") {
 		t.Errorf("全体の目次:\n%s", index)
 	}
 	body := render(docs[1].Doc)

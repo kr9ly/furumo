@@ -1,0 +1,95 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+// 送っている途中でやめても、サーバーは写真を保存する。やめたあとに、もう1度送る。
+const cancelResendSrc = `actor 利用者
+shape 網 { fail 届かない not applied; fail 不明 maybe applied }
+shape 端末の中 { }
+system サーバー as 網 {
+  entity 写真 { state 状況: 無い { describe "写真が無い" } | 保存済み { describe "写真を保存した" } }
+  entry 送る command(写真: 写真) by アプリ idempotent {
+    when 写真.状況 is 保存済み { result 保存済みだった }
+    when 写真.状況 is 無い { move 写真.状況: 無い to 保存済み; result 保存した }
+  }
+}
+system アプリ as 端末の中 {
+  on 起動する by 利用者 { go replace 画面 }
+  screen 画面 {
+    given 写真: サーバー.写真 "送る写真"
+    state 表示: 初め { describe "送る前"; show "送るボタン" } | 送信中 { describe "送信中"; show "送信中の表示" } | 完了 { describe "完了"; show "保存した" } | 失敗 { describe "失敗"; show "送れない" } | 中断 { describe "中断"; show "やめた" }
+    on 送る by 利用者 {
+      when 表示 is 初め | 中断 {
+        move 表示: 初め | 中断 to 送信中
+        call サーバー.送る(写真) {
+          when result 保存した { move 表示: 送信中 to 完了 }
+          when result 保存済みだった { move 表示: 送信中 to 完了 }
+          when fail 届かない { move 表示: 送信中 to 失敗 }
+          when fail 不明 { move 表示: 送信中 to 失敗 }
+          when cancel { move 表示: 送信中 to 中断 }
+        }
+      }
+      when 表示 is 送信中 | 完了 | 失敗 { never "ボタンが無い" }
+    }
+    on やめる by 利用者 {
+      when 表示 is 送信中 { cancel 送る }
+      when 表示 is 初め | 完了 | 中断 | 失敗 { never "ボタンが無い" }
+    }
+  }
+}
+usecase 送る by 利用者 {
+  from アプリ.画面.送る {
+    case 表示 is 初め {
+      case サーバー.送る is 保存した { scenario 保存する { e2e } }
+      case サーバー.送る is 保存済みだった | 届かない | 不明 { untested "省く" }
+      case サーバー.送る is cancel { scenario やめる { e2e } }
+    }
+    case 表示 is 中断 {
+      case サーバー.送る is 保存した | 保存済みだった { scenario やめたあとに送る { e2e } }
+      case サーバー.送る is 届かない | 不明 { untested "省く" }
+      case サーバー.送る is cancel { untested "省く" }
+    }
+  }
+}
+usecase やめる by 利用者 { from アプリ.画面.やめる; scenario やめるを押す }
+usecase 受ける { from サーバー.送る { case 写真.状況 is 無い { scenario 受ける }; case 写真.状況 is 保存済み { scenario 2回目 } } }
+`
+
+// E2Eテストで、導いた手順の中で待つのをやめた呼び出しも、呼び出し先は処理を最後まで行う。その結果ごとに、テストケースを分ける（2026-12-27）。
+// 前は、やめた呼び出しの処理をサーバーのデータに重ねず、「写真が無い」から、やめて、もう1度送ると「保存した」を返す、という
+// 実行できないテストケースを載せていた。
+func TestCancelVariants(t *testing.T) {
+	m := buildSrc(t, cancelResendSrc)
+	doc := renderDoc(m, "scenario-tests")
+	for _, want := range []string{
+		// やめた送信が写真を保存したので、もう1度送ると、保存済みだった（完了の表示）
+		"| 3-1 | やめたあとに送る |  | 1. 起動する | 1. 画面「画面」へ遷移する<br>2. 送るボタン |  |\n" +
+			"|  |  | 写真が無い | 2. 送る | 送信中の表示 | 写真を保存した |\n" +
+			"|  |  |  | 3. 応答が届く前に、やめる | やめた |  |\n" +
+			"|  |  |  | 4. 送る | 1. 送信中の表示<br>2. 保存した | 変わらない |",
+		// 始める前から保存してあった
+		"| 3-2 |  | 写真を保存した | 1. 起動する | 1. 画面「画面」へ遷移する<br>2. 送るボタン |  |\n" +
+			"|  |  |  | 2. 送る | 送信中の表示 | 変わらない |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "| 3-3 |") {
+		t.Errorf("やめた送信が保存したのに、もう1度送ると保存する、というテストケースがある:\n%s", doc)
+	}
+	var notes []string
+	for _, d := range m.diags {
+		notes = append(notes, d.Msg)
+	}
+	if !strings.Contains(strings.Join(notes, "\n"), `scenario "やめたあとに送る": the steps derived for it and its path disagree. on the path, the trigger reads entity "写真" state "状況" as "無い", but the steps leave it "保存済み"`) {
+		t.Errorf("載せなかったテストケースの警告が無い:\n%s", strings.Join(notes, "\n"))
+	}
+	// トリガーが、手順の終わりで待っている呼び出しを止める（「やめるを押す」）。止めた呼び出しも、結果ごとに分ける
+	if !strings.Contains(doc, "| 1-1 | やめるを押す |") || !strings.Contains(doc, "| 1-2 |  |") {
+		t.Errorf("やめるを押すが、止めた送信の結果ごとに分かれていない:\n%s", doc)
+	}
+}

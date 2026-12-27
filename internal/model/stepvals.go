@@ -41,9 +41,12 @@ func (m *Model) derivedStepPaths(sq sequence, p keptPath, sr stepResult) []stepP
 	}
 	var r replayed
 	if e != nil {
-		r = m.replay(e, p, sr.choices)
+		r = m.replay(e, p, m.replayChoices(p, sr), sr.cancelPick)
 	}
 	for ci, ch := range sr.choices {
+		if ch.when == nil {
+			continue // 待つのをやめた呼び出し。結果を受け取っていない
+		}
 		if len(ch.call.Target) != 2 {
 			continue
 		}

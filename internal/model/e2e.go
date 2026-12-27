@@ -406,6 +406,11 @@ func (m *Model) reuse(r stepResult, e *e2eCtx) (stepResult, bool) {
 	li, pi := 0, 0
 	var srv map[*syntax.State]int
 	for _, ch := range r.choices {
+		if ch.when == nil {
+			// 待つのをやめた呼び出し。手順の行は足さない。呼び出し先が書いた値だけを重ねる
+			srv = mergeWrites(srv, e.at(srv).cancelWrites(ch))
+			continue
+		}
 		ok, handled, notes, extra, writes := e.at(srv).resolve(ch.call, ch.when, ch.results)
 		if !ok {
 			return stepResult{}, false
@@ -1114,7 +1119,7 @@ func (m *Model) stepWrites(sq sequence, p keptPath, sr stepResult) map[*syntax.S
 	if e == nil {
 		return nil
 	}
-	return m.replay(e, p, sr.choices).written
+	return m.replay(e, p, m.replayChoices(p, sr), sr.cancelPick).written
 }
 
 // 経路が、終わったときに変えてあるstateと、その値の番号。同じstateを続けて変えたときは、最後の値。
@@ -1349,4 +1354,18 @@ func tailRead(p keptPath, key string) bool {
 		}
 	}
 	return false
+}
+
+// 待つのをやめた呼び出しの呼び出し先が、処理を終えて書く値。データに合う結果を、成功の結果から書いた順に探す。
+// 範囲を渡した仕様書（free）では、データから決めないので、何も書かない。
+func (e *e2eCtx) cancelWrites(ch stepChoice) map[*syntax.State]int {
+	if e.free {
+		return nil
+	}
+	for _, wn := range ch.others {
+		if best, _ := e.pick(ch.call, wn); best != nil {
+			return best.writes
+		}
+	}
+	return nil
 }

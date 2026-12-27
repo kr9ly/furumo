@@ -33,7 +33,7 @@ type replayed struct {
 	badLeft int
 }
 
-func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice) replayed {
+func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice, pick []string) replayed {
 	out := replayed{ok: true, picks: map[int]*entryPath{}, reads: map[int]map[string]map[int]bool{}, written: map[*syntax.State]int{}, ini: map[*syntax.State]map[int]bool{}}
 	srv := map[*syntax.State]int{}
 	for _, s := range p.setup {
@@ -93,42 +93,54 @@ func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice) replayed {
 		}
 		return true
 	}
+	k := 0 // 待つのをやめた呼び出しの番号（pick の添字）
 	for ci, ch := range choices {
 		if !m.entryCall(ch.call) {
 			continue
+		}
+		// 選べる結果。受け取った呼び出しは、受け取った結果。待つのをやめた呼び出しは、pick の結果か、無ければ成功の結果から書いた順
+		var names []string
+		if ch.when != nil {
+			names = []string{ch.when.Name}
+		} else {
+			want := ""
+			if k < len(pick) {
+				want = pick[k]
+			}
+			k++
+			for _, wn := range ch.others {
+				if want == "" || wn.Name == want {
+					names = append(names, wn.Name)
+				}
+			}
 		}
 		var best *entryPath
 		strict := false
 		returns := false
 		paths := m.entryPaths(ch.call.Target[0], ch.call.Target[1])
-		for _, st := range []bool{true, false} {
-			bestExt := false
-			for i := range paths {
-				ep := &paths[i]
-				if ep.name != ch.when.Name {
-					continue
-				}
-				returns = true
-				if !fits(ep, st) {
-					continue
-				}
-				// externalの値（時間で切れる）でしか通れない経路は、ほかに無いときだけ選ぶ（pick と同じ）
-				ext := e.needsExternal(*ep)
-				if best == nil || bestExt && !ext || ext == bestExt && betterTrace(ep.trace, best.trace) {
-					best, bestExt = ep, ext
+		for _, name := range names {
+			for _, st := range []bool{true, false} {
+				best = m.replayPick(e, paths, name, st, fits, &returns)
+				if best != nil {
+					strict = st
+					break
 				}
 			}
 			if best != nil {
-				strict = st
 				break
 			}
 		}
 		if best == nil {
-			if !returns && ch.when.Outcome == "fail" {
+			if !returns && ch.when != nil && ch.when.Outcome == "fail" {
 				continue // shapeのfail。entryの中からは返らない
 			}
-			// 選んだ結果を返す経路が、データに合わない。前は（stepWrites）、その呼び出しを飛ばして続けていた。同じに続ける
+			// 選んだ結果を返す経路が、データに合わない。前は（stepWrites）、その呼び出しを飛ばして続けていた。同じに続ける。
+			// 待つのをやめた呼び出しで、どの結果も合わなければ、その結果の組み合わせのテストケースは作れない
 			out.ok = false
+			if ch.when == nil {
+				out.agree = false
+				return out
+			}
 			continue
 		}
 		reads := map[string]map[int]bool{}
@@ -219,7 +231,7 @@ func (m *Model) stepRowFacts(sq sequence, p keptPath, sr stepResult, r replayed,
 			}
 		}
 	}
-	for ci, ch := range sr.choices {
+	for ci, ch := range m.replayChoices(p, sr) {
 		ep := r.picks[ci]
 		i := base + ch.issued - 1
 		if ep == nil || i < base || i >= n {
@@ -255,6 +267,19 @@ func (m *Model) stepRowFacts(sq sequence, p keptPath, sr stepResult, r replayed,
 			if text, ok := originText(key, v, set); ok && text != "" {
 				*pre = append(*pre, preCond{key, text, i, true})
 				first[v.st] = i
+			}
+		}
+		// 待つのをやめた呼び出しは、手順の行に結果の行が無い。中で呼んだ外部システムの結果（準備するもの）を、呼び出しをした行に書く。
+		// 書くのは、受け取った呼び出しの結果の行（resolve）と同じく、失敗と、成功の結果が2つ以上ある呼び出し
+		if ch.when == nil {
+			for _, x := range firstLayer(ep.trace) {
+				if x.ret == nil || m.Systems[x.call.to] == nil || m.hasContent(m.Systems[x.call.to]) {
+					continue
+				}
+				if x.ret.fail || x.call.results > 1 {
+					party, op := m.partyText(x.call.to), x.call.label
+					*pre = append(*pre, preCond{callAbout(party, op), callText(party, op, 0, x.ret.label, x.ret.fail, x.ret.applied), i, true})
+				}
 			}
 		}
 		// 事後条件。1件のstateを続けて変えたときは、終わったときの値だけ（トリガーの事後条件と同じ）
@@ -299,4 +324,91 @@ func (m *Model) callWrites(c *syntax.Call) bool {
 		}
 	}
 	return false
+}
+
+// entry の経路のうち、結果 name を返し、データに合うものを1つ選ぶ。externalの値（時間で切れる）でしか通れない経路は、ほかに無いときだけ
+// 選ぶ（pick と同じ）。同じなら betterTrace。returns は、その結果を返す経路が1本でもあれば真にする。
+func (m *Model) replayPick(e *e2eCtx, paths []entryPath, name string, strict bool, fits func(*entryPath, bool) bool, returns *bool) *entryPath {
+	var best *entryPath
+	bestExt := false
+	for i := range paths {
+		ep := &paths[i]
+		if ep.name != name {
+			continue
+		}
+		*returns = true
+		if !fits(ep, strict) {
+			continue
+		}
+		ext := e.needsExternal(*ep)
+		if best == nil || bestExt && !ext || ext == bestExt && betterTrace(ep.trace, best.trace) {
+			best, bestExt = ep, ext
+		}
+	}
+	return best
+}
+
+// 当てはめ直す呼び出しの並び。手順の探索が記録した呼び出しに、手順の終わりで応答を待っている、テスト対象の entry の呼び出しを足す。
+// ユースケースのトリガーは、その応答を待つあいだの操作（やめる、など）。トリガーの経路は、その応答を読まないが、呼び出し先は、
+// 処理を最後まで行う。どの結果で終えたかは、待つのをやめた呼び出しと同じに、結果の組み合わせで決める。
+func (m *Model) replayChoices(p keptPath, sr stepResult) []stepChoice {
+	w := sr.end.wait
+	if w == nil || !m.entryCall(w.call) {
+		return sr.choices
+	}
+	return append(sr.choices[:len(sr.choices):len(sr.choices)], stepChoice{call: w.call, issued: w.row, row: sr.end.acts, others: cancelOthers(w.whens)})
+}
+
+// E2Eテストのテストケース1つの、待つのをやめた呼び出しの結果の組み合わせのうち、ユースケースのトリガーの経路と食い違わないもの（2026-12-27）。
+// 組み合わせごとに、テストケースを1つ作る（手順の行は同じで、事前条件と事後条件が違う）。待つのをやめた呼び出しが無いか、範囲を渡した
+// 仕様書なら、nil の1つ（いままでどおり1つのテストケース）。合う組み合わせが無ければ、nil の1つ（テストケースを作るときに、食い違いとして載せない）。
+// 組み合わせの数に上限は置かない（2026-12-27。題材では、1つのテストケースに待つのをやめた呼び出しは1つまで）。
+func (m *Model) cancelVariants(sq sequence, p keptPath) [][]string {
+	one := [][]string{nil}
+	if m.scope != nil {
+		return one
+	}
+	p2, sr, ok := m.casePath(sq, p)
+	if !ok || !sr.ok {
+		return one
+	}
+	_, e := m.e2eKey(sq, p2, sr)
+	if e == nil || e.free {
+		return one
+	}
+	choices := m.replayChoices(p2, sr)
+	var opts [][]string
+	for _, ch := range choices {
+		if ch.when != nil || !m.entryCall(ch.call) {
+			continue
+		}
+		var names []string
+		for _, wn := range ch.others {
+			names = append(names, wn.Name)
+		}
+		opts = append(opts, names)
+	}
+	if len(opts) == 0 {
+		return one
+	}
+	combos := [][]string{nil}
+	for _, names := range opts {
+		var next [][]string
+		for _, c := range combos {
+			for _, n := range names {
+				next = append(next, append(append([]string(nil), c...), n))
+			}
+		}
+		combos = next
+	}
+	var out [][]string
+	for _, c := range combos {
+		if r := m.replay(e, p2, choices, c); r.agree {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return one
+	}
+	return out
 }

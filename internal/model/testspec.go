@@ -375,6 +375,8 @@ type caseOf struct {
 	conds []preCond
 	cells []string
 	trig  int // ユースケースのトリガーの行の番号（0から）
+	// E2Eテストで、待つのをやめた呼び出しの結果の組み合わせ（cancelVariants）。無ければnil
+	pick []string
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
@@ -439,33 +441,36 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 	var merged [][]keptPath
 	dup := map[string]int{}
 	for _, p := range m.casePaths(sq) {
-		conds, cells, trig := m.testCaseTrig(sq, p)
-		if cells == nil {
-			continue
-		}
-		key := strings.Join(cells, "\x00") + "\x00" + refCell(conds, strings.Count(cells[0], rowSep)+1)
-		if p.tailAt > 0 {
-			// scenarioに到達したあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、到達するまでの経路で
-			// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
-			// テスト対象から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
-			// 到達するまでの部分を、テストケースにしたときの中身で比べる。
-			head := keptPath{trace: p.trace[:p.tailAt], origin: p.origin, vars: p.vars, setup: p.setup}
-			if hc, hcells := m.testCase(sq, head); hcells != nil {
-				key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
+		// E2Eテストで、待つのをやめた呼び出しがあれば、呼び出し先が処理を終えた結果の組み合わせごとに、テストケースを分ける（2026-12-27）
+		for _, pick := range m.cancelVariants(sq, p) {
+			conds, cells, trig := m.testCaseTrigPick(sq, p, pick)
+			if cells == nil {
+				continue
 			}
-		}
-		if i, ok := dup[key]; ok {
-			// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
-			// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
-			if betterTrace(p.trace, rows[i].p.trace) {
-				rows[i] = caseOf{p, conds, cells, trig}
+			key := strings.Join(cells, "\x00") + "\x00" + refCell(conds, strings.Count(cells[0], rowSep)+1)
+			if p.tailAt > 0 {
+				// scenarioに到達したあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、到達するまでの経路で
+				// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
+				// テスト対象から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
+				// 到達するまでの部分を、テストケースにしたときの中身で比べる。
+				head := keptPath{trace: p.trace[:p.tailAt], origin: p.origin, vars: p.vars, setup: p.setup}
+				if hc, hcells := m.testCase(sq, head); hcells != nil {
+					key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
+				}
 			}
-			merged[i] = append(merged[i], p)
-			continue
+			if i, ok := dup[key]; ok {
+				// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
+				// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
+				if betterTrace(p.trace, rows[i].p.trace) {
+					rows[i] = caseOf{p, conds, cells, trig, pick}
+				}
+				merged[i] = append(merged[i], p)
+				continue
+			}
+			dup[key] = len(rows)
+			rows = append(rows, caseOf{p, conds, cells, trig, pick})
+			merged = append(merged, []keptPath{p})
 		}
-		dup[key] = len(rows)
-		rows = append(rows, caseOf{p, conds, cells, trig})
-		merged = append(merged, []keptPath{p})
 	}
 	return rows, merged
 }
@@ -737,19 +742,21 @@ func (m *Model) testRows(seqs []sequence) []testRow {
 		var rows []testRow
 		dup := map[string]bool{}
 		for _, p := range m.casePaths(sq) {
-			conds, cells := m.testCase(sq, p)
-			if cells == nil {
-				continue
+			for _, pick := range m.cancelVariants(sq, p) {
+				conds, cells, _ := m.testCaseTrigPick(sq, p, pick)
+				if cells == nil {
+					continue
+				}
+				key := strings.Join(cells, "\x00")
+				for _, c := range conds {
+					key += "\x00" + c.text
+				}
+				if dup[key] {
+					continue
+				}
+				dup[key] = true
+				rows = append(rows, testRow{scen: sq.scen.Name, pre: conds, action: cells[0], expect: cells[1], state: cells[2]})
 			}
-			key := strings.Join(cells, "\x00")
-			for _, c := range conds {
-				key += "\x00" + c.text
-			}
-			if dup[key] {
-				continue
-			}
-			dup[key] = true
-			rows = append(rows, testRow{scen: sq.scen.Name, pre: conds, action: cells[0], expect: cells[1], state: cells[2]})
 		}
 		// 番号の振り方は、testTableと同じ。
 		if m.scope == nil {
@@ -786,6 +793,11 @@ func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 
 // testCase と同じ。3つ目は、ユースケースのトリガーの行の番号（0から）。
 func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int) {
+	return m.testCaseTrigPick(sq, p, nil)
+}
+
+// testCaseTrig と同じ。pick は、E2Eテストで、待つのをやめた呼び出しの結果の組み合わせ（cancelVariants の1つ）。nil なら、成功の結果から選ぶ。
+func (m *Model) testCaseTrigPick(sq sequence, p keptPath, pick []string) ([]preCond, []string, int) {
 	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
 	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、
 	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、ユースケースのトリガーでは呼び出さないsystemの仕様書に、
@@ -798,6 +810,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	if !ok {
 		return nil, nil, -1
 	}
+	sr.cancelPick = pick
 	p = m.pickTailWith(sq, p, sr)
 	trace := p.trace
 	var pre []preCond
@@ -928,7 +941,7 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 	if m.scope == nil && derived {
 		_, e := m.e2eKey(sq, p, sr)
 		if e != nil {
-			r = m.replay(e, p, sr.choices)
+			r = m.replay(e, p, m.replayChoices(p, sr), sr.cancelPick)
 		}
 		writes = r.written
 		// 手順が書いた値と、トリガーの経路の事前条件のデータが合わなければ、E2Eテストとして実行不可能（2026-12-24）。
@@ -943,6 +956,10 @@ func (m *Model) testCaseTrig(sq sequence, p keptPath) ([]preCond, []string, int)
 			}
 		}
 		// 手順の中の呼び出しが、書く前に読んだ値（始める前の値）が、トリガーの経路が読む値と重ならない（2026-12-27）
+		if e != nil && !r.agree && r.bad == nil {
+			// 待つのをやめた呼び出しが、どの結果でもデータに合わない
+			return nil, nil, -1
+		}
 		if e != nil && !r.agree && r.badLeft < 0 {
 			m.noteDroppedE2E(sq, p, r.bad, e.origin[r.bad], -1, r.ini[r.bad])
 			return nil, nil, -1
