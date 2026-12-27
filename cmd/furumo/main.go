@@ -1110,6 +1110,12 @@ func explain(key string, it model.DriftItem, before, items map[string]model.Drif
 		fmt.Fprintln(stdout, "  this item is not in the previous furumospec")
 		return
 	}
+	// 前のfurumospecと、ハッシュが同じ。furumospecは変わっていない。マーカーのハッシュは、前のfurumospecのものでもない
+	// （もっと前のfurumospecか、ハッシュの作り方が違う版のfurumoで書いた）。文を比べても差が無いので、文の順が変わったとは書かない
+	if old.Hash == it.Hash {
+		fmt.Fprintln(stdout, "  not changed since the previous furumospec. the marker's hash is not that of the previous furumospec either: it was written for an older furumospec, or by a furumo version that computes hashes differently")
+		return
+	}
 	added, removed := model.DiffLines(old.Lines, it.Lines)
 	// テストデータの行は、行ごとに、変わったテスト条件と、値の「前 → 後」を書く
 	isData := func(l string) bool { return strings.HasPrefix(l, "test data ") }
