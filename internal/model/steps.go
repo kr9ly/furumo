@@ -196,12 +196,7 @@ func (s stepState) clone() stepState {
 		out.stack[i] = f
 	}
 	// 行の並びは共有する。足した行は書き換えないので、写さない。
-	if s.ents != nil {
-		out.ents = make(map[string]string, len(s.ents))
-		for k, v := range s.ents {
-			out.ents[k] = v
-		}
-	}
+	// entityのstateの表も共有する。書き換える所（setEnt、closeApp）は、どれも新しい表を作って入れ替える
 	return out
 }
 
