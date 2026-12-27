@@ -21,9 +21,10 @@ func receivedResults(trace []traceEvent, sys string) map[string][]string {
 
 // curから、応答を待つ呼び出しに、gotの結果を順に返し（経路に無い呼び出しは、失敗の無い結果）、画面が自分で始める処理が
 // 止まるまで進める。beforeResumeは、応答を受け取る直前に呼ぶ。止まらなければ50歩で打ち切る。
-// strictなら、経路に無い呼び出しで、失敗でない結果が2つ以上あるときは、応答を待つところで止める。どの結果になるかは、
-// テストケースのデータで決まり、ここでは選べない。
-func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, beforeResume func(w *stepWait, s *stepState)) stepState {
+// strictなら、経路に無い呼び出しで、失敗でない結果が2つ以上あるときは、chooseに選ばせる（doneは、それまでに応答を受けた呼び出し）。
+// chooseがnilか、選べなければ、応答を待つところで止める。
+func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, beforeResume func(w *stepWait, s *stepState), choose func(w *stepWait, done []stepChoice) *syntax.When) stepState {
+	var done []stepChoice
 	for n := 0; n < 50; n++ {
 		if w := cur.wait; w != nil {
 			var pick *syntax.When
@@ -44,7 +45,12 @@ func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, b
 					}
 				}
 				if results > 1 {
-					break
+					if choose != nil {
+						pick = choose(w, done)
+					}
+					if pick == nil {
+						break
+					}
 				}
 			}
 			for _, wn := range w.whens {
@@ -55,6 +61,7 @@ func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, b
 			if pick == nil {
 				pick = w.whens[0]
 			}
+			done = append(done, stepChoice{call: w.call, when: pick, results: len(w.whens)})
 			s := cur.clone()
 			s.wait = nil
 			if beforeResume != nil {
@@ -99,10 +106,10 @@ func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, b
 // 手順の終わりの状態からトリガーを実行し直した結果で置き換える。経路の検査は、表示し直した画面のstateの値を知らない
 // （タブを戻すと初期値の show を書き、戻った画面のほかのstateを、どの値でもよいものとして読む）。手順の探索は、その値を持っている。
 // 経路の分岐と事前条件は、経路のまま。実行し直した結果が、表示し直すところまで経路と同じ文でなければ、置き換えない。
-func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []string) []string {
+func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []string) ([]string, []tailPick) {
 	sys := m.Systems[sq.from.Path[0]]
 	if sys == nil {
-		return expect
+		return expect, nil
 	}
 	at := -1 // 表示し直す文の、expectの中の位置
 	for i, text := range expect {
@@ -112,11 +119,11 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 		}
 	}
 	if at < 0 {
-		return expect
+		return expect, nil
 	}
-	cur, shows, ok := m.replayTrigger(sq, p, sr)
+	cur, shows, picks, ok := m.replayTrigger(sq, p, sr)
 	if !ok {
-		return expect
+		return expect, nil
 	}
 	sp := &stepper{m: m, sys: sys}
 	// 表示し直す文までは、経路と同じであること
@@ -128,11 +135,11 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 		}
 	}
 	if j < 0 || j != at {
-		return expect
+		return expect, nil
 	}
 	for i := 0; i < at; i++ {
 		if shows[i] != expect[i] {
-			return expect
+			return expect, nil
 		}
 	}
 	// 経路が、表示し直した画面の値として書いた文（別の画面から戻る経路の、caseのstateの値）は、実行し直した結果か、
@@ -153,30 +160,37 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 		}
 		out = append(out, t)
 	}
+	added := false
 	for _, t := range shows[at+1:] {
 		if !contains(out, t) {
 			out = append(out, t)
+			added = true
 		}
 	}
-	return out
+	// 続きの中で選んだ結果は、その表示を期待結果に足したときだけ返す（事前条件に書く）
+	if !added {
+		picks = nil
+	}
+	return out, picks
 }
 
 // 手順の終わりの状態から、ユースケースのトリガー（画面の on）を実行し直す。応答には経路が受け取った結果を順に返し、
-// 画面が自分で始める処理が止まるまで進める。経路に無い呼び出しで、失敗でない結果が2つ以上あれば、応答を待つところで止める。
+// 画面が自分で始める処理が止まるまで進める。経路に無い呼び出しで、失敗でない結果が2つ以上あれば、データに合う結果を選ぶ（tailChooser）。
+// 選べなければ、応答を待つところで止める。選んだ結果も返す。
 // 返すのは、終わった状態と、トリガーの行に見えるもの。トリガーが分岐を2つ以上たどりうるときは、最初のもの。
-func (m *Model) replayTrigger(sq sequence, p keptPath, sr stepResult) (stepState, []string, bool) {
+func (m *Model) replayTrigger(sq sequence, p keptPath, sr stepResult) (stepState, []string, []tailPick, bool) {
 	path := sq.from.Path
 	sys := m.Systems[path[0]]
 	if sys == nil || len(path) < 3 || !sr.ok || len(sys.Screens) == 0 {
-		return stepState{}, nil, false
+		return stepState{}, nil, nil, false
 	}
 	scr := sys.Screens[path[len(path)-2]]
 	if scr == nil {
-		return stepState{}, nil, false
+		return stepState{}, nil, nil, false
 	}
 	on, ok := scr.Triggers[path[len(path)-1]].(*syntax.On)
 	if !ok {
-		return stepState{}, nil, false
+		return stepState{}, nil, nil, false
 	}
 	sp := &stepper{m: m, sys: sys}
 	st := sr.end.clone()
@@ -185,9 +199,10 @@ func (m *Model) replayTrigger(sq sequence, p keptPath, sr stepResult) (stepState
 	sc := sp.withGivens(scope{sys: sys, screen: scr}, nil)
 	states := sp.fire(on.Name, on.Body, st, sc)
 	if len(states) == 0 {
-		return stepState{}, nil, false
+		return stepState{}, nil, nil, false
 	}
-	cur := sp.runOut(states[0], receivedResults(p.trace, sys.Name), true, nil)
+	var picks []tailPick
+	cur := sp.runOut(states[0], receivedResults(p.trace, sys.Name), true, nil, m.tailChooser(sq, p, sr, &picks))
 	var shows []string
 	for l := cur.lines; l != nil; l = l.prev {
 		if l.n == 1 {
@@ -195,7 +210,7 @@ func (m *Model) replayTrigger(sq sequence, p keptPath, sr stepResult) (stepState
 			break
 		}
 	}
-	return cur, shows, true
+	return cur, shows, picks, true
 }
 
 // 期待結果の文が、前に表示していた画面を表示し直す文か。戻る文（「…へ戻る」）と、入れ子の画面への遷移の文。
@@ -249,7 +264,7 @@ func (m *Model) replayMismatch(sq sequence, p keptPath, sr stepResult) string {
 	if len(order) == 0 {
 		return ""
 	}
-	cur, _, ok := m.replayTrigger(sq, p, sr)
+	cur, _, _, ok := m.replayTrigger(sq, p, sr)
 	if !ok {
 		return ""
 	}

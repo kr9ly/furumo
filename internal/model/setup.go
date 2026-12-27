@@ -460,7 +460,7 @@ func (m *Model) setupEnd(ps sequence, p keptPath, sr stepResult) (*stepState, []
 			s.lines = s.lines.add(stepLine{})
 			mark = s.lines.len()
 		}
-	})
+	}, nil)
 	if cur.wait != nil {
 		return nil, nil
 	}

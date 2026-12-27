@@ -1012,6 +1012,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			return nil, nil, -1, rowsAt{}
 		}
 	}
+	var tailNeed map[*syntax.State]map[int]bool // E2Eテストで、戻った画面の読み込みで選んだ結果の経路が、始める前の値に求めるもの
 	origin := func(key string) (string, bool) {
 		v := p.vars[key]
 		if v == nil || p.origin[key] == nil {
@@ -1039,6 +1040,14 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		text, ok := originText(key, v, set)
 		if ini, has := r.ini[v.st]; has && !v.many && text != "" {
 			if both := intersect(set, ini); len(both) > 0 && len(both) < len(set) {
+				set = both
+				text, ok = originText(key, v, both)
+			}
+		}
+		// 戻った画面の読み込みで選んだ結果（tailNeed）が、始める前の値を絞るなら、その重なりに絞る（2026-12-27）。
+		// 選んだ結果の表示を期待結果に書くので、重ならない値で準備すると、期待結果と合わない
+		if need, has := tailNeed[v.st]; has && !v.many && text != "" {
+			if both := intersect(set, need); len(both) > 0 && len(both) < len(set) {
 				text, ok = originText(key, v, both)
 			}
 		}
@@ -1266,9 +1275,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	}
 	// 期待結果を、手順の探索で実行し直した結果に置き換えたら、トリガーの行の do の順は、経路の記録の順と合わないことがある
 	replaced := false
+	var tailPicks []tailPick
 	if len(ops) == 0 {
 		before := expect
-		expect = m.reshowExpect(sq, p, sr, expect)
+		expect, tailPicks = m.reshowExpect(sq, p, sr, expect)
 		expect = m.cancelExpect(sq, p, sr, expect)
 		replaced = strings.Join(before, "\x00") != strings.Join(expect, "\x00")
 	}
@@ -1358,6 +1368,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		// 呼び出し先はテスト対象外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
 		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
+	}
+	// 戻った画面の読み込みの中で選んだ結果（tailpick.go）。トリガーの経路の呼び出しの結果と同じく、トリガーの行に書く
+	originRow = -1
+	for _, tp := range tailPicks {
+		for _, c := range m.tailPreconds(tp) {
+			valueText, valueReads = c.value, c.reads
+			addPre(c.about, c.text)
+			valueText, valueReads = false, nil
+		}
 	}
 	originRow = -1
 	// decisionの結果は、手順にも矢印にも出さない。その結果になるテスト条件を、呼び出しの結果と同じく書く。
@@ -1499,6 +1518,23 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				}
 				addPre(key, o)
 				originRow = -1
+			}
+		}
+	}
+	// E2Eテストで、戻った画面の読み込みで選んだ結果が、事前条件のデータを絞るなら、書いた文を絞った文に置き換える
+	if m.scope == nil {
+		if need := tailNeeds(tailPicks); len(need) > 0 {
+			for i, c := range pre {
+				if _, ok := p.origin[c.about]; !ok {
+					continue
+				}
+				before, _ := origin(c.about)
+				if before != c.text {
+					continue
+				}
+				tailNeed = need
+				pre[i].text, _ = origin(c.about)
+				tailNeed = nil
 			}
 		}
 	}

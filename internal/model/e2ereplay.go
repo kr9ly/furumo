@@ -13,6 +13,8 @@ import (
 //     絞らない。読んだ経路で絞っていく（ini）。ログインの呼び出しは、ログインの記録を書く前に、どの値でも読む。トリガーの時点の値
 //     （ログインしている）で絞ると、ログインしていない記録を読む経路を選べない
 //   - それ以外の state は、トリガーの経路の事前条件のデータで絞る（手順の探索と同じ）
+//   - readAll なら（アプリのテストで、戻った画面の読み込みの結果を選ぶとき。tailpick.go）、どの state も、書きうる state と同じに読む。
+//     サーバーのデータを持たないので、読んだ経路で始める前の値を絞っていく
 //
 // 最後に、トリガーが読む state が、手順が書いた値か、絞った始める前の値と重なるかを見る（agree）。重ならなければ、E2Eテストとして実行できない。
 //
@@ -62,7 +64,7 @@ func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice, pick []strin
 			}
 			return set, true
 		}
-		if relaxed[st] {
+		if relaxed[st] || e.readAll {
 			if s, ok := out.ini[st]; ok {
 				return s, true
 			}
@@ -163,7 +165,7 @@ func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice, pick []strin
 			}
 		}
 		for st, need := range best.origin {
-			if _, ok := srv[st]; ok || !relaxed[st] {
+			if _, ok := srv[st]; ok || !relaxed[st] && !e.readAll {
 				continue
 			}
 			h, _ := have2(st, strict)
