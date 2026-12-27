@@ -23,13 +23,17 @@ import (
 //     分岐（範囲に合う経路が1本も無いentryの結果を受け取るwhen）の外にあるmoveのうち、遷移元が無いか、遷移元のどれかが
 //     作れるものの遷移先を足す。前は遷移元を見ず、取り消しの確認の画面のように、アクターの操作で作る値でも、その
 //     遷移元（支払い待ち、発送前）が選べない結果の中でしか作れないものを、作れるとしていた（2026-12-25）
+//     moveを囲むwhenが、ほかのstateの、作れない値だけを見るなら、そのmoveは数えない。値の中のstateの初期値は、親の値に
+//     入るmove（中のstateを決めないもの）か leave to があるときだけ作れる。前はどちらも見ず、画面のstateを値の中のstateで
+//     分けた形（取消状態 を 注文の状況 が 支払い待ち か 発送前 のときだけ 取消確認中 にする）で、作れない値を作れるとして、
+//     探索を上限まで回していた（2026-12-28）
 //  4. あるstateについて、求める値が1つも作れなければ、E2Eテストとして実行不可能
 //
 // 誤らない側に倒す。次の場合は判定せず、探索に任せる（作れるものとする）。
 //   - setupで指したシナリオの続きから探すテストケース（始まりの状態に、もう値がある）
 //   - systemの直下の操作から始まるシナリオ
 //   - アプリのentityのstateについての要求
-//   - 求める値が初期値のもの。値の中に入れ子のscreenか入れ子のstateを持つstate（goで値が変わる）。leave to で求める値になる値
+//   - 求める値が、値の中にないstateの初期値のもの。値の中に入れ子のscreenか入れ子のstateを持つstate（goで値が変わる）。leave to で求める値になる値
 //   - processとpolicyの中のmove。呼び出し元の分岐を見ずに、作れるものとして数える
 //   - stateの名前を、画面から解決できないmove
 //
@@ -103,7 +107,8 @@ type e2eReach struct {
 	sys     *System
 	wide    *e2eCtx
 	made    map[*syntax.State]map[string]bool
-	screens map[string]bool // 行けるトップレベルの画面。nilなら、まだ求めていない
+	busy    map[*syntax.State]bool // 作れる値の集合を求めている途中のstate（whenの条件の循環で使う）
+	screens map[string]bool        // 行けるトップレベルの画面。nilなら、まだ求めていない
 	// 本体を1回だけ歩いて集めたもの（collect）。歩くたびに、呼び出しの結果ごとに記録を選び直すので、1回にする。
 	walked  bool
 	moves   map[*syntax.State][]reachMove
@@ -112,10 +117,12 @@ type e2eReach struct {
 	anyGo   bool // 遷移先の画面を解決できないgo。どの画面にも行けるものとする
 }
 
-// 値へのmove。fromが空なら、どこからでも。
+// 値へのmove。fromが空なら、どこからでも。scrとwhensは、moveを書いた画面と、moveを囲む、画面の中のwhen（外側から）。
 type reachMove struct {
-	from []string
-	to   string
+	from  []string
+	to    string
+	scr   *Screen
+	whens []*syntax.When
 }
 
 // 画面へのgo。fromは、goを書いた画面（systemの直下ならnil）。whensは、goを囲む、画面の中のwhen（外側から）。
@@ -132,6 +139,18 @@ func (c *e2eReach) collect() {
 	}
 	c.walked = true
 	c.moves = map[*syntax.State][]reachMove{}
+	// leave to で入る値の中のstateは、初期値になる。画面を離れて戻るのは、whenの条件を問わない
+	for _, sn := range sortedKeys(c.sys.Screens) {
+		for _, st := range c.sys.Screens[sn].States {
+			for _, v := range st.Values {
+				if lt := leaveToOf(v); lt != nil {
+					if idx := valueIndex(st, lt.To); idx != absent {
+						c.enterNested(st.Values[idx], nil, nil, nil)
+					}
+				}
+			}
+		}
+	}
 	c.walkOutside(func(scr *Screen, it syntax.Item, whens []*syntax.When) {
 		switch it := it.(type) {
 		case *syntax.Move:
@@ -142,16 +161,11 @@ func (c *e2eReach) collect() {
 				for _, s := range c.sys.chain(scr) {
 					if s.Def != nil && s.States[it.Target[0]] != nil {
 						st := s.States[it.Target[0]]
-						c.moves[st] = append(c.moves[st], reachMove{it.From, it.To})
-						// move … to 値 { 中 = 値 } は、中のstateのその値も作る
+						ws := append([]*syntax.When(nil), whens...)
+						c.moves[st] = append(c.moves[st], reachMove{it.From, it.To, scr, ws})
+						// move … to 値 { 中 = 値 } は、中のstateのその値を作る。書いていない中のstateは、初期値になる
 						if idx := valueIndex(st, it.To); idx != absent {
-							for _, in := range it.Inits {
-								for _, x := range st.Values[idx].Items {
-									if inner, ok := x.(*syntax.State); ok && inner.Name == in.Name {
-										c.moves[inner] = append(c.moves[inner], reachMove{nil, in.Value})
-									}
-								}
-							}
+							c.enterNested(st.Values[idx], it.Inits, scr, ws)
 						}
 						return
 					}
@@ -170,6 +184,27 @@ func (c *e2eReach) collect() {
 			c.gos = append(c.gos, reachGo{scr, to, append([]*syntax.When(nil), whens...)})
 		}
 	})
+}
+
+// 値 val に入ったときに、中のstateが取る値を、どこからでも作れるものとして足す。initsで決めた中のstateはその値、
+// ほかは初期値。中の中も、同じく足す。
+func (c *e2eReach) enterNested(val *syntax.Value, inits []syntax.Init, scr *Screen, whens []*syntax.When) {
+	for _, x := range val.Items {
+		inner, ok := x.(*syntax.State)
+		if !ok || len(inner.Values) == 0 {
+			continue
+		}
+		idx := 0
+		for _, in := range inits {
+			if in.Name == inner.Name {
+				if i := valueIndex(inner, in.Value); i != absent {
+					idx = i
+				}
+			}
+		}
+		c.moves[inner] = append(c.moves[inner], reachMove{nil, inner.Values[idx].Name, scr, whens})
+		c.enterNested(inner.Values[idx], nil, scr, whens)
+	}
 }
 
 // 手順の中の記録が取りうる値の範囲。1の繰り返し。
@@ -283,7 +318,13 @@ func walkItems(items []syntax.Item, fn func(syntax.Item)) {
 // 深さ優先で値ごとに求め、途中の結果を覚える形は、循環（A は B から、B は A か初期値から）のときに、作れる値を
 // 作れないと覚えることがあるので、使わない。不動点は、whenの条件を見ないぶん、探索が作る値より広い。
 func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
-	if len(st.Values) == 0 || st.Values[0].Name == v {
+	if len(st.Values) == 0 {
+		return true
+	}
+	// 値の中のstateの初期値は、親の値に入ったときだけ作れる（collect が、入るmoveごとに足す）。親の値が初期値なら、始めから作れる
+	sl, nested := c.m.nest[st]
+	initMade := !nested || sl.State != nil && len(sl.State.Values) > 0 && sl.State.Values[0].Name == sl.Value
+	if initMade && st.Values[0].Name == v {
 		return true
 	}
 	for _, x := range st.Values {
@@ -305,13 +346,53 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 		return got[v]
 	}
 	// 値ごとの、そこへのmove（遷移元の値。空なら、どこからでも）。作れない結果の分岐の中のものは数えない。
+	// moveを囲むwhenが、ほかのstateの、どれも作れない値だけを見るなら、そのmoveも数えない（取り消すボタンは、
+	// 注文の状況が 支払い待ち か 発送前 のときだけ、取消状態を 取消確認中 にする。その値が作れなければ、取消確認中 も作れない）。
+	// 同じstateを見るwhenは、遷移元と同じく、不動点の中で見る。
 	c.collect()
-	edges, anyMade := c.moves[st], c.anyMove
-	made := map[string]bool{st.Values[0].Name: true}
+	if c.busy == nil {
+		c.busy = map[*syntax.State]bool{}
+	}
+	c.busy[st] = true
+	type edge struct {
+		from  []string
+		to    string
+		selfs [][]string // 同じstateを見るwhenごとの値（どのwhenも、値のどれかが作れれば通る）
+	}
+	var edges []edge
+	for _, e := range c.moves[st] {
+		ed := edge{from: e.from, to: e.to}
+		blocked := false
+		for _, w := range e.whens {
+			gs, values, ok := c.guard(e.scr, w)
+			switch {
+			case !ok:
+			case gs == st:
+				ed.selfs = append(ed.selfs, values)
+			case !c.busy[gs] && c.unmade(e.scr, w):
+				blocked = true
+			}
+		}
+		if !blocked {
+			edges = append(edges, ed)
+		}
+	}
+	made := map[string]bool{}
+	if initMade {
+		made[st.Values[0].Name] = true
+	}
 	for _, x := range st.Values {
-		if anyMade {
+		if c.anyMove {
 			made[x.Name] = true
 		}
+	}
+	anyOf := func(values []string) bool {
+		for _, f := range values {
+			if made[f] {
+				return true
+			}
+		}
+		return false
 	}
 	for changed := true; changed; {
 		changed = false
@@ -319,15 +400,16 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 			if made[e.to] {
 				continue
 			}
-			ok := len(e.from) == 0
-			for _, f := range e.from {
-				ok = ok || made[f]
+			ok := len(e.from) == 0 || anyOf(e.from)
+			for _, vs := range e.selfs {
+				ok = ok && anyOf(vs)
 			}
 			if ok {
 				made[e.to], changed = true, true
 			}
 		}
 	}
+	delete(c.busy, st)
 	c.made[st] = made
 	return made[v]
 }
@@ -370,21 +452,30 @@ func (c *e2eReach) walkOutside(fn func(scr *Screen, it syntax.Item, whens []*syn
 
 // whenが、画面のstateを1つだけ見る条件で、書いた値がどれも作れないか。分からなければ偽。
 func (c *e2eReach) unmade(scr *Screen, w *syntax.When) bool {
+	st, values, ok := c.guard(scr, w)
+	if !ok {
+		return false
+	}
+	for _, v := range values {
+		if c.mayMake(st, v) {
+			return false
+		}
+	}
+	return true
+}
+
+// whenが、画面のstateを1つだけ見る条件（state is 値 | 値）なら、そのstateと値。
+func (c *e2eReach) guard(scr *Screen, w *syntax.When) (*syntax.State, []string, bool) {
 	a, ok := w.Cond.(*syntax.Atom)
 	if !ok || scr == nil || len(a.Path) != 1 || a.Not || a.Quant != "" {
-		return false
+		return nil, nil, false
 	}
 	for _, s := range c.sys.chain(scr) {
 		if s.Def != nil && s.States[a.Path[0]] != nil {
-			for _, v := range a.Values {
-				if c.mayMake(s.States[a.Path[0]], v) {
-					return false
-				}
-			}
-			return true
+			return s.States[a.Path[0]], a.Values, true
 		}
 	}
-	return false
+	return nil, nil, false
 }
 
 // 画面 scr に、手順の中で行けるか。トップレベルの画面ごとに、行ける画面の集合を不動点で1回求めて覚える。
