@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -262,3 +263,100 @@ usecase 出す {
   }
 }
 `
+
+// 経路ごとの判断の条件の文。同じ操作の中で after が変えた値を読む判断は、どの呼び出しのあとかを添える。
+func TestPathDecisions(t *testing.T) {
+	m := buildModel(t, minlastSpec)
+	var got []string
+	for _, sq := range m.seqs {
+		if sq.scen.Name != "最後の一つを出す" {
+			continue
+		}
+		for _, d := range m.pathDecisions(sq, sq.path) {
+			got = append(got, d.name+" is "+d.result+": "+d.line()+" / "+d.after)
+		}
+	}
+	want := []string{
+		"出せるかを確かめる is 出せる: 数が1以上 / ",
+		"残りを確かめる is 空になった: （「一つ減らす」のあと）数が0 / 一つ減らす",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("経路の判断の文:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// 経路ごとの判断の、値のブロックが結果を決めていない呼び出しと、呼び出しの結果の判断。
+// 添える呼び出しの名前は、after が書いた項目を読む文にだけ付ける。
+const pathDecisionsSpec = `shape 中 { }
+system 係 as 中 { }
+system 決済 as 中 { operation 払う command { result 払えた; fail 断られた } }
+system 倉庫 as 中 {
+  entity 棚 { }
+  decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
+  decision 残りを確かめる() { describe "残りがあるかを確かめる"; result 残りがある; result 空になった }
+  entry 出す command by 係 { describe "一つ出す"; given 棚: 棚 "出す棚"
+    call 出せるかを確かめる() { when result 出せる { } when fail 物が無い { fail 物が無い } }
+    call 決済.払う() { when result 払えた { } when fail 断られた { fail 払えない } }
+    call 残りを確かめる() { when result 残りがある { result まだある } when result 空になった { result 最後だった } }
+  }
+}
+values 数 {
+  item 数: int 0..5 of 倉庫.棚 { describe "棚の物の数"; example 2 }
+  item 種類: 普通 | 予約 of 倉庫.棚
+  item 残高: int 0..9 of 決済.払う { example 5 }
+  倉庫.出せるかを確かめる is 出せる when 数 >= 1
+  倉庫.出せるかを確かめる is 物が無い when 数 is 0
+  決済.払う is 払えた when 残高 >= 1
+  決済.払う is 断られた when 残高 is 0
+  倉庫.残りを確かめる is 残りがある when 数 >= 2 or 種類 is 予約
+  倉庫.残りを確かめる is 空になった when 数 <= 1 and 種類 is 普通
+  after 倉庫.出せるかを確かめる is 出せる { 数 to 数 - 1 }
+}
+usecase 出す {
+  from 倉庫.出す {
+    case 倉庫.出せるかを確かめる is 物が無い { scenario 物が無いので出せない }
+    case 倉庫.出せるかを確かめる is 出せる {
+      case 決済.払う is 断られた { scenario 払えない }
+      case 決済.払う is 払えた {
+        case 倉庫.残りを確かめる is 残りがある { scenario 出してもまだある }
+        case 倉庫.残りを確かめる is 空になった { scenario 最後の一つを出す }
+      }
+    }
+  }
+}
+`
+
+func TestPathDecisionsCalls(t *testing.T) {
+	lines := func(spec, scen string) string {
+		t.Helper()
+		m := buildModel(t, spec)
+		var got []string
+		for _, sq := range m.seqs {
+			if sq.scen.Name != scen {
+				continue
+			}
+			for _, d := range m.pathDecisions(sq, sq.path) {
+				got = append(got, fmt.Sprintf("%s.%s is %s decision=%v ok=%v: %s / %s", d.system, d.name, d.result, d.decision, d.ok, d.line(), d.after))
+			}
+		}
+		return strings.Join(got, "\n")
+	}
+	// 残高は、テスト対象の system が返す値で、準備できない。値のブロックが結果を決めていない呼び出しとして、文を持たない
+	want := strings.Join([]string{
+		"倉庫.出せるかを確かめる is 出せる decision=true ok=true: 数が1以上 / ",
+		"決済.払う is 払えた decision=false ok=false:  / ",
+		"倉庫.残りを確かめる is 空になった decision=true ok=true: （「出せるかを確かめる」のあと）数が1以下。種類が普通 / 出せるかを確かめる",
+	}, "\n")
+	if got := lines(pathDecisionsSpec, "最後の一つを出す"); got != want {
+		t.Errorf("呼び出しの結果を準備できない:\n%s", got)
+	}
+	// 残高が棚の値なら、呼び出しの結果の条件を準備できる。after は数を書くので、残高の文には名前を添えない
+	spec := strings.Replace(pathDecisionsSpec, "of 決済.払う { example 5 }", "of 倉庫.棚 { example 5 }", 1)
+	want = strings.Join([]string{
+		"倉庫.出せるかを確かめる is 出せる decision=true ok=true: 数が1以上 / ",
+		"決済.払う is 断られた decision=false ok=true: 残高が0 / ",
+	}, "\n")
+	if got := lines(spec, "払えない"); got != want {
+		t.Errorf("呼び出しの結果を準備できる:\n%s", got)
+	}
+}
