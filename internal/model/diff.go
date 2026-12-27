@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
 )
 
@@ -229,6 +230,14 @@ func diffTests(before, after *Model, block, changeBlock func(string) *view.Block
 		}
 		title := owner.usecaseTitle(seqs[0].usecase)
 		changes, tables := diffTestRows(oldRows, newRows)
+		var oldCh, newCh caseChains
+		if len(oldBy[key]) > 0 {
+			oldCh = before.caseChainsOf(oldBy[key][0].from, oldBy[key][0].usecase)
+		}
+		if len(newBy[key]) > 0 {
+			newCh = after.caseChainsOf(newBy[key][0].from, newBy[key][0].usecase)
+		}
+		changes = untestedChanges(changes, oldCh, newCh)
 		// どちらの文書も、シナリオテスト仕様書と同じ構成。トリガーを複数持つusecaseは、トリガーごとに分ける。
 		if changes != nil {
 			blk := changeBlock(title)
@@ -637,4 +646,112 @@ func pairTestRows(oldRows, newRows []testRow) (map[int]int, map[int]bool) {
 		pair[bi], used[bj] = bj, true
 	}
 	return pair, used
+}
+
+// usecase のトリガー1つの、case の並び（入れ子の case の条件を、外から順に「 > 」でつないだもの）ごとの、scenario の名前と untested の理由。
+type caseChains struct {
+	scen     map[string]string // scenario の名前から、case の並び
+	untested map[string]string // case の並びから、untested の理由
+	texts    map[string]string // case の並びから、その条件の文（差分の文書に書く）
+	order    []string          // untested の case の並びの、書いた順
+}
+
+func (m *Model) caseChainsOf(from *syntax.From, u *syntax.Usecase) caseChains {
+	cc := caseChains{scen: map[string]string{}, untested: map[string]string{}, texts: map[string]string{}}
+	items := u.Items
+	if from.HasBlock {
+		items = from.Items
+	}
+	var walk func(items []syntax.Item, keys, texts []string)
+	walk = func(items []syntax.Item, keys, texts []string) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Case:
+				k, t := "leave rest", "ほかの画面から戻る、ほかの経路"
+				switch {
+				case it.Cancel && it.Cond != nil:
+					k = strings.Join(it.Cond.Path, ".") + " is cancel"
+					t = "「" + strings.Join(it.Cond.Path, ".") + "」を止めた"
+				case it.Cond != nil:
+					k = strings.Join(it.Cond.Path, ".") + " is " + strings.Join(it.Cond.Values, " | ")
+					t = m.caseCondText(it.Cond)
+				}
+				walk(it.Items, append(keys[:len(keys):len(keys)], k), append(texts[:len(texts):len(texts)], t))
+			case *syntax.Scenario:
+				k := strings.Join(keys, " > ")
+				if it.Untested {
+					if _, ok := cc.untested[k]; !ok {
+						cc.order = append(cc.order, k)
+					}
+					cc.untested[k] = it.Reason
+					cc.texts[k] = strings.Join(texts, "。")
+				} else {
+					cc.scen[it.Name] = k
+				}
+			}
+		}
+	}
+	walk(items, nil, nil)
+	return cc
+}
+
+// case の条件1つの文。呼び出しの結果なら「決済の「請求する」の結果が「失敗」」、state なら値の describe か、名前と値。
+// 文の並びは「。」でつなぐので、1つの条件の中の「または」は、テスト仕様書の事前条件と同じ形にする
+func (m *Model) caseCondText(a *syntax.Atom) string {
+	c := pathCond{subject: strings.Join(a.Path, "."), value: strings.Join(a.Values, " | "), quant: a.Quant}
+	if len(a.Path) == 2 && m.Systems[a.Path[0]] != nil {
+		return a.Path[0] + "の「" + a.Path[1] + "」の結果が「" + strings.Join(a.Values, "」か「") + "」"
+	}
+	// state の値に describe があれば、その文（テスト仕様書の事前条件と同じ）
+	if len(a.Path) == 2 && a.Quant == "" && !a.Not {
+		if st := m.entityState(a.Path[0], a.Path[1]); st != nil {
+			var texts []string
+			for _, name := range a.Values {
+				i := valueIndex(st, name)
+				if i == absent || describeOf(st.Values[i]) == "" {
+					texts = nil
+					break
+				}
+				texts = append(texts, describeOf(st.Values[i]))
+			}
+			if len(texts) > 0 {
+				return strings.Join(texts, "。または、")
+			}
+		}
+	}
+	return c.sentence()
+}
+
+// テストケースの差分の表に、untested の変更を足す。scenario を untested に替えたときは、そのテストケースの削除の行を
+// 「テスト対象外にした」にし、理由を添える。同じ分岐の untested の理由だけを変えたときは、テストケースの無い「変更」の行にする。
+// drift のハッシュは、untested の理由を含めない（変えない）。
+func untestedChanges(changes *view.Table, oldCh, newCh caseChains) *view.Table {
+	reason := func(r string) string { return "テスト対象外の理由: " + r }
+	if changes != nil {
+		for _, row := range changes.Rows {
+			if row[1] != "削除" {
+				continue
+			}
+			k, ok := oldCh.scen[row[2]]
+			if _, still := newCh.scen[row[2]]; !ok || still {
+				continue
+			}
+			if r, ok := newCh.untested[k]; ok {
+				row[1] = "テスト対象外にした"
+				row[3] = reason(r) + "\n" + row[3]
+			}
+		}
+	}
+	for _, k := range newCh.order {
+		old, ok := oldCh.untested[k]
+		if !ok || old == newCh.untested[k] {
+			continue
+		}
+		if changes == nil {
+			changes = &view.Table{Columns: []string{"番号", "変更", "シナリオ", "変わったところ"}}
+		}
+		changes.Rows = append(changes.Rows, []string{"-", "変更", "（テスト対象外: " + newCh.texts[k] + "）",
+			reason(added(newCh.untested[k])) + "\n" + reason(struck(old))})
+	}
+	return changes
 }

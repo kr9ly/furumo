@@ -119,3 +119,43 @@ func TestDiffTestDataAddedValues(t *testing.T) {
 		t.Errorf("drift の説明: %s", got)
 	}
 }
+
+// scenario を untested に替えたときと、untested の理由だけを変えたときは、シナリオテストの差分に、テスト対象外にしたことと理由を出す。
+func TestDiffUntested(t *testing.T) {
+	changes := func(before, after func(string) string) string {
+		t.Helper()
+		b := loadSample(t, "coupon/spec", before)
+		a := loadSample(t, "coupon/spec", after)
+		for _, m := range []*Model{b, a} {
+			if err := m.SetScope([]string{"サーバー"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := ""
+		for _, d := range DiffViews(b, a) {
+			if d.ID != "scenario-test-changes.diff" {
+				continue
+			}
+			_, data, err := view.Render(d, view.Options{Table: "md", Graph: "text", Seq: "steps"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got += string(data)
+		}
+		return got
+	}
+	untested := func(reason string) func(string) string {
+		return func(s string) string {
+			return strings.Replace(s, "scenario 合計金額が足りないと使えない", `untested "`+reason+`"`, 1)
+		}
+	}
+	got := changes(nil, untested("省く"))
+	if !strings.Contains(got, "| テスト対象外にした | 合計金額が足りないと使えない | テスト対象外の理由: 省く<br>【削除】~~") {
+		t.Errorf("テスト対象外にした行が無い:\n%s", got)
+	}
+	got = changes(untested("省く"), untested("あとで決める"))
+	want := "| - | 変更 | （テスト対象外: "
+	if !strings.Contains(got, want) || !strings.Contains(got, "の結果が「合計金額が足りない」） | テスト対象外の理由: 【追加】あとで決める<br>テスト対象外の理由: 【削除】~~省く~~ |") {
+		t.Errorf("理由だけの変更の行が無い:\n%s", got)
+	}
+}
