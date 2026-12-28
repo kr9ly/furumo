@@ -242,9 +242,8 @@ func (g *graph) parents() []varParent {
 	return g.vparents
 }
 
-// 番号iのstateが、番号pのstateの値の中に書かれているか。
-func (g *graph) insideIdx(i, p int) bool {
-	ps := g.parents()
+// 番号iのstateが、番号pのstateの値の中に書かれているか。親の表 ps（parents）は、呼び出し元が1回だけ引いて渡す。
+func insideIn(ps []varParent, i, p int) bool {
 	if i >= len(ps) {
 		return false
 	}
@@ -258,7 +257,11 @@ func (g *graph) insideIdx(i, p int) bool {
 
 // 組み合わせに入っていないstateの値（初期値か、親の値が違うためにabsent）。
 func (g *graph) initialAt(v []int16, i int) int16 {
-	ps := g.parents()
+	return g.initialIn(g.parents(), v, i)
+}
+
+// initialAt と同じ。親の表 ps を、呼び出し元が1回だけ引いて渡す（組み合わせの全部の番号を読む所で使う）。
+func (g *graph) initialIn(ps []varParent, v []int16, i int) int16 {
 	if i >= len(ps) {
 		return 0
 	}
@@ -274,7 +277,7 @@ func (g *graph) initialAt(v []int16, i int) int16 {
 			pv = v[p]
 		}
 		if pv == unset {
-			pv = g.initialAt(v, p)
+			pv = g.initialIn(ps, v, p)
 		}
 	}
 	if int(pv) != ps[i].pidx {
@@ -357,6 +360,7 @@ func (g *graph) fromMemoIn(start env, m memoRes, scratch bool) gresult {
 	}
 	copy(nv, start.v)
 	if len(m.cascade) > 0 {
+		ps := g.parents()
 	keys:
 		for i := range nv {
 			if nv[i] == unset {
@@ -368,7 +372,7 @@ func (g *graph) fromMemoIn(start env, m memoRes, scratch bool) gresult {
 				}
 			}
 			for _, p := range m.cascade {
-				if g.insideIdx(i, int(p)) {
+				if insideIn(ps, i, int(p)) {
 					nv[i] = unset
 					continue keys
 				}

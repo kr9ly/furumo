@@ -2109,7 +2109,8 @@ func (g *graph) normalize(e env) env {
 	if !copyByIndex(e, ne) {
 		return g.normalizeByName(e)
 	}
-	ne = keepByIndexAt(e, ne, func(i int, val int16) bool { return val != g.initialAt(e.v, i) })
+	ps := g.parents()
+	ne = keepByIndexAt(e, ne, func(i int, val int16) bool { return val != g.initialIn(ps, e.v, i) })
 	if verifyGraphMemo {
 		mustSameEnv("normalize", ne, g.normalizeByName(e))
 	}
@@ -2219,12 +2220,18 @@ func (g *graph) intern(n gnode) int {
 func (g *graph) normalizeVals(e env) []int16 {
 	out := g.vbuf[:0]
 	last := 0
+	ps := g.parents()
 	for i, val := range e.v {
 		if val == unset {
 			out = append(out, unset)
 			continue
 		}
-		if int(val) == int(g.initialAt(e.v, i)) {
+		// 入れ子でないstateの初期値は0。組み合わせの番号の大半なので、呼び出さずに比べる
+		init := int16(0)
+		if i < len(ps) && (ps[i].parent >= 0 || ps[i].unresolved) {
+			init = g.initialIn(ps, e.v, i)
+		}
+		if val == init {
 			out = append(out, unset)
 			continue
 		}
