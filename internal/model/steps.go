@@ -2212,8 +2212,10 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 		// 同じ操作が、別の分岐で go replace か go reset で画面を作るなら（起動していなければ起動する）、画面が無い状態からも探す。
 		// どちらの状態になるかは、トリガーの経路が読むアプリのentityの値で決まる
 		if push, creates := screenGos(on); push && !sp.launcher(on) {
+			// 画面の操作と同じく、画面が自分で始める処理が始まったあとに起こす（2026-12-28。前は、起動の直後の、
+			// 読み込みが始まる前の状態から通知を開く手順になり、起動の行の期待結果が読み込み中で終わった）
 			inUse := func(s stepState) bool {
-				return s.top() != nil && s.wait == nil && entityNeedsMet(needs, s) && e2e.agrees(s)
+				return s.top() != nil && s.wait == nil && sp.settled(s) && entityNeedsMet(needs, s) && e2e.agrees(s)
 			}
 			goal := inUse
 			if creates {
