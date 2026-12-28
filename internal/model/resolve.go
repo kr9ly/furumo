@@ -578,6 +578,11 @@ func (m *Model) resolveMove(mv *syntax.Move, sc scope) {
 	}
 	m.checkValueNames(mv, st, mv.From)
 	m.checkValueNames(mv, st, []string{mv.To})
+	for _, fc := range mv.FromConds {
+		if i := valueIndex(st, fc.Value); i != absent {
+			m.checkNestConds(mv, st.Values[i], fc.Conds)
+		}
+	}
 	if len(mv.Inits) == 0 {
 		return
 	}
@@ -600,6 +605,38 @@ func (m *Model) resolveMove(mv *syntax.Move, sc scope) {
 		}
 		m.checkValueNames(mv, s, []string{init.Value})
 	}
+}
+
+// 遷移元の値の中のstateの条件（{ 取消状態 is 取消中 }）を確かめる。中の中も。
+func (m *Model) checkNestConds(at syntax.Item, v *syntax.Value, conds []syntax.NestCond) {
+	for _, c := range conds {
+		var inner *syntax.State
+		for _, it := range v.Items {
+			if s, ok := it.(*syntax.State); ok && s.Name == c.Name {
+				inner = s
+			}
+		}
+		if inner == nil {
+			m.errf(at, "state \"%s\" does not exist inside value \"%s\"", c.Name, v.Name)
+			continue
+		}
+		m.checkValueNames(at, inner, c.Values)
+		if len(c.Inner) > 0 {
+			if i := valueIndex(inner, c.Values[0]); i != absent {
+				m.checkNestConds(at, inner.Values[i], c.Inner)
+			}
+		}
+	}
+}
+
+// 遷移元の値 value に書いた、中のstateの条件。無ければnil。
+func fromCondsOf(mv *syntax.Move, value string) []syntax.NestCond {
+	for _, fc := range mv.FromConds {
+		if fc.Value == value {
+			return fc.Conds
+		}
+	}
+	return nil
 }
 
 func (m *Model) checkValueNames(at syntax.Item, st *syntax.State, names []string) {

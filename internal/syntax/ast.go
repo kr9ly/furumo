@@ -233,6 +233,21 @@ type Move struct {
 	From   []string `json:"from"`
 	To     string   `json:"to"`
 	Inits  []Init   `json:"inits,omitempty"`
+	// 遷移元の値に書いた、中のstateの条件（move 読み込み状態: 読み込み済み { 取消状態 is 取消中 } to 読み込み中）
+	FromConds []FromCond `json:"fromConds,omitempty"`
+}
+
+// 遷移元の値1つと、その値の中のstateの条件。中がその値のときだけ、その遷移元から移る。
+type FromCond struct {
+	Value string     `json:"value"`
+	Conds []NestCond `json:"conds"`
+}
+
+// 値の中のstateの条件（取消状態 is 取消確認中 | 取消中）。値が1つなら、その値の中のstateの条件を、入れ子に書ける。
+type NestCond struct {
+	Name   string     `json:"name"`
+	Values []string   `json:"values"`
+	Inner  []NestCond `json:"inner,omitempty"`
 }
 
 // 処理の呼び出し。Selfはcall self。Inlineは、インラインの処理。

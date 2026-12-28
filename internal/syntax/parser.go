@@ -967,6 +967,14 @@ func (p *parser) move(n Node) (Item, error) {
 			return nil, err
 		}
 		m.From = append(m.From, v)
+		if p.at(TokPunct, "{") {
+			// 遷移元の値の、中のstateの条件（2026-12-28）
+			conds, err := p.nestConds()
+			if err != nil {
+				return nil, err
+			}
+			m.FromConds = append(m.FromConds, FromCond{Value: v, Conds: conds})
+		}
 		if !p.at(TokPunct, "|") {
 			break
 		}
@@ -1000,6 +1008,48 @@ func (p *parser) move(n Node) (Item, error) {
 		p.pos++
 	}
 	return m, nil
+}
+
+// { 中のstate is 値 | 値; … }。値が1つなら、そのあとに { … } で、その値の中のstateの条件を書ける。
+func (p *parser) nestConds() ([]NestCond, error) {
+	p.pos++ // {
+	var out []NestCond
+	for !p.at(TokPunct, "}") {
+		name, err := p.name("the name of a nested state")
+		if err != nil {
+			return nil, err
+		}
+		if !p.atKw("is") {
+			return nil, p.errAt(p.peek(), "a condition on a source value is written as \"{ <nested state> is <value> }\"")
+		}
+		p.pos++
+		c := NestCond{Name: name}
+		for {
+			v, err := p.name("a value")
+			if err != nil {
+				return nil, err
+			}
+			c.Values = append(c.Values, v)
+			if !p.at(TokPunct, "|") {
+				break
+			}
+			p.pos++
+		}
+		if p.at(TokPunct, "{") {
+			if len(c.Values) != 1 {
+				return nil, p.errAt(p.peek(), "a condition inside a value is written after one value, as in \"{ 商品の有無 is あり { 注文可否 is 注文不可 } }\"")
+			}
+			if c.Inner, err = p.nestConds(); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, c)
+		if p.at(TokPunct, ";") || p.at(TokPunct, ",") {
+			p.pos++
+		}
+	}
+	p.pos++ // }
+	return out, nil
 }
 
 func (p *parser) call(n Node) (Item, error) {

@@ -785,6 +785,11 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 				return // 遷移元に合わない。この経路は通らない
 			}
 			sd := sp.sys.Screens[owner].States[it.Target[0]]
+			if conds := fromCondsOf(it, cur); conds != nil && sd != nil {
+				if i := valueIndex(sd, cur); i != absent && !sp.condsHold(top, owner, sd.Values[i], conds) {
+					return // 遷移元の値の、中のstateの条件に合わない
+				}
+			}
 			if sd != nil && cur != it.To {
 				sp.nested(top, sd, cur, false)
 			}
@@ -2818,6 +2823,31 @@ func (sp *stepper) closes(on *syntax.On) bool { return sp.m.trans.closer[on] }
 
 // 画面が表示された時点で見えるもの（initialShows と同じ順）。stateの値は、frameにある値（隠れていた画面なら残した値）。
 // frameに無ければ初期値。
+// 値vの中のstateが、条件（{ 取消状態 is 取消中 }）に合うか。中の中も。
+func (sp *stepper) condsHold(f *stepFrame, owner string, v *syntax.Value, conds []syntax.NestCond) bool {
+	for _, c := range conds {
+		var inner *syntax.State
+		for _, it := range v.Items {
+			if s, ok := it.(*syntax.State); ok && s.Name == c.Name {
+				inner = s
+			}
+		}
+		if inner == nil {
+			continue
+		}
+		cur := f.vals[valKey(owner, inner.Name)]
+		if !contains(c.Values, cur) {
+			return false
+		}
+		if len(c.Inner) > 0 {
+			if i := valueIndex(inner, cur); i != absent && !sp.condsHold(f, owner, inner.Values[i], c.Inner) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // 値の中のstate sdと同じ親の値の中にある、ほかのstateの、いまの値の show。さらに中のstateも、いまの値で、定義の順にたどる。
 func (sp *stepper) siblingShows(f *stepFrame, owner string, sd *syntax.State) []shownText {
 	sl, ok := sp.m.nest[sd]

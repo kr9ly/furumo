@@ -838,7 +838,29 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 			continue
 		}
 		name := v.st.Values[cur].Name
-		if contains(mv.From, name) {
+		if conds := fromCondsOf(mv, name); conds != nil && contains(mv.From, name) {
+			// 遷移元の値に、中のstateの条件がある（2026-12-28）。組み合わせを、中の値で分けて確かめる
+			var okEnvs []env
+			for _, x := range f.condSplit([]env{e}, v.prefix, v.st.Values[cur], conds) {
+				if x.ok {
+					okEnvs = append(okEnvs, x.e)
+					continue
+				}
+				f.badEnv, f.badKey = x.e, x.key
+				f.bad(mv, fc, "%q may be %q at this point, which is not written in the condition on source value %q", strings.Join(append(mv.Target[:len(mv.Target)-1:len(mv.Target)-1], x.st.Name), "."), x.st.Values[x.e.val(x.key)].Name, name)
+				okEnvs = append(okEnvs, x.e)
+			}
+			if len(okEnvs) > 1 {
+				// 分けた組み合わせごとに、この先を読む
+				rest := envSet{}
+				for _, x := range okEnvs[1:] {
+					rest.add(x)
+				}
+				out.addAll(f.move(rest, mv, fc))
+			}
+			e = okEnvs[0]
+			seen(name)
+		} else if contains(mv.From, name) {
 			seen(name)
 		} else {
 			f.badEnv, f.badKey = e, key
@@ -1167,6 +1189,55 @@ func (f *flow) goStmt(g *syntax.Go, cur envSet, fc fctx) envSet {
 	out := envSet{}
 	for _, e := range cur {
 		out.add(e.with(goKey, idx))
+	}
+	return out
+}
+
+// 遷移元の値の、中のstateの条件で分けた組み合わせ1つ。okでなければ、合わないstate（st、キーkey）を持つ。
+type condEnv struct {
+	e   env
+	ok  bool
+	st  *syntax.State
+	key string
+}
+
+// 組み合わせを、値vの中のstateの条件（conds）で分ける。中のstateの値が分からなければ、取りうる値で分ける。
+func (f *flow) condSplit(envs []env, prefix string, v *syntax.Value, conds []syntax.NestCond) []condEnv {
+	out := make([]condEnv, 0, len(envs))
+	for _, e := range envs {
+		out = append(out, condEnv{e: e, ok: true})
+	}
+	for _, c := range conds {
+		var inner *syntax.State
+		for _, it := range v.Items {
+			if s, ok := it.(*syntax.State); ok && s.Name == c.Name {
+				inner = s
+			}
+		}
+		if inner == nil {
+			continue
+		}
+		ck, _ := f.register(prefix, inner, false)
+		var next []condEnv
+		for _, x := range out {
+			if !x.ok {
+				next = append(next, x)
+				continue
+			}
+			for _, ne := range f.ensure(x.e, ck) {
+				i := ne.val(ck)
+				if i < 0 || i >= len(inner.Values) || !contains(c.Values, inner.Values[i].Name) {
+					next = append(next, condEnv{ne, false, inner, ck})
+					continue
+				}
+				if len(c.Inner) == 0 {
+					next = append(next, condEnv{e: ne, ok: true})
+					continue
+				}
+				next = append(next, f.condSplit([]env{ne}, prefix, inner.Values[i], c.Inner)...)
+			}
+		}
+		out = next
 	}
 	return out
 }
