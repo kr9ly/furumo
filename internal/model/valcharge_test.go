@@ -201,3 +201,12 @@ func TestBoundaryPairsSameName(t *testing.T) {
 		}
 	}
 }
+
+// or で分けた条件の中の点（「本人確認が確認済みか、支払い金額が50000以下」の50000）の境界値の行は、点を含む側のほかの側が
+// 成り立たない値（本人確認が未確認）にする。ほかの側が成り立つと、50000でも50001でも支払えて、境界を確かめない。
+func TestBoundaryInsideOrOtherSideFalse(t *testing.T) {
+	data := renderTestDataScope(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
+	if want := "| 1 | 1-c | 支払い金額が50000 | 50000 | 未確認 | 50000 |"; !strings.Contains(data, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+}

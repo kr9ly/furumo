@@ -1219,7 +1219,7 @@ guide/value-types.md#1	駐車場.駐車料金を精算する.支払いが必要	
 guide/value-types.md#1	駐車場.駐車料金を精算する.無料で出庫可	dae37b
 guide/value-types.md#1	駐車場.駐車料金を精算する.該当する車なし	d2189a
 guide/value-types.md#1	駐車料金を精算する.ナンバーの形が違う	e92c5a
-guide/value-types.md#1	駐車料金を精算する.割引券が使えない	0b3296
+guide/value-types.md#1	駐車料金を精算する.割引券が使えない	8d50f9
 guide/value-types.md#1	駐車料金を精算する.料金を払う	fa5771
 guide/value-types.md#1	駐車料金を精算する.無料で出る	b98ca1
 guide/value-types.md#1	駐車料金を精算する.車が見つからない	def904

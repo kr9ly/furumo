@@ -735,9 +735,11 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		atoms = d.linkEnds(atoms)
 		// or で分けた条件の中の点は、その点を含む側の条件（学生で、件数が5以上）と一緒に成り立つ組にする。
 		// 条件全体とだけ組むと、ほかの側（一般）の値で点が成り立ち、その側の境界を確かめない行になる
-		ctxs := map[vAtomKey]*fNode{}
+		// 点を含む側のほかの側が成り立たない組（ほかの側の否定を足したもの）を先に試す。ほかの側が成り立つと、点の両側で結果が
+		// 変わらず、境界を確かめない行になる（本人確認が確認済みなら、支払い金額が50000でも50001でも支払える）
+		ctxs, only := map[vAtomKey]*fNode{}, map[vAtomKey]*fNode{}
 		for _, p := range parts {
-			atomContexts(p, nil, ctxs)
+			d.atomContexts(p, nil, nil, ctxs, only)
 		}
 		var boundRows []int
 		for _, a := range atoms {
@@ -747,7 +749,9 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			}
 			eq := eqNode(a)
 			if ctx := ctxs[key]; ctx != nil {
-				if g := fAndOf(f, ctx, eq); d.solveQuiet(g).status == solveSat {
+				if oc := only[key]; oc != nil && d.solveQuiet(fAndOf(f, oc, eq)).status == solveSat {
+					eq = fAndOf(oc, eq)
+				} else if g := fAndOf(f, ctx, eq); d.solveQuiet(g).status == solveSat {
 					eq = fAndOf(ctx, eq)
 				}
 			}
@@ -1468,21 +1472,29 @@ func (d *rowDeriver) linkEnds(atoms []vAtom) []vAtom {
 }
 
 // or の下の比べる式の点ごとに、その点を含む、いちばん内側の or の側の条件を ctxs に入れる。or の下でない点は入れない。
-func atomContexts(f *fNode, ctx *fNode, ctxs map[vAtomKey]*fNode) {
+// only には、点を含む側に、同じ or のほかの側の否定を足したもの。
+func (d *rowDeriver) atomContexts(f *fNode, ctx, oc *fNode, ctxs, only map[vAtomKey]*fNode) {
 	switch f.op {
 	case fOr:
-		for _, k := range f.kids {
-			atomContexts(k, k, ctxs)
+		for i, k := range f.kids {
+			parts := []*fNode{k}
+			for j, o := range f.kids {
+				if j != i {
+					parts = append(parts, negNode(o, d.k.b))
+				}
+			}
+			d.atomContexts(k, k, fAndOf(parts...), ctxs, only)
 		}
 	case fAnd:
 		for _, k := range f.kids {
-			atomContexts(k, ctx, ctxs)
+			d.atomContexts(k, ctx, oc, ctxs, only)
 		}
 	case fLit:
 		if f.lit.kind == lDiff && ctx != nil {
 			k := atomKey(vAtom{l: f.lit, quant: -1}, false)
 			if _, ok := ctxs[k]; !ok {
 				ctxs[k] = ctx
+				only[k] = oc
 			}
 		}
 	}
