@@ -9,6 +9,10 @@ import (
 )
 
 // 同じ表の中に、全部の列（事前条件、手順、期待結果、事後条件）が同じテストケースが、別のシナリオにあれば、警告する。
+// アプリの操作の表と、entryの表のあいだでも比べ、ユースケースの組ごとに1つの警告にまとめる（2026-12-28）。範囲を渡した
+// 仕様書には、その範囲が受け持つ部分のあるユースケースが全部載るので、サーバーの仕様書では、アプリの操作のユースケースの行が、
+// それを受けるentryのユースケースの行と同じになる。ガイドは両方を書くように言うので、シナリオの組ごとに警告すると、
+// 書いたとおりの見本に数十件出た。表をまたぐときは、番号に、どのユースケースの表かを添える。
 //
 // 同じ状態で、同じ操作をすれば、同じ結果になる。別のシナリオなのに、その範囲の仕様書で同じ行になるのは、2つを分ける
 // 事前条件が、その範囲には無いから（アプリのテストだけの違いで分けたシナリオが、サーバーのテストでは同じになる、など）。
@@ -21,12 +25,10 @@ func (m *Model) checkSameCases() {
 		scope string
 		nums  []string
 	}
-	var order []pairKey
-	byPair := map[pairKey][]found{}
-	add := func(k pairKey, scope, num string) {
+	put := func(byPair map[pairKey][]found, order *[]pairKey, k pairKey, scope, num string) {
 		fs, ok := byPair[k]
 		if !ok {
-			order = append(order, k)
+			*order = append(*order, k)
 		}
 		if len(fs) == 0 || fs[len(fs)-1].scope != scope {
 			fs = append(fs, found{scope: scope})
@@ -34,6 +36,15 @@ func (m *Model) checkSameCases() {
 		fs[len(fs)-1].nums = append(fs[len(fs)-1].nums, num)
 		byPair[k] = fs
 	}
+	var order []pairKey
+	byPair := map[pairKey][]found{}
+	add := func(k pairKey, scope, num string) { put(byPair, &order, k, scope, num) }
+	// 表をまたぐものは、ユースケースの組ごと。組の最初のシナリオの組をキーにして、並びと番号を集める
+	type ucKey struct{ later, earlier *syntax.Usecase }
+	var ucOrder []pairKey
+	ucPair := map[pairKey][]found{}
+	ucOf := map[pairKey]ucKey{}
+	ucFirst := map[ucKey]pairKey{}
 	scopes := [][]string{nil}
 	for _, n := range sortedKeys(m.Systems) {
 		if m.hasContent(m.Systems[n]) {
@@ -70,12 +81,15 @@ func (m *Model) checkSameCases() {
 			}
 			m.deriveE2ESteps(listed)
 		}
+		type first struct {
+			scen *syntax.Scenario
+			num  string
+			from *syntax.From
+			in   string // 表の名前。番号に添える
+			uc   *syntax.Usecase
+		}
+		seen := map[string]first{}
 		for _, from := range froms {
-			type first struct {
-				scen *syntax.Scenario
-				num  string
-			}
-			seen := map[string]first{}
 			shown := 0
 			for n, sq := range byFrom[from] {
 				cases := m.casesOf(sq)
@@ -95,11 +109,25 @@ func (m *Model) checkSameCases() {
 					key := sameCaseKey(c)
 					f, ok := seen[key]
 					if !ok {
-						seen[key] = first{sq.scen, num}
+						seen[key] = first{sq.scen, num, from, tableName(sq), sq.usecase}
 						continue
 					}
-					if f.scen != sq.scen {
+					if f.scen == sq.scen {
+						continue
+					}
+					if f.from == from {
 						add(pairKey{sq.scen, f.scen}, label, num+" matches "+f.num)
+					} else if m.isEntryPath(f.from.Path) != m.isEntryPath(from.Path) && f.uc != sq.usecase {
+						// アプリの操作の表と、entryの表のあいだだけ。アプリの別々の操作がサーバーに同じ呼び出しとして届くもの
+						// （起動と読み込み直し）は、比べない
+						uk := ucKey{sq.usecase, f.uc}
+						k, ok := ucFirst[uk]
+						if !ok {
+							k = pairKey{sq.scen, f.scen}
+							ucFirst[uk] = k
+							ucOf[k] = uk
+						}
+						put(ucPair, &ucOrder, k, label, num+" of "+tableName(sq)+" matches "+f.num+" of "+f.in)
 					}
 				}
 			}
@@ -112,6 +140,22 @@ func (m *Model) checkSameCases() {
 		}
 		m.notef(k.later, "scenario %q has a test case that is the same in every column (preconditions, steps, expected result, postconditions) as one of scenario %q: %s. nothing in that spec sets the two scenarios apart. if the difference should be visible there, write it in the furumospec. if they are the same test there, write the reason with @note in the scenario", k.later.Name, k.earlier.Name, strings.Join(parts, "; "))
 	}
+	for _, k := range ucOrder {
+		uk := ucOf[k]
+		var parts []string
+		for _, f := range ucPair[k] {
+			parts = append(parts, fmt.Sprintf("in %s, case %s", f.scope, strings.Join(f.nums, ", ")))
+		}
+		m.notef(uk.later, "usecase %q has test cases that are the same in every column (preconditions, steps, expected result, postconditions) as test cases of usecase %q: %s. one is the operation of the caller, and the other is the entry that receives it. if both should stay, write the reason with @note in the usecase", uk.later.Name, uk.earlier.Name, strings.Join(parts, "; "))
+	}
+}
+
+// テストケースの表の名前。ユースケースの名前と、トリガーを複数持つユースケースなら、トリガー。
+func tableName(sq sequence) string {
+	if sq.from.HasBlock {
+		return fmt.Sprintf("usecase %q, trigger %q", sq.usecase.Name, sq.trigger)
+	}
+	return fmt.Sprintf("usecase %q", sq.usecase.Name)
 }
 
 // テストケースの、全部の列を1つの文字列にする。事前条件は、何行目の操作の時点のものかと、文の組を、順を問わずに比べる。
