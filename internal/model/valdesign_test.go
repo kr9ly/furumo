@@ -79,7 +79,7 @@ func TestTestDesignArith(t *testing.T) {
 	}
 }
 
-// 文字列: 形の決まりは同値パーティション、文字数は範囲。誤りの条件の or は、1つずつ無効同値パーティション。
+// 文字列: 形式の規則は同値パーティション、文字数は範囲。誤りの条件の or は、1つずつ無効同値パーティション。
 func TestTestDesignText(t *testing.T) {
 	data, err := os.ReadFile("../../docs/guide/value-types.md")
 	if err != nil {

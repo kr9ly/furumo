@@ -727,7 +727,7 @@ type vUnprepared struct {
 }
 
 // 節の行が読む項目のうち、entity のデータソースが、見る範囲の中と外の両方にあるもの。
-// 準備できるか（providable）の決まりは、データソースの全部が範囲の中にあること。片方が外の項目は、どのテストでも列にならない。
+// 準備できるか（providable）の条件は、データソースの全部が範囲の中にあること。片方が外の項目は、どのテストでも列にならない。
 func (m *Model) unprepared(s vSectionRows, near map[int32]bool) []vUnprepared {
 	vl := m.vals
 	if m.scope == nil {
