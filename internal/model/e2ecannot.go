@@ -206,15 +206,16 @@ func (c *e2eReach) enterNested(val *syntax.Value, inits []syntax.Init, scr *Scre
 			continue
 		}
 		idx := 0
+		var deeper []syntax.Init
 		for _, in := range inits {
 			if in.Name == inner.Name {
 				if i := valueIndex(inner, in.Value); i != absent {
-					idx = i
+					idx, deeper = i, in.Inner
 				}
 			}
 		}
 		c.moves[inner] = append(c.moves[inner], reachMove{nil, inner.Values[idx].Name, scr, whens})
-		c.enterNested(inner.Values[idx], nil, scr, whens)
+		c.enterNested(inner.Values[idx], deeper, scr, whens)
 	}
 }
 

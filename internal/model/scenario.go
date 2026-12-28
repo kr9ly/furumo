@@ -2680,10 +2680,11 @@ func innerShows(v *syntax.Value, inits []syntax.Init) []shownText {
 			continue
 		}
 		iv := inner.Values[0]
+		var deeper []syntax.Init
 		for _, in := range inits {
 			if in.Name == inner.Name {
 				if i := valueIndex(inner, in.Value); i != absent {
-					iv = inner.Values[i]
+					iv, deeper = inner.Values[i], in.Inner
 				}
 			}
 		}
@@ -2692,7 +2693,7 @@ func innerShows(v *syntax.Value, inits []syntax.Init) []shownText {
 				out = append(out, shownText{sh.Text, inner})
 			}
 		}
-		out = append(out, innerShows(iv, nil)...)
+		out = append(out, innerShows(iv, deeper)...)
 	}
 	return out
 }

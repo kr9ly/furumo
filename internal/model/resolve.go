@@ -604,6 +604,29 @@ func (m *Model) resolveMove(mv *syntax.Move, sc scope) {
 			continue
 		}
 		m.checkValueNames(mv, s, []string{init.Value})
+		if i := valueIndex(s, init.Value); i != absent {
+			m.checkInits(mv, s.Values[i], init.Inner)
+		}
+	}
+}
+
+// 中の中のstateに決めた値（{ 商品の有無 = あり { 注文可否 = 注文不可 } }）を確かめる。
+func (m *Model) checkInits(mv *syntax.Move, v *syntax.Value, inits []syntax.Init) {
+	for _, in := range inits {
+		var s *syntax.State
+		for _, it := range v.Items {
+			if x, ok := it.(*syntax.State); ok && x.Name == in.Name {
+				s = x
+			}
+		}
+		if s == nil {
+			m.errf(mv, "state \"%s\" does not exist inside value \"%s\"", in.Name, v.Name)
+			continue
+		}
+		m.checkValueNames(mv, s, []string{in.Value})
+		if i := valueIndex(s, in.Value); i != absent {
+			m.checkInits(mv, s.Values[i], in.Inner)
+		}
 	}
 }
 

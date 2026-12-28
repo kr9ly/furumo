@@ -882,10 +882,11 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 			}
 			ck, _ := f.register(v.prefix, inner, false)
 			init, given := 0, false
+			var deeper []syntax.Init
 			for _, in := range mv.Inits {
 				if in.Name == inner.Name {
 					if idx := valueIndex(inner, in.Value); idx != absent {
-						init, given = idx, true
+						init, given, deeper = idx, true, in.Inner
 						if f.quiet == 0 {
 							mark(facts.entered, inner, in.Value)
 						}
@@ -920,6 +921,10 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 				// 組み合わせに残っていた前の値を読んで、入ったばかりの値の中のstateを、初期値でない値として報告していた（2026-12-28）
 				f.initNested(ne, v.prefix, inner.Values[init])
 			}
+			if len(deeper) > 0 {
+				// 中の中のstateに決めた値（{ 商品の有無 = あり { 注文可否 = 注文不可 } }。2026-12-28）
+				f.applyInits(ne, v.prefix, inner.Values[init], deeper, changed)
+			}
 		}
 		out.add(ne)
 	}
@@ -937,6 +942,47 @@ func (f *flow) initNested(e env, prefix string, val *syntax.Value) {
 		e.put(ck, 0)
 		f.written[inner] = true
 		f.initNested(e, prefix, inner.Values[0])
+	}
+}
+
+// 値valの中のstateに、決めた値（inits）を入れる。値が変われば、前の値の中は無くなり、決めた値の中は初期値になる。中の中も。
+// freshなら、valに入ったばかりで、中のstateは初期値を入れただけ。初期値から出たとは数えない。
+func (f *flow) applyInits(e env, prefix string, val *syntax.Value, inits []syntax.Init, fresh bool) {
+	gs := graphStore{f, e, prefix}
+	for _, it := range val.Items {
+		inner, ok := it.(*syntax.State)
+		if !ok {
+			continue
+		}
+		for _, in := range inits {
+			if in.Name != inner.Name {
+				continue
+			}
+			idx := valueIndex(inner, in.Value)
+			if idx == absent {
+				continue
+			}
+			ck, _ := f.register(prefix, inner, false)
+			old, ok := gs.value(inner)
+			if !ok {
+				old = 0
+			}
+			if old != idx {
+				if old >= 0 && old < len(inner.Values) {
+					leaveValue(&f.m.trans, gs, inner, old, nil)
+					if f.quiet == 0 && !fresh {
+						mark(f.facts.left, inner, inner.Values[old].Name)
+					}
+				}
+				e.put(ck, idx)
+				f.initNested(e, prefix, inner.Values[idx])
+			}
+			if f.quiet == 0 {
+				mark(f.facts.entered, inner, in.Value)
+			}
+			f.written[inner] = true
+			f.applyInits(e, prefix, inner.Values[idx], in.Inner, fresh || old != idx)
+		}
 	}
 }
 

@@ -86,9 +86,7 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 			text += "all "
 		}
 		text += strings.Join(it.Target, ".") + ": " + strings.Join(sorted(it.From), " | ") + " to " + it.To
-		for _, in := range it.Inits {
-			text += " { " + in.Name + " = " + in.Value + " }"
-		}
+		text += initsText(it.Inits)
 		p.emit(ctx, text)
 	case *syntax.Call:
 		head := "call "
@@ -302,4 +300,13 @@ func narrowedGiven(ev traceEvent, p keptPath) string {
 		texts = append(texts, t)
 	}
 	return strings.Join(texts, "。または、")
+}
+
+// move の { 中 = 値 } の文。中の中も、同じ入れ子で書く。
+func initsText(inits []syntax.Init) string {
+	text := ""
+	for _, in := range inits {
+		text += " { " + in.Name + " = " + in.Value + initsText(in.Inner) + " }"
+	}
+	return text
 }

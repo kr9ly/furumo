@@ -56,8 +56,8 @@ func changeValue[S valueStore](t *transDecls, s S, st *syntax.State, from, to in
 			if !ok {
 				cur = 0
 			}
-			if cur != idx {
-				changeValue(t, s, x.st, cur, idx, nil, screens)
+			if cur != idx || len(in.Inner) > 0 {
+				changeValue(t, s, x.st, cur, idx, in.Inner, screens)
 			}
 		}
 	}

@@ -987,27 +987,42 @@ func (p *parser) move(n Node) (Item, error) {
 		return nil, err
 	}
 	if p.hasBlock() {
-		p.pos++
-		for !p.at(TokPunct, "}") {
-			name, err := p.name("the name of a nested state")
-			if err != nil {
-				return nil, err
-			}
-			if err := p.punct("="); err != nil {
-				return nil, err
-			}
-			value, err := p.name("a value")
-			if err != nil {
-				return nil, err
-			}
-			m.Inits = append(m.Inits, Init{name, value})
-			if p.at(TokPunct, ";") || p.at(TokPunct, ",") {
-				p.pos++
-			}
+		if m.Inits, err = p.inits(); err != nil {
+			return nil, err
 		}
-		p.pos++
 	}
 	return m, nil
+}
+
+// { 中のstate = 値; … }。値のあとに { … } を書くと、その値の中のstateの値も決める（2026-12-28）。
+func (p *parser) inits() ([]Init, error) {
+	p.pos++ // {
+	var out []Init
+	for !p.at(TokPunct, "}") {
+		name, err := p.name("the name of a nested state")
+		if err != nil {
+			return nil, err
+		}
+		if err := p.punct("="); err != nil {
+			return nil, err
+		}
+		value, err := p.name("a value")
+		if err != nil {
+			return nil, err
+		}
+		in := Init{Name: name, Value: value}
+		if p.at(TokPunct, "{") {
+			if in.Inner, err = p.inits(); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, in)
+		if p.at(TokPunct, ";") || p.at(TokPunct, ",") {
+			p.pos++
+		}
+	}
+	p.pos++ // }
+	return out, nil
 }
 
 // { 中のstate is 値 | 値; … }。値が1つなら、そのあとに { … } で、その値の中のstateの条件を書ける。

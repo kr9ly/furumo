@@ -1315,23 +1315,30 @@ func traceWrites(trace []traceEvent, vars map[string]*fvar) map[*syntax.State]in
 			continue
 		}
 		out[v.st] = i
-		for _, it := range v.st.Values[i].Items {
-			inner, ok := it.(*syntax.State)
-			if !ok {
-				continue
-			}
-			init := 0
-			for _, in := range ev.inits {
-				if in.Name == inner.Name {
-					if x := valueIndex(inner, in.Value); x != absent {
-						init = x
-					}
-				}
-			}
-			out[inner] = init
-		}
+		writeInits(out, v.st.Values[i], ev.inits)
 	}
 	return out
+}
+
+// 値valに入ったときの、中のstateの値。決めた値か初期値。中の中も（{ 商品の有無 = あり { 注文可否 = 注文不可 } }）。
+func writeInits(out map[*syntax.State]int, val *syntax.Value, inits []syntax.Init) {
+	for _, it := range val.Items {
+		inner, ok := it.(*syntax.State)
+		if !ok || len(inner.Values) == 0 {
+			continue
+		}
+		init := 0
+		var deeper []syntax.Init
+		for _, in := range inits {
+			if in.Name == inner.Name {
+				if x := valueIndex(inner, in.Value); x != absent {
+					init, deeper = x, in.Inner
+				}
+			}
+		}
+		out[inner] = init
+		writeInits(out, inner.Values[init], deeper)
+	}
 }
 
 // E2Eテストのテストケースの手順を、探索の上限で打ち切ったために導けなかったなら、覚えておく。

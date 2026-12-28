@@ -454,7 +454,7 @@ func (d *drifter) write(b *strings.Builder, v reflect.Value, sc scope, expanding
 			// あとから足した欄（go の遷移の種類、case の cancel と by）。書いていなければ、ハッシュを変えない。
 			// leave to の外側のstateと、move の遷移元の条件（2026-12-28）も同じ。
 			if (t.Name() == "Go" && f.Name == "Mode" || t.Name() == "Case" && (f.Name == "Cancel" || f.Name == "By") ||
-				t.Name() == "LeaveTo" && f.Name == "State" || t.Name() == "Move" && f.Name == "FromConds") && v.Field(i).IsZero() {
+				t.Name() == "LeaveTo" && f.Name == "State" || t.Name() == "Move" && f.Name == "FromConds" || t.Name() == "Init" && f.Name == "Inner") && v.Field(i).IsZero() {
 				continue
 			}
 			// entryとoperationのcommandとquery（2026-12-24に足した）は、そのentryのコードを変えない。入れると、語を書き足した
