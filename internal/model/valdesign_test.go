@@ -463,10 +463,7 @@ func TestPinOnlyRow(t *testing.T) {
 	}
 }
 
-// 入れる値の範囲の端が、範囲の外を受ける分岐の条件の境目と同じとき、無効の側の値は範囲の1つ外の値の行にある。
-// その行と、有効の側の境界の行を、境界値分析の1行にする。
-func TestTestDesignBoundaryAtRangeEnd(t *testing.T) {
-	src := `shape 中 { }
+const rangeEndSpec = `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
   entity 会員 { }
@@ -495,6 +492,11 @@ values 金額 {
   サーバー.金額を判定する is 範囲内 when 金額 >= 1000 and 金額 <= 50000
 }
 `
+
+// 入れる値の範囲の端が、範囲の外を受ける分岐の条件の境目と同じとき、無効の側の値は範囲の1つ外の値の行にある。
+// その行と、有効の側の境界の行を、境界値分析の1行にする。
+func TestTestDesignBoundaryAtRangeEnd(t *testing.T) {
+	src := rangeEndSpec
 	f, perrs := syntax.Parse("a.furumospec", src)
 	if len(perrs) > 0 {
 		t.Fatalf("構文のエラー: %v", perrs[0])
@@ -504,6 +506,26 @@ values 金額 {
 	for _, want := range []string{
 		"| 金額 | 金額が1000 | 有効: 金額 | 金額が999 | 無効: 金額（金額が範囲外、1） | 1-a、2-a |",
 		"| 金額 | 金額が50000 | 有効: 金額 | 金額が50001 | 無効: 金額（金額が範囲外、2） | 1-b、2-b |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}
+
+// 入れる値の範囲を広く書き（1から100000）、範囲の外にテストしないと書いた項目。範囲の中にも、誤りで終わる値（1から999）が
+// あるので、範囲の組の有効同値パーティションの期待結果は、範囲だけでは決まらない。
+func TestTestDesignRangeWithInvalidInside(t *testing.T) {
+	src := strings.Replace(rangeEndSpec, "item 金額: int 1000..50000 by 呼ぶ側 { example 10000 }", `item 金額: int 1..100000 by 呼ぶ側 { example 10000; untested under "x"; untested over "x" }`, 1)
+	f, perrs := syntax.Parse("a.furumospec", src)
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDesign(t, m, []string{"サーバー"})
+	for _, want := range []string{
+		"| 有効: 金額 | 金額が1から100000まで | 値の範囲だけでは決まらない。ほかのテスト条件による |",
+		"| 金額の下限 | 金額が1 | 有効: 金額 | 金額が0 | 無効: 金額（テスト対象外） | 2-c、- |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)

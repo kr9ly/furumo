@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -300,7 +301,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		if succExpect == "" {
 			succExpect = c.expect
 		} else if c.expect != succExpect {
-			succExpect = "値の範囲だけでは決まらない。ほかのテスト条件による"
+			succExpect = undecidedByRange
 			break
 		}
 	}
@@ -332,8 +333,14 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		} else if it.low == nil {
 			text = subj + endWord(vl, it.high) + unit + "以下"
 		}
+		// 誤りで終わるテストケースに、この項目を読み、範囲の中の値を持つ行があれば（範囲の1つ外の値の行でない）、範囲の中の値の期待結果は、
+		// 範囲だけでは決まらない。範囲の1つ外の値だけで誤りになる項目（1..20 で「21以上」）は、範囲の中ならいつも成功
+		expect := succExpect
+		if inRangeFails(s, i) {
+			expect = undecidedByRange
+		}
 		valid := vPartition{valid: true, key: key + "\x00範囲", name: name, items: []vref{{item: i}}, rng: i, point: -1,
-			text: text, expect: succExpect}
+			text: text, expect: expect}
 		list = append(list, valid)
 		var outs []string
 		var reason, overReason *string
@@ -352,7 +359,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		if len(outs) == 0 {
 			continue
 		}
-		expect := "テスト対象外: " + *reason
+		expect = "テスト対象外: " + *reason
 		if overReason != nil && *overReason != *reason {
 			// 下と上で理由が違えば、範囲の外の側ごとに書く
 			expect = "テスト対象外。" + outs[0] + ": " + *reason + "。" + outs[1] + ": " + *overReason
@@ -399,6 +406,24 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 }
 
 // 期待結果の文の、結果の名前（「エラー「車が見つからない」を返す」の「車が見つからない」）。
+// 誤りで終わるテストケースに、項目 i を読み、範囲の中の値を持つ行（範囲の1つ外の値の行でない）があるか。
+func inRangeFails(s vSectionRows, i int32) bool {
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			if r.model == nil || r.aim == aimInvalid || s.cases[r.tcase].succ {
+				continue
+			}
+			if slices.Contains(r.reads, i) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 範囲の中の値の期待結果が、範囲だけでは決まらないときの文。
+const undecidedByRange = "値の範囲だけでは決まらない。ほかのテスト条件による"
+
 func resultName(expect string) string {
 	i := strings.Index(expect, "「")
 	j := strings.Index(expect, "」")
