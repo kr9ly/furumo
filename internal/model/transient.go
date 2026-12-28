@@ -94,11 +94,14 @@ func (tt *transientTrack) observe(g *graph, from, to int, label int32) {
 
 // ノードの、stateのキーの値。入っていなければ初期値（summarize と同じ求め方）。
 func (g *graph) valueAt(n gnode, sk stateKey) int {
-	cur, ok := n.env.get(sk.key)
-	if ok {
-		return cur
-	}
-	if _, known := n.env.tab.ids[sk.key]; known {
+	// グラフを作り終えたあとに読む（覚え書きの記録に入れなくてよい）。番号で読み、初期値も番号で求める
+	if i, known := n.env.tab.ids[sk.key]; known {
+		if raw := rawAt(n.env, i); raw != unset {
+			return int(raw)
+		}
+		if n.env.tab == g.f.tab {
+			return int(g.initialAt(n.env.v, i))
+		}
 		return g.initial(n.env, sk.key)
 	}
 	return g.f.ensure(n.env, sk.key)[0].val(sk.key)

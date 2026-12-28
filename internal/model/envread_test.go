@@ -138,7 +138,9 @@ var allowedEnvAccess = map[string]string{
 	"graph.leftAt envData.v":        "グラフを作り終えたあとに、警告に添える経路のために、同じ組み合わせのノードを探す（trailTo）",
 	"graph.normalizeVals envData.v": "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
 	"Model.summarize vartab.ids":    "グラフを作り終えたあとの要約。入っていないstateに、名前の番号がもうあるかを見る（無ければ前と同じくensureで振る）",
+	"Model.summarize envData.v":     "グラフを作り終えたあとの要約。ノードの値を番号で読む（覚え書きの記録は、もう作らない）",
 	"graph.valueAt vartab.ids":      "グラフを作り終えたあとに、transient の値のまま止まるノードを探す（reportTransients）。summarize と同じ求め方",
+	"graph.valueAt envData.v":       "グラフを作り終えたあとに、ノードの値を番号で読む（覚え書きの記録は、もう作らない）。summarize と同じ求め方",
 	// 覚え書きそのもの
 	"rawAt envData.v":               "記録したキーの値を、木の枝と差分に、そのまま使う",
 	"memoNode.value vartab.ids":     "木の枝の、番号の無い名前の値を引く",

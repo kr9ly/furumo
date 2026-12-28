@@ -2399,16 +2399,36 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 			s.States = append(s.States, labels[st])
 		}
 		reached := map[*syntax.State]int{}
+		// アクティブな画面ごとに、stateのキーの番号を1回だけ引く（ノードごとに名前で引かない）。番号の無いキーは-1
+		idxAt := map[*Screen][]int{}
 		for _, n := range g.nodes {
-			for _, sk := range g.stateKeys(n.active) {
-				cur, ok := n.env.get(sk.key)
-				if !ok {
-					if _, known := n.env.tab.ids[sk.key]; known {
-						// 入っていないstateは初期値（ensureと同じ値。組み合わせを作らずに求める）
-						cur = g.initial(n.env, sk.key)
-					} else {
-						cur = g.f.ensure(n.env, sk.key)[0].val(sk.key)
+			sks := g.stateKeys(n.active)
+			idx, ok := idxAt[n.active]
+			if !ok {
+				idx = make([]int, len(sks))
+				for k, sk := range sks {
+					idx[k] = -1
+					if i, known := g.f.tab.ids[sk.key]; known {
+						idx[k] = i
 					}
+				}
+				idxAt[n.active] = idx
+			}
+			for k, sk := range sks {
+				var cur int
+				if i := idx[k]; i >= 0 && n.env.tab == g.f.tab {
+					if raw := rawAt(n.env, i); raw != unset {
+						cur = int(raw)
+					} else {
+						// 入っていないstateは初期値（ensureと同じ値。組み合わせを作らずに求める）
+						cur = int(g.initialAt(n.env.v, i))
+					}
+				} else if c, ok := n.env.get(sk.key); ok {
+					cur = c
+				} else if _, known := n.env.tab.ids[sk.key]; known {
+					cur = g.initial(n.env, sk.key)
+				} else {
+					cur = g.f.ensure(n.env, sk.key)[0].val(sk.key)
 				}
 				switch {
 				case cur == absent:
