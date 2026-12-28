@@ -9,7 +9,7 @@ const ready = { screen: "payment", methods: { kind: "selected", method: card }, 
 const sending = { screen: "payment", methods: { kind: "hidden" }, payButton: "disabled", status: { kind: "sending" } };
 const failed = { screen: "payment", methods: { kind: "hidden" }, payButton: "disabled", status: { kind: "failed", retryButton: true } };
 
-// furumo: 注文の支払いをする.利用者が支払い方法を選ぶ #2b0935
+// furumo: 注文の支払いをする.利用者が支払い方法を選ぶ #076946
 test("利用者が支払い方法を選ぶ", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -18,7 +18,7 @@ test("利用者が支払い方法を選ぶ", async () => {
   assert.deepEqual(app.view(), ready);
 });
 
-// furumo: 注文の支払いをする.利用者が支払い方法を選び直す #578654
+// furumo: 注文の支払いをする.利用者が支払い方法を選び直す #f595ec
 test("利用者が支払い方法を選び直す", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -27,7 +27,7 @@ test("利用者が支払い方法を選び直す", async () => {
   assert.deepEqual(app.view(), ready);
 });
 
-// furumo: 注文の支払いをする.通信できなかったあとで支払い方法を選び直す #f59c11
+// furumo: 注文の支払いをする.通信できなかったあとで支払い方法を選び直す #c3c312
 test("通信できなかったあとで支払い方法を選び直す", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -38,7 +38,7 @@ test("通信できなかったあとで支払い方法を選び直す", async ()
   assert.deepEqual(app.view(), ready);
 });
 
-// furumo: 注文の支払いをする.送信中に支払い方法を選んでも何も起きない #85f4f4
+// furumo: 注文の支払いをする.送信中に支払い方法を選んでも何も起きない #380ada
 test("送信中に支払い方法を選んでも何も起きない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -57,7 +57,7 @@ async function payWith(result: PayResult) {
   return app;
 }
 
-// furumo: 注文の支払いをする.利用者が注文の支払いをする #e56e11
+// furumo: 注文の支払いをする.利用者が注文の支払いをする #7271ce
 test("利用者が注文の支払いをする", async () => {
   const app = await payWith({ kind: "paid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
@@ -66,32 +66,32 @@ test("利用者が注文の支払いをする", async () => {
   assert.equal(app.view()?.screen, "orderConfirm");
 });
 
-// furumo: 注文の支払いをする.すでに支払い済みだった注文で完了の画面へ進む #b38adc
+// furumo: 注文の支払いをする.すでに支払い済みだった注文で完了の画面へ進む #aec45f
 test("すでに支払い済みだった注文で完了の画面へ進む", async () => {
   const app = await payWith({ kind: "alreadyPaid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
 });
 
-// furumo: 注文の支払いをする.カードが使えずに支払い方法を選び直す #645549
+// furumo: 注文の支払いをする.カードが使えずに支払い方法を選び直す #917842
 test("カードが使えずに支払い方法を選び直す", async () => {
   const app = await payWith({ kind: "cardDeclined" });
   assert.deepEqual(app.view(), choose);
   assert.deepEqual(app.notices, ["cardDeclined"]);
 });
 
-// furumo: 注文の支払いをする.通信できずに支払えない #a2b3ee
+// furumo: 注文の支払いをする.通信できずに支払えない #43b9b8
 test("通信できずに支払えない", async () => {
   const app = await payWith({ kind: "unreachable" });
   assert.deepEqual(app.view(), failed);
 });
 
-// furumo: 注文の支払いをする.支払えたかどうかが分からない #98f2aa
+// furumo: 注文の支払いをする.支払えたかどうかが分からない #51cbb4
 test("支払えたかどうかが分からない", async () => {
   const app = await payWith({ kind: "unknown" });
   assert.deepEqual(app.view(), failed);
 });
 
-// furumo: 注文の支払いをする.支払い方法を選ぶ前は支払うボタンを押せない #423320
+// furumo: 注文の支払いをする.支払い方法を選ぶ前は支払うボタンを押せない #218202
 test("支払い方法を選ぶ前は支払うボタンを押せない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -100,7 +100,7 @@ test("支払い方法を選ぶ前は支払うボタンを押せない", async ()
   assert.equal(server.pays.length, 0);
 });
 
-// furumo: 注文の支払いをする.送信中に支払うボタンを押しても何も起きない #ec2f46
+// furumo: 注文の支払いをする.送信中に支払うボタンを押しても何も起きない #de04d2
 test("送信中に支払うボタンを押しても何も起きない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -110,7 +110,7 @@ test("送信中に支払うボタンを押しても何も起きない", async ()
   assert.equal(server.pays.length, 1);
 });
 
-// furumo: 注文の支払いをする.通信できなかったあとは支払うボタンでは送らない #bfada2
+// furumo: 注文の支払いをする.通信できなかったあとは支払うボタンでは送らない #8f90a4
 test("通信できなかったあとは支払うボタンでは送らない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -135,32 +135,32 @@ async function retryWith(result: PayResult) {
   return app;
 }
 
-// furumo: 注文の支払いをする.もう1度試して支払う #f105a3
+// furumo: 注文の支払いをする.もう1度試して支払う #c831bd
 test("もう1度試して支払う", async () => {
   const app = await retryWith({ kind: "paid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
 });
 
-// furumo: 注文の支払いをする.もう1度試すと支払い済みだった #ece4ea
+// furumo: 注文の支払いをする.もう1度試すと支払い済みだった #9f48b9
 test("もう1度試すと支払い済みだった", async () => {
   const app = await retryWith({ kind: "alreadyPaid" });
   assert.deepEqual(app.view(), { screen: "complete", kind: "done" }); // 完了の画面へ遷移し、支払いが完了したと表示される
 });
 
-// furumo: 注文の支払いをする.もう1度試すとカードが利用不可 #5ff817
+// furumo: 注文の支払いをする.もう1度試すとカードが利用不可 #f5a827
 test("もう1度試すとカードが利用不可", async () => {
   const app = await retryWith({ kind: "cardDeclined" });
   assert.deepEqual(app.view(), choose);
   assert.deepEqual(app.notices, ["cardDeclined"]);
 });
 
-// furumo: 注文の支払いをする.もう1度試しても通信できない #9ae98c
+// furumo: 注文の支払いをする.もう1度試しても通信できない #05fc8d
 test("もう1度試しても通信できない", async () => {
   const app = await retryWith({ kind: "unreachable" });
   assert.deepEqual(app.view(), failed);
 });
 
-// furumo: 注文の支払いをする.支払いの画面から注文の確認の画面へ戻る #593ef2
+// furumo: 注文の支払いをする.支払いの画面から注文の確認の画面へ戻る #d2f101
 test("支払いの画面から注文の確認の画面へ戻る", async () => {
   const { app, server } = setup();
   await toPayment(app, server);
@@ -168,7 +168,7 @@ test("支払いの画面から注文の確認の画面へ戻る", async () => {
   assert.equal(app.view()?.screen, "orderConfirm");
 });
 
-// furumo: 注文の支払いをする.送信中は注文の確認の画面へ戻れない #9c3bce
+// furumo: 注文の支払いをする.送信中は注文の確認の画面へ戻れない #783603
 test("送信中は注文の確認の画面へ戻れない", async () => {
   const { app, server } = setup();
   await toPayment(app, server);

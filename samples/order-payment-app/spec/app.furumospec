@@ -48,48 +48,63 @@ system アプリ as 端末の中 {
   screen 支払い {
     describe "支払いの画面"
 
-    state 表示: 未選択   { describe "支払い方法を選んでいない"; show "支払い方法の一覧と、押せない支払うボタンが表示される" }
-              | 選択済み { describe "支払い方法を選んだ"; show "選んだ支払い方法と、押せる支払うボタンが表示される" }
-              | 送信中   { describe "支払いを送信している"; show "支払いを送信中と表示される。支払うボタンは押せない"; transient }
-              | 失敗     { describe "通信できなかったか、支払えたかどうかが分からなかった"; show "支払いを終えられなかったことと、もう1度試すボタンが表示される。支払うボタンは押せない" }
+    state 支払い方法: 未選択 { describe "支払い方法を選んでいない"; show "支払い方法の一覧と、押せない支払うボタンが表示される" }
+                    | 選択済み {
+                        describe "支払い方法を選んだ"
+                        state 送信状態: 送信前   { describe "支払いを送信していない"; show "選んだ支払い方法と、押せる支払うボタンが表示される" }
+                                      | 送信中   { describe "支払いを送信している"; show "支払いを送信中と表示される。支払うボタンは押せない"; transient }
+                                      | 送信失敗 { describe "通信できなかったか、支払えたかどうかが分からなかった"; show "支払いを終えられなかったことと、もう1度試すボタンが表示される。支払うボタンは押せない" }
+                      }
 
     on 支払い方法を選ぶ by 利用者 {
       describe "支払い方法を選ぶ"
-      when 表示 is 未選択 | 選択済み | 失敗 { move 表示: 未選択 | 選択済み | 失敗 to 選択済み }
-      when 表示 is 送信中 { ignore }
+      when 支払い方法 is 未選択 { move 支払い方法: 未選択 to 選択済み }
+      when 支払い方法 is 選択済み {
+        when 送信状態 is 送信前 | 送信失敗 { move 送信状態: 送信前 | 送信失敗 to 送信前 }
+        when 送信状態 is 送信中 { ignore }
+      }
     }
 
     process 支払いを送る() {
-      move 表示: 選択済み | 失敗 to 送信中
+      move 送信状態: 送信前 | 送信失敗 to 送信中
       call 注文サーバー.注文の代金を支払う() {
         when result 支払い完了 { }
         when result 支払い済み { }
         when fail カードが利用不可 {
-          move 表示: 送信中 to 未選択
+          move 支払い方法: 選択済み to 未選択
           show "カードが使えなかったと表示される"
         }
-        when fail 通信エラー { move 表示: 送信中 to 失敗 }
-        when fail 結果不明 { move 表示: 送信中 to 失敗 }
+        when fail 通信エラー { move 送信状態: 送信中 to 送信失敗 }
+        when fail 結果不明 { move 送信状態: 送信中 to 送信失敗 }
       }
       go replace 完了
     }
 
     on 支払うボタンを押す by 利用者 {
       describe "支払うボタンを押す"
-      when 表示 is 選択済み { call 支払いを送る() }
-      when 表示 is 未選択 | 送信中 | 失敗 { ignore }
+      when 支払い方法 is 未選択 { ignore }
+      when 支払い方法 is 選択済み {
+        when 送信状態 is 送信前 { call 支払いを送る() }
+        when 送信状態 is 送信中 | 送信失敗 { ignore }
+      }
     }
 
     on もう1度試す by 利用者 {
       describe "もう1度試すボタンを押す"
-      when 表示 is 失敗 { call 支払いを送る() }
-      when 表示 is 未選択 | 選択済み | 送信中 { never "もう1度試すボタンは、通信できなかったときだけ表示される" }
+      when 支払い方法 is 未選択 { never "もう1度試すボタンは、通信できなかったときだけ表示される" }
+      when 支払い方法 is 選択済み {
+        when 送信状態 is 送信失敗 { call 支払いを送る() }
+        when 送信状態 is 送信前 | 送信中 { never "もう1度試すボタンは、通信できなかったときだけ表示される" }
+      }
     }
 
     on 戻る by 利用者 {
       describe "注文の確認の画面へ戻る"
-      when 表示 is 未選択 | 選択済み | 失敗 { go back }
-      when 表示 is 送信中 { ignore }
+      when 支払い方法 is 未選択 { go back }
+      when 支払い方法 is 選択済み {
+        when 送信状態 is 送信前 | 送信失敗 { go back }
+        when 送信状態 is 送信中 { ignore }
+      }
     }
   }
 
