@@ -78,6 +78,9 @@ type vCite struct {
 	own    pathHit
 	atoms  []vAtom // citeCombo
 	levels []bool  // citeCombo: 等号の点か（偽なら、条件の内側の点）
+	// citeCombo: 行の値の組で、比べる式 x - y <= c が成り立つか（等号の点でない水準の、どちらの側か）。
+	// 計算のつながりの補助の項目は値の組に無いので、導くときに、つながりで求めて決める
+	holds []bool
 	// citeAtom: 等号の点に整数の組が無いとき、点からの差（x - y = c - shift の組。内側でいちばん近いもの）
 	shift int64
 }
@@ -976,8 +979,9 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) [
 		lv := make([]int8, n)
 		for i, a := range fs {
 			lv[i] = 0
-			// 等号の点にいるのは、x - y <= c と、その逆の向きの両方が成り立つとき
-			if atomHolds(m, a.l) && atomHolds(m, eqLit(a.l)) {
+			// 等号の点にいるのは、x - y = c のとき。計算のつながりの補助の項目（「残高 + チャージ金額」）は、値の組に無ければ
+			// つながりで求める（値の組だけを読むと、和の点がいつも内側になる）
+			if v, ok := d.atomDiff(m, a.l); ok && v == a.l.c {
 				lv[i] = 1
 			}
 		}
@@ -1064,9 +1068,11 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) [
 		got := levelsOf(r.model)
 		mark(got)
 		covered[idx(pi, pli, pj, plj)] = true
-		cite := vCite{kind: citeCombo, atoms: fs, levels: make([]bool, n)}
+		cite := vCite{kind: citeCombo, atoms: fs, levels: make([]bool, n), holds: make([]bool, n)}
 		for i := range got {
 			cite.levels[i] = got[i] == 1
+			v, ok := d.atomDiff(r.model, fs[i].l)
+			cite.holds[i] = ok && v <= fs[i].l.c
 		}
 		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimCombo, model: r.model, reads: d.usedReads(f, r.model), cites: []vCite{cite}})
 		made++
@@ -1219,6 +1225,13 @@ func atomHolds(m *vModel, l lit) bool {
 	x, okx := modelInt(m, l.x)
 	y, oky := modelInt(m, l.y)
 	return okx && oky && x-y <= l.c
+}
+
+// 行の値の組での、比べる式の x - y の値。補助の項目は、つながりで求める。
+func (d *rowDeriver) atomDiff(m *vModel, l lit) (int64, bool) {
+	x, okx := d.auxInt(m, l.x, 0)
+	y, oky := d.auxInt(m, l.y, 0)
+	return x - y, okx && oky
 }
 
 // 行の値の組での、項目か補助の項目の値。値の組に無い補助の項目は、つながりで計算する（一覧の外のものだけ）。

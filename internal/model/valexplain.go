@@ -103,9 +103,18 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 					pinned[a.l.y.item] = true
 				}
 			}
+			// 等号の点でない水準の式は、行の値の組で成り立つ向きに直してから文にする（計算のつながりの補助の項目は、
+			// 値の組に無く、値の組からは向きを決められない）
+			side := func(i int) vAtom {
+				a := c.atoms[i]
+				if i < len(c.holds) && !c.holds[i] {
+					a.l.x, a.l.y, a.l.c = a.l.y, a.l.x, -a.l.c
+				}
+				return a
+			}
 			strongest := map[[2]string]int64{}
-			for i, a := range c.atoms {
-				if ic, ok := rw.innerConstOf(a, r.model); ok && !c.levels[i] {
+			for i := range c.atoms {
+				if ic, ok := rw.innerConstOf(side(i), nil); ok && !c.levels[i] {
 					k := [2]string{ic.subj, ic.op}
 					if v, seen := strongest[k]; !seen || ic.op == ">" && ic.v > v || ic.op == "<" && ic.v < v {
 						strongest[k] = ic.v
@@ -117,14 +126,14 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 					add(rw.atomSentence(a, a.l.c))
 					continue
 				}
-				if ic, ok := rw.innerConstOf(a, r.model); ok {
+				if ic, ok := rw.innerConstOf(side(i), nil); ok {
 					if pinned[ic.ref.item] || strongest[[2]string{ic.subj, ic.op}] != ic.v {
 						continue
 					}
 					add(rw.innerConstText(ic))
 					continue
 				}
-				add(rw.innerSentence(a, r.model))
+				add(rw.innerSentence(side(i), nil))
 			}
 		case citeAspect:
 			add(rw.atomSentence(c.atom, c.atom.l.c))

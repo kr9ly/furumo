@@ -52,3 +52,21 @@ func TestPrioRowOutsideRange(t *testing.T) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }
+
+// 組み合わせの行の水準（等号の点か、内側か）と、内側の文の向きは、計算のつながりの補助の項目（「残高 + チャージ金額」）の値を
+// つながりで求めて決める。前は、値の組に無い補助の項目を読めず、和100000の行に「足した数が100001以上」と書いた。
+func TestComboLevelWithSum(t *testing.T) {
+	data := renderTestDataScope(t, buildSrc(t, chargeLimitSpec), []string{"サーバー"})
+	if want := "| 1 | 1-e | チャージ金額が1000。残高にチャージ金額を足した数が100000 | 99000 | 1000 | 100000 |"; !strings.Contains(data, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+	if strings.Contains(data, "100001以上") {
+		t.Errorf("成功の行に、和の誤りの側の文がある:\n%s", data)
+	}
+	src := strings.Replace(chargeLimitSpec, "when 残高 + チャージ金額 > 100000", "when 残高 + チャージ金額 > 100000 or 残高 < 10", 1)
+	src = strings.Replace(src, "and 残高 + チャージ金額 <= 100000\n", "and 残高 + チャージ金額 <= 100000 and 残高 >= 10\n", 1)
+	data = renderTestDataScope(t, buildSrc(t, src), []string{"サーバー"})
+	if want := "| 1 | 1-f | チャージ金額が1000。残高にチャージ金額を足した数が99999以下。残高が10 | 10 | 1000 | 1010 |"; !strings.Contains(data, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+}
