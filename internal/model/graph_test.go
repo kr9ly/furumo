@@ -432,7 +432,7 @@ func TestGraphChangeSampleExploresCancel(t *testing.T) {
 	m := loadSample(t, "meeting-room/change/spec", nil)
 	found := false
 	for _, g := range m.Graphs() {
-		if strings.Join(g.States, ",") != "アプリ.自分の予約.表示,予約サーバー.枠.状況" && strings.Join(g.States, ",") != "予約サーバー.枠.状況,アプリ.自分の予約.表示" {
+		if strings.Join(g.States, ",") != "アプリ.自分の予約.取消状態,予約サーバー.枠.状況" && strings.Join(g.States, ",") != "予約サーバー.枠.状況,アプリ.自分の予約.取消状態" {
 			continue
 		}
 		found = true

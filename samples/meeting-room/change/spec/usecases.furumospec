@@ -68,7 +68,7 @@ usecase 会議室の空きを見る by 社員 {
 usecase 予約を取り消す by 社員 {
   from アプリ.自分の予約.予約を取り消す
 
-  case 表示 is 一覧 {
+  case 取消状態 is 取消なし {
     case 予約サーバー.予約を取り消す is 取消完了 {
       scenario 社員が予約を取り消す {
         e2e
@@ -82,7 +82,7 @@ usecase 予約を取り消す by 社員 {
       scenario 通信できずに予約を取り消せない
     }
   }
-  case 表示 is 取消中 {
+  case 取消状態 is 取消中 {
     scenario 取り消し中に取り消すボタンを押す
   }
 }
