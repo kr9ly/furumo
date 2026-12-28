@@ -845,7 +845,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		}
 		// 組み合わせ（成功の経路だけ）
 		if c.success {
-			rows = d.combos(ci, rows, f, boundRows)
+			rows = d.combos(ci, rows, f, boundRows, only)
 		}
 		if len(exts) > 0 {
 			rows = d.extRows(ci, rows, exts, hits)
@@ -953,7 +953,7 @@ func (d *rowDeriver) prioRows(ci int, c vRowCase, f *fNode, outside bool) []vVal
 }
 
 // 組み合わせ。境界の点を因子にし（一覧の中の式は除く）、2つの因子の水準の組（等号の点か、内側か）を、決まった手順で覆う。
-func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) []vValRow {
+func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int, only map[vAtomKey]*fNode) []vValRow {
 	var fs []vAtom
 	for _, i := range boundRows {
 		for _, c := range rows[i].cites {
@@ -996,9 +996,17 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int) [
 			mark(levelsOf(r.model))
 		}
 	}
+	// or の中の点の等号の水準は、境界の行と同じに、ほかの側が成り立たない組を先に試す
+	eqs := make([]*fNode, n)
+	for i, a := range fs {
+		eqs[i] = eqNode(a)
+		if oc := only[atomKey(a, false)]; oc != nil && d.solveQuiet(fAndOf(f, oc, eqs[i])).status == solveSat {
+			eqs[i] = fAndOf(oc, eqs[i])
+		}
+	}
 	levelNode := func(i int, l int) *fNode {
 		if l == 1 {
-			return eqNode(fs[i])
+			return eqs[i]
 		}
 		a := fs[i].l
 		return leaf(lit{kind: lDiff, x: a.x, y: a.y, c: a.c - 1})

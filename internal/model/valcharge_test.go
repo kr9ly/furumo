@@ -221,3 +221,11 @@ func TestUndecidedEnumCellIsDash(t *testing.T) {
 		t.Errorf("冒頭の文に、空の欄の説明が無い:\n%s", data)
 	}
 }
+
+// 組み合わせの行の等号の水準も、or の中の点は、ほかの側が成り立たない組を先に試す（支払い金額50000で、本人確認が未確認）。
+func TestComboInsideOrOtherSideFalse(t *testing.T) {
+	data := renderTestDataScope(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
+	if want := "| 1 | 1-f | 支払い金額が、残高より小さい。支払い金額が50000 | 50001 | 未確認 | 50000 |"; !strings.Contains(data, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+}
