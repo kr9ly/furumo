@@ -964,6 +964,13 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			return
 		}
 		switch it := stmts[i].(type) {
+		case *syntax.Fresh:
+			// given を、まだ何もしていない別のレコードに付け替える（2026-12-28）。同じ文の並びの残りと、そこから呼ぶ
+			// process と entry は、別のレコードを読む。別のレコードの state は初期値だけを取り、事前条件のデータに入れない。
+			// 状態遷移グラフ（onEnd がある）では、読み飛ばす。前のレコードのまま読むので、取りうる値は多めになる
+			if w.onEnd == nil {
+				fc = fc.freshen(it)
+			}
 		case *syntax.Given:
 			if it.Text != "" {
 				if w.givenText == nil {
@@ -1610,6 +1617,10 @@ func (w *walker) enterEntry(c *syntax.Call, sys *System, st pstate, fc fctx) ([]
 	for i, prm := range sys.Entries[c.Target[1]].Params {
 		if i < len(c.Args) {
 			efc.alias[prm.Name] = fc.norm(c.Args[i])
+			// fresh の文で付け替えた引数は、付け替えた先の、まだ何もしていない別のレコード
+			if inst := fc.inst(c.Args[i]); isFreshKey(inst) {
+				efc.alias[prm.Name] = inst
+			}
 		}
 	}
 	// entryのgivenは、その呼び出しに関わる1件。呼び出した側と同じ名前でも、別のレコード。名前を分ける。

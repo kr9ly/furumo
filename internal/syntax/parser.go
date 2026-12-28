@@ -110,7 +110,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxOutcome:    set("move"),
 	ctxPolicy:     set("when"),
 	ctxBody: set("given", "invariant", "when", "move", "call", "send", "cancel", "policy",
-		"result", "fail", "tx", "show", "go", "ignore", "never", "describe"),
+		"result", "fail", "tx", "show", "go", "ignore", "never", "describe", KwFresh),
 	ctxUsecase:    set("from", "case", "scenario", "untested"),
 	ctxScenario:   set("manual", "setup", "meanwhile", "e2e"),
 	ctxGroup:      set("describe", "usecase"),
@@ -595,6 +595,9 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		return p.goStmt(n)
 	case "ignore":
 		return &Ignore{n}, nil
+	case KwFresh:
+		name, err := p.name("the name of the given to point at an untouched record")
+		return &Fresh{Node: n, Name: name}, err
 	case "never":
 		reason, err := p.str("the reason it cannot happen")
 		return &Never{n, reason}, err

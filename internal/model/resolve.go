@@ -379,6 +379,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			if !it.All {
 				m.resolveCancel(it, sc)
 			}
+		case *syntax.Fresh:
+			if sc.givens[it.Name] == nil {
+				m.errf(it, "%s %q: there is no given with this name. %s points a given of this screen or this trigger at an untouched record", syntax.KwFresh, it.Name, syntax.KwFresh)
+			}
 		case *syntax.PolicyUse:
 			if !inCall {
 				m.errf(it, "policy %q is used outside a call. write it inside the { } of the call whose fails it handles", it.Name)

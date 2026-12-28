@@ -99,6 +99,8 @@ type stepWait struct {
 	stop func(st stepState)
 	// 呼び出しをした操作の、手順の行の番号（1から）。そのときまでのアクターの操作の数
 	row int
+	// 呼び出しの前に、同じトリガーの fresh で付け替えたレコードの state。E2Eテストの再生で、この呼び出しの前に初期値にする
+	fresh []*syntax.State
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -107,8 +109,10 @@ type stepState struct {
 	wait  *stepWait
 	lines *lineList
 	acts  int // アクターの操作の数（systemが起こす on も数える）
-	fails int // 通ってきたfailの数
-	races int // 応答を待つ間にした、アクターの操作の数
+	// いまのトリガーの fresh で付け替えたレコードの state。トリガーの始めに空にする（fire）。キーには入れない
+	freshed []*syntax.State
+	fails   int // 通ってきたfailの数
+	races   int // 応答を待つ間にした、アクターの操作の数
 	// systemが起こす on（時計、外部からの通知）の数。探索で、アクターの操作の数より先に比べる。
 	// アクターの操作で作れる状態は、アクターの操作で作る（強制終了と同じ。テスト環境で発生させることは少ないほうがよい）
 	sys int
@@ -176,6 +180,8 @@ type stepChoice struct {
 	// 待つのをやめた呼び出し（when が nil）で、呼び出し先が処理を終えうる結果（cancel 以外の受け取りうる結果）。
 	// 呼び出し先は、呼び出し元が待つのをやめても、処理を最後まで行う。どの結果で終えたかは、E2Eテストの当てはめ直しが決める
 	others []*syntax.When
+	// 呼び出しの前に、同じトリガーの fresh で付け替えたレコードの state（stepWait.fresh）
+	fresh []*syntax.State
 }
 
 // カバーしたつながりを記録する。ほかの経路と並びを共有しないように、写してから足す。
@@ -832,6 +838,24 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 			sp.dropHidden(&st)
 		case *syntax.Cancel:
 			st.cancels = append(st.cancels[:len(st.cancels):len(st.cancels)], it)
+		case *syntax.Fresh:
+			// E2Eテストで、付け替えた先は、まだ何もしていない別のレコード。サーバーのデータは件を持たないので、その entity の state を
+			// 初期値にしたものとして書く。あとのトリガーが、手順の前から用意したデータの値で、このレコードを読まないように（2026-12-28）。
+			// 再生（e2ereplay.go）のために、このあとの呼び出しにも持たせる（stepWait.fresh）
+			if ent := sp.freshEntity(sc, it.Name); ent != nil {
+				writes := map[*syntax.State]int{}
+				var sts []*syntax.State
+				for _, x := range ent.Items {
+					if sd, ok := x.(*syntax.State); ok && len(sd.Values) > 0 {
+						writes[sd] = 0
+						sts = append(sts, sd)
+					}
+				}
+				st.freshed = append(st.freshed[:len(st.freshed):len(st.freshed)], sts...)
+				if sp.e2e != nil {
+					st.srv = mergeWrites(st.srv, writes)
+				}
+			}
 		case *syntax.Show:
 			st.show(it.Text)
 		case *syntax.Send:
@@ -1061,7 +1085,7 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 				sp.run(statements(wc.Body), 0, s, sc, depth, func(s2 stepState) { sp.sink(s2) }, ret)
 			}
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop, row: st.acts}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop, row: st.acts, fresh: st.freshed}
 		sp.sink(st)
 	}
 }
@@ -1072,7 +1096,9 @@ func (sp *stepper) fire(name string, body []syntax.Item, st stepState, sc scope)
 	var out []stepState
 	sp.acting = trigPath(sp.sys, sc.screen, name)
 	sp.sink = func(s stepState) { out = append(out, s) }
-	sp.run(statements(body), 0, st.clone(), sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
+	start := st.clone()
+	start.freshed = nil
+	sp.run(statements(body), 0, start, sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
 	return sp.applyCancels(st.wait, out)
 }
 
@@ -1623,7 +1649,7 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 			}
 			s.pass(passed...)
 			before := s.lines.len()
-			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed), row: cur.acts, issued: w.row}
+			choice := stepChoice{call: w.call, when: wn, results: results, at: before, passed: len(s.passed), row: cur.acts, issued: w.row, fresh: w.fresh}
 			// 結果の行は、失敗を返す場合と、成功の結果が2つ以上ある場合に書く。
 			if handled {
 				s.lines = s.lines.add(timedNotes(notes, w.row, cur.acts)...)
@@ -2630,6 +2656,23 @@ func (sp *stepper) entState(sc scope, path []string) (*syntax.Entity, *syntax.St
 }
 
 // スコープに、画面（と外側の画面）のgivenと、本体に書いたgivenを足す。このsystemのentityを指すものだけ。
+// fresh の文が指す given の entity。手順の探索のスコープは、自分の system の entity の given しか持たないので、
+// ほかの system の entity（サーバーのレコード）の given は、画面の given の型から引く。
+func (sp *stepper) freshEntity(sc scope, name string) *syntax.Entity {
+	if e := sc.givens[name]; e != nil {
+		return e
+	}
+	for _, scr := range sc.sys.chain(sc.screen) {
+		for _, gv := range scr.Givens {
+			if gv.Name == name {
+				e, _ := sp.m.entityQuiet(gv.Type, sc)
+				return e
+			}
+		}
+	}
+	return nil
+}
+
 func (sp *stepper) withGivens(sc scope, body []syntax.Item) scope {
 	g := map[string]*syntax.Entity{}
 	for k, v := range sc.givens {

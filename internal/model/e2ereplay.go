@@ -97,6 +97,10 @@ func (m *Model) replay(e *e2eCtx, p keptPath, choices []stepChoice, pick []strin
 	}
 	k := 0 // 待つのをやめた呼び出しの番号（pick の添字）
 	for ci, ch := range choices {
+		// 呼び出しの前に fresh で付け替えたレコードは、まだ何もしていない。手順の前に用意したデータの値では読まない（2026-12-28）
+		for _, st := range ch.fresh {
+			srv[st], out.written[st] = 0, 0
+		}
 		if !m.entryCall(ch.call) {
 			continue
 		}

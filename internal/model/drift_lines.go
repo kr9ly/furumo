@@ -137,6 +137,8 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 		p.emit(ctx, text)
 	case *syntax.Ignore:
 		p.emit(ctx, "ignore")
+	case *syntax.Fresh:
+		p.emit(ctx, syntax.KwFresh+" "+it.Name)
 	case *syntax.Never:
 		p.emit(ctx, fmt.Sprintf("never %q", it.Reason))
 	case *syntax.External:

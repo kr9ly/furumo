@@ -322,6 +322,13 @@ type Go struct {
 
 type Ignore struct{ Node }
 
+// 「fresh 名前」の文。画面かトリガーの given を、まだ何もしていない別のレコード（state が全部初期値）に付け替える。
+// サーバーのレコードは、この文では作られない。前のレコードは、指せなくなるだけで、消えない（2026-12-28）。
+type Fresh struct {
+	Node
+	Name string `json:"name"`
+}
+
 type Never struct {
 	Node
 	Reason string `json:"reason"`

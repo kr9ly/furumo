@@ -436,6 +436,25 @@ type fctx struct {
 	same  map[string]string // トリガーのgivenの名前から、同じレコードを指す代表の名前へ
 }
 
+// fresh の文で付け替えた、まだ何もしていない別のレコードの名前に付ける印。この印を含むキーの state は、初期値だけを取り、
+// 事前条件のデータに入れない（ensure、split）
+const freshMark = "\x02fresh"
+
+// fresh の文のあとの fctx。given の名前を、文の位置ごとに決まる、別のレコードの名前に向ける。
+func (fc fctx) freshen(it *syntax.Fresh) fctx {
+	file, line := it.Pos()
+	same := make(map[string]string, len(fc.same)+1)
+	for k, v := range fc.same {
+		same[k] = v
+	}
+	same[fc.norm(it.Name)] = fmt.Sprintf("%s%s@%s:%d", fc.inst(it.Name), freshMark, file, line)
+	fc.same = same
+	return fc
+}
+
+// キーの名前に \x02 を使うのは freshMark だけなので、1バイトで探す（state のキーを作るたびに呼ぶ）
+func isFreshKey(key string) bool { return strings.IndexByte(key, freshMark[0]) >= 0 }
+
 // givenか引数の名前を、どの1件を指すかを表す名前にする。
 func (fc fctx) inst(name string) string {
 	name = fc.norm(name)
@@ -602,7 +621,7 @@ func (f *flow) ensure(e env, key string) []env {
 		return []env{e}
 	}
 	out := f.split(e, key)
-	if f.origins {
+	if f.origins && !isFreshKey(key) {
 		for _, ne := range out {
 			ne.put(originPrefix+key, ne.val(key))
 		}
@@ -612,7 +631,7 @@ func (f *flow) ensure(e env, key string) []env {
 
 func (f *flow) split(e env, key string) []env {
 	v := f.vars[key]
-	if f.initial && (f.free == nil || !f.free(v)) {
+	if f.initial && (f.free == nil || !f.free(v)) || isFreshKey(key) {
 		if v.parent == "" {
 			return []env{e.with(key, 0)}
 		}

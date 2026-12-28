@@ -275,6 +275,8 @@ func (a *keyRel) stmts(scr *Screen, items []syntax.Item, cont bool, guards map[s
 			eff = true
 		case *syntax.Cancel:
 			eff = true // 待っている呼び出しを止め、when cancel を読む
+		case *syntax.Fresh:
+			eff = true // E2Eテストで、サーバーのデータを書く（付け替えたレコードを初期値にする）
 		case *syntax.Tx:
 			eff = a.stmts(scr, it.Body, eff, guards, seen)
 		case *syntax.Call:

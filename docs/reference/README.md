@@ -104,6 +104,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `do` | `system`、`screen` | `do すること while 条件 { … }` | 条件が成り立つ間、いつでも起きうる、自分で始める処理。表示されたときにすることは、初期値を条件にし、最初の文でその値から移す。`from` には書けない |
 | `show` | 値、`screen`、本体 | `show "…"` | 利用者に見えるもの。値の中は、その値の間。値の中に2つ以上並べた `state` の値は、`show` を省いてよく、入ると、ほかの `state` のいまの値の `show` が期待結果に出る。`screen` の直下は、表示されている間ずっと。本体の中は、その時点で1回だけ。見えることを述べる文で書く。`entry` と `system` の直下の `process` には書けない |
 | `ignore` | 本体 | `ignore` | 受けて何もしないことの明示。押せないボタンを押しても何も起きない場合。`entry` と `system` の直下の `process` には書けない |
+| `fresh` | 本体 | `fresh given名` | 画面かトリガーの `given` を、まだ何もしていない別のレコード（`state` が全部初期値）に付け替える。サーバーのレコードは、この文では作られない。同じ文の並びの残りと、そこから呼ぶ `process` と `entry` が、別のレコードを読む |
 
 ### `go`
 
@@ -164,9 +165,8 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - ほかの `system` のものは、`system名.名前`。`call 決済.請求する()`、`send 通知.知らせる()`、`given 注文: データベース.注文 "…"`
 - 自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
 - `from` のトリガーは、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
-- 引数は、`given` か引数の名前を `,` で区切って渡す
-- `actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
-- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
+- 引数は、`given` か引数の名前を `,` で区切って渡す。`actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
 - キーワードと同じ名前は、バッククォートで囲めば使える（`` `item` ``）。囲みは名前に含まれない。仕様書とエラーの文には、名前だけが出る。マーカーは、囲んでも囲まなくても合う
 - `values` のブロックの中と、トップレベルの `item`、`bound`、`range`、`rule`、`assume` の中でだけ、次の語も名前に使えない（ほかの場所では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 

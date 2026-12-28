@@ -100,7 +100,12 @@ describe`) {
 		valueKeywords[k] = true
 	}
 	keywords[ExitKeep], keywords[ExitReset] = true, true
+	keywords[KwFresh] = true
 }
+
+// 画面かトリガーの given を、まだ何もしていない別のレコードに付け替える文のキーワード（2026-12-28）。
+// 語を替えるときは、ここだけを替える。
+const KwFresh = "fresh"
 
 type lexer struct {
 	path string
