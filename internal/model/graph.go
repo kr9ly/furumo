@@ -2770,16 +2770,97 @@ func (g *graph) waitingIn(key int32, active *Screen, e env) []*syntax.Value {
 		}
 	}
 	walk(c.Body)
+	entered := g.enteredBefore(root, c)
 	var out []*syntax.Value
 	for _, st := range g.statesAt[active] {
 		if from[st.Name] == nil {
 			continue
 		}
-		if v := g.valueOf(e, st); v != nil && from[st.Name][v.Name] {
+		if v := g.valueOf(e, st); v != nil && from[st.Name][v.Name] && (entered == nil || entered[st.Name][v.Name]) {
 			out = append(out, v)
 		}
 	}
 	return out
+}
+
+// 呼び出しを待つために入った値。トリガーの本体を、呼び出しまで順に読み、その途中の move の遷移先（入れ子の値の初期値の
+// 指定も）と、do の while に書いた値を集める（2026-12-28）。呼び出しが見つからなければ nil（絞らない）。
+func (g *graph) enteredBefore(root *unit, c *syntax.Call) map[string]map[string]bool {
+	if root == nil {
+		return nil
+	}
+	put := func(m map[string]map[string]bool, st, v string) {
+		if m[st] == nil {
+			m[st] = map[string]bool{}
+		}
+		m[st][v] = true
+	}
+	var inits func(m map[string]map[string]bool, ins []syntax.Init)
+	inits = func(m map[string]map[string]bool, ins []syntax.Init) {
+		for _, in := range ins {
+			put(m, in.Name, in.Value)
+			inits(m, in.Inner)
+		}
+	}
+	clone := func(m map[string]map[string]bool) map[string]map[string]bool {
+		out := make(map[string]map[string]bool, len(m))
+		for k, vs := range m {
+			out[k] = make(map[string]bool, len(vs))
+			for v := range vs {
+				out[k][v] = true
+			}
+		}
+		return out
+	}
+	start := map[string]map[string]bool{}
+	if do, ok := root.at.(*syntax.Do); ok && do.While != nil {
+		for _, a := range atoms(do.While) {
+			if len(a.Path) == 1 {
+				for _, v := range a.Values {
+					put(start, a.Path[0], v)
+				}
+			}
+		}
+	}
+	var found map[string]map[string]bool
+	seen := map[*syntax.Process]bool{}
+	var walk func(items []syntax.Item, m map[string]map[string]bool) bool
+	walk = func(items []syntax.Item, m map[string]map[string]bool) bool {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Move:
+				if len(it.Target) == 1 {
+					put(m, it.Target[0], it.To)
+				}
+				inits(m, it.Inits)
+			case *syntax.When:
+				if walk(it.Body, clone(m)) {
+					return true
+				}
+			case *syntax.Tx:
+				if walk(it.Body, m) {
+					return true
+				}
+			case *syntax.Call:
+				if it == c {
+					found = m
+					return true
+				}
+				if p := g.processOf(root, it); p != nil && !seen[p] {
+					seen[p] = true
+					if walk(p.Body, clone(m)) {
+						return true
+					}
+				}
+				if walk(it.Body, clone(m)) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	walk(root.body, start)
+	return found
 }
 
 // 画面のstateの、組み合わせの中の値を返す。stateが存在しなければnil。
