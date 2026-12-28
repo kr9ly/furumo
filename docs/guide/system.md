@@ -108,7 +108,7 @@ result 確定完了 { move 貸出.状況: 請求中 to 延滞 }
 
 ### 対象の `entity` は、引数で受け取る
 
-`operation 延滞を確定する command(貸出: 貸出)` のように、対象の `entity` を引数で受け取る。呼び出し元は `given` の名前を渡す。引数が無ければ `( )` は書かない。
+`operation 延滞を確定する command(貸出: 貸出)` のように、対象の `entity` を引数で受け取る。呼び出し元は `given` の名前を渡す。引数が無ければ `( )` は書かない。呼び出し元が渡した `given` と、`entry` の引数は、同じレコードとして読む。
 
 ```furumospec excerpt
 operation 延滞を確定する command(貸出: 貸出) {

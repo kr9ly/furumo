@@ -1179,7 +1179,19 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 		declared[r.Name] = true
 		fails[r.Name] = fails[r.Name] || r.Fail
 	})
+	// 呼び出し元が引数で渡したgivenは、呼び出し元と同じ1件に結びつける（2026-12-28）
+	fixed := map[string]string{}
+	for i, p := range entry.Params {
+		if i < len(c.Args) {
+			if inst := fc.inst(c.Args[i]); strings.HasPrefix(inst, "<") {
+				fixed[p.Name] = inst
+			}
+		}
+	}
 	for _, b := range g.withFresh(u, g.bindings(u.givens)) {
+		if !sameFixed(b, fixed) {
+			continue
+		}
 		fresh := g.freshPrefixes(u, b)
 		se := s
 		se.path = g.names[key] + "[" + bindingText(b) + "]"
@@ -2930,4 +2942,14 @@ func (g *graph) callerKey(key int32) int32 {
 func (g *graph) launcher(u *unit) bool {
 	on, ok := u.at.(*syntax.On)
 	return ok && u.sc.screen == nil && g.m.trans.launcher[on]
+}
+
+// 結びつけ b が、引数で決まった結びつけ fixed と合うか。
+func sameFixed(b, fixed map[string]string) bool {
+	for name, inst := range fixed {
+		if v, ok := b[name]; ok && v != inst {
+			return false
+		}
+	}
+	return true
 }
