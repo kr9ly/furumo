@@ -196,6 +196,9 @@ func traceLines(paths []keptPath) []string {
 	var out []string
 	for _, p := range paths {
 		for _, ev := range p.trace {
+			if ev.kind == "siblings" {
+				continue // テスト仕様書で、手順の終わりの値から埋める位置。furumospecの文ではない
+			}
 			verb := verbs[ev.kind]
 			if verb == "" {
 				verb = ev.kind

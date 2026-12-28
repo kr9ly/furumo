@@ -405,3 +405,98 @@ func hasCancel(items []syntax.Item) bool {
 	}
 	return false
 }
+
+// 期待結果の中の、経路の検査が兄弟の値を知らなかった範囲（経路の記録の "siblings" の2つの印）。
+// 値の中のstateだけを変えるmoveで、入った値にshowが無く、同じ親の値の中のほかのstateの値を、トリガーが読んでいない。
+// 印のあいだには、値の分かる兄弟の show がある。
+const (
+	siblingsMark = "\x00siblings"
+	siblingsEnd  = "\x00siblings-end"
+)
+
+// 印を消す。印のあいだの文（値の分かる兄弟の show）は残す。
+func dropSiblings(expect []string) []string {
+	if !contains(expect, siblingsMark) {
+		return expect
+	}
+	out := make([]string, 0, len(expect))
+	for _, t := range expect {
+		if t != siblingsMark && t != siblingsEnd {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// 期待結果の中の、兄弟の値の show を書く範囲（siblingsMark から siblingsEnd まで）を、手順の終わりの状態からトリガーを
+// 実行し直した結果で書き直す（2026-12-28）。手順の探索は、兄弟のいまの値を持っている。
+// 範囲の外の文が、実行し直した結果に同じ順で全部あるときだけ、範囲を、実行し直した結果の、あいだの文に置き換える。
+// 合わなければ、印を消すだけにする（値の分かる兄弟の show だけが残る）。
+func (m *Model) siblingExpect(sq sequence, p keptPath, sr stepResult, expect []string) []string {
+	if !contains(expect, siblingsMark) {
+		return expect
+	}
+	_, shows, _, ok := m.replayTrigger(sq, p, sr)
+	if !ok {
+		return dropSiblings(expect)
+	}
+	// 範囲の外の文の並び。最初の並びは、実行し直した結果の先頭に、最後の並びは末尾に、あいだの並びは、その順にあること
+	var segs [][]string
+	cur := []string{}
+	in := false
+	for _, t := range expect {
+		switch {
+		case t == siblingsMark:
+			segs, cur, in = append(segs, cur), []string{}, true
+		case t == siblingsEnd:
+			in = false
+		case !in:
+			cur = append(cur, t)
+		}
+	}
+	segs = append(segs, cur)
+	starts := func(at int, seg []string) bool {
+		if at+len(seg) > len(shows) {
+			return false
+		}
+		for i, t := range seg {
+			if shows[at+i] != t {
+				return false
+			}
+		}
+		return true
+	}
+	if !starts(0, segs[0]) {
+		return dropSiblings(expect)
+	}
+	last := segs[len(segs)-1]
+	end := len(shows) - len(last)
+	if end < len(segs[0]) || !starts(end, last) {
+		return dropSiblings(expect)
+	}
+	out := append([]string(nil), segs[0]...)
+	at := len(segs[0])
+	for _, seg := range segs[1 : len(segs)-1] {
+		j := at
+		for ; j+len(seg) <= end && !starts(j, seg); j++ {
+		}
+		if j+len(seg) > end {
+			return dropSiblings(expect)
+		}
+		out = appendNew(out, shows[at:j])
+		out = append(out, seg...)
+		at = j + len(seg)
+	}
+	out = appendNew(out, shows[at:end])
+	return append(out, last...)
+}
+
+// 文の並びに、まだ無い文だけを足す。
+func appendNew(out, add []string) []string {
+	for _, t := range add {
+		if !contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}

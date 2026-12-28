@@ -73,9 +73,15 @@ usecase V by 利用者 {
 	if want := "1. 更新中と表示される<br>2. 一覧が表示される<br>3. 続きの表示がある"; !strings.Contains(doc, want) {
 		t.Errorf("兄弟の値の show が期待結果に無い。want %q:\n%s", want, doc)
 	}
-	// 押す は、有無 と 続き を読まない。経路の検査は、兄弟のいまの値を知らないので、出さない
-	if !strings.Contains(doc, "| 2. 押す | 更新中と表示される |") {
-		t.Errorf("値の分からない兄弟の show を出した:\n%s", doc)
+	// 押す は、有無 と 続き を読まない。経路の検査は、兄弟のいまの値を知らない。
+	// 手順の終わりの状態からトリガーを実行し直した結果で埋める
+	if want := "| 2. 押す | 1. 更新中と表示される<br>2. 一覧が表示される<br>3. 続きの表示がある |"; !strings.Contains(doc, want) {
+		t.Errorf("値の分からない兄弟の show が、手順の終わりの値で埋まらない。want %q:\n%s", want, doc)
+	}
+	// シーケンス図には、値の分からない兄弟の show を描かない
+	seq := renderDoc(m, "sequences")
+	if strings.Contains(seq, "siblings") {
+		t.Errorf("シーケンス図に、経路の記録の印が出た:\n%s", seq)
 	}
 }
 

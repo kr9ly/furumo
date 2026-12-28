@@ -1253,6 +1253,14 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if m.inScope(ev.from) {
 				expect, _ = addShown(expect, lastShown, back(ev.kind, ev.label), ev.state)
 			}
+		case "siblings":
+			if m.inScope(ev.from) {
+				mark := siblingsMark
+				if ev.label == "end" {
+					mark = siblingsEnd
+				}
+				expect = append(expect, mark)
+			}
 		case "op":
 			// ユースケースのトリガーのあとに挟まる、同じアクターの操作（応答が届く前に、cancelの文でキャンセルする操作）。行を分ける。
 			// キャンセルした呼び出しの応答は届かない。待っている呼び出しから外す（キャンセルする操作の中の呼び出しを、その外で読む）。
@@ -1277,12 +1285,17 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	replaced := false
 	var tailPicks []tailPick
 	if len(ops) == 0 {
-		before := expect
+		before := dropSiblings(expect)
+		expect = m.siblingExpect(sq, p, sr, expect)
 		expect, tailPicks = m.reshowExpect(sq, p, sr, expect)
 		expect = m.cancelExpect(sq, p, sr, expect)
 		replaced = strings.Join(before, "\x00") != strings.Join(expect, "\x00")
 	}
 	if len(ops) > 0 {
+		for i := range ops {
+			ops[i].before = dropSiblings(ops[i].before)
+		}
+		expect = dropSiblings(expect)
 		// 最後の操作の行の期待結果は、いまのexpect。それより前の行は、opsに持っている。
 		ops = append(ops, opRow{before: expect})
 		expect = ops[0].before

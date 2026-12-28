@@ -711,7 +711,7 @@ func betterTrace(a, b []traceEvent) bool {
 	steps := func(t []traceEvent) int {
 		n := 0
 		for _, ev := range t {
-			if ev.kind != "show" {
+			if ev.kind != "show" && ev.kind != "siblings" {
 				n++
 			}
 		}
@@ -1003,8 +1003,17 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					}
 					// 入った値に見えるものが無ければ、同じ親の値の中の、ほかのstateのいまの値が見える（2026-12-28）
 					if len(inner) == 0 && !hasShow(v.st.Values[idx]) {
-						for _, x := range f.siblingShows(st.env, v) {
+						shows, known := f.siblingShows(st.env, v)
+						if !known {
+							// 値の分からない兄弟がある（トリガーが読んでいない）。テスト仕様書は、手順の終わりの状態から
+							// トリガーを実行し直した結果で、印のあいだを埋める（siblingExpect）。シーケンス図は、値の分かる兄弟の show だけを描く
+							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, kind: "siblings", state: v.st})
+						}
+						for _, x := range shows {
 							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
+						}
+						if !known {
+							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, kind: "siblings", label: "end", state: v.st})
 						}
 					}
 				}
@@ -2565,7 +2574,7 @@ func (m *Model) viewerOf(sc scope) string {
 // 流れの中に、actorに見えるものがあるかどうかを返す。showと、画面遷移と、actorへ返る結果を数える。
 func (m *Model) shows(trace []traceEvent) bool {
 	for _, ev := range trace {
-		if ev.kind == "show" || ev.kind == "note" || ev.kind == "return" && m.Actors[ev.to] != nil {
+		if ev.kind == "show" || ev.kind == "siblings" || ev.kind == "note" || ev.kind == "return" && m.Actors[ev.to] != nil {
 			return true
 		}
 	}
@@ -2617,12 +2626,13 @@ func hasShow(v *syntax.Value) bool {
 }
 
 // 値の中のstate vと同じ親の値の中にある、ほかのstateの、いまの値の show。さらに中のstateも、いまの値で、定義の順にたどる。
-// 組み合わせによって値が違うか、値が分からないstateは、出さない。
-func (f *flow) siblingShows(envs envSet, v *fvar) []shownText {
+// 組み合わせによって値が違うか、値が分からないstateは出さず、2つ目の戻り値をfalseにする。
+func (f *flow) siblingShows(envs envSet, v *fvar) ([]shownText, bool) {
 	sl, ok := f.m.nest[v.st]
 	if !ok || v.many {
-		return nil
+		return nil, true
 	}
+	known := true
 	var out []shownText
 	var inside func(val *syntax.Value, skip *syntax.State)
 	inside = func(val *syntax.Value, skip *syntax.State) {
@@ -2642,6 +2652,7 @@ func (f *flow) siblingShows(envs envSet, v *fvar) []shownText {
 				idx = i
 			}
 			if idx == absent {
+				known = false
 				continue
 			}
 			for _, y := range inner.Values[idx].Items {
@@ -2655,7 +2666,7 @@ func (f *flow) siblingShows(envs envSet, v *fvar) []shownText {
 	if i := valueIndex(sl.State, sl.Value); i != absent {
 		inside(sl.State.Values[i], v.st)
 	}
-	return out
+	return out, known
 }
 
 // 値に入った時点で見える、値の中のstateの show。中のstateは初期値か、move … to 値 { 中 = 値 } で決めた値。
