@@ -286,7 +286,7 @@ system 倉庫 as 同じプロセスの中 {
 }
 ```
 
-画面を持つ `system` の例。`entity` に `exit keep` か `exit reset` を書く場所と、`transient` を示す。詳しい規則は `furumo guide go` にある。このfurumospecには `entity` の `state` を動かす処理を書いていないため、furumoは、2つの `entity` のどちらの値からもどちらへも遷移が無いという警告を、複数報告する。ホームの「済み」から出る遷移が無いという警告も報告する（読み込んだあとは変わらない）。
+画面を持つ `system` の例。`entity` に `exit keep` か `exit reset` を書く場所と、`transient` を示す。詳しい規則は `furumo guide go` にある。このfurumospecには `entity` の `state` を動かす処理を書いていないため、furumoは、2つの `entity` のどちらの値からもどちらへも遷移が無いという警告を、複数報告する。ホームの「読み込み済み」から出る遷移が無いという警告も報告する（読み込んだあとは変わらない）。
 
 ```furumospec
 actor 利用者

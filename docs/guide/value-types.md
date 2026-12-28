@@ -84,7 +84,7 @@ parking.furumospec:99: warning: rule "入庫した車にある" says nothing abo
 型は `month`、`date`、`time minute`、`time second`、`datetime minute`、`datetime second`。定数は `2027-01`、`2027-01-15`、`10:00`、`2027-01-15T10:00` と書く。時刻は0時からその日の最後までで、日をまたがない。
 
 ```furumospec excerpt
-item 入庫時刻: datetime minute of 駐車場.駐車 { describe "車が入庫時刻"; example 2027-01-15T10:00 }
+item 入庫時刻: datetime minute of 駐車場.駐車 { describe "車が入庫した時刻"; example 2027-01-15T10:00 }
 ```
 
 ### 日付と時刻の足し引きは、単位を付けて書く
@@ -262,8 +262,8 @@ values 精算 {
     item 割引時間: int 30..180 { example 60 }
     example count 1
   }
-  item 入庫時刻: datetime minute of 駐車場.駐車 { describe "車が入庫時刻"; example 2027-01-15T10:00 }
-  item 精算時刻: datetime minute of environment { describe "精算機で精算時刻"; example 2027-01-15T12:00 }
+  item 入庫時刻: datetime minute of 駐車場.駐車 { describe "車が入庫した時刻"; example 2027-01-15T10:00 }
+  item 精算時刻: datetime minute of environment { describe "精算機で精算した時刻"; example 2027-01-15T12:00 }
   bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引ける時間の上限（分）" }
 
   rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches "[0-9]{1,4}"; example "12"; example not "12a" }
@@ -281,7 +281,7 @@ values 精算 {
 values 出口 {
   describe "出口のゲートが開く時間帯"
 
-  item 通過時刻: time minute of environment { describe "出口を通過時刻"; example 10:00 }
+  item 通過時刻: time minute of environment { describe "出口を通過した時刻"; example 10:00 }
   range 夜間: 00:00 ..< 06:00
 
   出口.ゲート is 閉鎖中 when 通過時刻 in 夜間
