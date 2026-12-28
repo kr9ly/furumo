@@ -138,28 +138,39 @@ func (d *rowDeriver) solveOutsideModel(f *fNode) *vModel {
 			if !ok {
 				continue
 			}
-			g := fAndOf(f, eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: x}, y: ref, c: c + side.delta}, quant: -1}))
-			h := d.k.withAssumes(g)
-			if d.fixed != nil {
-				h = fAndOf(h, d.fixed)
+			if m := d.solveOpen(f, x, ref, c+side.delta); m != nil {
+				return m
 			}
-			r := solveFormulaOpen(b, h, maxSolveSteps, &d.k.tc, -1, 0, d.rank, nil, x)
-			if r.status == solveUnknown {
-				d.unknown = true
-			}
-			if r.status != solveSat {
-				continue
-			}
-			d.formulas[r.model] = g
-			return r.model
 		}
 	}
 	return nil
 }
 
+// 項目 x の範囲を外し、x を ref + v に決めて、f を解く（vChecker.solveOpen と同じ）。解けなければ nil。
+func (d *rowDeriver) solveOpen(f *fNode, x int32, ref vref, v int64) *vModel {
+	g := fAndOf(f, eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: x}, y: ref, c: v}, quant: -1}))
+	h := d.k.withAssumes(g)
+	if d.fixed != nil {
+		h = fAndOf(h, d.fixed)
+	}
+	r := solveFormulaOpen(d.k.b, h, maxSolveSteps, &d.k.tc, -1, 0, d.rank, nil, x)
+	if r.status == solveUnknown {
+		d.unknown = true
+	}
+	if r.status != solveSat {
+		return nil
+	}
+	// 行の式は、x を範囲の1つ外の値に置き換えたもの。あとで行の式を解き直す処理（assume で決まる項目）は、項目の範囲を
+	// 足して解くので、x の等号を残すと、いつも解けない
+	d.formulas[r.model] = substItem(f, x, ref, v)
+	return r.model
+}
+
 // 操作で入れる整数の項目の、範囲の1つ外の値（under、over）の行。項目の範囲外の値を受ける分岐があるときだけ、
 // その値で経路の条件が成り立つテストケースに出る（節の中で最初のテストケースだけ）。untested で外した観点は出さない。
-func (d *rowDeriver) outsideRows(ci int, f *fNode, rows []vValRow) []vValRow {
+// only は、テストケースの経路の条件が範囲の中では成り立たず、この行のほかに行が無いとき。前のテストケースに同じ観点の行があっても出す
+// （出さないと、そのテストケースが実行不可能になる）。
+func (d *rowDeriver) outsideRows(ci int, f *fNode, rows []vValRow, only bool) []vValRow {
 	b := d.k.b
 	for _, x := range d.readsOf(f) {
 		it := &b.items[x]
@@ -175,27 +186,39 @@ func (d *rowDeriver) outsideRows(ci int, f *fNode, rows []vValRow) []vValRow {
 				continue
 			}
 			key := vTextKey{x, side.aspect}
-			if d.seenText[key] {
+			if d.seenText[key] && !only {
 				continue
 			}
 			ref, c, ok := d.k.endRef(it, side.end)
 			if !ok {
 				continue
 			}
-			g := substItem(f, x, ref, c+side.delta)
-			r := d.solve(g)
-			if r.status != solveSat {
-				continue
-			}
-			base, ok := modelInt(r.model, ref)
-			if !ok && ref.item >= 0 {
-				continue
+			var mp *vModel
+			if d.chain() == nil {
+				// 項目の範囲を外して解く。計算のつながりの中の値も、範囲の1つ外の値になる
+				if mp = d.solveOpen(f, x, ref, c+side.delta); mp == nil {
+					continue
+				}
+			} else {
+				// 手順をまたいで値をつなぐ行は、時点ごとの値を持つので、項目を範囲の1つ外の値に置き換えて解く
+				// （計算のつながりの中は置き換わらない）
+				g := substItem(f, x, ref, c+side.delta)
+				r := d.solve(g)
+				if r.status != solveSat {
+					continue
+				}
+				base, ok := modelInt(r.model, ref)
+				if !ok && ref.item >= 0 {
+					continue
+				}
+				m := *r.model
+				m.ints = append(append([]vAssign(nil), m.ints...), vAssign{ref: vref{item: x}, v: base + c + side.delta})
+				d.formulas[&m] = g
+				mp = &m
 			}
 			d.seenText[key] = true
-			m := *r.model
-			m.ints = append(append([]vAssign(nil), m.ints...), vAssign{ref: vref{item: x}, v: base + c + side.delta})
-			d.formulas[&m] = g
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimInvalid, model: &m, reads: d.readsOf(f), cites: []vCite{{kind: citeEnd, item: x, end: side.aspect}}})
+			m := mp
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimInvalid, model: m, reads: d.readsOf(f), cites: []vCite{{kind: citeEnd, item: x, end: side.aspect}}})
 		}
 	}
 	return rows

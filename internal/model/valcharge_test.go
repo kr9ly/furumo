@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // チャージの金額は、入れる値の範囲（1000から50000）の外を、範囲外の分岐で受ける。チャージしたあとの残高には上限がある。
@@ -68,5 +70,79 @@ func TestComboLevelWithSum(t *testing.T) {
 	data = renderTestDataScope(t, buildSrc(t, src), []string{"サーバー"})
 	if want := "| 1 | 1-f | チャージ金額が1000。残高にチャージ金額を足した数が99999以下。残高が10 | 10 | 1000 | 1010 |"; !strings.Contains(data, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+}
+
+// 範囲外の分岐が、計算のつながり（「残高 + 金額」）を読む。範囲の1つ外の値の行も、check の到達の検査も、項目の範囲を外して
+// 解くので、つながりの中の金額も範囲の1つ外の値になる。前は、つながりの中の金額が範囲の中の値のまま解かれ、行の値と文が
+// 合わず（「金額が50000」の行）、check が到達すると言う分岐を、テストデータが実行不可能と書いた。
+const outsideSumSpec = `
+shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  decision 判定する() {
+    describe "チャージできるかを確かめる"
+    result 可
+    fail 上限超過
+    fail 範囲外
+  }
+  entry チャージする command by 呼ぶ側 {
+    given 会員: 会員 "会員"
+    call 判定する() {
+      when result 可 { result チャージ完了 }
+      when fail 上限超過 { fail 上限超過 }
+      when fail 範囲外 { fail 範囲外 }
+    }
+  }
+}
+usecase チャージする {
+  from サーバー.チャージする {
+    case サーバー.判定する is 可 { scenario チャージする }
+    case サーバー.判定する is 上限超過 { scenario 上限を超える }
+    case サーバー.判定する is 範囲外 { scenario 範囲外 }
+  }
+}
+values チャージ {
+  item 残高: int 0.. of サーバー.会員 { example 30000 }
+  item 金額: int 1..50000 by 呼ぶ側 { example 10000; untested under "x" }
+  サーバー.判定する is 範囲外 when 金額 + 残高 > 50000 and 金額 > 50000 and 残高 + 金額 < 上限
+  サーバー.判定する is 上限超過 when 残高 + 金額 > 100000
+  サーバー.判定する is 可 when 残高 + 金額 <= 100000 and 金額 <= 50000
+  priority サーバー.判定する: 範囲外, 上限超過
+}
+`
+
+func TestOutsideWithSum(t *testing.T) {
+	src := strings.Replace(outsideSumSpec, "残高 + 金額 < 上限", "残高 + 金額 < 50003", 1)
+	f, perrs := syntax.Parse("a.furumospec", src)
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("エラーがある: %v", d)
+		}
+	}
+	data := renderTestDataScope(t, m, []string{"サーバー"})
+	for _, want := range []string{
+		"| 2 | 2-b | 金額が50001 | 50000 | 50001 |",
+		"| 3 | 3-a | 金額が50001 | 1 | 50001 |",
+	} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, data)
+		}
+	}
+	// 和が50001より小さい組は、金額が50001では無い（残高は0以上）。check は到達しないと言う
+	src = strings.Replace(outsideSumSpec, "残高 + 金額 < 上限", "残高 + 金額 < 50001", 1)
+	f, _ = syntax.Parse("a.furumospec", src)
+	_, diags = Build([]*syntax.File{f})
+	found := false
+	for _, d := range diags {
+		found = found || strings.Contains(d.Msg, `scenario "範囲外" has no values that reach it`)
+	}
+	if !found {
+		t.Errorf("到達しない分岐を言っていない: %v", diags)
 	}
 }

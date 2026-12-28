@@ -966,7 +966,7 @@ func (k *vChecker) exampleConflict(hits []pathHit, conds [][]vDestCond, ex *fNod
 	return "the examples do not satisfy the conditions of the path together"
 }
 
-// 範囲の中では成り立たない経路を、入れる整数の項目の範囲の1つ外の値（under、over）で解き直す。
+// 範囲の中では成り立たない経路を、入れる整数の項目の範囲の1つ外の値（under、over）で解き直す。その項目の範囲を外して解く（solveOpen）。
 // 範囲外の値だけを受ける分岐（1..20 で「20より大きい」）は、範囲外の値を処理する分岐が要るという検査に従って書いたもの。
 // untested で外した観点は使わない。成り立つ組があれば、その結果。
 func (k *vChecker) solveOutside(f *fNode) (solveResult, bool) {
@@ -988,12 +988,18 @@ func (k *vChecker) solveOutside(f *fNode) (solveResult, bool) {
 			if !ok {
 				continue
 			}
-			if r := k.solve(k.withAssumes(substItem(f, x, ref, c+side.delta))); r.status == solveSat {
+			if r := k.solveOpen(f, x, ref, c+side.delta); r.status == solveSat {
 				return r, true
 			}
 		}
 	}
 	return solveResult{}, false
+}
+
+// 項目 x の範囲を外し、x を ref + v に決めて、f を解く。計算のつながり（「残高 + 金額」）の中の x も、その値になる。
+func (k *vChecker) solveOpen(f *fNode, x int32, ref vref, v int64) solveResult {
+	g := fAndOf(f, eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: x}, y: ref, c: v}, quant: -1}))
+	return solveFormulaOpen(k.b, k.withAssumes(g), maxSolveSteps, &k.tc, -1, 0, nil, nil, x)
 }
 
 // 両立しない分岐の文。分岐が1つだけなら、相手は値のブロックの範囲と assume と、経路の state の値なので、そう書く

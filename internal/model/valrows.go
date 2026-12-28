@@ -712,7 +712,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			// 範囲外の値だけを受ける分岐（1..20 で「20より大きい」）は、範囲の1つ外の値の行だけを出す
 			if !c.success {
 				n := len(rows)
-				rows = d.outsideRows(ci, f, rows)
+				rows = d.outsideRows(ci, f, rows, true)
 				if len(rows) > n {
 					*anySat = true
 				}
@@ -837,7 +837,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		rows = d.textRows(ci, f, rows, c.success)
 		// 入れる整数の、範囲の1つ外。範囲外の値は、成功の分岐先の比べる式にも数の上では入るので、失敗で終わるテストケースにだけ出す
 		if !c.success {
-			rows = d.outsideRows(ci, f, rows)
+			rows = d.outsideRows(ci, f, rows, false)
 		}
 		// 組み合わせ（成功の経路だけ）
 		if c.success {
