@@ -84,7 +84,7 @@ entity 下書き exit reset {
 
 ### 違う値で戻るなら `leave to` を書く
 
-離れたときと違う値で戻るなら、その値に `leave to 値` を書く。その値のまま `go push` で離れると、`state` は戻ったときにその値になる。`leave to` の分岐先は、同じ `state` の値で、`leave to` を持たない値にする。値の中の `state` には書かない。外側の値に `leave to` があれば、離れると無くなるため。
+離れたときと違う値で戻るなら、その値に `leave to 値` を書く。その値のまま `go push` で離れると、`state` は戻ったときにその値になる。`leave to` の分岐先は、同じ `state` の値で、`leave to` を持たない値にする。値の中の `state` の値で、外側の `state` の値へ戻すときは、`leave to 読み込み状態: 読み込み前` と `state` の名前を付ける。その中の値のときだけ、戻ったときに読み込み直す、と書ける。外側の値にも `leave to` を書くと、エラーになる。
 
 ```furumospec excerpt
 | 読み込み中 { show "読み込み中と表示される"; leave to 読み込み前 }

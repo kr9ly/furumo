@@ -82,8 +82,12 @@ func (g *graph) hide(from, to env, top *Screen, cancelled []int32, label int32) 
 			}
 			g.leftVals[st.Values[cur]] = true
 			g.hidVals[st.Values[cur]] = true
-			if next := leftValue(st, cur); next != cur {
+			if dst, next := g.m.trans.leaveDest(st, cur); dst == st && next != cur {
 				to = g.set(to, key, next)
+			} else if dst != st {
+				// 外側のstateの値へ移る。中のstateは無くなる
+				dkey, _ := g.f.register("", dst, false)
+				to = g.set(to, dkey, next)
 			}
 		}
 	}

@@ -68,11 +68,25 @@ func (m *Model) checkLeaveTos() {
 			if lt == nil {
 				continue
 			}
-			to := valueIndex(st, lt.To)
+			dst := st
+			if lt.State != "" {
+				// 外側のstateを指す leave to（2026-12-28）。書けるのは、値を囲むstate（親、親の親）だけ
+				if dst = m.trans.outer[lt]; dst == nil {
+					m.errf(lt, "%q is not a state that contains value %q of %q. leave to with a state name names a state that contains this value, as in \"leave to <state>: <value>\"", lt.State, v.Name, st.Name)
+					continue
+				}
+				if outer := m.outerLeave(st); outer != nil {
+					m.errf(lt, "value %q, which contains %q, also has leave to. write leave to in only one of them", outer.Name, st.Name)
+					continue
+				}
+			}
+			to := valueIndex(dst, lt.To)
 			switch {
+			case to == absent && lt.State != "":
+				m.errf(lt, "state %q has no value %q", dst.Name, lt.To)
 			case to == absent:
-				m.errf(lt, "state %q has no value %q. leave to names a value of the same state", st.Name, lt.To)
-			case leaveToOf(st.Values[to]) != nil:
+				m.errf(lt, "state %q has no value %q. leave to names a value of the same state. to name a value of a state that contains this value, write \"leave to <state>: <value>\"", st.Name, lt.To)
+			case leaveToOf(dst.Values[to]) != nil:
 				m.errf(lt, "%q also has leave to. leave to must name a value without leave to", lt.To)
 			}
 		}
@@ -151,6 +165,8 @@ func (m *Model) checkLeaves() {
 				outer := m.outerLeave(vst)
 				switch site := missing[v]; {
 				case sys.Leave != nil || outer != nil:
+				case m.leavesOut(v, vst):
+					// 値の中の値の leave to が、この値を持つstateの値を指す（2026-12-28）。その値で離れると、外側の値が変わる
 				case site.gs != nil && back:
 					path, line := site.gs.Pos()
 					m.errf(v, "%q may be %q when go push at %s:%d leaves the screen, while a call is waiting. leaving the screen stops the call, so write \"leave to <value>\" in %q to say what %q becomes", vst.Name, v.Name, path, line, v.Name, vst.Name)
@@ -160,6 +176,8 @@ func (m *Model) checkLeaves() {
 				lt := leaveToOf(v)
 				switch {
 				case lt == nil:
+				case lt.State != "" && outer != nil:
+					// 外側の値にも leave to がある。checkLeaveTos がエラーにしている
 				case outer != nil:
 					sl := m.nest[vst]
 					m.notef(lt, "leave to in %q is never used. %q is inside value %q of %q, which has leave to %s, so %q disappears when the screen is left", v.Name, vst.Name, sl.Value, sl.State.Name, leaveToOf(outer).To, vst.Name)

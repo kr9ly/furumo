@@ -76,9 +76,13 @@ func (m *Model) e2eCannot(sq sequence, e *e2eCtx) bool {
 			values := append([]string(nil), r.values...)
 			for _, v := range st.Values {
 				for _, it := range v.Items {
-					if lt, ok := it.(*syntax.LeaveTo); ok && contains(r.values, lt.To) && !contains(values, v.Name) {
+					if lt, ok := it.(*syntax.LeaveTo); ok && lt.State == "" && contains(r.values, lt.To) && !contains(values, v.Name) {
 						values = append(values, v.Name)
 					}
+				}
+				// 値の中の値の leave to が、このstateの値を指す（leave to 状態: 値）。中がその値のときに、この値で離れた経路
+				if !contains(values, v.Name) && c.m.leavesInto(v, st, r.values) {
+					values = append(values, v.Name)
 				}
 			}
 			wants = append(wants, want{st, values})
@@ -144,8 +148,15 @@ func (c *e2eReach) collect() {
 		for _, st := range c.sys.Screens[sn].States {
 			for _, v := range st.Values {
 				if lt := leaveToOf(v); lt != nil {
-					if idx := valueIndex(st, lt.To); idx != absent {
-						c.enterNested(st.Values[idx], nil, nil, nil)
+					dst := st
+					if lt.State != "" {
+						dst = c.m.trans.outer[lt]
+					}
+					if dst == nil {
+						continue
+					}
+					if idx := valueIndex(dst, lt.To); idx != absent {
+						c.enterNested(dst.Values[idx], nil, nil, nil)
 					}
 				}
 			}
@@ -333,7 +344,7 @@ func (c *e2eReach) mayMake(st *syntax.State, v string) bool {
 			case *syntax.State, *syntax.Screen:
 				return true
 			case *syntax.LeaveTo:
-				if it.To == v {
+				if it.State == "" && it.To == v {
 					return true
 				}
 			}

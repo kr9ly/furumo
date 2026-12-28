@@ -1171,6 +1171,38 @@ func (f *flow) goStmt(g *syntax.Go, cur envSet, fc fctx) envSet {
 	return out
 }
 
+// 画面を離れたときに、外側のstateを指す leave to を当てた組み合わせ。外側のstateの値を変え、中のstateを無くす。
+// 同じstateの leave to は、呼ぶ側が leftValue で当てる（外側の値は leave to を持たないので、順は問わない）。
+func (f *flow) outerLeft(e env, top *Screen) env {
+	if len(f.m.trans.outer) == 0 {
+		return e
+	}
+	for _, scr := range append([]*Screen{top}, f.m.trans.nested[top]...) {
+		for _, st := range f.m.trans.byDepth[scr] {
+			// 変数を足さない（register は、このフロー解析の変数の表を変える）
+			key := f.stateKey(st)
+			cur, ok := e.get(key)
+			if !ok || cur < 0 {
+				continue
+			}
+			dst, to := f.m.trans.leaveDest(st, cur)
+			if dst == st {
+				continue
+			}
+			dkey := f.stateKey(dst)
+			dv := f.vars[dkey]
+			if dv == nil {
+				continue
+			}
+			if dcur, ok := e.get(dkey); ok && dcur != to {
+				e = e.with(dkey, to)
+				leaveValue(&f.m.trans, graphStore{f, e, dv.prefix}, dst, dcur, nil)
+			}
+		}
+	}
+	return e
+}
+
 // 値の組の1つ。stateと、値の番号。absentは、親のstateがその値でないために、存在しないこと。
 type leaveVal struct {
 	st  *syntax.State
@@ -1191,6 +1223,7 @@ func (f *flow) leave(cur envSet, fc fctx) {
 		f.facts.leaves[top] = map[string][]leaveVal{}
 	}
 	for _, e := range cur {
+		e = f.outerLeft(e, top)
 		// 鍵は、stateの名前と値の番号。名前の順に並べるので、実行ごとに変わらない。
 		var vals []leaveVal
 		var names []string
@@ -1546,7 +1579,13 @@ func (m *Model) reportEdges() {
 		many := infos[st].many != ""
 		leaveTargets := map[string]bool{}
 		for _, v := range st.Values {
-			if lt := leaveToOf(v); lt != nil {
+			if lt := leaveToOf(v); lt != nil && lt.State == "" {
+				leaveTargets[lt.To] = true
+			}
+		}
+		// 値の中の値の leave to が、このstateの値を指す（leave to 状態: 値）
+		for lt, dst := range m.trans.outer {
+			if dst == st {
 				leaveTargets[lt.To] = true
 			}
 		}
@@ -1639,11 +1678,12 @@ func (f *flow) moved(items []syntax.Item, fc fctx, fn func(key string, v *fvar))
 }
 
 // go push で画面を離れたあとの、stateの値の番号を返す。値に leave to があれば、その先の値。
+// 外側のstateを指す leave to は、ここでは読まない（transDecls.leaveDest）。
 func leftValue(st *syntax.State, idx int) int {
 	if idx < 0 || idx >= len(st.Values) {
 		return idx
 	}
-	if lt := leaveToOf(st.Values[idx]); lt != nil {
+	if lt := leaveToOf(st.Values[idx]); lt != nil && lt.State == "" {
 		if to := valueIndex(st, lt.To); to != absent {
 			return to
 		}

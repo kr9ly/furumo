@@ -261,9 +261,11 @@ type LeaveCancel struct {
 
 // stateの値の中の「leave to 値」。その値のまま go push で画面を離れると、stateはToの値になる。
 // go back で戻ったときには、その値になっている。
+// Stateは、外側のstateの値へ移るときの、そのstateの名前（leave to 読み込み状態: 読み込み前）。同じstateなら""。
 type LeaveTo struct {
 	Node
-	To string `json:"to"`
+	State string `json:"state,omitempty"`
+	To    string `json:"to"`
 }
 
 type Cancel struct {

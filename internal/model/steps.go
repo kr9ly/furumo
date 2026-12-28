@@ -2455,10 +2455,24 @@ func (sp *stepper) leaveTop(f *stepFrame) {
 			continue
 		}
 		idx := valueIndex(sd, cur)
-		if to := leftValue(sd, idx); to != idx && to != absent {
+		dst, to := sp.m.trans.leaveDest(sd, idx)
+		dkey := key
+		if dst != sd {
+			// 外側のstateを指す leave to。外側のstateの値を変え、中のstateを無くす
+			dkey = valKey(parts[0], dst.Name)
+			if owner := sp.screenOfState(dst); owner != "" {
+				dkey = valKey(owner, dst.Name)
+			}
+			dcur, ok := f.vals[dkey]
+			if !ok {
+				continue
+			}
+			sd, cur, idx = dst, dcur, valueIndex(dst, dcur)
+		}
+		if to != idx && to != absent {
 			sp.nested(f, sd, cur, false)
 			f.mut()
-			f.vals[key] = sd.Values[to].Name
+			f.vals[dkey] = sd.Values[to].Name
 			sp.nested(f, sd, sd.Values[to].Name, true)
 		}
 	}

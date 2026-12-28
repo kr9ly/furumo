@@ -111,8 +111,13 @@ func applyLeave[S valueStore](t *transDecls, s S, scr *Screen) {
 		if !ok || cur < 0 || cur >= len(st.Values) {
 			continue
 		}
-		if to := leftValue(st, cur); to != cur {
+		if dst, to := t.leaveDest(st, cur); dst == st && to != cur {
 			changeValue(t, s, st, cur, to, nil, nil)
+		} else if dst != st {
+			// 外側のstateの値へ移る。中のstateは無くなる（このあとの、中のstateは読まない）
+			if dcur, ok := s.value(dst); ok && dcur != to {
+				changeValue(t, s, dst, dcur, to, nil, nil)
+			}
 		}
 	}
 }

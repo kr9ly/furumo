@@ -1223,5 +1223,11 @@ func (p *parser) leaveTo(n Node) (Item, error) {
 	}
 	p.pos++
 	to, err := p.name("the value to become when the screen is left")
-	return &LeaveTo{Node: n, To: to}, err
+	if err != nil || !p.at(TokPunct, ":") {
+		return &LeaveTo{Node: n, To: to}, err
+	}
+	// leave to 外側のstate: 値（2026-12-28）
+	p.pos++
+	value, err := p.name("the value of the outer state to become when the screen is left")
+	return &LeaveTo{Node: n, State: to, To: value}, err
 }

@@ -2948,6 +2948,20 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 				break
 			}
 		}
+		// 値の leave to が外側のstateを指せば（leave to 読み込み状態: 読み込み前）、その外側のstateの値へ移る。中のstateは無くなる
+		if dst, lv := w.f.m.trans.leaveDest(sd, idx); dst != sd && to != absent {
+			for j := range outerStates {
+				if outerStates[j] == dst {
+					outers[j].val = lv
+					for i := 0; i < j; i++ {
+						outers[i].val = absent
+					}
+					to = absent
+					shownSt, shownIdx = dst, lv
+					break
+				}
+			}
+		}
 		env := envSet{}
 		for _, e := range s.env {
 			e = e.with(key, to)

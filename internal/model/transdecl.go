@@ -21,12 +21,84 @@ type transDecls struct {
 	launcher map[*syntax.On]bool
 	// systemの直下の操作が、アプリを閉じるものか（本体の経路が、全部 go exit で終わる）。フロー解析のあとに作る
 	closer map[*syntax.On]bool
+	// 外側のstateを指す leave to（leave to 読み込み状態: 読み込み前）の、そのstate。値を囲むstateに無い名前なら、入れない
+	outer map[*syntax.LeaveTo]*syntax.State
 }
 
 // 値の中の、state か入れ子の画面の1つ。どちらか一方だけを持つ。
 type innerItem struct {
 	st  *syntax.State
 	scr string
+}
+
+// 値vの中の値（中の中も）のうち、leave to がstの、valuesのどれかの値を指すものがあるか。
+func (m *Model) leavesInto(v *syntax.Value, st *syntax.State, values []string) bool {
+	for _, x := range m.trans.inner[v] {
+		if x.st == nil {
+			continue
+		}
+		for _, iv := range x.st.Values {
+			if lt := leaveToOf(iv); lt != nil && lt.State != "" && m.trans.outer[lt] == st && contains(values, lt.To) {
+				return true
+			}
+			if m.leavesInto(iv, st, values) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 値v（stの値）の中の値（中の中も）のうち、leave to がstか、stを囲むstateの値を指すものがあるか。
+func (m *Model) leavesOut(v *syntax.Value, st *syntax.State) bool {
+	for _, x := range m.trans.inner[v] {
+		if x.st == nil {
+			continue
+		}
+		for _, iv := range x.st.Values {
+			if lt := leaveToOf(iv); lt != nil && lt.State != "" {
+				if dst := m.trans.outer[lt]; dst == st || dst != nil && m.enclosing(st, dst.Name) == dst {
+					return true
+				}
+			}
+			if m.leavesOut(iv, st) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// stを囲むstate（親、親の親）のうち、名前がnameのもの。無ければnil。
+func (m *Model) enclosing(st *syntax.State, name string) *syntax.State {
+	for sl, ok := m.nest[st]; ok && sl.State != nil; sl, ok = m.nest[sl.State] {
+		if sl.State.Name == name {
+			return sl.State
+		}
+	}
+	return nil
+}
+
+// go push で画面を離れたあとに、stの値idxの leave to が変えるstateと、その値の番号。
+// leave to が外側のstateを指せば、そのstate（2026-12-28）。leave to が無ければ、stとidx。
+func (t *transDecls) leaveDest(st *syntax.State, idx int) (*syntax.State, int) {
+	if idx < 0 || idx >= len(st.Values) {
+		return st, idx
+	}
+	lt := leaveToOf(st.Values[idx])
+	if lt == nil {
+		return st, idx
+	}
+	target := st
+	if lt.State != "" {
+		if target = t.outer[lt]; target == nil {
+			return st, idx
+		}
+	}
+	if to := valueIndex(target, lt.To); to != absent {
+		return target, to
+	}
+	return st, idx
 }
 
 // 宣言だけで決まる表を作る。
@@ -38,8 +110,14 @@ func (m *Model) transTables() {
 	t.byDepth = map[*Screen][]*syntax.State{}
 	t.resets = map[*System]map[*syntax.State]bool{}
 	t.launcher = map[*syntax.On]bool{}
+	t.outer = map[*syntax.LeaveTo]*syntax.State{}
 	for _, st := range m.states {
 		for _, v := range st.Values {
+			if lt := leaveToOf(v); lt != nil && lt.State != "" {
+				if a := m.enclosing(st, lt.State); a != nil {
+					t.outer[lt] = a
+				}
+			}
 			var items []innerItem
 			for _, x := range v.Items {
 				switch x := x.(type) {
