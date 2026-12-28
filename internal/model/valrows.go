@@ -622,9 +622,14 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	if firstPi >= 0 {
 		d.cur = c.chainAt(firstPi)
 	}
-	// 優先順位: fail で終わるテストケース
+	// 優先順位: fail で終わるテストケース。範囲の中では経路の条件が成り立たないテストケース（範囲外の値だけを受ける分岐）は、
+	// 経路の条件を、範囲の1つ外の値で解く
 	if !c.success {
-		rows = append(rows, d.prioRows(ci, c, firstF)...)
+		f, outside := firstF, false
+		if f == nil && anySat {
+			f, outside = d.outsidePathCond(c)
+		}
+		rows = append(rows, d.prioRows(ci, c, f, outside)...)
 	}
 	if len(rows) == 0 && firstF == nil && !anyCond {
 		d.cur = nil
@@ -875,12 +880,34 @@ func (d *rowDeriver) extRows(ci int, rows []vValRow, exts []pathHit, hits []path
 	return rows
 }
 
+// 範囲の中では成り立たず、範囲の1つ外の値で成り立つ、最初の経路の条件。無ければ nil。
+func (d *rowDeriver) outsidePathCond(c vRowCase) (*fNode, bool) {
+	// 見つけた経路の手順のつながり（d.cur）のまま返す。無ければ、もとに戻す
+	cur := d.cur
+	for pi, hits := range c.paths {
+		d.cur = c.chainAt(pi)
+		f, _, _ := d.pathCond(hits)
+		f = d.withPins(f, c, pi)
+		if f == nil {
+			continue
+		}
+		if d.solveQuiet(f).status == solveSat {
+			break
+		}
+		if d.solveOutsideModel(f) != nil {
+			return f, true
+		}
+	}
+	d.cur = cur
+	return nil, false
+}
+
 // 優先順位の行。候補を順に、経路の条件と誤りの分岐先の条件を合わせて解く。同じ priority の後ろの分岐先（先頭の
 // prioSame 個）は、満たせるものを全部、行にする（priority に並べたどの2つが重なっても、順を確かめる）。
 // それが無ければ、ほかの候補のうち、最初に満たせたもの。
 // テストケースが誤りで終わった分岐にテスト条件があるときだけ出す。state の値だけで決まる誤りと、値の誤りの
 // どちらを先に返すかは、振る舞いの層の when の順が決めていて、値の組を選んで確かめるものではない
-func (d *rowDeriver) prioRows(ci int, c vRowCase, f *fNode) []vValRow {
+func (d *rowDeriver) prioRows(ci int, c vRowCase, f *fNode, outside bool) []vValRow {
 	if !c.ownCond {
 		return nil
 	}
@@ -901,11 +928,16 @@ func (d *rowDeriver) prioRows(ci int, c vRowCase, f *fNode) []vValRow {
 		if f != nil {
 			g = fAndOf(f, g)
 		}
-		r := d.solve(g)
-		if r.status != solveSat {
+		var model *vModel
+		if outside {
+			model = d.solveOutsideModel(g)
+		} else if r := d.solve(g); r.status == solveSat {
+			model = r.model
+		}
+		if model == nil {
 			continue
 		}
-		out = append(out, vValRow{tcase: ci, path: -1, aim: aimPrio, model: r.model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di, own: c.own}}, prioAt: at, samePrio: at < c.prioSame})
+		out = append(out, vValRow{tcase: ci, path: -1, aim: aimPrio, model: model, reads: d.readsOf(g), cites: []vCite{{kind: citePrio, point: h.point, dest: di, own: c.own}}, prioAt: at, samePrio: at < c.prioSame})
 		if at >= c.prioSame {
 			break
 		}

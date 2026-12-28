@@ -113,6 +113,50 @@ func (d *rowDeriver) solveQuiet(f *fNode) solveResult {
 	return solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
 }
 
+// 範囲の中では成り立たない式 f を、操作で入れる整数の項目の範囲の1つ外の値（under、over）で解く。その項目の範囲を外し、
+// 値を範囲の1つ外に決めて解くので、計算のつながり（「残高 + チャージ金額」）の中の値も、範囲の1つ外の値になる。
+// untested で外した観点は使わない。手順をまたいで値をつなぐ行では解かない（nil）。
+func (d *rowDeriver) solveOutsideModel(f *fNode) *vModel {
+	if d.chain() != nil {
+		return nil
+	}
+	b := d.k.b
+	for _, x := range d.readsOf(f) {
+		it := &b.items[x]
+		if it.src != srcBy || it.kind != vInt || it.parent >= 0 {
+			continue
+		}
+		for _, side := range []struct {
+			aspect string
+			end    *vOperand
+			delta  int64
+		}{{"under", it.low, -1}, {"over", it.high, 1}} {
+			if side.end == nil || hasAspect(it, side.aspect) {
+				continue
+			}
+			ref, c, ok := d.k.endRef(it, side.end)
+			if !ok {
+				continue
+			}
+			g := fAndOf(f, eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: x}, y: ref, c: c + side.delta}, quant: -1}))
+			h := d.k.withAssumes(g)
+			if d.fixed != nil {
+				h = fAndOf(h, d.fixed)
+			}
+			r := solveFormulaOpen(b, h, maxSolveSteps, &d.k.tc, -1, 0, d.rank, nil, x)
+			if r.status == solveUnknown {
+				d.unknown = true
+			}
+			if r.status != solveSat {
+				continue
+			}
+			d.formulas[r.model] = g
+			return r.model
+		}
+	}
+	return nil
+}
+
 // 操作で入れる整数の項目の、範囲の1つ外の値（under、over）の行。項目の範囲外の値を受ける分岐があるときだけ、
 // その値で経路の条件が成り立つテストケースに出る（節の中で最初のテストケースだけ）。untested で外した観点は出さない。
 func (d *rowDeriver) outsideRows(ci int, f *fNode, rows []vValRow) []vValRow {

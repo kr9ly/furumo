@@ -297,6 +297,8 @@ type tsolver struct {
 	unb []int32
 	// 手順をまたぐ値の時点の表（valtime.go）。nil なら、時点は全部0
 	times *vTimes
+	// 範囲を足さない項目（範囲の1つ外の値で解くとき）。-1 なら無し
+	openItem int32
 }
 
 // 式が成り立つ値があるかを調べる。b.prepareSolve を済ませてから呼ぶ。ブロックを読むだけ。
@@ -329,11 +331,16 @@ func solveFormulaOpts(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, 
 
 // times は、手順をまたぐ値の時点の表（valtime.go）。nil なら、時点は全部0。
 func solveFormulaTimes(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64, rank []int32, times *vTimes) solveResult {
+	return solveFormulaOpen(b, f, limit, tc, fix, n, rank, times, -1)
+}
+
+// open は、範囲を足さない項目（-1 なら無し）。範囲の1つ外の値を、計算のつながりも含めて解くときに使う。
+func solveFormulaOpen(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, n int64, rank []int32, times *vTimes, open int32) solveResult {
 	if f.op == fFalse {
 		return solveResult{status: solveUnsat}
 	}
 	groups := b.components(f)
-	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank, times: times}
+	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank, times: times, openItem: open}
 	model := &vModel{}
 	unknown := false
 	for _, g := range groups {
@@ -541,7 +548,7 @@ func (s *tsolver) varIdx(st *tstate, r vref) (int, bool) {
 			return idx, false
 		}
 	}
-	if s.b.prep != nil && r.item >= 0 {
+	if s.b.prep != nil && r.item >= 0 && !(r.item == s.openItem && r.copy == 0 && !r.count) {
 		for _, l := range s.b.prep.ranges[r.item] {
 			if r.count != (l.x.count || l.y.count) && s.b.items[r.item].kind == vMany {
 				continue
