@@ -16,6 +16,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `… needs not applied or maybe applied` / 逆の向き | `shape` の `fail` の `applied` の書き方（`furumo guide system`） |
 | `call …() does not handle …`、`… the callee does not return this` | `call` の `when result` / `when fail` を、呼び出し先が返すものに合わせる（`furumo guide call`） |
 | `… may be "…" at this point, which is not written as a source value` | `move` の遷移元が合わない。待つ間に、ほかのトリガーが変えた場合を含む。ほかの画面から呼ぶ `entry` も、ほかの利用者の端末から、待つ間にいつでも起きるものとして調べる。待つ前に別の値へ移すか、遷移元に値を足す。結果を受け取ったあとで `entity` の値を見直すなら、`when` を足す。起きない組み合わせなら、理由を `never` に書く（`furumo guide when`） |
+| `… may be "…" at this point, which is not written in the condition on source value …` | 遷移元の値の `{ 中 is 値 }` の条件に合わない中の値のまま、`move` に来る。条件に値を足すか、`move` の前の `when` で、合わない値を分ける |
 | `this when matches the same combination as the when at line …` | `when` が重なっている。どちらかの条件を狭める |
 | `no when matches this combination: …` | `when` の並びが、全部の組み合わせを処理するようにする。起きないなら `never` と理由 |
 | `no path matches this case`、`no path reaches scenario …` | `case` の値が、その経路では起きない。`case` の並びを見直す（`furumo guide usecase`） |
@@ -24,6 +25,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `go to screen … must say push, replace, or reset` | 離れる画面を残すなら `go push`、無くすなら `go replace` と書く（`furumo guide go`） |
 | `entity … needs exit keep or exit reset after its name` | アプリが終了したあとに `state` が残るなら `exit keep`、初期値に戻るなら `exit reset` と書く（`furumo guide go`） |
 | `… may be … when go push at … leaves the screen, while a call is waiting` | 待っている値のまま離れたあとの値を、その値に `leave to` で書く。書かないと人が決めたら `leave { untested "理由" }`（`furumo guide go`） |
+| `… is not a state that contains value …`、`value …, which contains …, also has leave to. write leave to in only one of them` | `leave to 状態: 値` の `state` は、その値を囲む `state`（親、親の親）だけ。親の値と中の値の両方に `leave to` を書いたら、どちらかを消す（`furumo guide go`） |
 | `"…" is declared transient, but "…" has no outgoing transition from "…"` | `transient` を書いた値から出る文を書くか、止まってよい値なら `transient` を消す（`furumo guide state`） |
 | `decision … has no values row`、`result … of decision … has no values row` | `decision` の結果は、値のブロックが決める。`system名.decision名 is 結果 when …` を、結果ごとに書く（`furumo guide values`） |
 | `… cannot be written inside decision` | `decision` には、`describe` と、選ぶ結果の `result` と `fail` だけを書く。手順を書くなら `process` にする（`furumo guide system`） |
@@ -52,7 +54,8 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 
 | 警告 | 意味 |
 |---|---|
-| `"…" has no outgoing transition from "…"` | その値から変わる文が無い。終わりの値なら、そのままでよい |
+| `"…" has no outgoing transition from "…"` | その値から変わる文が無い。終わりの値なら、そのままでよい。値の中の `state` の値は、自分の `move` で出るか、親の値が、中がその値のときに出れば、出られるものとする。親が出るのが、中が別の値のときだけなら、この警告が出る |
+| `… has no outgoing transition from "…" other than leave to. while the screen is shown, … stays …` | その値から出るのは、画面を離れたときの `leave to` だけで、画面を表示しているあいだは変わらない。外側の値だけが `leave to` を持つ中の値にも出る。親の値にこの警告が出るときは、中の値には重ねて出さない |
 | `"…" can stay "…", which is declared transient: …` | `transient` を書いた値のまま止まる経路がある。経路の最後の行の分岐で、値を戻す。止まってよいと人が決めたら、その値の `{ }` に `@note` で理由を書く |
 | `"…" has no incoming transition into "…"` | その値に入る文が無い。`external` の書き忘れか、使わない値 |
 | `value "…" … has no show` | 画面の値で、見えるものが決まっていない。値の中に2つ以上並べた `state` の値には出ない |

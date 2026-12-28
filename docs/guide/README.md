@@ -32,11 +32,11 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 - `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この規則で書いてある
 - `system`: `system`、`shape`、`actor`、`entry`、`operation`、`decision`。ほかの全部を、この骨組みの中に書く
 - `state`: `entity`、`state`、値の入れ子、`many`、`given`、`external`、`invariant`。`system` の中に置き、`when` と `move` が使う
-- `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`）。`state` を使い、`call` の結果の受け取りも同じ形で書く
+- `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`。遷移元の値の中の条件、中の中の値を入れ子で決める書き方を含む）。`state` を使い、`call` の結果の受け取りも同じ形で書く
 - `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`cancel` と `when cancel`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面の `on`、`do` の中身になる
-- `screen`: 画面（`screen`、`on`、`do`、`show`、`ignore`、入れ子の画面）。`state`、`when`、`call` を使う
-- `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`）、アプリが終了したあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面に、画面遷移を書く
-- `usecase`: `usecase`、`from`、`case`、`scenario`、`untested`、`manual`、`group`。書いた画面と `entry` の操作を、ユースケースのトリガーに選ぶ。テスト仕様書の手順がおかしいときにも読む
+- `screen`: 画面（`screen`、`on`、`do`、`show`、値の中の `state` に入ったときに見えるもの、`ignore`、入れ子の画面）。`state`、`when`、`call` を使う
+- `go`: 画面の遷移（`go push`、`go replace`、`go back`、`go reset`、`go exit`）、戻ったときの値（`leave to`。外側の `state` の値へ戻す `leave to 状態: 値` を含む）、アプリが終了したあとに残る `entity`（`exit keep`、`exit reset`）。`screen` で書いた画面に、画面遷移を書く
+- `usecase`: `usecase`、`from`、`case`（`case` の並びが聞く分岐を通らない経路の扱いを含む）、`scenario`、`untested`、`manual`、`group`。書いた画面と `entry` の操作を、ユースケースのトリガーに選ぶ。テスト仕様書の手順がおかしいときにも読む
 - `paths`: 別の画面から戻る経路と、`cancel` でキャンセルする経路のシナリオ、事前に実行する操作（`setup`、`meanwhile`）。`usecase` で書いたシナリオに足す
 - `e2e`: E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオの選び方、`setup` で事前に実行する操作、E2Eテストで実行する経路の条件。`usecase` で `scenario` を書いたあとに読む
 - `values`: `values` のブロック（`item`、テスト条件、`priority`、`after`、`assume`）。分岐のうち、値で決まるものに条件を付ける。`state` と `call` の結果を使い、`usecase` のシナリオを書いたあとに読む
