@@ -44,7 +44,7 @@ check
 print a document
   furumo views <kind> <root>
       print one document to standard output. kind is one of
-        screens          screen layout
+        screens          screen structure: which screens are nested in which
         navigation       navigation diagram
         sequences        sequence diagrams
         scenario-tests   scenario test spec
