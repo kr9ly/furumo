@@ -171,8 +171,8 @@ furumoは、`external` を書いた値に、同じ `state` のほかのどの値
 値の `{ }` の中の `transient` は、その値のまま止まっていてはいけないことを表す。furumospecに書いた処理が、その値から出す。呼び出しの前に移す値（送信中、外し中、読み込み中）に書く。理由は書かない。何が進んでいる値かは、`describe` で書く。
 
 ```furumospec excerpt
-state 読み込み状態: 読み込み中 { describe "ホームを読み込んでいる"; show "読み込み中"; transient }
-                  | 読み込み済み { describe "ホームを読み込んだ"; show "ホーム" }
+state 読み込み状態: 読み込み中 { describe "アプリがホームを読み込んでいる"; show "読み込み中"; transient }
+                  | 読み込み済み { describe "アプリがホームを読み込んだ"; show "ホーム" }
 ```
 
 この例では、画面が自分で始める処理（`do ホームを読み込む while 読み込み状態 is 読み込み中`）が、読み込み中から出す。
@@ -307,8 +307,8 @@ system アプリ as 端末の中 {
   on 起動する by 利用者 { go replace ホーム }
 
   screen ホーム {
-    state 読み込み状態: 読み込み中 { describe "ホームを読み込んでいる"; show "読み込み中"; transient }
-                      | 読み込み済み { describe "ホームを読み込んだ"; show "ホーム" }
+    state 読み込み状態: 読み込み中 { describe "アプリがホームを読み込んでいる"; show "読み込み中"; transient }
+                      | 読み込み済み { describe "アプリがホームを読み込んだ"; show "ホーム" }
 
     do ホームを読み込む while 読み込み状態 is 読み込み中 { describe "ホームを読み込む"; move 読み込み状態: 読み込み中 to 読み込み済み }
     on 閉じるボタンを押す by 利用者 { go exit }
