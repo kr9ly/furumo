@@ -96,7 +96,8 @@ type Graph struct {
 	Edges []Edge `json:"edges"`
 }
 
-// グラフのノード。Kindは、ノードの種類。""、"initial"（開始）、"external"（環境が起こす）、"exit"（終了）。
+// グラフのノード。Kindは、ノードの種類。""、"initial"（開始）、"anywhere"（どの画面からでも起きる操作の遷移元）、
+// "external"（環境が起こす）、"exit"（終了）。
 //
 // ノードは、中に行を持てる。Linesは、そのノードについての説明の行。Rowsは、そこからエッジが出る行。
 // 画面遷移図では、screenを1つのノードにして、Linesに見えるものを、Rowsに利用者がすることを書く。

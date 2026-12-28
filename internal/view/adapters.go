@@ -135,7 +135,7 @@ func (mermaidGraph) Render(g *Graph) string {
 	node := func(indent string, n Node) {
 		open, shut := "[\"", "\"]"
 		switch n.Kind {
-		case "initial":
+		case "initial", "anywhere":
 			open, shut = "([\"", "\"])"
 		case "external":
 			open, shut = "[/\"", "\"/]"

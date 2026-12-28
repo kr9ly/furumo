@@ -103,6 +103,9 @@ func (m *Model) navigationDoc() view.Doc {
 			byLabel[u.label] = u
 		}
 		const start = "@start"
+		// systemの直下の、画面を積む操作（通知を開いて go push する）の遷移元。アプリを使っている途中の、どの画面からでも起きる。
+		// 起動の操作（go replace）と並べて「開始」から出すと、起動の操作に見えた（2026-12-28）
+		const anywhere = "@anywhere"
 		rows := map[string][]view.Row{}
 		rowOf := map[[2]string]int{}
 		g := &view.Graph{}
@@ -110,6 +113,9 @@ func (m *Model) navigationDoc() view.Doc {
 		edgeSeen := map[view.Edge]bool{}
 		for _, nav := range navs {
 			from, label := start, strings.TrimPrefix(nav.trigger, sname+".")
+			if nav.from == nil && nav.stmt.Mode == "push" {
+				from = anywhere
+			}
 			if nav.from != nil {
 				from = nav.from.Def.Name
 				// 中のscreenのトリガーは、「中のscreen: トリガー」と書く。
@@ -173,6 +179,9 @@ func (m *Model) navigationDoc() view.Doc {
 		}
 		if len(rows[start]) > 0 {
 			g.Nodes = append(g.Nodes, view.Node{ID: start, Label: "開始", Kind: "initial", Rows: rows[start]})
+		}
+		if len(rows[anywhere]) > 0 {
+			g.Nodes = append(g.Nodes, view.Node{ID: anywhere, Label: "（どの画面からでも）", Kind: "anywhere", Rows: rows[anywhere]})
 		}
 		for _, name := range sortedKeys(sys.Screens) {
 			scr := sys.Screens[name]
