@@ -72,6 +72,69 @@ func caseFork(p *ucPos) ([]*syntax.Case, int) {
 	return fork, i
 }
 
+// 経路が subject の分岐に来たときに、その分岐を聞くcaseの並びの位置。
+// いまの位置の並びが別の条件を聞いていて、同じブロックの中で、あとに続く並びが subject を聞いていれば、その位置を返す。
+// あいだの並びは、経路がその並びの聞く分岐を通らないものとして、素通りする。いまの位置の並びが subject を聞いていれば、nil。
+// あいだの並びが聞く分岐を、経路がもう通っていれば（caseに無い分岐先として）、素通りしない。nil。
+// 別の画面から戻る経路のcaseは、素通りしない。
+func (w *walker) laterFork(st pstate, p *ucPos, subject string) *ucPos {
+	m := w.f.m
+	fork, next := caseFork(p)
+	if len(fork) == 0 || m.returnCases()[fork[0]] != nil {
+		return nil
+	}
+	if s := strings.Join(fork[0].Cond.Path, "."); s == subject || st.freeOn(s) != nil {
+		return nil
+	}
+	for q := (&ucPos{p.items, next, p.parent}); q.idx < len(q.items); {
+		f, n := caseFork(q)
+		if len(f) == 0 || m.returnCases()[f[0]] != nil {
+			return nil
+		}
+		s := strings.Join(f[0].Cond.Path, ".")
+		if s == subject {
+			return q
+		}
+		if st.freeOn(s) != nil {
+			return nil
+		}
+		q = &ucPos{q.items, n, q.parent}
+	}
+	return nil
+}
+
+// 経路が、いまの位置のcaseの並びが聞く分岐を通らずに終わった。並びを素通りして、次の文の位置を返す。
+// 並びが聞く分岐を、経路がcaseに無い分岐先として通っていれば（あとに並べたcaseの並びが聞く分岐を、先に通った）、
+// そこで止まり、その分岐先を返す。分岐先の値に一致するcaseが無ければ、経路はcaseに無い分岐先に入っている。
+func (w *walker) passForks(st pstate) (*ucPos, *freeBranch) {
+	m := w.f.m
+	p := st.pos
+	for {
+		q := normPos(p)
+		if q == nil || q == deadPos {
+			return p, nil
+		}
+		f, n := caseFork(q)
+		if len(f) == 0 || m.returnCases()[f[0]] != nil {
+			return q, nil
+		}
+		if fb := st.freeOn(strings.Join(f[0].Cond.Path, ".")); fb != nil {
+			return q, fb
+		}
+		p = &ucPos{q.items, n, q.parent}
+	}
+}
+
+// 経路がcaseに無い分岐先として通った、subject の分岐。無ければnil。
+func (st pstate) freeOn(subject string) *freeBranch {
+	for i := len(st.frees) - 1; i >= 0; i-- {
+		if st.frees[i].subject == subject {
+			return st.frees[i]
+		}
+	}
+	return nil
+}
+
 func samePath(a, b []string) bool { return strings.Join(a, ".") == strings.Join(b, ".") }
 
 // 別の画面から戻る経路のcase（case 画面.state is 値）が、いまの位置に並んでいれば、全部と、その次の位置を返す。
@@ -209,6 +272,10 @@ type pstate struct {
 	contAt int
 	// 最後に通った、usecaseのcaseに無い分岐先。scenarioに着かずに終わった経路を、coverage の neither に数えるのに使う
 	free *freeBranch
+	// ここまでに通った、usecaseのcaseに無い分岐先の全部。あとに並べたcaseの並びが聞く分岐を、先に通ったかを見るのに使う
+	frees []*freeBranch
+	// 経路が素通りしたcaseの並びが聞く条件。素通りしたあとに、その分岐を通ったら、経路はどのscenarioにも入らない
+	passed []string
 }
 
 // usecaseのcaseに無い分岐先。
@@ -216,6 +283,7 @@ type freeBranch struct {
 	subject, value string
 	call           bool
 	at             syntax.Item
+	match          func(*syntax.Case) bool // 分岐先に一致するcase
 }
 
 // 読んでいるprocessの呼び出し。call selfで、最初から読み直すのに使う。
@@ -363,6 +431,16 @@ func (w *walker) end(st pstate) {
 		w.keepTrace(st.scen, st)
 		return
 	}
+	if st.pos != deadPos {
+		// 経路が、いまの位置のcaseの並びが聞く分岐を通らずに終わった。並びを素通りして、次の文へ進む
+		q, fb := w.passForks(st)
+		if fb != nil && !anyCase(q, fb.match) {
+			// 並びが聞く分岐を先に通っていて、その分岐先がcaseに無い。どのscenarioにも入らない。欠落は、カバレッジが出す
+			w.freePoint(fb)
+			return
+		}
+		st.pos = q
+	}
 	if s := scenarioAt(st.pos); s != nil {
 		w.scenHits[s]++
 		w.covered(st, s)
@@ -389,11 +467,30 @@ func (w *walker) end(st pstate) {
 	w.loose[labels] = true
 	// caseに無い分岐先を通って、scenarioに着かずに終わった。coverage の neither に、その分岐先を数える
 	if fb := st.free; fb != nil {
-		saved := w.curAt
-		w.curAt = fb.at
-		w.point(fb.subject, fb.value, fb.call)
-		w.curAt = saved
+		w.freePoint(fb)
 	}
+}
+
+// caseに無い分岐先を、カバレッジの分岐先に数える。
+func (w *walker) freePoint(fb *freeBranch) {
+	if w.points == nil || fb.at == nil {
+		return
+	}
+	saved := w.curAt
+	w.curAt = fb.at
+	w.point(fb.subject, fb.value, fb.call)
+	w.curAt = saved
+}
+
+// 位置のcaseの並びに、一致するcaseがあるか。
+func anyCase(p *ucPos, match func(*syntax.Case) bool) bool {
+	fork, _ := caseFork(p)
+	for _, c := range fork {
+		if match(c) {
+			return true
+		}
+	}
+	return false
 }
 
 // 分岐を1つ通ったことを、usecaseに照合する。
@@ -419,11 +516,30 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 		if len(fork) == 0 {
 			return st, false
 		}
+	} else if q := w.laterFork(st, p, subject); q != nil && anyCase(q, match) {
+		// いまの位置のcaseの並びが聞く分岐を通らずに、あとに並べたcaseの並びが聞く分岐に来て、その並びのcaseに一致した。
+		// あいだの並びを素通りする。一致しなければ、caseの無い分岐として読む（あとで、あいだの並びが聞く分岐を通りうる）
+		for r := p; r.idx < q.idx; {
+			f, n := caseFork(r)
+			st.passed = append(st.passed[:len(st.passed):len(st.passed)], strings.Join(f[0].Cond.Path, "."))
+			r = &ucPos{r.items, n, r.parent}
+		}
+		p = q
+		fork, next = caseFork(p)
 	} else if len(fork) == 0 || fork[0].Cond == nil || strings.Join(fork[0].Cond.Path, ".") != subject {
 		// usecaseにcaseが無い分岐。どの分岐先でもよい。scenarioに着かずに終われば、この分岐先を、どこにも到達しないものとして数える
-		if w.points != nil && w.curAt != nil {
-			st.free = &freeBranch{subject, value, wn.Outcome != "", w.curAt}
+		fb := &freeBranch{subject, value, wn.Outcome != "", w.curAt, match}
+		if contains(st.passed, subject) {
+			// 素通りしたcaseの並びが聞く分岐を、あとで通った。どのscenarioにも入らない。欠落は、カバレッジが出す
+			w.freePoint(fb)
+			st.pos, st.free = deadPos, nil
+			w.end(st)
+			return st, true
 		}
+		if w.points != nil && w.curAt != nil {
+			st.free = fb
+		}
+		st.frees = append(st.frees[:len(st.frees):len(st.frees)], fb)
 		return st, false
 	}
 	// カバレッジのために、分岐先を記録する。manyについての条件は、件数の言い方を付けて区別する。
@@ -499,6 +615,12 @@ func (w *walker) caseSplit(st pstate, a *syntax.Atom, subject string) []casePart
 		return nil
 	}
 	fork, _ := caseFork(p)
+	if len(fork) > 0 && strings.Join(fork[0].Cond.Path, ".") != subject {
+		// あとに並べたcaseの並びが、この分岐を聞いていれば、その並びで分ける
+		if q := w.laterFork(st, p, subject); q != nil {
+			fork, _ = caseFork(q)
+		}
+	}
 	if len(fork) == 0 || strings.Join(fork[0].Cond.Path, ".") != subject {
 		return nil
 	}
@@ -1143,6 +1265,12 @@ func (w *walker) atomFor(st pstate, atoms []*syntax.Atom, fc fctx) int {
 	subject := strings.Join(fork[0].Cond.Path, ".")
 	for i, a := range atoms {
 		if strings.Join(append([]string{fc.norm(a.Path[0])}, a.Path[1:]...), ".") == subject {
+			return i
+		}
+	}
+	// あとに並べたcaseの並びが聞く条件
+	for i, a := range atoms {
+		if w.laterFork(st, p, strings.Join(append([]string{fc.norm(a.Path[0])}, a.Path[1:]...), ".")) != nil {
 			return i
 		}
 	}
