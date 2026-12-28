@@ -304,7 +304,7 @@ func quoteAll(list []string) string {
 	return strings.Join(out, ", ")
 }
 
-// 書き間違いに、近い名前を勧める。編集距離が2以下の名前だけ。driftの名前の勧め方と同じ決まり。
+// 書き間違いに、近い名前を勧める。編集距離が2以下の名前だけ。driftの名前の勧め方と同じ規則。
 func suggest(name string, names []string) string {
 	best, bestDist := "", -1
 	for _, n := range names {

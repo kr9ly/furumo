@@ -13,7 +13,7 @@ import (
 //   - ほかのトリガーが、cancel トリガー名か cancel all を書いた: 呼び出しの when cancel に書く
 //   - 待っているあいだに、go push で画面を離れた: 待っているあいだの値に leave to を書く（leave.go）
 //
-// 画面を離れると待っている呼び出しが止まる、という決まりは、furumoが仮定しているもの（docs/checks.md）。
+// 画面を離れると待っている呼び出しが止まる、という規則は、furumoが仮定しているもの（docs/checks.md）。
 // 離脱で止まった呼び出しの when cancel は、実行しない。
 
 // トリガー1つの中にあるもの。トリガーが呼ぶ、自分のsystemのprocessの中も含める。

@@ -854,7 +854,7 @@ func outcomeWord(o *syntax.Outcome) string {
 	return "result"
 }
 
-// entryに、commandかqueryが書いてあるかを検査する（2026-12-24）。operationと同じ決まり。
+// entryに、commandかqueryが書いてあるかを検査する（2026-12-24）。operationと同じ規則。
 // queryのentryは、moveを持てない（呼ぶprocessと、その中のtxも数える）。commandのoperationやentryを呼べない。
 // 相手のstateを変えることを頼むentryは、読むだけではない。idempotentは、commandのentryにだけ意味がある。
 func (m *Model) checkEntryEffects() {

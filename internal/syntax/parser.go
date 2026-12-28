@@ -361,7 +361,7 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		return p.valuesKeyword(c, t, n)
 	}
 	if c == ctxTop && topValueDecls[t.Text] {
-		// トップレベルの値の層の宣言。中は、値のブロックの中と同じ決まりで読む（値の層の語は名前にできない）
+		// トップレベルの値の層の宣言。中は、値のブロックの中と同じ規則で読む（値の層の語は名前にできない）
 		p.rows++
 		defer func() { p.rows-- }()
 		return p.valuesKeyword(c, t, n)

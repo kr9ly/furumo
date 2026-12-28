@@ -8,8 +8,8 @@ import "github.com/kr9ly/furumo/internal/syntax"
 // ここの手順は、置き場を valueStore として受け取り、宣言の表（transDecls）を引いて、値を変える。
 // 履歴の並びと、待っている呼び出しは、使う側ごとに持ち方が違うので、ここでは扱わない。
 //
-// 同じ決まりを、ここを通さずに書いている箇所が4つある。決まりを直すときは、そちらも見る。
-//   - グラフの hide（hide.go）: 隠れた画面の leave to を、深さの順にループで当てる（applyLeave と同じ決まり）。
+// 同じ規則を、ここを通さずに書いている箇所が4つある。規則を直すときは、そちらも見る。
+//   - グラフの hide（hide.go）: 隠れた画面の leave to を、深さの順にループで当てる（applyLeave と同じ規則）。
 //     値を ensure で読み、覚え書きが読んだキーに数えるので、applyLeave（数えない読み方）にしていない
 //   - フロー解析の move の入る側（flow.go）: 中のstateを、決めた値か初期値にし、中の中は初期値にする（initNested。2026-12-28）。
 //     changeValue と同じ値になるが、組み合わせへの書き方（graphStore、register）が違う

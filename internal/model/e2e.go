@@ -1486,7 +1486,7 @@ func (m *Model) checkCappedE2E() {
 
 // E2Eテストで、続き（戻った画面の読み込み直しなど。tailAt より後）が読む値が、どの値になっているはずか。stateごとの値と、
 // 書いたキー。トリガーの経路が続きより前に書いた値と、meanwhile で指したシナリオが書いた値（ユースケースのトリガーの直前に行う）。
-// 同じ種類のentityは、同じレコードとみなす（E2Eテストの決まり）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
+// 同じ種類のentityは、同じレコードとみなす（E2Eテストの規則）ので、キーではなくstateで持つ。meanwhile の値は、キーを持たない。
 type contWrite struct {
 	idx int
 	key string

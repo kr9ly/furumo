@@ -1301,7 +1301,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		expect = ops[0].before
 	}
 	// テスト対象外の呼び出しが返す結果は、準備するもの。ユースケースのトリガーの行の、事前条件に書く。
-	// 書くのは、失敗を返す場合と、成功の結果が2つ以上ある呼び出しの場合。手順を導く処理と、同じ決まり。
+	// 書くのは、失敗を返す場合と、成功の結果が2つ以上ある呼び出しの場合。手順を導く処理と、同じ規則。
 	// 同じ呼び出しを繰り返したときは、何回目かを書く。
 	total := map[string]int{}
 	for _, o := range outs {
@@ -2257,7 +2257,7 @@ func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *
 		}
 		*actions, *expects = append(*actions, text), append(*expects, exp)
 	}
-	// 行ごとの事後条件（区切り3の決まり）。導いた手順の行は、当てはめ直した処理の変化。トリガーの行は、指したシナリオのテストケースの事後条件
+	// 行ごとの事後条件（区切り3の規則）。導いた手順の行は、当てはめ直した処理の変化。トリガーの行は、指したシナリオのテストケースの事後条件
 	_, e := m.e2eKey(*s.ps, s.path, s.steps)
 	var r replayed
 	if e != nil {
