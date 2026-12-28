@@ -63,7 +63,7 @@ func TestStepUnreachable(t *testing.T) {
 			got[sq.scen.Name] = fmt.Sprintf("%d %s", n, text)
 		}
 	}
-	if g := got["取り消す"]; g != "1 今日が、期限の日より後は、成り立たない" {
+	if g := got["取り消す"]; g != "1 「今日が、期限の日より後」は成り立たない" {
 		t.Errorf("取り消すが %q", g)
 	}
 	// 起きるテストケースと、前の手順の無いテストケースは、0

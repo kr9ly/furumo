@@ -9,7 +9,7 @@ import (
 // テストケースに「実行不可能」を付ける。理由の文に、state の値も書く。
 func TestUnreachableWithStateValue(t *testing.T) {
 	doc := renderScoped(t, unreachStateSpec, "サーバー", (*Model).testsDoc)
-	if !strings.Contains(doc, "実行不可能（予約が無いと、件数が2以上は、両立しない）") {
+	if !strings.Contains(doc, "実行不可能（「予約が無い」と「件数が2以上」は両立しない）") {
 		t.Errorf("state の値と両立しない判断の条件に、実行不可能が付いていない:\n%s", doc)
 	}
 }

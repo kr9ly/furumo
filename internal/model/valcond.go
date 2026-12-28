@@ -886,9 +886,10 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		return "実行不可能" + strings.TrimPrefix(why, "。")
 	}
 	if len(texts) == 1 {
-		return "実行不可能（" + texts[0] + "は、成り立たない" + why + "）"
+		return "実行不可能（「" + texts[0] + "」は成り立たない" + why + "）"
 	}
-	return "実行不可能（" + strings.Join(texts, "と、") + "は、両立しない" + why + "）"
+	// 条件ごとに「」で囲み、どこまでが1つの条件かを文から読めるようにする
+	return "実行不可能（「" + strings.Join(texts, "」と「") + "」は両立しない" + why + "）"
 }
 
 // 同じ操作の中で値を変えたが、式で表せない after の文（テスト仕様書の「実行不可能」に添える）。

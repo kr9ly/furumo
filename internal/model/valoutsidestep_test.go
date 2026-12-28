@@ -337,7 +337,7 @@ func TestOutsideValueInPriorStep(t *testing.T) {
 			t.Errorf("%q が無い:\n%s", want, td)
 		}
 	}
-	if st := renderDoc(m, "scenario-tests"); strings.Contains(st, "実行不可能（写真の大きさが、大きさの上限より大きいは、成り立たない）") {
+	if st := renderDoc(m, "scenario-tests"); strings.Contains(st, "実行不可能（「写真の大きさが、大きさの上限より大きい」は成り立たない）") {
 		t.Errorf("範囲の1つ外の値で起きる分岐を、実行不可能と書いている")
 	}
 	found := false

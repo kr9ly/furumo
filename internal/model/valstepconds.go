@@ -249,8 +249,8 @@ func (m *Model) caseValueRows(sq *sequence, p *keptPath, trig int, pick []string
 // trig と pick は stepValueConds と同じ。
 //
 // 理由の文は、ユースケースのトリガーの経路の、値の分岐の条件のうち、前の手順が読むか書く項目を読むもの。
-// 1つなら「今日が、期限の日より後は、成り立たない」、2つ以上なら「…と、…は、同時には成り立たない」。
-// テスト仕様書は「実行不可能（手順1のあとの値では、今日が、期限の日より後は、成り立たない）」と書く。
+// 1つなら「「今日が、期限の日より後」は成り立たない」、2つ以上なら「「…」と「…」は同時には成り立たない」。
+// テスト仕様書は「実行不可能（手順1のあとの値では、「今日が、期限の日より後」は成り立たない）」と書く。
 func (m *Model) stepUnreachable(sq *sequence, paths []keptPath, trig int, pick []string) (step int, text string) {
 	for i := range paths {
 		n, t := m.pathUnreachable(sq, &paths[i], trig, pick)
@@ -338,9 +338,10 @@ func (m *Model) pathUnreachable(sq *sequence, p *keptPath, trig int, pick []stri
 		case 0:
 			text = "値の分岐に到達しない"
 		case 1:
-			text = picked[0] + "は、成り立たない"
+			text = "「" + picked[0] + "」は成り立たない"
 		default:
-			text = strings.Join(picked, "と、") + "は、同時には成り立たない"
+			// 条件の文は読点と「か、」を含むので、条件ごとに「」で囲み、どこまでが1つの条件かを文から読めるようにする
+			text = "「" + strings.Join(picked, "」と「") + "」は同時には成り立たない"
 		}
 		step, found = n, true
 		break
