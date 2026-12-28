@@ -462,3 +462,51 @@ func TestPinOnlyRow(t *testing.T) {
 		t.Errorf("事前条件に値の条件があるテストケースの行が無い:\n%s", data)
 	}
 }
+
+// 入れる値の範囲の端が、範囲の外を受ける分岐の条件の境目と同じとき、無効の側の値は範囲の1つ外の値の行にある。
+// その行と、有効の側の境界の行を、境界値分析の1行にする。
+func TestTestDesignBoundaryAtRangeEnd(t *testing.T) {
+	src := `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  decision 金額を判定する() {
+    describe "金額が範囲に入っているかを確かめる"
+    result 範囲内
+    fail 金額が範囲外
+  }
+  entry 金額を送る command by 呼ぶ側 {
+    given 会員: 会員 "送る会員"
+    call 金額を判定する() {
+      when result 範囲内 { result 受付完了 }
+      when fail 金額が範囲外 { fail 金額が範囲外 }
+    }
+  }
+}
+usecase 金額を送る {
+  from サーバー.金額を送る {
+    case サーバー.金額を判定する is 範囲内 { scenario 範囲内の金額を送る }
+    case サーバー.金額を判定する is 金額が範囲外 { scenario 範囲外の金額を送る }
+  }
+}
+values 金額 {
+  item 金額: int 1000..50000 by 呼ぶ側 { example 10000 }
+  サーバー.金額を判定する is 金額が範囲外 when 金額 < 1000 or 金額 > 50000
+  サーバー.金額を判定する is 範囲内 when 金額 >= 1000 and 金額 <= 50000
+}
+`
+	f, perrs := syntax.Parse("a.furumospec", src)
+	if len(perrs) > 0 {
+		t.Fatalf("構文のエラー: %v", perrs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDesign(t, m, []string{"サーバー"})
+	for _, want := range []string{
+		"| 金額 | 金額が1000 | 有効: 金額 | 金額が999 | 無効: 金額（金額が範囲外、1） | 1-a、2-a |",
+		"| 金額 | 金額が50000 | 有効: 金額 | 金額が50001 | 無効: 金額（金額が範囲外、2） | 1-b、2-b |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}

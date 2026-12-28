@@ -676,6 +676,36 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 		return vBoundVal{}, nil, false
 	}
+	// 無効同値パーティション q の条件の点（等号）にある、範囲の1つ外の値の行と、それに隣り合う vs の点
+	outsideNext := func(vs []vBoundVal, q *vPartition) (vBoundVal, vBoundVal, bool) {
+		qa := collectAtoms((&compiler{b: vl.all}).node(q.expr), -1, nil)
+		for _, rf := range refs {
+			r := &s.blocks[rf.g].rows[rf.i]
+			if r.model == nil || s.cases[r.tcase].succ || s.cases[r.tcase].expectOf(q.point) != q.expect {
+				continue
+			}
+			for _, c := range r.cites {
+				if c.kind != citeEnd || c.end != "under" && c.end != "over" {
+					continue
+				}
+				if h, ok := m.simpleHolds(q.expr, r.model); !ok || !h {
+					continue
+				}
+				for _, a := range qa {
+					if a.quant >= 0 || !atomHolds(r.model, a.l) || !atomHolds(r.model, eqLit(a.l)) {
+						continue
+					}
+					k := atomKey(a, false)
+					for _, v := range vs {
+						if v.key.x == k.x && v.key.y == k.y && v.key.quant == k.quant && v.key.subAt == k.subAt && absI(v.key.c-k.c) == 1 {
+							return v, vBoundVal{text: rw.outsideSentence(r, c), id: ids[[2]int{rf.g, rf.i}]}, true
+						}
+					}
+				}
+			}
+		}
+		return vBoundVal{}, vBoundVal{}, false
+	}
 	idOf := func(v vBoundVal, ok bool) string {
 		if !ok || v.id == "" {
 			return "-"
@@ -756,6 +786,14 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					usedO[b] = true
 					break
 				}
+			}
+		}
+		if len(os) == 0 && !inv.valid && inv.expr != nil {
+			// 無効の側の値が、範囲の1つ外の値の行にだけある（入れる値の範囲の端が、条件の境目と同じ）。
+			// 有効の側の点と、無効の同値パーティションの条件の点が隣り合えば、その2つが境界
+			if v, o, ok := outsideNext(vs, inv); ok {
+				t.Rows = append(t.Rows, []string{p.name, v.text, p.label(), o.text, inv.label(), idOf(v, true) + "、" + idOf(o, true)})
+				continue
 			}
 		}
 		if len(pairs) == 0 && p.key != inv.key {
