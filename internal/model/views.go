@@ -106,6 +106,8 @@ func (m *Model) navigationDoc() view.Doc {
 		rows := map[string][]view.Row{}
 		rowOf := map[[2]string]int{}
 		g := &view.Graph{}
+		// 同じ行から同じ画面への矢印は、1本にする（呼び出しの結果ごとに同じ画面へ go すると、同じ遷移先が並んだ。2026-12-28）
+		edgeSeen := map[view.Edge]bool{}
 		for _, nav := range navs {
 			from, label := start, strings.TrimPrefix(nav.trigger, sname+".")
 			if nav.from != nil {
@@ -162,6 +164,10 @@ func (m *Model) navigationDoc() view.Doc {
 				if target != top {
 					e.Label = target.Def.Name
 				}
+				if edgeSeen[e] {
+					continue
+				}
+				edgeSeen[e] = true
 				g.Edges = append(g.Edges, e)
 			}
 		}
