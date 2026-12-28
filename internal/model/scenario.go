@@ -1002,7 +1002,8 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 						st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
 					}
 					// 入った値に見えるものが無ければ、同じ親の値の中の、ほかのstateのいまの値が見える（2026-12-28）
-					if len(inner) == 0 && !hasShow(v.st.Values[idx]) {
+					// 画面のstateだけ（entity のstateには show が無い）
+					if len(inner) == 0 && v.prefix == "" && !hasShow(v.st.Values[idx]) {
 						shows, known := f.siblingShows(st.env, v)
 						if !known {
 							// 値の分からない兄弟がある（トリガーが読んでいない）。テスト仕様書は、手順の終わりの状態から
