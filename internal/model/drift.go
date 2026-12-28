@@ -187,10 +187,40 @@ func (d *drifter) system(sys *System) {
 		}
 		for _, name := range sortedKeys(scr.States) {
 			for _, v := range scr.States[name].Values {
-				d.unit(prefix+name+"."+v.Name, v, true, v.Items, sc)
+				d.unit(prefix+name+"."+v.Name, v, true, outerItems(v.Items), sc)
 			}
 		}
 	}
+}
+
+// 画面のstateの値の項目の中身。値の中のstateは、名前と値の名前だけを残す（2026-12-28）。
+// 中のstateの値の中身（show など）は、中の値の項目が持つ。外側の値にも入れると、中の値の show を変えたときに、
+// 外側の値のマーカーも報告される。entry と中の呼び出しの「一番細かいものを報告する」に揃える。
+// マーカーの置き方に依らず、furumospecだけで決まる（中の値は、マーカーがあってもなくても項目になる）。
+func outerItems(items []syntax.Item) []syntax.Item {
+	nested := false
+	for _, it := range items {
+		if _, ok := it.(*syntax.State); ok {
+			nested = true
+		}
+	}
+	if !nested {
+		return items
+	}
+	out := make([]syntax.Item, len(items))
+	for i, it := range items {
+		st, ok := it.(*syntax.State)
+		if !ok {
+			out[i] = it
+			continue
+		}
+		bare := &syntax.State{Node: st.Node, Name: st.Name}
+		for _, v := range st.Values {
+			bare.Values = append(bare.Values, &syntax.Value{Node: v.Node, Name: v.Name})
+		}
+		out[i] = bare
+	}
+	return out
 }
 
 // トリガー（onかdo）の本体。
