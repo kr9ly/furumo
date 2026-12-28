@@ -55,7 +55,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `"…" has no outgoing transition from "…"` | その値から変わる文が無い。終わりの値なら、そのままでよい |
 | `"…" can stay "…", which is declared transient: …` | `transient` を書いた値のまま止まる経路がある。経路の最後の行の分岐で、値を戻す。止まってよいと人が決めたら、その値の `{ }` に `@note` で理由を書く |
 | `"…" has no incoming transition into "…"` | その値に入る文が無い。`external` の書き忘れか、使わない値 |
-| `value "…" … has no show` | 画面の値で、見えるものが決まっていない |
+| `value "…" … has no show` | 画面の値で、見えるものが決まっていない。値の中に2つ以上並べた `state` の値には出ない |
 | `this when is unreachable` | 前の文のあとでは、その条件が成り立たない |
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |
 | `the steps from launching the app to scenario … could not be derived` | 起動から、その `scenario` のユースケースのトリガーへ至る手順が見つからない（探し尽くした）。その画面へ遷移する操作か、`case` が求める値に至る操作が無い。テスト仕様書には、トリガーの1行しか載らない |

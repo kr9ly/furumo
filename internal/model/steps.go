@@ -808,8 +808,13 @@ func (sp *stepper) run(stmts []syntax.Item, i int, st stepState, sc scope, depth
 					}
 				}
 				sp.inits(top, sd, idx, it.Inits)
+				inner := innerShows(sd.Values[idx], it.Inits)
 				if cur != it.To || len(it.Inits) > 0 {
-					st.showOf(innerShows(sd.Values[idx], it.Inits)...)
+					st.showOf(inner...)
+				}
+				// 入った値に見えるものが無ければ、同じ親の値の中の、ほかのstateのいまの値が見える（経路の検査の siblingShows と同じ）
+				if len(inner) == 0 && !hasShow(sd.Values[idx]) {
+					st.showOf(sp.siblingShows(top, owner, sd)...)
 				}
 			}
 			sp.dropHidden(&st)
@@ -2799,6 +2804,38 @@ func (sp *stepper) closes(on *syntax.On) bool { return sp.m.trans.closer[on] }
 
 // 画面が表示された時点で見えるもの（initialShows と同じ順）。stateの値は、frameにある値（隠れていた画面なら残した値）。
 // frameに無ければ初期値。
+// 値の中のstate sdと同じ親の値の中にある、ほかのstateの、いまの値の show。さらに中のstateも、いまの値で、定義の順にたどる。
+func (sp *stepper) siblingShows(f *stepFrame, owner string, sd *syntax.State) []shownText {
+	sl, ok := sp.m.nest[sd]
+	if !ok {
+		return nil
+	}
+	var out []shownText
+	var inside func(val *syntax.Value, skip *syntax.State)
+	inside = func(val *syntax.Value, skip *syntax.State) {
+		for _, x := range val.Items {
+			inner, ok := x.(*syntax.State)
+			if !ok || inner == skip || len(inner.Values) == 0 {
+				continue
+			}
+			idx := valueIndex(inner, f.vals[valKey(owner, inner.Name)])
+			if idx == absent {
+				continue
+			}
+			for _, y := range inner.Values[idx].Items {
+				if sh, ok := y.(*syntax.Show); ok {
+					out = append(out, shownText{sh.Text, inner})
+				}
+			}
+			inside(inner.Values[idx], nil)
+		}
+	}
+	if i := valueIndex(sl.State, sl.Value); i != absent {
+		inside(sl.State.Values[i], sd)
+	}
+	return out
+}
+
 func (sp *stepper) currentShows(f *stepFrame, name string) []shownText {
 	var out []shownText
 	var walk func(name string, depth int)

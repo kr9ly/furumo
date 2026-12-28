@@ -763,6 +763,7 @@ func eval(e syntax.Expr, axes []axis, point []int) bool {
 // screenのstateの値に、見えるものが書いてあるかを調べる。
 //
 // 値に、show、入れ子のscreen、入れ子のstateのどれも無ければ、その値の間に何が見えるかが、決まっていない。
+// ただし、値の中に2つ以上並べたstateの値は、調べない。
 // 画面の振る舞いを一覧にした文書を作って、人が読んで見つける案があった。文書は作らず、検査にした。
 func (m *Model) checkUnseen() {
 	for _, sname := range sortedKeys(m.Systems) {
@@ -772,8 +773,16 @@ func (m *Model) checkUnseen() {
 			if scr.Def == nil {
 				continue
 			}
-			var walk func(items []syntax.Item)
-			walk = func(items []syntax.Item) {
+			var walk func(items []syntax.Item, inValue bool)
+			walk = func(items []syntax.Item, inValue bool) {
+				// 値の中に並べたstateの値は、見えるものが無ければ、ほかのstateのいまの値が見えている（2026-12-28）。
+				// 更新状態 の 更新なし のように、兄弟の show が見えるもの全部を言う値には、show を書かないのが、ふつうの書き方になる
+				states := 0
+				for _, it := range items {
+					if _, ok := it.(*syntax.State); ok {
+						states++
+					}
+				}
 				for _, it := range items {
 					st, ok := it.(*syntax.State)
 					if !ok {
@@ -787,14 +796,14 @@ func (m *Model) checkUnseen() {
 								seen = true
 							}
 						}
-						if !seen {
+						if !seen && !(inValue && states > 1) {
 							m.notef(v, "value %q of %q in screen %q has no show. what is visible during this value is not decided", v.Name, st.Name, name)
 						}
-						walk(v.Items)
+						walk(v.Items, true)
 					}
 				}
 			}
-			walk(scr.Def.Items)
+			walk(scr.Def.Items, false)
 		}
 	}
 }

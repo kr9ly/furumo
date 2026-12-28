@@ -997,8 +997,15 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 						}
 					}
 					// 値の中のstateの値（初期値か、move で決めた値）の show も見える
-					for _, x := range innerShows(v.st.Values[idx], it.Inits) {
+					inner := innerShows(v.st.Values[idx], it.Inits)
+					for _, x := range inner {
 						st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
+					}
+					// 入った値に見えるものが無ければ、同じ親の値の中の、ほかのstateのいまの値が見える（2026-12-28）
+					if len(inner) == 0 && !hasShow(v.st.Values[idx]) {
+						for _, x := range f.siblingShows(st.env, v) {
+							st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
+						}
 					}
 				}
 			}
@@ -2594,6 +2601,59 @@ func (m *Model) opened(sys *System, name string) []traceEvent {
 	out := []traceEvent{{from: sys.Name, label: label, kind: "show"}}
 	for _, x := range initialShows(sys, name) {
 		out = append(out, traceEvent{from: sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
+	}
+	return out
+}
+
+// 値が、show か入れ子のscreenを持つか。
+func hasShow(v *syntax.Value) bool {
+	for _, x := range v.Items {
+		switch x.(type) {
+		case *syntax.Show, *syntax.Screen:
+			return true
+		}
+	}
+	return false
+}
+
+// 値の中のstate vと同じ親の値の中にある、ほかのstateの、いまの値の show。さらに中のstateも、いまの値で、定義の順にたどる。
+// 組み合わせによって値が違うか、値が分からないstateは、出さない。
+func (f *flow) siblingShows(envs envSet, v *fvar) []shownText {
+	sl, ok := f.m.nest[v.st]
+	if !ok || v.many {
+		return nil
+	}
+	var out []shownText
+	var inside func(val *syntax.Value, skip *syntax.State)
+	inside = func(val *syntax.Value, skip *syntax.State) {
+		for _, x := range val.Items {
+			inner, ok := x.(*syntax.State)
+			if !ok || inner == skip || len(inner.Values) == 0 {
+				continue
+			}
+			key, _ := f.register(v.prefix, inner, false)
+			idx := absent
+			for _, e := range envs {
+				i, ok := e.get(key)
+				if !ok || i < 0 || (idx != absent && i != idx) {
+					idx = absent
+					break
+				}
+				idx = i
+			}
+			if idx == absent {
+				continue
+			}
+			for _, y := range inner.Values[idx].Items {
+				if sh, ok := y.(*syntax.Show); ok {
+					out = append(out, shownText{sh.Text, inner})
+				}
+			}
+			inside(inner.Values[idx], nil)
+		}
+	}
+	if i := valueIndex(sl.State, sl.Value); i != absent {
+		inside(sl.State.Values[i], v.st)
 	}
 	return out
 }
