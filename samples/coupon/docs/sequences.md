@@ -25,8 +25,8 @@
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを使う注文は、注文にクーポンを1枚使っている
   p0->>p1: 注文に、コードを入れたクーポンを使う
-  Note over p1: 注文にクーポンを1枚使っている
   p1-->>p0: エラー: クーポン適用済み
 ```
 
@@ -36,9 +36,9 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを使う注文は、注文にクーポンを使っていない
+  Note over p1: 事前条件: 入れたコードのクーポンは、入れたコードのクーポンが登録されていない
   p0->>p1: 注文に、コードを入れたクーポンを使う
-  Note over p1: 注文にクーポンを使っていない
-  Note over p1: 入れたコードのクーポンが登録されていない
   p1-->>p0: エラー: 該当するクーポンなし
 ```
 
@@ -48,9 +48,9 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを使う注文は、注文にクーポンを使っていない
+  Note over p1: 事前条件: 入れたコードのクーポンは、入れたコードのクーポンがある
   p0->>p1: 注文に、コードを入れたクーポンを使う
-  Note over p1: 注文にクーポンを使っていない
-  Note over p1: 入れたコードのクーポンがある
   Note over p1: 利用日が、有効期限より後
   p1-->>p0: エラー: 有効期限切れ
 ```
@@ -61,9 +61,9 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを使う注文は、注文にクーポンを使っていない
+  Note over p1: 事前条件: 入れたコードのクーポンは、入れたコードのクーポンがある
   p0->>p1: 注文に、コードを入れたクーポンを使う
-  Note over p1: 注文にクーポンを使っていない
-  Note over p1: 入れたコードのクーポンがある
   Note over p1: 利用回数が、利用上限回数と同じ。利用日が、有効期限と同じか前
   p1-->>p0: エラー: 利用回数超過
 ```
@@ -74,9 +74,9 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを使う注文は、注文にクーポンを使っていない
+  Note over p1: 事前条件: 入れたコードのクーポンは、入れたコードのクーポンがある
   p0->>p1: 注文に、コードを入れたクーポンを使う
-  Note over p1: 注文にクーポンを使っていない
-  Note over p1: 入れたコードのクーポンがある
   Note over p1: 合計金額が、最低購入金額より小さい。利用日が、有効期限と同じか前。利用回数が、利用上限回数より小さい
   p1-->>p0: エラー: 最低購入金額未満
 ```
@@ -87,9 +87,9 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを使う注文は、注文にクーポンを使っていない
+  Note over p1: 事前条件: 入れたコードのクーポンは、入れたコードのクーポンがある
   p0->>p1: 注文に、コードを入れたクーポンを使う
-  Note over p1: 注文にクーポンを使っていない
-  Note over p1: 入れたコードのクーポンがある
   Note over p1: 利用日が、有効期限と同じか前。利用回数が、利用上限回数より小さい。合計金額が、最低購入金額以上
   p1-->>p0: 適用完了
 ```
@@ -104,8 +104,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを外す注文は、注文にクーポンを1枚使っている
   p0->>p1: 注文に使ったクーポンを外す
-  Note over p1: 注文にクーポンを1枚使っている
   p1-->>p0: 解除完了
 ```
 
@@ -115,7 +115,7 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as ネットショップのサーバー
+  Note over p1: 事前条件: クーポンを外す注文は、注文にクーポンを使っていない
   p0->>p1: 注文に使ったクーポンを外す
-  Note over p1: 注文にクーポンを使っていない
   p1-->>p0: エラー: クーポン未適用
 ```

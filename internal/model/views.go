@@ -367,7 +367,8 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 		for _, pr := range sq.scen.Priors {
 			// e2e のブロックの中のsetupは、E2Eテストの仕様書にだけ効く。図には載せない。
 			if pr.Kind == kind && !pr.InE2E && m.performs(sq, pr) {
-				seq.Steps = append(seq.Steps, view.Step{From: join(sq.system), Label: m.priorText(pr), Kind: "cond"})
+				// ほかの人の操作は、このアプリの中で起きることではないので、全部の参加者にかける（2026-12-28）
+				seq.Steps = append(seq.Steps, view.Step{From: join(sq.system), Label: m.priorText(pr), Kind: "aside"})
 			}
 		}
 	}
@@ -376,8 +377,15 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 	prior, first, derived := m.priorStepsOf(sq, sr)
 	if derived {
 		for _, l := range prior {
+			if l.Note && l.CallTo != "" {
+				// 前の手順の中の呼び出しの結果は、呼び出しの矢印と応答の矢印にする。注記にすると、どの手順の結果かが分からない（2026-12-28）
+				seq.Steps = append(seq.Steps, view.Step{From: join(sq.system), To: join(l.CallTo), Label: l.Callee, Kind: "call"})
+				seq.Steps = append(seq.Steps, view.Step{From: join(l.CallTo), To: join(sq.system), Label: l.Result, Kind: "return", Fail: l.Fail})
+				continue
+			}
 			if l.Note {
-				seq.Steps = append(seq.Steps, view.Step{From: join(sq.system), Label: l.Text, Kind: "cond"})
+				// 手順の中の条件（別の画面を離れたときの値）。手順の行の事前条件に出るもの
+				seq.Steps = append(seq.Steps, view.Step{From: join(sq.system), Label: l.Text, Kind: "pre"})
 				continue
 			}
 			seq.Steps = append(seq.Steps, view.Step{From: join(l.Actor), To: join(sq.system), Label: l.Label, Kind: "call"})
@@ -395,7 +403,29 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 	// 値のブロックが結果を決めていなければ、判断の説明と結果の名前。前は描かず、判断の結果だけが違うシナリオの図が同じになった
 	decisions := m.pathDecisions(sq, sq.path)
 	nextDecision := 0
+	// ユースケースのトリガーのすぐあとに見た、持ち主の分かる条件は、トリガーの時点の状態。トリガーの矢印の前に描く（2026-12-28）。
+	// 矢印のあとに描くと、操作のあとに起きたことに読めた
+	hoisted := map[int]bool{}
+	if tr := sq.path.trace; len(tr) > 0 && tr[0].kind == "call" {
+		for j := 1; j < len(tr); j++ {
+			if k := tr[j].kind; k == "move" || k == "given" || k == "siblings" {
+				continue
+			}
+			if tr[j].kind != "cond" || tr[j].owner == "" {
+				break
+			}
+			hoisted[j] = true
+			seq.Steps = append(seq.Steps, view.Step{From: join(tr[j].from), Label: tr[j].owner + tr[j].label, Kind: "pre"})
+		}
+	}
 	for i, ev := range sq.path.trace {
+		if hoisted[i] {
+			continue
+		}
+		if ev.kind == "cond" && ev.owner != "" {
+			seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), Label: ev.owner + ev.label, Kind: "pre"})
+			continue
+		}
 		if ev.kind == "decision" {
 			text := ""
 			for j := nextDecision; j < len(decisions); j++ {

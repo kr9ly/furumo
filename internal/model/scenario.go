@@ -324,6 +324,7 @@ type walker struct {
 	missingDesc []*syntax.Value // いま照合している条件の、describeの無い値
 	curSys      string          // いま照合している条件を見ているsystem
 	curQuant    string          // いま照合している条件の、manyについての言い方。none、any、all
+	curOwner    string          // いま照合している条件のstateの持ち主の文の頭（traceEvent.owner）
 
 	// シナリオテスト仕様書のために、scenarioに到達した経路を、全部持つ。同じ中身の経路は、1本にまとめる。
 	scenPaths map[*syntax.Scenario][]keptPath
@@ -570,7 +571,7 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 			// 置かないと、条件を見たあとの処理が、理由なしに始まるように見える。
 			// ほかのsystemの呼び出しの結果は、返ってくる矢印として、すでに流れにある。
 			if !remote && !plain {
-				st = st.traced(w, traceEvent{from: w.curSys, label: cond.sentence(), kind: "cond"})
+				st = st.traced(w, traceEvent{from: w.curSys, label: cond.sentence(), kind: "cond", owner: w.curOwner})
 			}
 			if w.undescribed != nil && wn.Outcome == "" {
 				for _, v := range w.missingDesc {
@@ -690,6 +691,9 @@ type traceEvent struct {
 	gvals     []string      // "given"で、1つのstateについての、2つ以上の値を書いた条件の値（driftの文を、経路が通った値に絞る）
 	gstate    *syntax.State
 	gsubject  string
+	// "cond"で、条件のstateの持ち主を言う、文の頭。画面のstateなら「（画面の説明）で、」、givenのentityなら「（givenの説明）は、」。
+	// 分からなければ""。シーケンス図の事前条件の注記に添える（2026-12-28）
+	owner string
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
@@ -1215,9 +1219,47 @@ func (w *walker) atomEvent(s pstate, wn *syntax.When, a *syntax.Atom, fc fctx, a
 	}
 	text, missing := w.describeCond(a, fc)
 	w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, at
+	if w.tracing {
+		w.curOwner = w.condOwner(path, fc)
+		defer func() { w.curOwner = "" }()
+	}
 	return w.event(s, wn, nil, strings.Join(path, "."), value, text, func(c *syntax.Case) bool {
 		return c.Cond.Quant == a.Quant && c.Cond.Not == a.Not && (sameChoice(c.Cond, a) || coversChoice(c.Cond, a))
 	})
+}
+
+// 条件のstateの持ち主を言う、文の頭（traceEvent.owner）。givenのentityのstateなら「（givenの説明）は、」、画面のstateなら
+// 「（そのstateを持つ画面の説明）で、」。どちらでもなければ""。
+func (w *walker) condOwner(path []string, fc fctx) string {
+	if fc.sc.sys == nil {
+		return ""
+	}
+	if len(path) >= 2 {
+		text, ok := w.givenText[path[0]]
+		if !ok {
+			// 画面のgiven。トリガーの中のgivenは、読んだときに givenText に入る
+			for _, scr := range fc.sc.sys.chain(fc.sc.screen) {
+				for _, g := range scr.Givens {
+					if g.Name == path[0] {
+						text, ok = g.Text, true
+					}
+				}
+			}
+		}
+		if !ok {
+			return ""
+		}
+		if text == "" {
+			text = "「" + path[0] + "」"
+		}
+		return text + "は、"
+	}
+	for _, scr := range fc.sc.sys.chain(fc.sc.screen) {
+		if scr.States[path[0]] != nil {
+			return screenText(fc.sc.sys, scr.Def.Name) + "で、"
+		}
+	}
+	return ""
 }
 
 // stateの条件の値の一部（narrow）を、それを書いたcase（cがnilなら、どのcaseにも無い値）に照合する。
@@ -1225,6 +1267,10 @@ func (w *walker) partEvent(s pstate, wn *syntax.When, narrow *syntax.Atom, c *sy
 	path := append([]string{fc.norm(narrow.Path[0])}, narrow.Path[1:]...)
 	text, missing := w.describeCond(narrow, fc)
 	w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, narrow.Quant, at
+	if w.tracing {
+		w.curOwner = w.condOwner(path, fc)
+		defer func() { w.curOwner = "" }()
+	}
 	return w.event(s, wn, nil, strings.Join(path, "."), strings.Join(narrow.Values, " | "), text, func(c2 *syntax.Case) bool { return c != nil && c2 == c })
 }
 

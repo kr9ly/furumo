@@ -26,8 +26,8 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   participant p2 as 決済のサービス
+  Note over p1: 事前条件: 購入者が支払う注文は、注文を受け付けた。まだ支払っていない
   p0->>p1: 注文の代金を支払う
-  Note over p1: 注文を受け付けた。まだ支払っていない
   p1->>p2: カードに代金を請求する
   p2-->>p1: 請求完了
   p1-->>p0: 支払い完了
@@ -40,8 +40,8 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   participant p2 as 決済のサービス
+  Note over p1: 事前条件: 購入者が支払う注文は、注文を受け付けた。まだ支払っていない
   p0->>p1: 注文の代金を支払う
-  Note over p1: 注文を受け付けた。まだ支払っていない
   p1->>p2: カードに代金を請求する
   p2-->>p1: エラー: カードが利用不可
   p1-->>p0: エラー: カードが利用不可
@@ -54,8 +54,8 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   participant p2 as 決済のサービス
+  Note over p1: 事前条件: 購入者が支払う注文は、注文を受け付けた。まだ支払っていない
   p0->>p1: 注文の代金を支払う
-  Note over p1: 注文を受け付けた。まだ支払っていない
   p1->>p2: カードに代金を請求する
   p2-->>p1: エラー: 通信エラー
   p1-->>p0: エラー: 一時的に利用不可
@@ -67,8 +67,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が支払う注文は、支払いが済んでいる
   p0->>p1: 注文の代金を支払う
-  Note over p1: 支払いが済んでいる
   p1-->>p0: 支払い済み
 ```
 
@@ -78,8 +78,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が支払う注文は、代金を請求している
   p0->>p1: 注文の代金を支払う
-  Note over p1: 代金を請求している
   p1-->>p0: エラー: 支払い処理中
 ```
 
@@ -89,8 +89,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が支払う注文は、代金を返金している。または、注文が取り消されている
   p0->>p1: 注文の代金を支払う
-  Note over p1: 代金を返金している。または、注文が取り消されている
   p1-->>p0: エラー: 注文が取消済み
 ```
 
@@ -102,8 +102,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が取り消す注文は、注文を受け付けた。まだ支払っていない
   p0->>p1: 注文を取り消す
-  Note over p1: 注文を受け付けた。まだ支払っていない
   p1-->>p0: 取消完了
 ```
 
@@ -114,8 +114,8 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   participant p2 as 決済のサービス
+  Note over p1: 事前条件: 購入者が取り消す注文は、支払いが済んでいる
   p0->>p1: 注文を取り消す
-  Note over p1: 支払いが済んでいる
   p1->>p2: 請求した代金を返金する
   p2-->>p1: 返金完了
   p1-->>p0: 返金取消完了
@@ -128,8 +128,8 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   participant p2 as 決済のサービス
+  Note over p1: 事前条件: 購入者が取り消す注文は、支払いが済んでいる
   p0->>p1: 注文を取り消す
-  Note over p1: 支払いが済んでいる
   p1->>p2: 請求した代金を返金する
   p2-->>p1: エラー: 通信エラー
   p1-->>p0: エラー: 一時的に利用不可
@@ -141,8 +141,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が取り消す注文は、注文が取り消されている
   p0->>p1: 注文を取り消す
-  Note over p1: 注文が取り消されている
   p1-->>p0: 取消済み
 ```
 
@@ -152,8 +152,8 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が取り消す注文は、代金を請求している
   p0->>p1: 注文を取り消す
-  Note over p1: 代金を請求している
   p1-->>p0: エラー: 支払い処理中
 ```
 
@@ -163,7 +163,7 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
+  Note over p1: 事前条件: 購入者が取り消す注文は、代金を返金している
   p0->>p1: 注文を取り消す
-  Note over p1: 代金を返金している
   p1-->>p0: エラー: 取消処理中
 ```

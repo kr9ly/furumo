@@ -32,6 +32,10 @@ type stepLine struct {
 	Label  string     // アクターの名前を除いた、操作の文
 	About  string     // 条件の行で、何についての条件か。呼び出しの結果なら、callAbout
 	Result string     // 呼び出しの結果の行で、resultかfailの名前
+	// 呼び出しの結果の行で、呼び出した相手のsystemと、呼び出しの文と、failか。シーケンス図で、注記ではなく、呼び出しの矢印と
+	// 応答の矢印に描く（2026-12-28）
+	CallTo, Callee string
+	Fail           bool
 	// E2Eテストで、テスト対象のentryが返す結果の行。サーバーのデータから決まるので、事前条件には書かない。
 	// 戻った画面の読み込み直しの結果を、手順の前の行と合わせる（pickTail）ためだけに持つ
 	Silent bool
@@ -1624,9 +1628,9 @@ func (sp *stepper) successors(cur stepState, trigs []stepTrig, emit func(stepSta
 			if handled {
 				s.lines = s.lines.add(timedNotes(notes, w.row, cur.acts)...)
 			} else if wn.Outcome == "fail" {
-				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name, Issued: w.row, Recv: cur.acts})
+				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, true, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name, Issued: w.row, Recv: cur.acts, CallTo: w.call.Target[0], Callee: sp.m.remoteText(w.call.Target), Fail: true})
 			} else if results > 1 {
-				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name, Issued: w.row, Recv: cur.acts})
+				s.lines = s.lines.add(stepLine{Text: callText(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target), 0, wn.Name, false, false), Note: true, About: callAbout(sp.m.partyText(w.call.Target[0]), sp.m.remoteText(w.call.Target)), Result: wn.Name, Issued: w.row, Recv: cur.acts, CallTo: w.call.Target[0], Callee: sp.m.remoteText(w.call.Target)})
 			}
 			choice.notes = s.lines.len() - before
 			s.choices = append(s.choices[:len(s.choices):len(s.choices)], choice)

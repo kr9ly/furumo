@@ -355,6 +355,11 @@ func (mermaidSeq) Render(s *Sequence) string {
 		}
 		fmt.Fprintf(&b, "  %s %s as %s\n", kind, id[p.Name], text(p.Name))
 	}
+	// 全部の参加者にかける注記の範囲
+	span := "p0"
+	if n := len(s.Participants); n > 1 {
+		span = fmt.Sprintf("p0,p%d", n-1)
+	}
 	// 削除した段階は、続いているものをまとめて、薄い灰色の、半透明の背景で囲む。ラベルだけでは、図の中で見つけにくい。
 	// 半透明にするのは、暗い画面でも、明るい画面でも、文字が読めるようにするため。
 	// 囲むのは、削除だけ。追加は、ラベルだけにする。
@@ -380,8 +385,15 @@ func (mermaidSeq) Render(s *Sequence) string {
 				fmt.Fprintf(&b, "  %s-->>%s: %s\n", id[st.From], id[st.To], text(st.Label))
 			}
 		case "cond":
-			// 条件は、注記の箱にする。形で区別がつくので、「条件:」とは書かない。
+			// 条件は、注記の箱にする。
 			fmt.Fprintf(&b, "  Note over %s: %s\n", id[st.From], text(st.Label))
+		case "pre":
+			// 状態についての条件（事前条件）。注記の箱の形だけでは、操作のあとに起きたことと区別がつかなかったので、
+			// テスト仕様書の列の名前と同じ「事前条件:」を書く（2026-12-28）
+			fmt.Fprintf(&b, "  Note over %s: 事前条件: %s\n", id[st.From], text(st.Label))
+		case "aside":
+			// ほかの人の操作。全部の参加者にかける
+			fmt.Fprintf(&b, "  Note over %s: %s\n", span, text(st.Label))
 		case "self":
 			// 自分で始める処理は、自分へ戻る矢印にする。
 			fmt.Fprintf(&b, "  %s->>%s: %s\n", id[st.From], id[st.From], text(st.Label))
@@ -495,6 +507,8 @@ func (stepsSeq) Render(s *Sequence) string {
 				text = "表示: " + st.Label
 			case "cond":
 				text = "条件: " + st.Label
+			case "pre":
+				text = "事前条件: " + st.Label
 			}
 			if len(open) > 0 {
 				inner(st.From + "の側: " + text)
