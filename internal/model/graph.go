@@ -2770,6 +2770,9 @@ func (g *graph) waitingIn(key int32, active *Screen, e env) []*syntax.Value {
 // 結果を受け取るブロックの move の遷移元に書いた値のうち、トリガーが呼び出しまでに入れた値（enteredBefore）。
 func (g *graph) waitVals(key int32) map[string]map[string]bool {
 	if vals, ok := g.waitValCache[key]; ok {
+		if verifyGraphMemo && !sameValNames(vals, g.waitValsOf(key)) {
+			panic(fmt.Sprintf("the remembered waiting values of call %d differ from the ones found again", key))
+		}
 		return vals
 	}
 	vals := g.waitValsOf(key)
@@ -2778,6 +2781,24 @@ func (g *graph) waitVals(key int32) map[string]map[string]bool {
 	}
 	g.waitValCache[key] = vals
 	return vals
+}
+
+// stateの名前から値の名前への2つの表が、同じ組を持つか。
+func sameValNames(a, b map[string]map[string]bool) bool {
+	if (a == nil) != (b == nil) || len(a) != len(b) {
+		return false
+	}
+	for st, vs := range a {
+		if len(b[st]) != len(vs) {
+			return false
+		}
+		for v := range vs {
+			if !b[st][v] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (g *graph) waitValsOf(key int32) map[string]map[string]bool {
