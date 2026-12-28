@@ -1134,6 +1134,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if !m.inScope(ev.from) || ev.always {
 				continue
 			}
+			// E2Eテストでは、fresh で付け替えたレコードの state を、事前条件に書かない。テストする人が手順の前に用意するデータではない。
+			// 範囲を渡した仕様書（サーバーのテスト）では、テストが用意するので、書く（2026-12-28）
+			if m.scope == nil && isFreshKey(ev.key) {
+				continue
+			}
 			text := ev.label
 			fromOrigin := false
 			afterChange := false // 経路の途中でstateを変えたあとに見た条件

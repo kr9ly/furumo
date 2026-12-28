@@ -337,6 +337,55 @@ func (m *Model) entityAt(at syntax.Item, typ []string, sc scope) (*syntax.Entity
 
 func (m *Model) resolveBody(items []syntax.Item, sc scope) { m.resolveItems(items, sc, false) }
 
+// fresh の文のあとの文の並び（そこから呼ぶ process の中を含む）に、その given を引数で渡す呼び出しか送信があるか。
+// 画面の process は、画面の given を名前のまま使えるので、引数で渡さなくても、同じ名前で数える。
+func (m *Model) freshPasses(items []syntax.Item, name string, sc scope, seen map[*syntax.Process]bool) bool {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.Call:
+			if len(it.Target) == 2 && contains(it.Args, name) {
+				return true
+			}
+			if len(it.Target) == 1 {
+				p := sc.sys.Processes[it.Target[0]]
+				for _, scr := range sc.sys.chain(sc.screen) {
+					if scr.Processes[it.Target[0]] != nil {
+						p = scr.Processes[it.Target[0]]
+					}
+				}
+				if p != nil && !seen[p] {
+					seen[p] = true
+					inner := name
+					for j, a := range it.Args {
+						if a == name && j < len(p.Params) {
+							inner = p.Params[j].Name
+						}
+					}
+					if m.freshPasses(p.Body, inner, sc, seen) {
+						return true
+					}
+				}
+			}
+			if m.freshPasses(it.Body, name, sc, seen) {
+				return true
+			}
+		case *syntax.Send:
+			if contains(it.Args, name) {
+				return true
+			}
+		case *syntax.When:
+			if m.freshPasses(it.Body, name, sc, seen) {
+				return true
+			}
+		case *syntax.Tx:
+			if m.freshPasses(it.Body, name, sc, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // inCallは、itemsがcallの{ }の直下であること。policyの名前は、そこにだけ書ける。
 func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 	// describeは、entry、on、doの本体の先頭の階層にだけ書ける。whenやcallのブロックの中には書けない。
@@ -351,7 +400,7 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			}
 		}
 	}
-	for _, it := range items {
+	for i, it := range items {
 		switch it := it.(type) {
 		case *syntax.Given:
 			m.addGiven(it, sc)
@@ -382,6 +431,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 		case *syntax.Fresh:
 			if sc.givens[it.Name] == nil {
 				m.errf(it, "%s %q: there is no given with this name. %s points a given of this screen or this trigger at an untouched record", syntax.KwFresh, it.Name, syntax.KwFresh)
+			} else if !m.freshPasses(items[i+1:], it.Name, sc, map[*syntax.Process]bool{}) {
+				// 付け替えが効くのは、同じ文の並びの残りと、そこから呼ぶ process と entry だけ。when のブロックの中で書いて、
+				// ブロックの外で呼ぶ形を、黙って通さない（2026-12-28）
+				m.errf(it, "%s %q has no effect: no call after it in the same block passes %q. write %s in the same block as the call, before it", syntax.KwFresh, it.Name, it.Name, syntax.KwFresh)
 			}
 		case *syntax.PolicyUse:
 			if !inCall {

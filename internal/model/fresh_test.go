@@ -127,3 +127,27 @@ func TestFreshNeedsGiven(t *testing.T) {
 		t.Errorf("given の無い名前を指しても、エラーにならない:\n%s", all)
 	}
 }
+
+// fresh のあとの文の並びに、その given を渡す呼び出しが無ければ、付け替えが効かないので、エラーにする（2026-12-28）。
+// when のブロックの中で fresh を書いて、ブロックの外で呼ぶ形。
+func TestFreshWithoutCallIsError(t *testing.T) {
+	src := strings.Replace(freshSrc, "when チャージ状態 is 入力中 { fresh チャージ; move チャージ状態: 入力中 to 送信中; call 頼む() }", "when チャージ状態 is 入力中 { fresh チャージ }\n      call 頼む()", 1)
+	var msgs []string
+	for _, d := range buildAll(t, src) {
+		msgs = append(msgs, d.Error())
+	}
+	if all := strings.Join(msgs, "\n"); !strings.Contains(all, `fresh "チャージ" has no effect: no call after it in the same block passes "チャージ"`) {
+		t.Errorf("付け替えが効かない書き方が、エラーにならない:\n%s", all)
+	}
+}
+
+// E2Eテストでは、付け替えたレコードの state を、トリガーの行の事前条件に書かない。サーバーのテストでは書く（2026-12-28）。
+func TestFreshPreconditionByScope(t *testing.T) {
+	const pre = "| その番号のチャージをまだ受け付けていない | 2. チャージボタンを押す |"
+	if doc := freshDoc(t, freshSrc, nil); strings.Contains(doc, pre) {
+		t.Errorf("E2Eテストの事前条件に、付け替えたレコードの値がある:\n%s", doc)
+	}
+	if doc := freshDoc(t, freshSrc, []string{"サーバー"}); !strings.Contains(doc, "| その番号のチャージをまだ受け付けていない | 1. アプリがチャージする |") {
+		t.Errorf("サーバーのテストの事前条件に、付け替えたレコードの値が無い:\n%s", doc)
+	}
+}
