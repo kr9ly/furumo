@@ -561,7 +561,9 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 	})
 	// 比べる式の点の境界値。鍵が同じで、有効の側（成功で終わるテストケース）か無効の側か
 	// 同値パーティションの側の、比べる式の点の境界値の並び（点ごとに1つ）
-	atomVals := func(p *vPartition) []vBoundVal {
+	// strict は、名前（項目の集まり）の違う2つの同値パーティションの組を調べるとき。そのときは、同値パーティションの条件に書いた比べる式の
+	// 点だけを使う（「支払い金額が500000以下」の側に、同じ項目の別の条件の点「支払い金額が50000」を入れない）
+	atomVals := func(p *vPartition, strict bool) []vBoundVal {
 		var out []vBoundVal
 		seen := map[vAtomKey]bool{}
 		// 項目の集まりが同値パーティションより小さい点は、同値パーティションの条件に書いた比べる式の点だけ（「種類が学生で、件数が5」の件数）
@@ -609,6 +611,9 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					continue
 				}
 				if lk := m.litKey(ca.l); lk != p.key && (!keySubset(lk, p.key) || !own[atomKey(ca, false)]) {
+					continue
+				}
+				if strict && p.expr != nil && !own[atomKey(ca, false)] {
 					continue
 				}
 				a := ca
@@ -798,7 +803,8 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			continue
 		}
 		// 2つの側の点のうち、隣り合う（差が1の）組を、1つずつ境界にする（範囲の条件は、下の端と上の端の2つ）
-		vs, os := atomVals(p), atomVals(inv)
+		strict := p.key != inv.key
+		vs, os := atomVals(p, strict), atomVals(inv, strict)
 		if len(vs) == 0 && len(os) == 0 {
 			continue
 		}

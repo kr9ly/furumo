@@ -146,3 +146,58 @@ func TestOutsideWithSum(t *testing.T) {
 		t.Errorf("到達しない分岐を言っていない: %v", diags)
 	}
 }
+
+// 支払いの上限は2つ（本人確認が未確認なら50000、確認済みなら500000）。境界値分析は、同じ名前の同値パーティションの組ごとに1行。
+// 前は、「有効: 支払い金額（支払い完了）」（500000以下）と「無効: 本人確認と支払い金額」の組にも、50000の行が出た
+// （50000は、500000以下の側の条件の点ではない）。
+const payLimitSpec = `shape 中 { }
+system 呼ぶ側 as 中 { }
+system サーバー as 中 {
+  entity 会員 { }
+  decision 支払い可否を判定する() {
+    describe "支払えるかを確かめる"
+    result 支払い可
+    fail 支払いの上限超過
+    fail 残高不足
+  }
+  entry 支払う command by 呼ぶ側 {
+    given 会員: 会員 "支払う会員"
+    call 支払い可否を判定する() {
+      when result 支払い可 { result 支払い完了 }
+      when fail 支払いの上限超過 { fail 支払いの上限超過 }
+      when fail 残高不足 { fail 残高不足 }
+    }
+  }
+}
+usecase 支払う {
+  from サーバー.支払う {
+    case サーバー.支払い可否を判定する is 支払い可 { scenario 支払う }
+    case サーバー.支払い可否を判定する is 支払いの上限超過 { scenario 上限を超える }
+    case サーバー.支払い可否を判定する is 残高不足 { scenario 残高が足りない }
+  }
+}
+values 支払い {
+  item 残高: int 0.. of サーバー.会員 { example 30000 }
+  item 本人確認: 確認済み | 未確認 of サーバー.会員 { describe "本人確認が済んでいるか" }
+  item 支払い金額: int 1..500000 by 呼ぶ側 { example 1000; untested under "x" }
+  サーバー.支払い可否を判定する is 支払いの上限超過 when 支払い金額 > 500000 or 本人確認 is 未確認 and 支払い金額 > 50000
+  サーバー.支払い可否を判定する is 残高不足 when 支払い金額 > 残高
+  サーバー.支払い可否を判定する is 支払い可 when 支払い金額 <= 残高 and 支払い金額 <= 500000 and (本人確認 is 確認済み or 支払い金額 <= 50000)
+  priority サーバー.支払い可否を判定する: 支払いの上限超過, 残高不足
+}
+`
+
+func TestBoundaryPairsSameName(t *testing.T) {
+	doc := renderTestDesign(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
+	if bad := "| 支払い金額 | 支払い金額が50000 |"; strings.Contains(doc, bad) {
+		t.Errorf("名前の違う組の境界値の行がある:\n%s", doc)
+	}
+	for _, want := range []string{
+		"| 支払い金額 | 支払い金額が500000 | 有効: 支払い金額（支払い完了） | 支払い金額が500001 | 無効: 支払い金額 |",
+		"| 本人確認と支払い金額 | 支払い金額が50000 | 有効: 本人確認と支払い金額 | 支払い金額が50001 | 無効: 本人確認と支払い金額 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}
