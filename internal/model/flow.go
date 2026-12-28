@@ -1699,7 +1699,16 @@ func (m *Model) leaves(st *syntax.State, value string) bool {
 		return true
 	}
 	sl, ok := m.nest[st]
-	return ok && m.flow.unknownVia[st] && m.leaves(sl.State, sl.Value)
+	if !ok || !m.flow.unknownVia[st] || !m.leaves(sl.State, sl.Value) {
+		return false
+	}
+	// 親の値が出たときの中の値が、フロー解析では分からない（トリガーが中のstateを読まない）。状態遷移グラフは、
+	// トリガーをまたいだ組み合わせを持つので、グラフのエッジで決める（2026-12-28）。グラフを打ち切ったスライスにあれば、
+	// 親が出られれば出られるものとする（前の近似）
+	if left, done := m.nestedLeft(st); done {
+		return left[value]
+	}
+	return true
 }
 
 // 値の中のstateで、外側のどれかの値が leave to を持つか。

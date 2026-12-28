@@ -67,8 +67,12 @@ type Model struct {
 	// 名前を解決できなかったトリガーと、中の文の位置（「ファイル\x00行」）。フロー解析と状態のグラフの報告から外す
 	unresolved map[string]bool
 	// 件の入れ替えをまとめない。テストで、まとめた場合と結果を比べるのに使う。
-	noPerms   bool
-	graphs    map[*slice]*graph
+	noPerms bool
+	graphs  map[*slice]*graph
+	// 値の中のstateの値のうち、状態遷移グラフで、親の値が出たときにその値だったもの（nestedLeft）。nestDone は、
+	// そのstateを持つグラフを全部、打ち切らずに作ったか
+	nestLeft  map[*syntax.State]map[string]bool
+	nestDone  map[*syntax.State]bool
 	goTo      map[*Screen]bool
 	navTo     map[*Screen][]navTarget
 	called    map[*syntax.Entry]bool // furumospecの中のトリガーが呼び出すentry

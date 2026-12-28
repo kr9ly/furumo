@@ -147,6 +147,7 @@ type graph struct {
 	edges     []gedge // テストだけが使う（recordEdges）
 	// transient の値のまま止まるノードを探すための記録（transient.go）。スライスに transient の値が無ければnil
 	trans *transientTrack
+	nest  *nestTrack // 値の中のstateが、親の値が出たときに、どの値だったか（nestleft.go）
 	// 呼び出し元が待つのをやめたあとに、entryの残りを読む（finish.go）
 	innerCalls map[*syntax.Call]bool
 	finishes   map[int32]func(env)
@@ -356,6 +357,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		idem:     map[*syntax.Entry]string{},
 		invs:     map[*unit][]unitInv{},
 		trans:    newTransientTrack(sl),
+		nest:     newNestTrack(sl, m),
 	}
 	facts := newFlowFacts()
 	g.f = &flow{m: m, vars: map[string]*fvar{}, quiet: 1, initial: true, qualify: labels, graph: g, facts: &facts}
@@ -2311,6 +2313,9 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 	}
 	if g.trans != nil {
 		g.trans.observe(g, from, e.to, label)
+	}
+	if g.nest != nil {
+		g.nest.observe(g, from, e.to, label)
 	}
 	if recordEdges {
 		g.edges = append(g.edges, e)
