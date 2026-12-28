@@ -102,9 +102,12 @@ type stepState struct {
 	stack []stepFrame
 	wait  *stepWait
 	lines *lineList
-	acts  int // アクターの操作の数
+	acts  int // アクターの操作の数（systemが起こす on も数える）
 	fails int // 通ってきたfailの数
 	races int // 応答を待つ間にした、アクターの操作の数
+	// systemが起こす on（時計、外部からの通知）の数。探索で、アクターの操作の数より先に比べる。
+	// アクターの操作で作れる状態は、アクターの操作で作る（強制終了と同じ。テスト環境で発生させることは少ないほうがよい）
+	sys int
 	// カバーしたつながり（呼び出しの文、成功の結果、画面への遷移）の鍵。E2Eテストで実行するシナリオの候補を選ぶのに使う
 	passed []string
 	// 受け取った呼び出しの結果。E2Eテストで、手順を導き直さずに済むかを確認するのに使う（e2e.goのreuse）
@@ -1149,17 +1152,29 @@ func (sp *stepper) cancels(cs []*syntax.Cancel, w *stepWait) bool {
 	return false
 }
 
-// アクターの操作を、手順の行にする。waitingは、応答を待つ間の操作。
+// systemが起こす on（時計、外部からの通知）の手順の行の頭に付ける文言と、その行があるテスト仕様書の冒頭に足す文。
+// 文言は、この2つで替える
+const (
+	systemOnMark  = "（テスト環境で発生させる）"
+	systemOnIntro = systemOnMark + "の行は、テストする人の操作ではない。時計を進める、通知を送る、のように、テスト環境から発生させる。"
+)
+
+// アクターの操作と、systemが起こす on を、手順の行にする。waitingは、応答を待つ間の操作。
 func (sp *stepper) act(on *syntax.On, waiting bool) stepLine {
 	label := orName(describeIn(on.Body), on.Name)
 	text := sp.m.partyText(on.By) + "が" + label
+	if sp.m.Actors[on.By] == nil {
+		// systemが起こす on は、テストをする人の操作ではない。テスト環境で発生させることを、行の頭に書く
+		text = systemOnMark + text
+		label = text
+	}
 	if waiting {
 		text, label = "応答が届く前に、"+text, "応答が届く前に、"+label
 	}
 	return stepLine{Text: text, Actor: on.By, Label: label, On: on}
 }
 
-// 画面のトリガーを、名前の順に返す。
+// 画面のトリガーを、名前の順に返す。onは、アクターの操作と、systemが起こす on（時計、外部からの通知）の両方。
 func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 	triggers := sp.sys.Triggers
 	if scr != "" {
@@ -1185,9 +1200,7 @@ func (sp *stepper) triggers(scr string) (ons []*syntax.On, dos []*syntax.Do) {
 	for _, name := range names {
 		switch t := triggers[name].(type) {
 		case *syntax.On:
-			if sp.m.Actors[t.By] != nil {
-				ons = append(ons, t)
-			}
+			ons = append(ons, t)
 		case *syntax.Do:
 			dos = append(dos, t)
 		}
@@ -1282,7 +1295,8 @@ func (sp *stepper) launches(cur stepState) []stepState {
 	ons, _ := sp.triggers("")
 	for _, on := range ons {
 		// アプリを閉じる操作は、画面が無いときには行えない。起動の操作に使わない。
-		if sp.closes(on) {
+		// systemが起こす on は、起動の操作に使わない。起動するのは、アクター
+		if sp.closes(on) || sp.m.Actors[on.By] == nil {
 			continue
 		}
 		st := cur.clone()
@@ -1392,6 +1406,9 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 		if cur.wait != nil {
 			st.races++
 		}
+		if sp.m.Actors[t.on.By] == nil {
+			st.sys++
+		}
 		st.lines = st.lines.add(sp.act(t.on, cur.wait != nil))
 		if t.sc.screen == nil {
 			sp.relaunch(t.on, &st)
@@ -1438,7 +1455,7 @@ var (
 	maxStepPops       = 1500
 )
 
-// 探索1つ。取り出す順は、アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないもの。
+// 探索1つ。取り出す順は、systemが起こす on が少ないもの、アクターの操作が少ないもの、失敗が少ないもの、応答を待たずに操作することが少ないもの。
 // 並びが同じものは、足した順。next は、同じキーの状態を捨てて、次の状態を返す。返した状態を広げるのは、次に next を
 // 呼んだとき（goal に合って止まるなら、広げない。前と同じ）。
 //
@@ -1461,8 +1478,8 @@ type stepSearch struct {
 
 // 入れたキー1つのフラグ。taken は、そのキーの状態を、もう取り出した。
 type stepMark struct {
-	acts, races, fails int
-	taken              bool
+	sys, acts, races, fails int
+	taken                   bool
 }
 
 func (sp *stepper) newSearch(starts []stepState) *stepSearch {
@@ -1477,7 +1494,7 @@ func (sp *stepper) newSearch(starts []stepState) *stepSearch {
 }
 
 func (x *stepSearch) push(s stepState) {
-	if p := x.parent; verifyStepKey && p != nil && (s.acts < p.acts || s.races < p.races || s.fails < p.fails) {
+	if p := x.parent; verifyStepKey && p != nil && (s.sys < p.sys || s.acts < p.acts || s.races < p.races || s.fails < p.fails) {
 		panic(fmt.Sprintf("a step search state has a smaller order than the state it came from (acts %d<-%d, races %d<-%d, fails %d<-%d). leaving states out of the key assumes it never does", s.acts, p.acts, s.races, p.races, s.fails, p.fails))
 	}
 	if len(s.stack) > 0 {
@@ -1491,9 +1508,9 @@ func (x *stepSearch) push(s stepState) {
 		if m.taken || !takenBefore(s, m) {
 			return
 		}
-		m.acts, m.races, m.fails = s.acts, s.races, s.fails
+		m.sys, m.acts, m.races, m.fails = s.sys, s.acts, s.races, s.fails
 	} else {
-		x.keys[key] = &stepMark{acts: s.acts, races: s.races, fails: s.fails}
+		x.keys[key] = &stepMark{sys: s.sys, acts: s.acts, races: s.races, fails: s.fails}
 	}
 	x.queue.seq++
 	heap.Push(x.queue, queuedStep{s, key, x.queue.seq})
@@ -1501,6 +1518,9 @@ func (x *stepSearch) push(s stepState) {
 
 // sを、フラグの状態より先に取り出すか。並びが同じなら、あとから足したsが後ろ。
 func takenBefore(s stepState, m *stepMark) bool {
+	if s.sys != m.sys {
+		return s.sys < m.sys
+	}
 	if s.acts != m.acts {
 		return s.acts < m.acts
 	}
@@ -1803,9 +1823,7 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 	}
 	switch t := trigger.(type) {
 	case *syntax.On:
-		if m.Actors[t.By] == nil {
-			return nil, "", nil, nil, false, stepState{}
-		}
+		// systemが起こす on（時計、外部からの通知）も、アクターの操作と同じ状態から起こす（2026-12-28）
 		// アクターの操作は、画面が自分で始める処理が始まったあとに行う（successors と同じ）。始まる前の状態を選ぶと、
 		// 処理が始まる前の一瞬に操作する手順になり、前の行の期待結果も空になる
 		on := matches
@@ -1985,7 +2003,7 @@ func (m *Model) checkSteps() {
 		}
 		if len(sq.from.Path) == 2 {
 			// systemの直下の操作（起動する）。手順が要るのは、アプリのentityの値を、閉じてまた起動する前に作るときだけ。
-			if on, ok := sys.Triggers[sq.from.Path[1]].(*syntax.On); !ok || m.Actors[on.By] == nil {
+			if _, ok := sys.Triggers[sq.from.Path[1]].(*syntax.On); !ok {
 				continue
 			}
 		}
@@ -2180,6 +2198,10 @@ func (m *Model) priorStepsOf(sq sequence, r stepResult) ([]stepLine, string, boo
 	if tr := sq.path.trace; len(tr) > 0 && tr[0].kind == "call" && m.Actors[tr[0].from] != nil {
 		return steps[:len(steps)-1], steps[len(steps)-1].Label, true
 	}
+	// systemが起こす on のユースケースのトリガー。手順の最後の行が、その on にあたる
+	if tr, last := sq.path.trace, steps[len(steps)-1]; len(tr) > 0 && tr[0].kind == "call" && last.On != nil && last.On.By == tr[0].from {
+		return steps[:len(steps)-1], last.Label, true
+	}
 	return steps, "", true
 }
 
@@ -2192,7 +2214,7 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 	// systemの直下の、アクターの操作。アプリの起動にあたる。それ自体が、手順の1つ目になる。
 	if len(path) == 2 {
 		on, ok := sys.Triggers[path[1]].(*syntax.On)
-		if !ok || m.Actors[on.By] == nil {
+		if !ok {
 			return nil, "", nil, nil, false, stepState{}
 		}
 		sp := &stepper{m: m, sys: sys, e2e: e2e, logs: logs}
@@ -2416,6 +2438,9 @@ type stepQueue struct {
 func (q *stepQueue) Len() int { return len(q.items) }
 func (q *stepQueue) Less(i, j int) bool {
 	a, b := q.items[i], q.items[j]
+	if a.s.sys != b.s.sys {
+		return a.s.sys < b.s.sys
+	}
 	if a.s.acts != b.s.acts {
 		return a.s.acts < b.s.acts
 	}

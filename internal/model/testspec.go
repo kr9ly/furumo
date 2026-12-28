@@ -79,12 +79,14 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		byFrom[sq.from] = append(byFrom[sq.from], sq)
 	}
 	group := map[*syntax.Usecase]int{}
+	sysOn := false // systemが起こす on の手順の行がある
 	for _, from := range froms {
 		seqs := byFrom[from]
 		pre, tbl, starts := m.testTable(seqs)
 		if len(tbl.Rows) == 0 {
 			continue
 		}
+		sysOn = sysOn || hasSystemOnRow(tbl)
 		tables := []view.Block{{Title: "テストケース", Table: tbl}}
 		if len(pre.Rows) > 0 {
 			tables = []view.Block{{Title: "事前条件", Table: pre}, tables[0]}
@@ -125,7 +127,22 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 		}
 		d.Blocks[i].Sub = tables
 	}
+	if sysOn {
+		d.Intro = append(d.Intro, systemOnIntro)
+	}
 	return d, links, cases
+}
+
+// systemが起こす on の手順の行（頭に systemOnMark が付く）がある表か。
+func hasSystemOnRow(tbl *view.Table) bool {
+	for _, row := range tbl.Rows {
+		for _, cell := range row {
+			if strings.Contains(cell, systemOnMark) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ユースケースのトリガー1つの、untestedの理由。書いた順。トリガーがブロックでなければ、usecaseの文の全部が、そのトリガーのもの。
@@ -1824,10 +1841,16 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace, rowDos}
 }
 
-// usecaseのトリガーがentryのとき、経路の中で、そのトリガーであるentryを呼び出す出来事の番号を返す。無ければ-1。
+// usecaseのトリガーがentryか、systemが起こす on（時計、外部からの通知）のとき、経路の中で、そのトリガーを起こす出来事の
+// 番号を返す。無ければ-1。起こすsystemは、テスト対象に入っていても、準備する相手ではなく、操作をする側（2026-12-28）
 func (m *Model) startCall(sq sequence, trace []traceEvent) int {
 	path := sq.from.Path
-	if len(path) != 2 || m.Systems[path[0]] == nil || m.Systems[path[0]].Entries[path[1]] == nil {
+	if len(trace) > 0 && m.Systems[path[0]] != nil {
+		if ev := trace[0]; ev.kind == "call" && !ev.inner && ev.to == path[0] && m.Systems[ev.from] != nil && !m.isEntryPath(path) {
+			return 0
+		}
+	}
+	if !m.isEntryPath(path) {
 		return -1
 	}
 	for i, ev := range trace {
@@ -1836,6 +1859,11 @@ func (m *Model) startCall(sq sequence, trace []traceEvent) int {
 		}
 	}
 	return -1
+}
+
+// fromの道筋が、systemのentryを指すか。
+func (m *Model) isEntryPath(path []string) bool {
+	return len(path) == 2 && m.Systems[path[0]] != nil && m.Systems[path[0]].Entries[path[1]] != nil
 }
 
 // 列挙を、セルの中の箇条書きにする。1つなら、そのまま書く。

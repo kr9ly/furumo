@@ -588,7 +588,7 @@ func (m *Model) reuseGuided(sq sequence, e *e2eCtx, r stepResult) (stepResult, b
 	g.guide = guide
 	got := m.computeStepsWith(sq, &g)
 	a, b := got.end, r.end
-	if !got.ok || a.acts != b.acts || a.races != b.races || a.fails != b.fails || a.leaveAt != b.leaveAt || len(b.stack) >= 2 && len(a.stack) < 2 {
+	if !got.ok || a.sys != b.sys || a.acts != b.acts || a.races != b.races || a.fails != b.fails || a.leaveAt != b.leaveAt || len(b.stack) >= 2 && len(a.stack) < 2 {
 		return stepResult{}, false
 	}
 	return got, true
