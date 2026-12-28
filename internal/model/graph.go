@@ -84,9 +84,11 @@ type graph struct {
 	freeing bool
 	// トリガーの経路と、待っている呼び出しの続きの、結果の覚え書き（memoRun）。キーの前半ごとに、読んだキーで枝分かれする木。
 	// キーの前半は、トリガー、givenの関連づけ、ほかに呼び出しが進んでいるかどうか（invariantを調べるか）。
-	memo     map[memoPrefix]*memoNode
-	vparents []varParent
-	vunres   []int // 親の番号がまだ無い、vparentsの番号
+	memo map[memoPrefix]*memoNode
+	// 呼び出しを待っているあいだの値になりうるstateの値（waitVals）。呼び出しの番号ごと
+	waitValCache map[int32]map[string]map[string]bool
+	vparents     []varParent
+	vunres       []int // 親の番号がまだ無い、vparentsの番号
 	// applyLeafの作業用の領域
 	leafOut  []gresult
 	leafVals []int16
@@ -2748,6 +2750,37 @@ func (g *graph) pushLeave(active *Screen, e env, waits []int32, own int32, gs *s
 // 呼び出しを待っているあいだの値。結果を受け取るブロックの move の遷移元に書いた、画面のstateの値のうち、
 // いまの組み合わせの値。待つための値（読み込み中、送信中）が、これにあたる。
 func (g *graph) waitingIn(key int32, active *Screen, e env) []*syntax.Value {
+	vals := g.waitVals(key)
+	if vals == nil {
+		return nil
+	}
+	var out []*syntax.Value
+	for _, st := range g.statesAt[active] {
+		if vals[st.Name] == nil {
+			continue
+		}
+		if v := g.valueOf(e, st); v != nil && vals[st.Name][v.Name] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// 呼び出しを待っているあいだの値になりうる、stateの名前と値の名前。呼び出し（key）だけで決まるので、グラフごとに1回だけ作る。
+// 結果を受け取るブロックの move の遷移元に書いた値のうち、トリガーが呼び出しまでに入れた値（enteredBefore）。
+func (g *graph) waitVals(key int32) map[string]map[string]bool {
+	if vals, ok := g.waitValCache[key]; ok {
+		return vals
+	}
+	vals := g.waitValsOf(key)
+	if g.waitValCache == nil {
+		g.waitValCache = map[int32]map[string]map[string]bool{}
+	}
+	g.waitValCache[key] = vals
+	return vals
+}
+
+func (g *graph) waitValsOf(key int32) map[string]map[string]bool {
 	c := g.callAt(key)
 	if c == nil {
 		return nil
@@ -2783,16 +2816,21 @@ func (g *graph) waitingIn(key int32, active *Screen, e env) []*syntax.Value {
 	}
 	walk(c.Body)
 	entered := g.enteredBefore(root, c)
-	var out []*syntax.Value
-	for _, st := range g.statesAt[active] {
-		if from[st.Name] == nil {
-			continue
-		}
-		if v := g.valueOf(e, st); v != nil && from[st.Name][v.Name] && (entered == nil || entered[st.Name][v.Name]) {
-			out = append(out, v)
+	if entered == nil {
+		return from
+	}
+	vals := map[string]map[string]bool{}
+	for st, vs := range from {
+		for v := range vs {
+			if entered[st][v] {
+				if vals[st] == nil {
+					vals[st] = map[string]bool{}
+				}
+				vals[st][v] = true
+			}
 		}
 	}
-	return out
+	return vals
 }
 
 // 呼び出しを待つために入った値。トリガーの本体を、呼び出しまで順に読み、その途中の move の遷移先（入れ子の値の初期値の
