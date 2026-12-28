@@ -1209,8 +1209,8 @@ guide/value-types.md#1	出口を通る.夜間は出られない	82d08a
 guide/value-types.md#1	駐車場.出庫する	fae611
 guide/value-types.md#1	駐車場.出庫する.ゲートが閉鎖中	d701b3
 guide/value-types.md#1	駐車場.出庫する.出庫可	6fc11d
-guide/value-types.md#1	駐車場.駐車料金を精算する	514c80
-guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.割引券を確認する	028197
+guide/value-types.md#1	駐車場.駐車料金を精算する	c8c174
+guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.割引券を確認する	e23f45
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.料金を確認する	7dade8
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.車を検索する	6a15cb
 guide/value-types.md#1	駐車場.駐車料金を精算する.ナンバーの形式が不正	611108
@@ -1218,11 +1218,11 @@ guide/value-types.md#1	駐車場.駐車料金を精算する.割引券が利用�
 guide/value-types.md#1	駐車場.駐車料金を精算する.支払いが必要	08f016
 guide/value-types.md#1	駐車場.駐車料金を精算する.無料で出庫可	dae37b
 guide/value-types.md#1	駐車場.駐車料金を精算する.該当する車なし	d2189a
-guide/value-types.md#1	駐車料金を精算する.ナンバーの形が違う	e92c5a
+guide/value-types.md#1	駐車料金を精算する.ナンバーの形が違う	fbd62d
 guide/value-types.md#1	駐車料金を精算する.割引券が使えない	8d50f9
 guide/value-types.md#1	駐車料金を精算する.料金を払う	fa5771
 guide/value-types.md#1	駐車料金を精算する.無料で出る	b98ca1
-guide/value-types.md#1	駐車料金を精算する.車が見つからない	def904
+guide/value-types.md#1	駐車料金を精算する.車が見つからない	cb9aab
 guide/values.md#1	図書館.本を貸し出す	d94d6d
 guide/values.md#1	図書館.本を貸し出す > 貸出可否を判定する	423d93
 guide/values.md#1	図書館.本を貸し出す.冊数の上限超過	f15d09

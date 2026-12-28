@@ -521,19 +521,19 @@ var flipOp = map[string]string{"<": ">", "<=": ">=", ">": "<", ">=": "<=", "is":
 func (w *condWriter) sentence(x *vExpr, step bool) string {
 	switch x.kind {
 	case exOr:
-		return w.orPart(x.a, step) + "。または、" + w.orPart(x.b, step)
-	case exAnd:
-		// 同じ主語の、範囲に入らない条件どうしは、主語を1つにする（「通る時刻が、夜の前半にも夜の後半にも入らない」）
-		if s, ok := w.notInAll(x, step); ok {
+		// or は「か、」でつなぎ、1つの文に収める。「。または、」でつなぐと、and を句点で切る文の中で、どこまでが or の片側か読めない
+		ds := disjuncts(x)
+		// 同じ主語の、定数との比べ方どうしは、主語を1つにする（「チャージ金額が999以下か、50001以上」）
+		if s, ok := w.sameSubjectOr(ds); ok {
 			return s
 		}
-		// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし、「…」を満たさない」）
-		if sa, pa, ok := w.ruleParts(x.a); ok {
-			if sb, pb, ok := w.ruleParts(x.b); ok && sa == sb {
-				return sa + renyou(pa) + "、" + pb
-			}
+		var parts []string
+		for _, d := range ds {
+			parts = append(parts, w.orPart(d))
 		}
-		return w.sentence(x.a, step) + "で、" + w.sentence(x.b, step)
+		return strings.Join(parts, "か、")
+	case exAnd:
+		return w.andText(x, step, "で、")
 	case exNot:
 		if x.a.kind == exRule {
 			s, p, _ := w.ruleParts(x)
@@ -582,12 +582,55 @@ func (w *condWriter) notInAll(x *vExpr, step bool) (string, bool) {
 	return join(subj, strings.Join(names, "")+"入らない", step && w.isBy(cs[0].l), true), true
 }
 
-// or の子。中の and は「で、」でつなぐ。
-func (w *condWriter) orPart(x *vExpr, step bool) string {
-	if x.kind == exOr {
-		return w.sentence(x, step)
+// and の文。sep は、つなぎの語（ふつうは「で、」。or の中は「で」）。
+func (w *condWriter) andText(x *vExpr, step bool, sep string) string {
+	// 同じ主語の、範囲に入らない条件どうしは、主語を1つにする（「通る時刻が、夜の前半にも夜の後半にも入らない」）
+	if s, ok := w.notInAll(x, step); ok {
+		return s
 	}
-	return w.sentence(x, step)
+	// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし、「…」を満たさない」）
+	if sa, pa, ok := w.ruleParts(x.a); ok {
+		if sb, pb, ok := w.ruleParts(x.b); ok && sa == sb {
+			return sa + renyou(pa) + "、" + pb
+		}
+	}
+	part := func(y *vExpr) string {
+		if y.kind == exAnd {
+			return w.andText(y, step, sep)
+		}
+		return w.sentence(y, step)
+	}
+	return part(x.a) + sep + part(x.b)
+}
+
+// or の子の文。中の and は、読点を付けずにつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。
+// 手順の文の形（「支払い金額は、50000以下」）にしない。「か、」のあとに「は、」が続くと、区切りが読めない。
+func (w *condWriter) orPart(x *vExpr) string {
+	if x.kind == exAnd {
+		return w.andText(x, false, "で")
+	}
+	return w.sentence(x, false)
+}
+
+// or の子が全部、同じ主語（一覧の外の項目そのもの）と定数の比べ方なら、主語を1つにした文（「チャージ金額が999以下か、50001以上」）。
+// 主語に読点が付く形（項目どうしの比べ方、計算の式）と、件数や一覧の中の比べ方は、まとめない。
+func (w *condWriter) sameSubjectOr(ds []*vExpr) (string, bool) {
+	subj := ""
+	var preds []string
+	for i, d := range ds {
+		if d.kind != exCompare || d.quant != "" || d.l.item < 0 || d.l.count || len(d.l.terms) > 0 || d.l.arith != nil ||
+			d.r.item >= 0 || d.r.arith != nil || len(d.r.terms) > 0 {
+			return "", false
+		}
+		t := w.compare(d, false)
+		s := w.operand(d.l, w.item(d.l), false) + "が"
+		if !strings.HasPrefix(t, s) || strings.HasPrefix(t, s+"、") || i > 0 && s != subj {
+			return "", false
+		}
+		subj = s
+		preds = append(preds, strings.TrimPrefix(t, s))
+	}
+	return subj + strings.Join(preds, "か、"), true
 }
 
 func (w *condWriter) isBy(o vOperand) bool {
