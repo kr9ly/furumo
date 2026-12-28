@@ -210,3 +210,14 @@ func TestBoundaryInsideOrOtherSideFalse(t *testing.T) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }
+
+// 行の条件の式に出るが、値の組が値を決めない（どの値でも結果は変わらない）、例の無い列挙の欄は「-」。空の欄は、例の無い境界だけ。
+func TestUndecidedEnumCellIsDash(t *testing.T) {
+	data := renderTestDataScope(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
+	if want := "| 1 | 1-d | 支払い金額が1 | 30000 | - | 1 |"; !strings.Contains(data, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, data)
+	}
+	if !strings.Contains(data, "空の欄は、テストする環境で決まる境界の値。") {
+		t.Errorf("冒頭の文に、空の欄の説明が無い:\n%s", data)
+	}
+}

@@ -40,7 +40,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	d := view.Doc{
 		ID:      "test-data",
 		Title:   "テストデータ（" + kind + "）",
-		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、テスト条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。値をどこで決めるかは、データ項目の表のデータソースの列にある"},
+		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、テスト条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。空の欄は、テストする環境で決まる境界の値。値をどこで決めるかは、データ項目の表のデータソースの列にある"},
 		Readers: "テストを書く人とAI、テスター",
 		Purpose: "テストを書くときに、テストケースごとに、境界と範囲の端と組み合わせの値を、そのまま写す",
 	}
@@ -461,7 +461,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				// 例の無い境界は、テストする環境で決まる。値を書かず、ほかの項目を境界からの差で書く
 				row = append(row, "")
 			default:
-				row = append(row, modelValue(vl, r.model, c, kids[c]))
+				v := modelValue(vl, r.model, c, kids[c])
+				if it := &vl.items[c]; v == "" && (it.kind == vEnum || it.kind == vInt) {
+					// 値の組が値を決めない（どの値でもテストの結果は変わらない）、例の無い列挙と整数。空の欄は、例の無い境界だけにする
+					v = "-"
+				}
+				row = append(row, v)
 			}
 		}
 		for _, c := range afterCols {
