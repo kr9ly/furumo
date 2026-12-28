@@ -995,11 +995,24 @@ func (f *flow) markLeftVia(gs graphStore, val *syntax.Value) {
 		}
 		i, ok := gs.value(inner)
 		if !ok || i < 0 || i >= len(inner.Values) {
-			f.facts.unknownVia[inner] = true
+			f.markUnknownVia(inner)
 			continue
 		}
 		mark(f.facts.leftVia, inner, inner.Values[i].Name)
 		f.markLeftVia(gs, inner.Values[i])
+	}
+}
+
+// 値の中のstateの値が分からないまま、外側の値から出る。そのstateと、その値の中のstate（中の中も）を、値の分からなかったstateにする。
+// 中の値が分からなければ、中の中の値も分からない（2026-12-28）
+func (f *flow) markUnknownVia(st *syntax.State) {
+	f.facts.unknownVia[st] = true
+	for _, v := range st.Values {
+		for _, it := range v.Items {
+			if inner, ok := it.(*syntax.State); ok {
+				f.markUnknownVia(inner)
+			}
+		}
 	}
 }
 
