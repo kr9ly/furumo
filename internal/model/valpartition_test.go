@@ -138,13 +138,10 @@ func TestCoverageNoExampleReasons(t *testing.T) {
 		t.Errorf("qr-payment に no test data meets が残る: %v", qr["nodata "])
 	}
 	shop := gapsOf(loadSample(t, "shop/spec", nil))
-	for _, key := range []string{
-		"untested 読み込み直しは、どの結果でもカートのタブを開いたときと同じ動きをする。カートのタブで確かめる",
-		"untested 注文の手続きの画面は、カートに商品があるときだけ開く。手続きの途中に、カートは空にならない",
-	} {
-		if !has(shop, key, `EP1 "明細が0件"`) {
-			t.Errorf("見本: %s の EP1 \"明細が0件\" が無い: %v", key, shop)
-		}
+	// 画面の再表示の2つの節とも、同じ理由の untested に並ぶ
+	key := "untested 読み込み直しは、どの結果でもカートのタブを開いたときと同じ動きをする。カートのタブで確かめる"
+	if n := len(slices.DeleteFunc(slices.Clone(shop[key]), func(p string) bool { return p != `EP1 "明細が0件"` })); n != 2 {
+		t.Errorf("見本: %s の EP1 \"明細が0件\" が %d 個（期待は2つの節の2個）: %v", key, n, shop)
 	}
 	if len(shop["nodata "]) > 0 || len(shop["unset "]) > 0 {
 		t.Errorf("見本にテストデータの無い行が残る: %v %v", shop["nodata "], shop["unset "])
