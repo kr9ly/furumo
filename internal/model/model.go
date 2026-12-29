@@ -102,6 +102,7 @@ type Model struct {
 	vals           *valueLayer                  // 値の層。values のブロックが無ければnil
 	inputs         map[*syntax.Input]int32      // 画面の入力欄の、データ項目の番号（checkInputs）
 	screenInputs   map[string][]*syntax.Input   // 画面の名前ごとの、データ項目を解決できた入力欄（書いた順。checkInputs）
+	itemFields     map[int32][]string           // データ項目ごとの、入力欄の文（「チャージの画面のチャージする金額の欄」。checkInputs）
 	callReads      map[[2]string]map[int32]bool // 呼び出し先（system と名前）ごとの、分岐点の条件の行と after が読むデータ項目（入力欄があるときだけ。checkInputs）
 }
 

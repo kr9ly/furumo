@@ -162,3 +162,15 @@ func mustParse(t *testing.T, src string) *syntax.File {
 	}
 	return f
 }
+
+// テストデータのデータ項目の表のデータソースの列に、入れる人のあとに、入力欄を添える（「（チャージの画面のチャージする金額の欄）」）。
+func TestInputDataSource(t *testing.T) {
+	doc := renderScoped(t, strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"`, 1), "サーバー", (*Model).valueTestsDoc)
+	if !strings.Contains(doc, "（チャージの画面のチャージする金額の欄） |") {
+		t.Errorf("データソースの列に入力欄が無い:\n%s", doc)
+	}
+	plain := renderScoped(t, strings.Replace(inputSpec, "%INPUT%", "", 1), "サーバー", (*Model).valueTestsDoc)
+	if strings.Contains(plain, "の欄）") {
+		t.Errorf("入力欄が無いのに、データソースの列に欄がある:\n%s", plain)
+	}
+}

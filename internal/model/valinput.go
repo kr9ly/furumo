@@ -60,6 +60,10 @@ func (m *Model) checkInputs() {
 					m.screenInputs = map[string][]*syntax.Input{}
 				}
 				m.screenInputs[scrName] = append(m.screenInputs[scrName], in)
+				if m.itemFields == nil {
+					m.itemFields = map[int32][]string{}
+				}
+				m.itemFields[i] = append(m.itemFields[i], screenLabel(scr, scrName)+"の"+in.Label)
 				if !m.readFromScreen(sys, scr)[i] {
 					m.notef(in, "no entry that screen %q calls reads data item %q, so the field is not tied to the test data and no step enters it. read it in a condition of values, or remove the field", scrName, it.name)
 				}
@@ -399,4 +403,33 @@ func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
 		}
 	}
 	return out
+}
+
+// 入力欄の文で、画面を指す語。画面の describe（「チャージの画面」）。無ければ「画面「チャージ」」。
+func screenLabel(scr *Screen, name string) string {
+	if t := describeIn(scr.Def.Items); t != "" {
+		return t
+	}
+	return "画面「" + name + "」"
+}
+
+// データソースの列の、入れる人のあとに添える入力欄の文（「（チャージの画面のチャージする金額の欄）」）。入力欄が無ければ ""。
+// 2つなら「と」でつなぐ。3つ以上なら、セルの中で行を分けて箇条書きにする（名前に「の」が入るので、読点で並べると切れ目を読み違える）。
+func (m *Model) fieldsText(it *vItem) string {
+	if len(m.itemFields) == 0 {
+		return ""
+	}
+	for i, fs := range m.itemFields {
+		if &m.vals.items[i] != it {
+			continue
+		}
+		switch len(fs) {
+		case 1:
+			return "（" + fs[0] + "）"
+		case 2:
+			return "（" + fs[0] + "と" + fs[1] + "）"
+		}
+		return "\n- " + strings.Join(fs, "\n- ")
+	}
+	return ""
 }

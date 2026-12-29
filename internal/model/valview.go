@@ -514,7 +514,7 @@ func (m *Model) sourceText(it *vItem) string {
 	case srcEnv:
 		return "テスト環境"
 	case srcBy:
-		return m.partyText(it.srcBy)
+		return m.partyText(it.srcBy) + m.fieldsText(it)
 	case srcSystem:
 		return it.decl.Of[0][0] + "の設定"
 	case srcCall:
