@@ -2,8 +2,6 @@ package model
 
 import (
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -11,10 +9,8 @@ import (
 // 戻ったときにどの手順の期待結果に何が残っているか（inputKept）を決める（stepInputs）。ここでは、行を差し込み、番号を振り直す。
 //
 // 振り直すもの: 手順の番号、事前条件の行（preCond.row）、行ごとの事後条件、経路の記録の位置（rowsAt の行ごとの欄）、
-// ユースケースのトリガーの行、文の中の「手順N」（手順Nで始めた呼び出しの結果、setup の行の「（手順Nのあと）」、do の終わる順など）。
-
-// 文の中の、手順の番号を指す所。
-var stepRef = regexp.MustCompile(`手順([0-9]+)`)
+// ユースケースのトリガーの行。文の中の手順の番号は、ここでは読み替えない。文を作る所が目印で書き（stepRefText）、
+// testCaseRows が、ここで作る対応（rowsAt の renum）で差し替える。
 
 // 差し込んだあとの、テストケースの行の列。
 type inputRows struct {
@@ -41,15 +37,6 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 		}
 		newAt[i] = i + added
 	}
-	renum := func(text string) string {
-		return stepRef.ReplaceAllStringFunc(text, func(m string) string {
-			k, err := strconv.Atoi(m[len("手順"):])
-			if err != nil || k < 1 || k > n {
-				return m
-			}
-			return "手順" + strconv.Itoa(newAt[k-1]+1)
-		})
-	}
 	var stateRows []string
 	if parts := strings.Split(in.state, rowSep); len(parts) == n && n > 1 {
 		stateRows = parts
@@ -65,6 +52,10 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 	ra := in.ra
 	var nra rowsAt
 	nra.trace = ra.trace
+	nra.renum = make([]int, n)
+	for i, k := range newAt {
+		nra.renum[i] = k + 1
+	}
 	put := func(action, expect, state string, at int, dos []string, scr stepScreen, ret stepReturn, after stepScreen, calls [][2]string) {
 		out.actions = append(out.actions, action)
 		out.expects = append(out.expects, expect)
@@ -110,7 +101,7 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 			// 入れる操作の前後で、表示している画面は変わらない。操作を受けた画面の1回が、そのまま表示されている
 			put(s.text, s.shown, "", -1, nil, scr, stepReturn{}, scr, nil)
 		}
-		exp := renum(in.expects[i])
+		exp := in.expects[i]
 		for _, k := range kept {
 			if k.at != i+1 {
 				continue
@@ -124,7 +115,7 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 		}
 		state := ""
 		if stateRows != nil {
-			state = renum(stateRows[i])
+			state = stateRows[i]
 		}
 		var dos []string
 		if i < len(ra.dos) {
@@ -140,19 +131,18 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 		if j := strings.Index(a, ". "); j > 0 && strings.Trim(a[:j], "0123456789") == "" {
 			a = a[j+2:]
 		}
-		out.actions[i] = fmt.Sprintf("%d. %s", i+1, renum(a))
+		out.actions[i] = fmt.Sprintf("%d. %s", i+1, a)
 	}
 	for _, c := range in.pre {
 		if c.row >= 0 && c.row < n {
 			c.row = newAt[c.row]
 		}
-		c.text = renum(c.text)
 		out.pre = append(out.pre, c)
 	}
 	if stateRows != nil {
 		out.state = strings.Join(states, rowSep)
 	} else {
-		out.state = renum(in.state)
+		out.state = in.state
 	}
 	out.ra = nra
 	return out

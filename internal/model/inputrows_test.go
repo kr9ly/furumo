@@ -76,9 +76,9 @@ func TestInputRowsInE2E(t *testing.T) {
 // 番号の振り直しと、戻ったときの文。
 func TestInsertInputRows(t *testing.T) {
 	in := inputRows{
-		actions: []string{"1. 起動する", "2. 押す", "3. 進む", "4. 戻る"},
-		expects: []string{"", "手順2で始めた送信", "", ""},
-		pre:     []preCond{{text: "手順2で始めた呼び出しの結果", row: 3}},
+		actions: []string{"1. 起動する", "2. 押す", "3. 手順3の画面へ進む", "4. 戻る"},
+		expects: []string{"", "手順" + stepRefText(2) + "で始めた送信", "", ""},
+		pre:     []preCond{{text: "手順" + stepRefText(2) + "で始めた呼び出しの結果", row: 3}},
 		state:   strings.Join([]string{"", "a", "", "b"}, rowSep),
 		trig:    3,
 		ra:      rowsAt{at: []int{-1, -1, -1, 0}},
@@ -86,14 +86,18 @@ func TestInsertInputRows(t *testing.T) {
 	steps := []inputStep{{before: 2, field: "金額の欄", item: "金額", text: "金額の欄に金額を入れる", shown: "金額の欄に入れた値が表示される"}}
 	kept := []inputKept{{at: 4, field: "金額の欄", item: "金額", from: 2}}
 	r := insertInputRows(in, steps, kept)
-	wantActions := []string{"1. 起動する", "2. 金額の欄に金額を入れる", "3. 押す", "4. 進む", "5. 戻る"}
+	// 目印の無い「手順3」（describe に書いた文字）は、読み替えない
+	wantActions := []string{"1. 起動する", "2. 金額の欄に金額を入れる", "3. 押す", "4. 手順3の画面へ進む", "5. 戻る"}
 	if !reflect.DeepEqual(r.actions, wantActions) {
 		t.Errorf("手順:\n got %v\nwant %v", r.actions, wantActions)
 	}
-	if r.expects[2] != "手順3で始めた送信" || r.expects[4] != "金額の欄に手順2で入れた金額が表示されている" {
+	if !reflect.DeepEqual(r.ra.renum, []int{1, 3, 4, 5}) {
+		t.Errorf("番号の対応: %v", r.ra.renum)
+	}
+	if resolveStepRefs(r.expects[2], r.ra.renum) != "手順3で始めた送信" || r.expects[4] != "金額の欄に手順2で入れた金額が表示されている" {
 		t.Errorf("期待結果: %q", r.expects)
 	}
-	if r.pre[0].row != 4 || r.pre[0].text != "手順3で始めた呼び出しの結果" {
+	if r.pre[0].row != 4 || resolveStepRefs(r.pre[0].text, r.ra.renum) != "手順3で始めた呼び出しの結果" {
 		t.Errorf("事前条件: %+v", r.pre[0])
 	}
 	if r.trig != 4 || !reflect.DeepEqual(r.ra.at, []int{-1, -1, -1, -1, 0}) {

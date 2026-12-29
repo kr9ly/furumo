@@ -385,8 +385,9 @@ func (m *Model) testTable(seqs []sequence) (pre, tbl *view.Table, starts []caseS
 			conds := c.conds
 			// 前の手順のあとの値では起きないテストケース。その手順の次の行に、実行不可能と書く（2026-12-27）。
 			// テストデータと coverage は、前から実行不可能と言っていたが、テスト仕様書には何も書かれていなかった
+			// step は値の層の手順の番号で、入力欄に値を入れる行を差し込む前の番号。テスト仕様書の番号に読み替える
 			if step, text := m.stepUnreachable(&sq, merged[k], c.trig+1, c.pick); step > 0 {
-				conds = insertPreCond(conds, preCond{about: "値の条件", text: fmt.Sprintf("実行不可能（手順%dのあとの値では、%s）", step, text), row: step})
+				conds = insertPreCond(conds, preCond{about: "値の条件", text: fmt.Sprintf("実行不可能（手順%dのあとの値では、%s）", renumRow(step-1, c.renum)+1, text), row: renumRow(step, c.renum)})
 			}
 			rows = append(rows, tcase{sc: sq.scen, scen: sq.scen.Name, conds: conds, cells: c.cells, dos: c.dos})
 		}
@@ -437,6 +438,7 @@ type caseOf struct {
 	rowAt    []int
 	rowTrace []traceEvent
 	dos      [][]string // 行ごとの、画面が自分で始めて、その行のうちに終えた処理（rowsAt の dos）
+	renum    []int      // 入力欄に値を入れる行を差し込む前の手順の番号から、あとの番号への対応（rowsAt の renum）
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
@@ -522,13 +524,13 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 				// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
 				// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
 				if betterTrace(p.trace, rows[i].p.trace) {
-					rows[i] = caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace, rowAt.dos}
+					rows[i] = caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum}
 				}
 				merged[i] = append(merged[i], p)
 				continue
 			}
 			dup[key] = len(rows)
-			rows = append(rows, caseOf{p, conds, cells, trig, pick, rowAt.at, rowAt.trace, rowAt.dos})
+			rows = append(rows, caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum})
 			merged = append(merged, []keptPath{p})
 		}
 	}
@@ -890,6 +892,9 @@ type rowsAt struct {
 	// 導いた手順と setup を展開した行は経路の記録の位置（at）を持たないので、呼び出し先はこちらで読む。どちらも入力欄があるときだけ
 	afters []stepScreen
 	calls  [][][2]string
+	// 入力欄に値を入れる行を差し込む前の手順の番号から、あとの番号への対応（inputrows.go）。添字は前の番号から1を引いたもの。
+	// 差し込みが無ければnil。testCaseRows の外で手順の番号を書く文（テストデータの文書、実行不可能の事前条件）が、これで読み替える
+	renum []int
 }
 
 // testCaseTrigPick と同じ。4つ目は、テストケースの行ごとの、経路の記録（p.trace。続きを選んだあとのもの）の始まりの位置。
@@ -1422,7 +1427,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if last < 0 {
 			return t.text
 		}
-		return fmt.Sprintf("（手順%dのあと）%s", last+1, t.text)
+		return fmt.Sprintf("（手順%sのあと）%s", stepRefText(last+1), t.text)
 	}
 	var valueSteps []string // テスト条件のうち、入れる値を含む文。ユースケースのトリガーの文の後ろに足す
 	for _, o := range outs {
@@ -1768,7 +1773,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				// 同じ呼び出しで、始めた行が違い、進んでいるあいだが重なる
 				if i != j && a.about == b.about && a.issued != b.issued && a.issued <= b.recv && b.issued <= a.recv {
 					if c := &pre[a.at]; !strings.HasPrefix(c.text, "手順") {
-						c.text = fmt.Sprintf("手順%dで始めた%s", base+a.issued, c.text)
+						c.text = fmt.Sprintf("手順%sで始めた%s", stepRefText(base+a.issued), c.text)
 					}
 					break
 				}
@@ -2001,7 +2006,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	ra := rowsAt{rowAt, trace, rowDos, screens, returns, afters, calls}
+	ra := rowsAt{at: rowAt, trace: trace, dos: rowDos, screens: screens, returns: returns, afters: afters, calls: calls}
 	// 入力欄に値を入れる操作の行を差し込む（2026-12-29。inputrows.go）。入力欄が無ければ、何もしない
 	if screensOn {
 		if steps, kept := m.stepInputs(ra); len(steps) > 0 || len(kept) > 0 {
@@ -2009,6 +2014,17 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			actions, expects, pre, stateCell, trig, ra = r.actions, r.expects, r.pre, r.state, r.trig, r.ra
 		}
 	}
+	// 文の中の手順の番号の目印を、番号に差し替える（stepref.go）。差し込みが無くても、目印を番号に戻す
+	for i := range pre {
+		pre[i].text = resolveStepRefs(pre[i].text, ra.renum)
+	}
+	for i := range actions {
+		actions[i] = resolveStepRefs(actions[i], ra.renum)
+	}
+	for i := range expects {
+		expects[i] = resolveStepRefs(expects[i], ra.renum)
+	}
+	stateCell = resolveStepRefs(stateCell, ra.renum)
 	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, ra
 }
 
