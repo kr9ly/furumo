@@ -110,3 +110,27 @@ func TestDroppedE2EBlockCase(t *testing.T) {
 		t.Errorf("case で外した経路を、警告している")
 	}
 }
+
+// E2Eテストの話の警告には、scenario の e2e に書いたアノテーションも添える。scenario に直接書いたものと区別できる。
+// E2Eテストの話でない警告には、e2e のアノテーションを添えない。
+func TestDroppedE2EWarningAnnotations(t *testing.T) {
+	src := strings.Replace(droppedSrc, "scenario もう入っていた { e2e }", `scenario もう入っていた { @note "シナリオのメモ"; e2e { @todo "E2Eテストで実行するかを人に確認する" } }`, 1)
+	m := buildE2E(t, src)
+	found := false
+	for _, d := range m.diags {
+		if !d.Note || !strings.HasPrefix(d.Msg, `scenario "もう入っていた": the steps derived for it and its path disagree`) {
+			continue
+		}
+		found = true
+		var got []string
+		for _, a := range d.Annotations {
+			got = append(got, a.Name+": "+a.Text)
+		}
+		if want := "note: シナリオのメモ, todo: E2Eテストで実行するかを人に確認する"; strings.Join(got, ", ") != want {
+			t.Errorf("添えたアノテーションが %q。want %q", strings.Join(got, ", "), want)
+		}
+	}
+	if !found {
+		t.Fatal("警告が無い")
+	}
+}

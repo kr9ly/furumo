@@ -274,6 +274,8 @@ type Send struct {
 type LeaveCancel struct {
 	Node
 	Reason string `json:"reason"`
+	// Itemsは、ブロックに書いたアノテーション
+	Items []Item `json:"items,omitempty"`
 }
 
 // stateの値の中の「leave to 値」。その値のまま go push で画面を離れると、stateはToの値になる。
@@ -406,6 +408,8 @@ type E2EBlock struct {
 	Node
 	Setups []*Prior `json:"setups,omitempty"`
 	Conds  []*Case  `json:"conds,omitempty"`
+	// Itemsは、ブロックに書いたアノテーション。このブロックを指す警告に添える
+	Items []Item `json:"items,omitempty"`
 }
 
 // scenarioのブロックの中の「setup シナリオ名」と「meanwhile シナリオ名 by アクター」。
@@ -435,6 +439,8 @@ type Manual struct {
 type E2E struct {
 	Node
 	Items []Item `json:"items,omitempty"`
+	// Blockは、setup か case を持つ e2e の、scenario の E2EBlocks での番号（1から）。持たなければ0
+	Block int `json:"-"`
 }
 
 // 条件の式。

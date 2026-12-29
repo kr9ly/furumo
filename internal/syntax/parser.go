@@ -688,11 +688,26 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			case *E2E:
 				sc.E2E = true
 				e2e++
-				if len(it.Items) == 0 {
+				// e2e の { } の中のアノテーションは、e2e のものとして、scenario の Items に e2e ごと置く（未決事項の一覧が、
+				// シナリオの下の E2E テストの箇所として読む）。scenario の警告には添えない
+				annotated, picks := false, false
+				for _, x := range it.Items {
+					if _, ok := x.(*Annotation); ok {
+						annotated = true
+					} else {
+						picks = true
+					}
+				}
+				if annotated {
+					sc.Items = append(sc.Items, it)
+				}
+				// アノテーションだけの e2e { … } は、ブロック無しの e2e と同じ
+				if !picks {
 					bare++
 					continue
 				}
 				b := &E2EBlock{Node: it.Node}
+				it.Block = len(sc.E2EBlocks) + 1
 				for _, x := range it.Items {
 					switch x := x.(type) {
 					case *Prior:
@@ -702,6 +717,8 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 						b.Setups = append(b.Setups, x)
 					case *Case:
 						b.Conds = append(b.Conds, x)
+					case *Annotation:
+						b.Items = append(b.Items, x)
 					}
 				}
 				sc.E2EBlocks = append(sc.E2EBlocks, b)
@@ -758,14 +775,8 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			return e, err
 		}
 		e.Items = items
-		count := 0
-		for _, it := range items {
-			if _, ok := it.(*Annotation); !ok {
-				count++
-			}
-		}
-		if count == 0 {
-			return e, p.errAt(open, "an e2e block holds setup and case. if there's nothing to write, write e2e without the block")
+		if len(items) == 0 {
+			return e, p.errAt(open, "an e2e block holds setup, case, and annotations. if there's nothing to write, write e2e without the block")
 		}
 		return e, nil
 	case "manual":
@@ -1279,20 +1290,31 @@ func (p *parser) leave(n Node) (Item, error) {
 	}
 	p.pos++
 	lc := &LeaveCancel{Node: n}
-	switch {
-	case p.atKw("untested"):
-		p.pos++
-		var err error
-		if lc.Reason, err = p.str("the reason"); err != nil {
-			return nil, err
+	// 中には、untested を1つと、アノテーションを書ける
+	untested := false
+	for !p.at(TokPunct, "}") {
+		switch {
+		case p.peek().Kind == TokAnnot:
+			a, err := p.annotation()
+			if err != nil {
+				return nil, err
+			}
+			lc.Items = append(lc.Items, a)
+		case p.atKw("untested") && !untested:
+			p.pos++
+			untested = true
+			var err error
+			if lc.Reason, err = p.str("the reason"); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, usage()
 		}
-	default:
-		return nil, usage()
+		if p.at(TokPunct, ";") {
+			p.pos++
+		}
 	}
-	if p.at(TokPunct, ";") {
-		p.pos++
-	}
-	if !p.at(TokPunct, "}") {
+	if !untested {
 		return nil, usage()
 	}
 	p.pos++

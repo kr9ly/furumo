@@ -1622,6 +1622,38 @@ func (m *Model) notef(at syntax.Item, format string, args ...any) {
 	d.Annotations = directAnnotations(at)
 }
 
+// E2Eテストの話の警告。notef と同じに、指しているもののアノテーションを添え、scenario の e2e に書いたアノテーションも添える。
+// block は、e2e のブロックの番号（1から）。0なら、scenario の全部の e2e のもの。どの警告がE2Eテストの話かは、警告を出す所で決める
+func (m *Model) notefE2E(at syntax.Item, sc *syntax.Scenario, block int, format string, args ...any) {
+	m.notef(at, format, args...)
+	d := m.diags[len(m.diags)-1]
+	d.Annotations = append(d.Annotations, e2eAnnotations(sc, block)...)
+}
+
+// scenario の e2e に書いたアノテーション。block は、e2e のブロックの番号（1から）。0なら、全部の e2e のもの。
+func e2eAnnotations(sc *syntax.Scenario, block int) []*syntax.Annotation {
+	if sc == nil {
+		return nil
+	}
+	var out []*syntax.Annotation
+	if block > 0 {
+		if block <= len(sc.E2EBlocks) {
+			for _, it := range sc.E2EBlocks[block-1].Items {
+				if a, ok := it.(*syntax.Annotation); ok {
+					out = append(out, a)
+				}
+			}
+		}
+		return out
+	}
+	for _, it := range sc.Items {
+		if e, ok := it.(*syntax.E2E); ok {
+			out = append(out, directAnnotations(e)...)
+		}
+	}
+	return out
+}
+
 // 警告が指しているもののブロックに、直接書いてあるアノテーションを返す。入れ子のブロックの中のものは、含めない。
 // アノテーションは、それを囲むブロックのものについての話。警告が指しているものにブロックが無ければ、何も返さない。
 // 意図どおりとして残す警告には、理由をアノテーションで書く。検査は、警告を消さずに、それを添えて報告する。

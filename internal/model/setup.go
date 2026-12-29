@@ -491,7 +491,19 @@ func overlaps(a, b map[int]bool) bool {
 // いまの1行（指したシナリオの名前）のまま。実施する人は、その行を、どこから始めればよいかが分からない。
 func (m *Model) checkUnexpandedSetups() {
 	for _, pr := range sortedPriors(m.unexpanded) {
-		m.notef(pr, "the steps for setup %q could not be derived from the state that setup %q leaves the app in. the e2e test spec shows this setup as one row with the scenario name, and does not say where to start it", pr.Scenario, m.unexpanded[pr])
+		// setup を書いた scenario の e2e のアノテーションも添える。e2e のブロックの中の setup なら、そのブロックのもの
+		var sc *syntax.Scenario
+		for i := range m.seqs {
+			if slices.Contains(m.seqs[i].scen.Priors, pr) {
+				sc = m.seqs[i].scen
+				break
+			}
+		}
+		block := 0
+		if pr.InE2E {
+			block = pr.Block
+		}
+		m.notefE2E(pr, sc, block, "the steps for setup %q could not be derived from the state that setup %q leaves the app in. the e2e test spec shows this setup as one row with the scenario name, and does not say where to start it", pr.Scenario, m.unexpanded[pr])
 	}
 }
 

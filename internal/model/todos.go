@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -58,12 +59,63 @@ func (m *Model) todosDoc() view.Doc {
 				continue
 			}
 			label, kids := m.placeOf(it)
+			if vi, ok := it.(*syntax.ValueItem); ok && vi.Type != nil {
+				// 列挙の値の { } の中。値の名前で書く
+				in := place
+				if top != "" {
+					in = append(place[:len(place):len(place)], label)
+				} else {
+					in = []string{label}
+				}
+				for _, ev := range vi.Type.Enum {
+					walk(ev.Items, top, append(in[:len(in):len(in)], orName(describeIn(ev.Items), "値「"+ev.Name+"」")))
+				}
+			}
 			if kids == nil {
 				continue
+			}
+			switch it.(type) {
+			case *syntax.ValueItem, *syntax.ValueRange, *syntax.Rule:
+				if top == "" {
+					// トップレベルのデータ項目、境界、範囲、条件は、1つずつ表にしない。「全体」の表に、箇所を付けて並べる
+					walk(kids, "", []string{label})
+					continue
+				}
 			}
 			if _, ok := it.(*syntax.Screen); ok && top != "" {
 				// 画面の中の画面は、いちばん内側の画面から書く。外側の画面と状態を全部書くと、場所が長くなる。
 				walk(kids, top, []string{label})
+				continue
+			}
+			if sc, ok := it.(*syntax.Scenario); ok {
+				// e2e のブロックが2つ以上なら、箇所で区別する（「E2Eテスト（2つ目のブロック）」）
+				in := append(place[:len(place):len(place)], label)
+				if top == "" {
+					in = []string{label}
+				}
+				for _, k := range kids {
+					e, ok := k.(*syntax.E2E)
+					if !ok {
+						walk([]syntax.Item{k}, top, in)
+						continue
+					}
+					el := "E2Eテスト"
+					if len(sc.E2EBlocks) > 1 && e.Block > 0 {
+						el = fmt.Sprintf("E2Eテスト（%dつ目のブロック）", e.Block)
+					}
+					walk(e.Items, top, append(in[:len(in):len(in)], el))
+				}
+				continue
+			}
+			if _, ok := it.(*syntax.Group); ok {
+				// groupの直下の@todoは、箇所にgroupの名前を書く。中のusecaseは、groupが無い場合と同じに書く
+				for _, k := range kids {
+					if a, ok := k.(*syntax.Annotation); ok {
+						walk([]syntax.Item{a}, top, append(place[:len(place):len(place)], label))
+					} else {
+						walk([]syntax.Item{k}, top, place)
+					}
+				}
 				continue
 			}
 			switch {
@@ -113,6 +165,8 @@ func (m *Model) placeOf(it syntax.Item) (string, []syntax.Item) {
 		return "「" + it.Name + "」を返すとき", it.Body
 	case *syntax.Process:
 		return named(it.Body, it.Name), it.Body
+	case *syntax.Decision:
+		return named(it.Items, it.Name), it.Items
 	case *syntax.PolicyDef:
 		return "失敗の扱い「" + it.Name + "」", it.Items
 	case *syntax.On:
@@ -139,8 +193,13 @@ func (m *Model) placeOf(it syntax.Item) (string, []syntax.Item) {
 	case *syntax.Tx:
 		return "", it.Body
 	case *syntax.Group:
-		// groupは仕様書の分け方なので、場所には書かない。中のusecaseを、groupが無い場合と同じに書く。
-		return "", it.Items
+		// 中のusecaseは、groupが無い場合と同じに、usecaseごとの表に書く。groupの直下の@todoだけ、箇所にgroupの名前を書く
+		// （walk）。言い方は、仕様書の目次の列の名前（group）に合わせる
+		return "group「" + it.Name + "」", it.Items
+	case *syntax.E2E:
+		return "E2Eテスト", it.Items
+	case *syntax.LeaveCancel:
+		return "画面を離れたときの値", it.Items
 	case *syntax.Usecase:
 		return "ユースケース「" + it.Name + "」", it.Items
 	case *syntax.From:
@@ -150,8 +209,45 @@ func (m *Model) placeOf(it syntax.Item) (string, []syntax.Item) {
 			return "離れて戻るほかの経路の場合", it.Items
 		}
 		return placeCond(it.Cond) + "の場合", it.Items
+	case *syntax.Scenario:
+		return "シナリオ「" + it.Name + "」", it.Items
+	// 値の層の宣言。データ項目と事後条件は、テストデータとテスト設計仕様書と同じ言い方で書く
+	case *syntax.Values:
+		return named(it.Items, "テスト条件「"+it.Name+"」"), it.Items
+	case *syntax.ValueItem:
+		if it.Kind == "bound" {
+			return named(it.Items, "テストする環境で決まる値「"+it.Name+"」"), it.Items
+		}
+		return named(it.Items, "データ項目「"+it.Name+"」"), it.Items
+	case *syntax.ValueRange:
+		return named(it.Items, "範囲「"+it.Name+"」"), it.Items
+	case *syntax.Rule:
+		return named(it.Items, "条件「"+it.Name+"」"), it.Items
+	case *syntax.After:
+		return "「" + strings.Join(it.Call, ".") + "」が「" + it.Result + "」を返したあとの値", it.Items
 	}
-	return "", nil
+	// 知らない種類のブロックも、中を読む。箇所には書かない。構文を足したときに、中の@todoが黙って消えないように
+	return "", blockItems(it)
+}
+
+// ブロックの中身（Items か Body）。ブロックを持たなければ nil。
+func blockItems(it syntax.Item) []syntax.Item {
+	v := reflect.ValueOf(it)
+	for v.Kind() == reflect.Interface || v.Kind() == reflect.Ptr {
+		if v.IsNil() {
+			return nil
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return nil
+	}
+	for _, name := range []string{"Items", "Body"} {
+		if f := v.FieldByName(name); f.IsValid() && f.Type() == reflect.TypeOf([]syntax.Item(nil)) {
+			return f.Interface().([]syntax.Item)
+		}
+	}
+	return nil
 }
 
 // 条件を、場所を言うための短い文にする。値の説明は使わず、furumospecに書いた名前で書く。

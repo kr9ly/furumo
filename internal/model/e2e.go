@@ -1454,7 +1454,7 @@ func (m *Model) checkDroppedE2E() {
 		} else if exhausted {
 			search = " no steps agree with the data."
 		}
-		m.notef(sq.scen, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps %s. the e2e test spec leaves out %d test case(s) like this.%s to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, names(d.read), left, len(drops), search)
+		m.notefE2E(sq.scen, sq.scen, 0, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps %s. the e2e test spec leaves out %d test case(s) like this.%s to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, names(d.read), left, len(drops), search)
 	}
 }
 
@@ -1480,7 +1480,7 @@ func (m *Model) checkCappedE2E() {
 			continue
 		}
 		seen[sq.scen] = true
-		m.notef(sq.scen, "%d e2e test case(s) of scenario %q are left out of the e2e test spec because the search for their steps stopped after %d states. they may still be possible to set up by running the systems together", n, sq.scen.Name, m.e2eCapLimit)
+		m.notefE2E(sq.scen, sq.scen, 0, "%d e2e test case(s) of scenario %q are left out of the e2e test spec because the search for their steps stopped after %d states. they may still be possible to set up by running the systems together", n, sq.scen.Name, m.e2eCapLimit)
 	}
 }
 
