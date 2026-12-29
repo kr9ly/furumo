@@ -115,7 +115,8 @@ func TestStepInputs(t *testing.T) {
 	charge := []traceEvent{{kind: "call", from: "アプリ", to: "サーバー", callee: "チャージする"}, {kind: "decision", from: "サーバー", callee: "確かめる", label: "よい"}}
 	var trace []traceEvent
 	at := func() int { return len(trace) }
-	// 手順: 1 起動（記録なし） 2 チャージ（画面の1回は手順1） 3 もう1度チャージ（同じ1回） 4 完了の画面の操作で戻る 5 開き直した画面でチャージ 6 記録の無い行
+	// 手順: 1 起動（記録なし） 2 チャージ（画面の1回は手順1） 3 もう1度チャージ（同じ1回） 4 完了の画面の操作で戻る 5 開き直した画面でチャージ
+	// 6 記録も呼び出し先も無い行 7 記録が無く、手順の導出が呼び出し先を記録した行（導いた手順の行）
 	ra := rowsAt{}
 	ra.at = append(ra.at, -1)
 	ra.screens = append(ra.screens, stepScreen{"", 0})
@@ -133,13 +134,18 @@ func TestStepInputs(t *testing.T) {
 	ra.screens = append(ra.screens, stepScreen{"チャージ", 5})
 	ra.at = append(ra.at, -1)
 	ra.screens = append(ra.screens, stepScreen{"チャージ", 6})
+	ra.at = append(ra.at, -1)
+	ra.screens = append(ra.screens, stepScreen{"チャージ", 7})
 	ra.trace = trace
+	ra.calls = make([][][2]string, len(ra.screens))
+	ra.calls[6] = [][2]string{{"サーバー", "チャージする"}, {"サーバー", "確かめる"}}
 	ra.returns = make([]stepReturn, len(ra.screens))
 	ra.returns[3] = stepReturn{screens: []stepScreen{{"チャージ", 1}}}
 	steps, kept := m.stepInputs(ra)
 	want := []inputStep{
 		{before: 2, field: "チャージする金額の欄", item: "チャージ金額", text: "チャージする金額の欄にチャージ金額を入れる", shown: "チャージする金額の欄に入れた値が表示される"},
 		{before: 5, field: "チャージする金額の欄", item: "チャージ金額", text: "チャージする金額の欄にチャージ金額を入れる", shown: "チャージする金額の欄に入れた値が表示される"},
+		{before: 7, field: "チャージする金額の欄", item: "チャージ金額", text: "チャージする金額の欄にチャージ金額を入れる", shown: "チャージする金額の欄に入れた値が表示される"},
 	}
 	if !reflect.DeepEqual(steps, want) {
 		t.Errorf("入れる行:\n got %+v\nwant %+v", steps, want)

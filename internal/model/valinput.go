@@ -330,7 +330,7 @@ type inputKept struct {
 // 入れる行は、操作を受けた画面の1回（開いた手順の番号で見分ける）に入力欄があり、その手順の経路の記録の呼び出しが、
 // 入力欄のデータ項目を条件で読むとき、その手順の前に足す。同じ画面の1回で、もう入れてあれば足さない（値が残っていて、
 // 同じ値で続ける）。開き直した画面は別の1回なので、もう1度足す。
-// 経路の記録の無い手順（setup の行と、起動からユースケースのトリガーの前まで導いた行）は、呼び出しが分からないので足さない。
+// 経路の記録の無い手順（setup の行と、起動からユースケースのトリガーの前まで導いた行）は、手順の導出が記録した呼び出し先で読む。
 //
 // 戻ったときの文は、操作のあとに表示に戻った画面の1回に、入れた値の残っている入力欄があるとき。
 func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
@@ -346,7 +346,7 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 	var kept []inputKept
 	for i, s := range ra.screens {
 		n := i + 1
-		if ins := m.screenInputs[s.screen]; len(ins) > 0 && i < len(ra.at) && ra.at[i] >= 0 {
+		if ins := m.screenInputs[s.screen]; len(ins) > 0 {
 			reads := m.stepReads(ra, i)
 			k := inst{s.screen, s.opened}
 			for _, in := range ins {
@@ -378,8 +378,20 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 	return steps, kept
 }
 
-// 手順 i（0から）の経路の記録の呼び出しが、条件で読むデータ項目。記録は、その手順の始まりから、次に始まりのある手順の前まで。
+// 手順 i（0から）の呼び出しが、条件で読むデータ項目。経路の記録の位置がある手順は、その手順の始まりから、次に始まりのある
+// 手順の前までの記録を読む。位置の無い手順（導いた手順と setup を展開した行）は、手順の導出が記録した呼び出し先（ra.calls）を読む。
 func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
+	out := map[int32]bool{}
+	if i >= len(ra.at) || ra.at[i] < 0 {
+		if i < len(ra.calls) {
+			for _, c := range ra.calls[i] {
+				for it := range m.callReads[c] {
+					out[it] = true
+				}
+			}
+		}
+		return out
+	}
 	from, to := ra.at[i], len(ra.trace)
 	for j := i + 1; j < len(ra.at); j++ {
 		if ra.at[j] >= 0 {
@@ -387,7 +399,6 @@ func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
 			break
 		}
 	}
-	out := map[int32]bool{}
 	for _, e := range ra.trace[from:min(to, len(ra.trace))] {
 		var c [2]string
 		switch e.kind {
