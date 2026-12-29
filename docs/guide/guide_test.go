@@ -167,3 +167,73 @@ func TestSnippetMatchesReadme(t *testing.T) {
 		t.Errorf("貼る文が、話題として読める")
 	}
 }
+
+// 完結した例の直前の段落が警告を説明していれば、説明と、実際の警告が合うこと（2026-12-29）。
+// 照合は、警告を言う文（「警告」を含む文）の中の「」で囲んだ名前と、警告の文の中の "…" で囲んだ名前で行う。
+// 説明に出る名前は、どれかの警告に出ること。説明が名前を1つでも挙げていれば、どの警告も、説明に出る名前のどれかを含むこと。
+// 名前を挙げずに言う説明（「この2つの entity に遷移が無いという警告」）は、名前で照合しない。
+func TestExampleWarningsDescribed(t *testing.T) {
+	quoted := regexp.MustCompile(`「([^」]+)」`)
+	for _, name := range append([]string{Index}, Topics()...) {
+		page, err := Page(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(page, "\n")
+		for _, ex := range examples(page) {
+			if ex.info != "furumospec" {
+				continue
+			}
+			// 例の直前の段落（空の行で区切られた、例の前の行のまとまり）
+			var para []string
+			for i := ex.line - 2; i >= 0 && strings.TrimSpace(lines[i]) == "" && len(para) == 0; i-- {
+				if i == 0 {
+					break
+				}
+				for j := i - 1; j >= 0 && strings.TrimSpace(lines[j]) != ""; j-- {
+					para = append([]string{lines[j]}, para...)
+				}
+			}
+			var names []string
+			for _, s := range strings.Split(strings.Join(para, ""), "。") {
+				if !strings.Contains(s, "警告") {
+					continue
+				}
+				for _, m := range quoted.FindAllStringSubmatch(s, -1) {
+					names = append(names, m[1])
+				}
+			}
+			if len(names) == 0 {
+				continue
+			}
+			f, errs := syntax.Parse(name+".furumospec", ex.body)
+			if len(errs) > 0 {
+				continue
+			}
+			_, diags := model.Build([]*syntax.File{f})
+			for _, n := range names {
+				found := false
+				for _, d := range diags {
+					if strings.Contains(d.Error(), `"`+n+`"`) {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("%s:%d: 説明の「%s」が、どの警告にも無い", name, ex.line, n)
+				}
+			}
+			for _, d := range diags {
+				msg := strings.SplitN(d.Error(), "\n", 2)[0]
+				found := false
+				for _, n := range names {
+					if strings.Contains(msg, `"`+n+`"`) {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("%s:%d: 説明に無い警告: %s", name, ex.line, msg)
+				}
+			}
+		}
+	}
+}

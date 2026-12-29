@@ -203,7 +203,7 @@ invariant 注文.状況 is 確定 implies none 注文.明細.確定 is 未確定
 
 ## 例の全体
 
-furumoは、「取消済み」と「登録済み」から出る遷移が無いという警告を報告する（どちらも、このfurumospecでは終わりの値のため）。
+furumoは、「発送済み」と「取消済み」と「登録済み」から出る遷移が無いという警告と、そこから続くトリガーが無いノードがあるという警告を報告する（どれも、このfurumospecでは終わりの値のため）。
 
 ```furumospec
 actor 管理者
@@ -286,7 +286,7 @@ system 倉庫 as 同じプロセスの中 {
 }
 ```
 
-画面を持つ `system` の例。`entity` に `exit keep` か `exit reset` を書く場所と、`transient` を示す。詳しい規則は `furumo guide go` にある。このfurumospecには `entity` の `state` を動かす処理を書いていないため、furumoは、2つの `entity` のどちらの値からもどちらへも遷移が無いという警告を、複数報告する。ホームの「読み込み済み」から出る遷移が無いという警告も報告する（読み込んだあとは変わらない）。
+画面を持つ `system` の例。`entity` に `exit keep` か `exit reset` を書く場所と、`transient` を示す。詳しい規則は `furumo guide go` にある。このfurumospecには `entity` の `state` を動かす処理を書いていないため、furumoは、2つの `entity` の「登録」と「有無」の、どちらの値からもどちらへも遷移が無いという警告を、複数報告する。ホームの「読み込み済み」から出る遷移が無いという警告も報告する（読み込んだあとは変わらない）。
 
 ```furumospec
 actor 利用者
