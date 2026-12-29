@@ -1203,7 +1203,6 @@ guide/usecase.md#2	アプリ.問い合わせの送信.送信状態.送信失敗	
 guide/usecase.md#2	アプリ.完了	127561
 guide/usecase.md#2	アプリ.完了.閉じるボタンを押す	6806a5
 guide/usecase.md#2	アプリ.起動する	cf2c7c
-guide/usecase.md#2	問い合わせを送信する.もう1度試しても送れない	15311c
 guide/usecase.md#2	問い合わせを送信する.もう1度試して送る	fc0cef
 guide/usecase.md#2	問い合わせを送信する.もう1度試すと受付済みだった	f99fb0
 guide/usecase.md#2	問い合わせを送信する.利用者が送る	2d7620
