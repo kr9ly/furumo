@@ -71,7 +71,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `the steps … could not be derived within the search limit` | 手順を探したが、上限で打ち切った。導けないとは限らない。furumospecの誤りではないので、エージェントは、人に報告する。テスト仕様書には、ユースケースのトリガーの1行しか載らない |
 | `… e2e test case(s) of scenario … are left out of the e2e test spec because the search for their steps stopped after … states` | E2Eテストのテストケースの手順を探したが、上限で打ち切ったので、E2Eテストの仕様書に載せていない。E2Eテストとして実行不可能とは限らない。エージェントは、人に報告する |
 | `scenario "…" has a test case that is the same in every column … as one of scenario "…"` | 範囲ごとの仕様書（E2Eテスト、`system` ごと）のどれかで、2つの `scenario` のテストケースが、事前条件から事後条件まで同じ。その範囲には、2つを分けるものが無い。違いが見えるはずなら書き足す。同じテストでよいなら、`scenario` に `@note` で理由を書く |
-| `usecase "…" has test cases that are the same in every column … as test cases of usecase "…"` | サーバーのテストの仕様書で、アプリの操作の `usecase` の行と、それを受ける `entry` の `usecase` の行が同じ。両方を残すなら、`usecase` に `@note` で理由を書く |
+| `usecase "…" has test cases that are the same in every column … as test cases of usecase "…"` | サーバーのテストの仕様書で、アプリの操作の `usecase` の行と、それを受ける `entry` の `usecase` の行が同じ。同じ範囲のテスト設計仕様書とテストデータにも、行があれば両方の節が並ぶ。両方を残すなら、`usecase` に `@note` で理由を書く |
 | `in scenario "…", the reload after the trigger picks "…" for "…" and moves to screen "…" again, where the trigger was` | ユースケースのトリガーのあとの読み込み直しが、手順で読んだときと同じ結果を選んで、トリガーを受けた画面へまた移る。そのテストケースは終わらない。確かめる結果を、ユースケースの `case` に書く（`furumo guide usecase` の「戻った画面が読み込み直す結果を、`case` で決める」） |
 | `scenario … has N test case(s) that no values reach: …` | テスト条件から見て、そのシナリオのテストケースの一部は実行不可能。並んだ条件が両立しない。テスト仕様書の事前条件に「実行不可能（…）」と出る。意図どおりでなければ、条件か `case` を直す |
 | `item … of values … and item … of values … have the same name and the same source` | 2つの値のブロックに、同じ名前とデータソースの別の項目があり、同じ経路で両方を読む。同じ値なら、トップレベルに1つ書く（`furumo guide values`） |

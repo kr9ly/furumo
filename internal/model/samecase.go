@@ -13,6 +13,8 @@ import (
 // 仕様書には、その範囲が受け持つ部分のあるユースケースが全部載るので、サーバーの仕様書では、アプリの操作のユースケースの行が、
 // それを受けるentryのユースケースの行と同じになる。ガイドは両方を書くように言うので、シナリオの組ごとに警告すると、
 // 書いたとおりの見本に数十件出た。表をまたぐときは、番号に、どのユースケースの表かを添える。
+// 表をまたぐ警告には、同じ範囲のテスト設計仕様書とテストデータにも、行があれば両方の節が並ぶことを、決まった文で添える
+// （2026-12-29）。行があるかを確かめるには、テストデータの行を求めることになり、check の命令数が1%近く増えた。
 //
 // 同じ状態で、同じ操作をすれば、同じ結果になる。別のシナリオなのに、その範囲の仕様書で同じ行になるのは、2つを分ける
 // 事前条件が、その範囲には無いから（アプリのテストだけの違いで分けたシナリオが、サーバーのテストでは同じになる、など）。
@@ -152,7 +154,7 @@ func (m *Model) checkSameCases() {
 		for _, f := range ucPair[k] {
 			parts = append(parts, fmt.Sprintf("in %s, case %s", f.scope, strings.Join(f.nums, ", ")))
 		}
-		m.notef(uk.later, "usecase %q has test cases that are the same in every column (preconditions, steps, expected result, postconditions) as test cases of usecase %q: %s. one is the operation of the caller, and the other is the entry that receives it. if both should stay, write the reason with @note in the usecase", uk.later.Name, uk.earlier.Name, strings.Join(parts, "; "))
+		m.notef(uk.later, "usecase %q has test cases that are the same in every column (preconditions, steps, expected result, postconditions) as test cases of usecase %q: %s. one is the operation of the caller, and the other is the entry that receives it. the test design spec and the test data for the same system also show both when they have rows for these triggers. if both should stay, write the reason with @note in the usecase", uk.later.Name, uk.earlier.Name, strings.Join(parts, "; "))
 	}
 }
 

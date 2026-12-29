@@ -117,6 +117,10 @@ usecase 問い合わせを受け付ける {NOTE
 	if !strings.Contains(got[0], want) {
 		t.Errorf("%q が無い: %q", want, got)
 	}
+	// テスト設計仕様書とテストデータにも並ぶことを、決まった文で添える（2026-12-29）
+	if docs := "the test design spec and the test data for the same system also show both when they have rows for these triggers."; !strings.Contains(got[0], docs) {
+		t.Errorf("%q が無い: %q", docs, got[0])
+	}
 	got = find(strings.Replace(src, "NOTE", "\n  @note \"アプリの操作のテストとは別に、entryを直接呼ぶテストを残す\"", 1))
 	if len(got) != 2 || got[1] != "アプリの操作のテストとは別に、entryを直接呼ぶテストを残す" {
 		t.Errorf("@noteが添えられていない: %q", got)
