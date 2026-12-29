@@ -275,7 +275,7 @@ func (e *e2eCtx) resolve(c *syntax.Call, wn *syntax.When, results int) (ok, hand
 		if !only {
 			continue
 		}
-		notes = append(notes, stepLine{Text: strings.Join(texts, "。または、"), Note: true, About: "external\x00" + st.Name})
+		notes = append(notes, stepLine{Text: strings.Join(texts, condOr), Note: true, About: "external\x00" + st.Name})
 	}
 	if wn.Outcome == "fail" || results > 1 {
 		notes = append(notes, stepLine{Text: callText(party, op, 0, wn.Name, wn.Outcome == "fail", false), Note: true, Silent: true, About: callAbout(party, op), Result: wn.Name})

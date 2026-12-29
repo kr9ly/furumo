@@ -301,7 +301,7 @@ func narrowedGiven(ev traceEvent, p keptPath) string {
 		}
 		texts = append(texts, t)
 	}
-	return strings.Join(texts, "。または、")
+	return strings.Join(texts, condOr)
 }
 
 // move の { 中 = 値 } の文。中の中も、同じ入れ子で書く。

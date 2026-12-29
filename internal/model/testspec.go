@@ -1160,7 +1160,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		case "given":
 			// stateの全部の値を並べた条件（when 注文.出荷依頼 is まだ | 頼んだ）は、どの値でも成り立つ。事前条件ではない。
 			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、事前条件のデータに直せず、
-			// 「まだ出荷を頼めていない注文。または、出荷を頼んだ注文」と、注文がまだ無いテストケースの事前条件に載った（2026-12-24）。
+			// 「まだ出荷を頼めていない注文。または出荷を頼んだ注文」と、注文がまだ無いテストケースの事前条件に載った（2026-12-24）。
 			if !m.inScope(ev.from) || ev.always {
 				continue
 			}
@@ -2012,7 +2012,7 @@ func originText(key string, v *fvar, set map[int]bool) (string, bool) {
 		}
 		plain, texts := names(idx)
 		if len(texts) == len(plain) {
-			return strings.Join(texts, "。または、"), true
+			return strings.Join(texts, condOr), true
 		}
 		return pathCond{subject: key, value: strings.Join(plain, " | ")}.sentence(), true
 	}
@@ -2420,7 +2420,7 @@ func addDoOrders(cases []caseDos) {
 	}
 }
 
-// do の終わる順の文。2つなら「「A」が、「B」より先に終わる」。3つ以上なら「「A」、「B」、「C」の順に終わる」。
+// do の終わる順の文。2つなら「「A」が「B」より先に終わる」。3つ以上なら「「A」「B」「C」の順に終わる」。
 func doOrderText(d []string) string {
 	if len(d) == 2 {
 		return "「" + d[0] + "」が「" + d[1] + "」より先に終わる"

@@ -181,12 +181,12 @@ func (rw *rowWriter) hitSentence(pi, d int32) string {
 		if row.dest != d || row.expr == nil {
 			continue
 		}
-		// and は sentence が「で、」でつなぐ（同じ主語の名前を付けた条件は、主語を1つにする）
+		// and は sentence が「で」でつなぐ（同じ主語の名前を付けた条件は、主語を1つにする）
 		alts = append(alts, rw.w.sentence(row.expr, false))
 	}
 	if len(alts) != 1 {
 		// 分岐先に入る書き方が2つ以上あると、この行の値がどれを満たすかを、文だけで言えない
-		return strings.Join(alts, "。または、")
+		return strings.Join(alts, condOr)
 	}
 	return alts[0]
 }

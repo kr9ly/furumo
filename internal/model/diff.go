@@ -715,7 +715,7 @@ func (m *Model) caseCondText(a *syntax.Atom) string {
 				texts = append(texts, describeOf(st.Values[i]))
 			}
 			if len(texts) > 0 {
-				return strings.Join(texts, "。または、")
+				return strings.Join(texts, condOr)
 			}
 		}
 	}

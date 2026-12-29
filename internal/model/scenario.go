@@ -2411,12 +2411,18 @@ func (w *walker) condText(e syntax.Expr, fc fctx) string {
 	return w.condTextIn(e, fc, false)
 }
 
+// 状態の条件の文を、句点で切ってつなぐ語。文頭の接続詞のあとには読点を打たない（読点の9つのルールのどれにも当たらない。2026-12-29）。
+const (
+	condOr  = "。または"
+	condAnd = "。かつ"
+)
+
 // inAndは、andでつないだ条件の片方であること。値を2つ以上書いた条件の、値ごとの説明の文を「か、」でつなぎ、
-// 「。または、」でつながない。「甲である。かつ、丙が一。または、丙が二」は、どこまでがandの片方か読めない。
+// 「。または」でつながない。「甲である。かつ丙が一。または丙が二」は、どこまでがandの片方か読めない。
 func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 	switch e := e.(type) {
 	case *syntax.Atom:
-		join := "。または、"
+		join := condOr
 		if inAnd {
 			join = "か、"
 		}
@@ -2441,9 +2447,9 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		}
 		return pathCond{subject: subject, value: strings.Join(e.Values, " | "), quant: e.Quant}.sentence()
 	case *syntax.Binary:
-		sep := "。かつ、"
+		sep := condAnd
 		if e.Kind == "or" {
-			sep = "。または、"
+			sep = condOr
 		}
 		return w.condTextIn(e.Left, fc, e.Kind == "and") + sep + w.condTextIn(e.Right, fc, e.Kind == "and")
 	}
@@ -2496,7 +2502,7 @@ func (m *Model) remoteText(target []string) string {
 // 2つ目の戻り値は、describeの無い値。usecaseがその条件を聞いていたときに、警告する。
 // manyの値のdescribeは、「出庫済みの商品」のような、名詞の形で書いてある。件数の言い方を足して、文にする。
 func (w *walker) describeCond(a *syntax.Atom, fc fctx) (string, []*syntax.Value) {
-	return w.describeCondJoin(a, fc, "。または、")
+	return w.describeCondJoin(a, fc, condOr)
 }
 
 // joinは、manyでない条件の、値ごとの説明の文をつなぐ語。

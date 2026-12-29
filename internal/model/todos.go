@@ -164,9 +164,9 @@ func placeCond(e syntax.Expr) string {
 		}
 		return "「" + strings.Join(e.Path, ".") + "」が「" + strings.Join(e.Values, "」か「") + "」" + not
 	case *syntax.Binary:
-		sep := "、かつ、"
+		sep := "かつ"
 		if e.Kind == "or" {
-			sep = "、または、"
+			sep = "または"
 		}
 		return placeCond(e.Left) + sep + placeCond(e.Right)
 	}
