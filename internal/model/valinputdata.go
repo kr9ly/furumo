@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
@@ -15,12 +16,13 @@ import (
 // この表は、値を入れる手順のあるテストケースごとに、入力欄のデータ項目の値を1つ出す。値は、そのテストケースでサーバーが返す
 // 結果（事前条件）に合う値。結果が値を決めないテストケースは、例の値。境界値の行は出さない（境界値はサーバーの範囲のテスト）。
 
-const inputDataText = "入力欄に入れる値。サーバーが返す結果は事前条件で準備するので、結果に合う値を入れる。テスト条件の列は、そのテストケースでサーバーが返す結果。結果が値を決めないテストケースは例の値を入れる。"
+const inputDataText = "入力欄に入れる値。サーバーが返す結果は事前条件で準備するので、結果に合う値を入れる。テスト条件の列は、そのテストケースでサーバーが返す結果。結果が値を決めないテストケースは例の値を入れる。テスト条件と値が同じテストケースは1行にまとめ、番号を全部並べる。"
 
-// 節 s の、入力欄のデータ項目の表と、入れる値の表。値を入れる手順のあるテストケースが無ければ nil。
-func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table) {
+// 節 s の、入力欄のデータ項目の表と、入れる値の表と、表に載せたテストケースの数（行をまとめる前の数）。値を入れる手順のある
+// テストケースが無ければ nil。
+func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table, cases int) {
 	if s.inputBlocks == nil {
-		return nil, nil
+		return nil, nil, 0
 	}
 	vl := m.vals
 	byName := map[string]int32{}
@@ -36,10 +38,13 @@ func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table) {
 		}
 	}
 	if len(cols) == 0 {
-		return nil, nil
+		return nil, nil, 0
 	}
 	items = m.addItemRows(nil, cols)
-	data = &view.Table{Columns: []string{"番号", "ID", "テスト条件"}}
+	// テスト条件と値が全部同じテストケースは1行にまとめ、番号を中黒でつなぐ（番号が続いていなくてもまとめる。範囲の記号は
+	// 使わない。番号で検索すると必ず見つかる形にする）。行の順は最初の番号の順。境界値の行を出さないので、IDの列は持たない
+	data = &view.Table{Columns: []string{"番号", "テスト条件"}}
+	merged := map[string]int{}
 	for _, c := range cols {
 		data.Columns = append(data.Columns, vl.items[c].name)
 	}
@@ -61,7 +66,7 @@ func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table) {
 				}
 			}
 		}
-		row := []string{tc.num, tc.num + "-a", tc.inputResult}
+		row := []string{tc.num, tc.inputResult}
 		for _, c := range cols {
 			if !containsInt32(mine, c) {
 				row = append(row, "-")
@@ -69,9 +74,16 @@ func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table) {
 			}
 			row = append(row, m.inputValue(rows, c, tc.inputHits))
 		}
+		cases++
+		key := strings.Join(row[1:], "\x00")
+		if at, ok := merged[key]; ok {
+			data.Rows[at][0] += "・" + tc.num
+			continue
+		}
+		merged[key] = len(data.Rows)
 		data.Rows = append(data.Rows, row)
 	}
-	return items, data
+	return items, data, cases
 }
 
 // テストケースの行の中から、入力欄のデータ項目 c に入れる値を1つ選ぶ。例の値を入れられる（経路の条件と、例の値に固めた項目が

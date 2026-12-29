@@ -312,9 +312,9 @@ func TestInputDataInAppScope(t *testing.T) {
 	doc := renderScoped(t, src, "アプリ", (*Model).valueTestsDoc)
 	for _, want := range []string{
 		inputDataText,
-		"| 番号 | ID | テスト条件 | チャージ金額 |",
-		"| 1 | 1-a | 「チャージした」を返す | 10 |",
-		"| 2 | 2-a | エラー「上限超過」を返す | 51 |",
+		"| 番号 | テスト条件 | チャージ金額 |",
+		"| 1 | 「チャージした」を返す | 10 |",
+		"| 2 | エラー「上限超過」を返す | 51 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -322,11 +322,29 @@ func TestInputDataInAppScope(t *testing.T) {
 	}
 	// 入力欄の無い furumospec では、アプリの範囲のテストデータに、この表を出さない
 	// 上限が環境の値なら、アプリの範囲では準備しないので、上限で断るテストケースも例の値で合う
-	if doc := renderScoped(t, inputRowsSpec, "アプリ", (*Model).valueTestsDoc); !strings.Contains(doc, "| 2 | 2-a | エラー「上限超過」を返す | 10 |") {
+	if doc := renderScoped(t, inputRowsSpec, "アプリ", (*Model).valueTestsDoc); !strings.Contains(doc, "| 2 | エラー「上限超過」を返す | 10 |") {
 		t.Errorf("上限が環境の値のとき、例の値にならない:\n%s", doc)
 	}
 	if plain := renderScoped(t, strings.Replace(inputRowsSpec, "    input チャージ金額 \"チャージする金額の欄\"\n", "", 1), "アプリ", (*Model).valueTestsDoc); strings.Contains(plain, inputDataText) {
 		t.Errorf("入力欄が無いのに、入れる値の表がある:\n%s", plain)
+	}
+}
+
+// テスト条件と値が同じテストケースは、番号が続いていなくても1行にまとめ、番号を中黒でつなぐ。行の順は最初の番号の順。
+func TestInputDataMergesSameRows(t *testing.T) {
+	src := strings.NewReplacer(
+		"          when fail 上限超過 { move 状態: 送信中 to 入力中 }",
+		"          when fail 上限超過 { move 状態: 送信中 to 入力中 }\n          when fail 記録失敗 { move 状態: 送信中 to 入力中 }",
+		"call 確かめる() { when result よい { result チャージした } when fail 超える { fail 上限超過 } }",
+		"call 確かめる() { when result よい { call 記録する() { when result 済み { result チャージした } when fail 失敗 { fail 記録失敗 } } } when fail 超える { call 記録する() { when result 済み { fail 上限超過 } when fail 失敗 { result チャージした } } } }",
+		"  decision 確かめる()", "  decision 記録する() { describe \"記録する\"; result 済み; fail 失敗 }\n  decision 確かめる()",
+		"  case サーバー.確かめる is よい { scenario チャージする { e2e } }\n  case サーバー.確かめる is 超える { scenario 上限で断る { e2e } }",
+		"  case サーバー.確かめる is よい { case サーバー.記録する is 済み { scenario チャージする } case サーバー.記録する is 失敗 { scenario 記録に失敗する } }\n  case サーバー.確かめる is 超える { case サーバー.記録する is 済み { scenario 上限で断る } case サーバー.記録する is 失敗 { scenario 上限でも通す } }",
+	).Replace(inputRowsSpec)
+	doc := renderScoped(t, src, "アプリ", (*Model).valueTestsDoc)
+	want := "| 番号 | テスト条件 | チャージ金額 |\n|---|---|---|\n| 1・4 | 「チャージした」を返す | 10 |\n| 2 | エラー「記録失敗」を返す | 10 |\n| 3 | エラー「上限超過」を返す | 10 |\n"
+	if !strings.Contains(doc, want) {
+		t.Errorf("同じ行がまとまらない:\n%s", doc)
 	}
 }
 
@@ -342,7 +360,7 @@ usecase 戻る by 会員 {
 `
 	doc := renderScoped(t, src, "アプリ", (*Model).valueTestsDoc)
 	// 手順: 1 起動 2 開く 3 入れる 4 チャージボタン 5 戻る
-	if !strings.Contains(doc, "| 1 | 1-a | 手順4で「チャージした」を返す | 10 |") {
+	if !strings.Contains(doc, "| 1 | 手順4で「チャージした」を返す | 10 |") {
 		t.Errorf("導いた手順の行の結果が無い:\n%s", doc)
 	}
 }

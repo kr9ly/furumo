@@ -86,7 +86,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 			blocks = append(blocks, view.Block{Title: "テストデータ", Text: []string{t}})
 		}
 		if sec.inputs != nil {
-			rows += len(sec.inputs.Rows)
+			rows += sec.inputCases
 			b := view.Block{Text: []string{inputDataText}, Table: sec.inputs}
 			if sec.data == nil && len(sec.extra) == 0 {
 				b.Title = "テストデータ"
@@ -125,6 +125,7 @@ type valueTestSection struct {
 	unsolved   []string    // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
 	cases      []vTestCase // 節のテストケース。表の番号の列は、cases の num
 	inputs     *view.Table // 見る範囲が入力欄を持つ system のときの、入力欄に入れる値の表（valinputdata.go）
+	inputCases int         // inputs に載せたテストケースの数（同じ行をまとめる前の数）
 }
 
 // group の usecase だけの、テストデータの節。g が nil なら、全部の usecase。行の無い節は入れない。
@@ -180,8 +181,9 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 		unsolved := s.unsolvedNums()
 		// 見る範囲が入力欄を持つ system のとき、入力欄に入れる値の表（valinputdata.go）
 		var inputs *view.Table
-		if inItems, inData := m.inputDataTables(s); inData != nil && len(inData.Rows) > 0 {
-			inputs = inData
+		var inputCases int
+		if inItems, inData, n := m.inputDataTables(s); inData != nil && len(inData.Rows) > 0 {
+			inputs, inputCases = inData, n
 			if items == nil || len(items.Rows) == 0 {
 				items = inItems
 			} else {
@@ -202,7 +204,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 		if tbl != nil && len(tbl.Rows) == 0 {
 			tbl = nil
 		}
-		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved, inputs: inputs}
+		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved, inputs: inputs, inputCases: inputCases}
 		for _, c := range s.cases {
 			sec.scens = append(sec.scens, c.scen)
 		}
