@@ -329,3 +329,20 @@ func TestInputDataInAppScope(t *testing.T) {
 		t.Errorf("入力欄が無いのに、入れる値の表がある:\n%s", plain)
 	}
 }
+
+// 値を入れたのが導いた手順の行なら、テスト条件の列は、その行の呼び出しの結果に、手順の番号を付けたもの。
+func TestInputDataDerivedResult(t *testing.T) {
+	src := strings.Replace(inputChainSpec, `    on 戻るボタンを押す by 会員 { describe "戻るボタンを押す"; go back }`,
+		`    on 戻るボタンを押す by 会員 { describe "戻るボタンを押す"; when 状態 is 完了 { go back } when 状態 is 入力中 | 送信中 { go back } }`, 1) + `
+usecase 戻る by 会員 {
+  from アプリ.チャージ.戻るボタンを押す
+  case 状態 is 完了 { scenario チャージして戻る }
+  case 状態 is 入力中 | 送信中 { untested "題材の外" }
+}
+`
+	doc := renderScoped(t, src, "アプリ", (*Model).valueTestsDoc)
+	// 手順: 1 起動 2 開く 3 入れる 4 チャージボタン 5 戻る
+	if !strings.Contains(doc, "| 1 | 1-a | 手順4で「チャージした」を返す | 10 |") {
+		t.Errorf("導いた手順の行の結果が無い:\n%s", doc)
+	}
+}

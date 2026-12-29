@@ -1,8 +1,10 @@
 package model
 
 import (
+	"fmt"
 	"strconv"
 
+	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
 )
 
@@ -13,7 +15,7 @@ import (
 // この表は、値を入れる手順のあるテストケースごとに、入力欄のデータ項目の値を1つ出す。値は、そのテストケースでサーバーが返す
 // 結果（事前条件）に合う値。結果が値を決めないテストケースは、例の値。境界値の行は出さない（境界値はサーバーの範囲のテスト）。
 
-const inputDataText = "入力欄に入れる値。サーバーが返す結果は事前条件で準備するので、結果に合う値を入れる。結果が値を決めないテストケースは例の値を入れる。"
+const inputDataText = "入力欄に入れる値。サーバーが返す結果は事前条件で準備するので、結果に合う値を入れる。テスト条件の列は、そのテストケースでサーバーが返す結果。結果が値を決めないテストケースは例の値を入れる。"
 
 // 節 s の、入力欄のデータ項目の表と、入れる値の表。値を入れる手順のあるテストケースが無ければ nil。
 func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table) {
@@ -143,8 +145,10 @@ func constEnd(o *vOperand) (int64, bool) {
 
 // テスト条件の列の文。経路の記録の、見る範囲の外の system への呼び出し（いちばん外側）のうち、入力欄のデータ項目を読む最初の
 // 呼び出しの結果（「「チャージ完了」を返す」「エラー「金額が範囲外」を返す」）。結果の名前から組み立てる。値と結びつかない
-// 呼び出し（入力欄のデータ項目を読まない呼び出し）の結果は書かない。
-func (m *Model) inputResultText(trace []traceEvent, inputs []inputStep) string {
+// 呼び出し（入力欄のデータ項目を読まない呼び出し）の結果は書かない。ユースケースのトリガーの経路に値を読む呼び出しが無ければ、
+// 導いた手順の行（手順の探索の結果 sr）の呼び出しの結果に、手順の番号を付ける（「手順5でエラー「応答なし」を返す」）。応答を待つ途中で結果が
+// 無ければ「手順4の応答が届く前」。どの行にも無ければ「サーバーの結果は値を決めない」。
+func (m *Model) inputResultText(trace []traceEvent, inputs []inputStep, sr stepResult, sn stepNums) string {
 	vl := m.vals
 	var items []int32
 	for _, i := range m.inputs {
@@ -154,8 +158,47 @@ func (m *Model) inputResultText(trace []traceEvent, inputs []inputStep) string {
 			}
 		}
 	}
+	if t, ok := m.readingResult(trace, items); ok && t != "" {
+		return t
+	}
+	reads := func(c *syntax.Call) bool {
+		if c == nil || len(c.Target) != 2 || m.inScope(c.Target[0]) {
+			return false
+		}
+		k := [2]string{c.Target[0], c.Target[1]}
+		for _, i := range items {
+			if m.callReads[k][i] || m.callReadsIn[k][i] {
+				return true
+			}
+		}
+		return false
+	}
+	// 導いた手順の行で受け取った結果（手順の探索が選んだもの）
+	for _, ch := range sr.choices {
+		if ch.when == nil || !reads(ch.call) {
+			continue
+		}
+		row := ch.issued
+		if row == 0 {
+			row = ch.row
+		}
+		if ch.when.Outcome == "fail" {
+			return fmt.Sprintf("手順%dでエラー「%s」を返す", sn.at(row), ch.when.Name)
+		}
+		return fmt.Sprintf("手順%dで「%s」を返す", sn.at(row), ch.when.Name)
+	}
+	// ユースケースのトリガーの時点で、まだ応答を待っている呼び出し
+	if w := sr.end.wait; w != nil && reads(w.call) {
+		return fmt.Sprintf("手順%dの応答が届く前", sn.at(w.row))
+	}
+	return "サーバーの結果は値を決めない"
+}
+
+// 経路の記録の、いちばん外側の、見る範囲の外の system への呼び出しのうち、入力欄のデータ項目 items を読む最初の呼び出しの結果の文。
+// 読む呼び出しがあれば ok。結果が無ければ（応答を待つ途中）文は ""。
+func (m *Model) readingResult(trace []traceEvent, items []int32) (string, bool) {
 	for _, x := range firstLayer(trace) {
-		if x.ret == nil || x.call.kind != "call" || m.inScope(x.call.to) {
+		if x.call.kind != "call" || m.inScope(x.call.to) {
 			continue
 		}
 		c := [2]string{x.call.to, x.call.callee}
@@ -166,12 +209,15 @@ func (m *Model) inputResultText(trace []traceEvent, inputs []inputStep) string {
 		if !reads {
 			continue
 		}
-		if x.ret.fail {
-			return "エラー「" + x.ret.label + "」を返す"
+		switch {
+		case x.ret == nil:
+			return "", true
+		case x.ret.fail:
+			return "エラー「" + x.ret.label + "」を返す", true
 		}
-		return "「" + x.ret.label + "」を返す"
+		return "「" + x.ret.label + "」を返す", true
 	}
-	return ""
+	return "", false
 }
 
 // 経路の分岐 hits の条件が、入力欄のデータ項目 c を例の値に固めても成り立つか。整数と文字列の項目だけ調べる（ほかは偽）。

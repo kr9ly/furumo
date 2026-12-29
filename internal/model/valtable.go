@@ -147,7 +147,6 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 						ci.allHits, ci.inputs = append([]pathHit(nil), hits...), true
 						tc := &sec.cases[len(sec.cases)-1]
 						tc.inputHits = ci.allHits
-						tc.inputResult = m.inputResultText(merged[k][pi].trace, rows[k].inputs)
 					}
 					hits = m.hitsInScope(hits)
 					ci.hits = append(ci.hits, hits)
@@ -160,6 +159,10 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 						tc := &sec.cases[len(sec.cases)-1]
 						cs := m.caseStepsOf(&sq, &merged[k][pi], tc.nums.before(rows[k].trig+1), rows[k].pick)
 						cs.nums = tc.nums
+						if pi == 0 && ci.inputs {
+							_, sr, _ := m.casePath(sq, merged[k][pi])
+							tc.inputResult = m.inputResultText(merged[k][pi].trace, rows[k].inputs, sr, tc.nums)
+						}
 						for _, g := range cs.missing {
 							tc.notes = appendUniqueString(tc.notes, g.text(tc.nums))
 						}
