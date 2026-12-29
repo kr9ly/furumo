@@ -28,6 +28,10 @@ type vTestCase struct {
 	conds  []preCond
 	trig   int
 	nums   stepNums // 手順の番号の読み替え（入力欄に値を入れる行を差し込んだテストケース）
+	// 見る範囲があり、値を入れる手順があるテストケースの、最初の経路の範囲で外さない分岐と、入力欄の値を読む呼び出しの結果の文
+	// （valinputdata.go）
+	inputHits   []pathHit
+	inputResult string
 	// 外からの呼び出しごとに行を分けたテストケースの、分岐点ごとの、その分岐を含む行の番号（hitRows）と、テストケースの欄。
 	// 分岐点の期待結果と事後条件は、その行のもの（expectOf、postOf）
 	rowOf map[int32]int
@@ -41,6 +45,9 @@ type vSectionRows struct {
 	from   *syntax.From
 	cases  []vTestCase
 	blocks []vRowsOut // まとまり（vl.groups）ごと。行の tcase は cases の番号
+	// 見る範囲があるとき、値を入れる手順のあるテストケースの、範囲で分岐を外さずに導いた行（入力欄に入れる値を選ぶのに使う）。
+	// まとまりごと。値を入れる手順が無ければ nil
+	inputBlocks []vRowsOut
 }
 
 // 節ごとのテストデータの行。g が nil なら、全部の usecase。
@@ -82,6 +89,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		sec   int
 		block int
 		cases []vRowCase
+		input bool // 入力欄に入れる値を選ぶための行（vSectionRows.inputBlocks）
 	}
 	var secs []vSectionRows
 	var jobs []job
@@ -109,6 +117,9 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 			afters [][]afterRef
 			succ   bool
 			sq     *sequence
+			// 見る範囲があり、値を入れる手順があるテストケースの、最初の経路の、範囲で外さない分岐
+			allHits []pathHit
+			inputs  bool
 		}
 		var ins []caseIn
 		shown := 0
@@ -131,6 +142,13 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
+					// 入力欄に入れる値は、範囲の外の system の分岐（サーバーの decision）が決めることがある
+					if pi == 0 && m.scope != nil && len(rows[k].inputs) > 0 {
+						ci.allHits, ci.inputs = append([]pathHit(nil), hits...), true
+						tc := &sec.cases[len(sec.cases)-1]
+						tc.inputHits = ci.allHits
+						tc.inputResult = m.inputResultText(merged[k][pi].trace, rows[k].inputs)
+					}
 					hits = m.hitsInScope(hits)
 					ci.hits = append(ci.hits, hits)
 					ci.pins = append(ci.pins, m.statePins(&merged[k][pi]))
@@ -206,7 +224,29 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 			}
 		}
 		for bi := range vl.groups {
-			jobs = append(jobs, job{len(secs), bi, perBlock[bi]})
+			jobs = append(jobs, job{len(secs), bi, perBlock[bi], false})
+		}
+		// 入力欄に入れる値を選ぶための行。テストケースの番号を揃えるため、値を入れる手順の無いテストケースは経路の無い行にする
+		anyInput := false
+		for _, in := range ins {
+			anyInput = anyInput || in.inputs
+		}
+		if anyInput {
+			sec.inputBlocks = make([]vRowsOut, len(vl.groups))
+			for bi := range vl.groups {
+				var cs []vRowCase
+				for _, in := range ins {
+					rc := vRowCase{success: in.succ, own: pathHit{point: -1}, hiddenAfter: hidden}
+					if in.inputs {
+						rc.paths = [][]pathHit{groupHits(vl, in.allHits, bi)}
+						rc.afters = [][]afterRef{nil}
+						rc.pins = in.pins[:1]
+						rc.chains = []*vChain{nil}
+					}
+					cs = append(cs, rc)
+				}
+				jobs = append(jobs, job{len(secs), bi, cs, true})
+			}
 		}
 		secs = append(secs, sec)
 	}
@@ -229,6 +269,10 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	}
 	wg.Wait()
 	for i, j := range jobs {
+		if j.input {
+			secs[j.sec].inputBlocks[j.block] = outs[i]
+			continue
+		}
 		secs[j.sec].blocks[j.block] = outs[i]
 	}
 	for si := range secs {

@@ -303,3 +303,29 @@ func TestStepNums(t *testing.T) {
 		t.Error("差し込みが無いのに番号が変わる")
 	}
 }
+
+// 見る範囲が入力欄を持つ system なら、テストデータに、入力欄に入れる値を、テストケースごとに出す。値は、サーバーが返す結果に
+// 合う値（例の値で合わなければ解いた値）。テスト条件の列は、入力欄の値を読む呼び出しの結果。
+func TestInputDataInAppScope(t *testing.T) {
+	// 上限が定数なら、上限で断るテストケースの値は、例の値（10）では合わないので、解いた値（51）
+	src := strings.NewReplacer("チャージ金額 <= 上限", "チャージ金額 <= 50", "チャージ金額 > 上限", "チャージ金額 > 50").Replace(inputRowsSpec)
+	doc := renderScoped(t, src, "アプリ", (*Model).valueTestsDoc)
+	for _, want := range []string{
+		inputDataText,
+		"| 番号 | ID | テスト条件 | チャージ金額 |",
+		"| 1 | 1-a | 「チャージした」を返す | 10 |",
+		"| 2 | 2-a | エラー「上限超過」を返す | 51 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	// 入力欄の無い furumospec では、アプリの範囲のテストデータに、この表を出さない
+	// 上限が環境の値なら、アプリの範囲では準備しないので、上限で断るテストケースも例の値で合う
+	if doc := renderScoped(t, inputRowsSpec, "アプリ", (*Model).valueTestsDoc); !strings.Contains(doc, "| 2 | 2-a | エラー「上限超過」を返す | 10 |") {
+		t.Errorf("上限が環境の値のとき、例の値にならない:\n%s", doc)
+	}
+	if plain := renderScoped(t, strings.Replace(inputRowsSpec, "    input チャージ金額 \"チャージする金額の欄\"\n", "", 1), "アプリ", (*Model).valueTestsDoc); strings.Contains(plain, inputDataText) {
+		t.Errorf("入力欄が無いのに、入れる値の表がある:\n%s", plain)
+	}
+}

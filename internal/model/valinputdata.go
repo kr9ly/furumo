@@ -1,0 +1,213 @@
+package model
+
+import (
+	"strconv"
+
+	"github.com/kr9ly/furumo/internal/view"
+)
+
+// 見る範囲のテストデータの、入力欄に入れる値の表（2026-12-29）。
+//
+// 見る範囲が入力欄を持つ system（アプリ）のとき、サーバーが返す結果は事前条件で準備する。値の条件がサーバーの decision に
+// だけあると、範囲の中の行は1つも導かれず、テスト仕様書の「…の欄に…を入れる」の値が、どの文書にも無かった。
+// この表は、値を入れる手順のあるテストケースごとに、入力欄のデータ項目の値を1つ出す。値は、そのテストケースでサーバーが返す
+// 結果（事前条件）に合う値。結果が値を決めないテストケースは、例の値。境界値の行は出さない（境界値はサーバーの範囲のテスト）。
+
+const inputDataText = "入力欄に入れる値。サーバーが返す結果は事前条件で準備するので、結果に合う値を入れる。結果が値を決めないテストケースは例の値を入れる。"
+
+// 節 s の、入力欄のデータ項目の表と、入れる値の表。値を入れる手順のあるテストケースが無ければ nil。
+func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table) {
+	if s.inputBlocks == nil {
+		return nil, nil
+	}
+	vl := m.vals
+	byName := map[string]int32{}
+	for _, i := range m.inputs {
+		byName[vl.items[i].name] = i
+	}
+	var cols []int32
+	for _, c := range s.cases {
+		for _, in := range c.nums.inputs {
+			if i, ok := byName[in.item]; ok && !containsInt32(cols, i) {
+				cols = append(cols, i)
+			}
+		}
+	}
+	if len(cols) == 0 {
+		return nil, nil
+	}
+	items = m.addItemRows(nil, cols)
+	data = &view.Table{Columns: []string{"番号", "ID", "テスト条件"}}
+	for _, c := range cols {
+		data.Columns = append(data.Columns, vl.items[c].name)
+	}
+	for ci, tc := range s.cases {
+		var mine []int32
+		for _, in := range tc.nums.inputs {
+			if i, ok := byName[in.item]; ok {
+				mine = append(mine, i)
+			}
+		}
+		if len(mine) == 0 {
+			continue
+		}
+		var rows []*vValRow
+		for bi := range s.inputBlocks {
+			for ri := range s.inputBlocks[bi].rows {
+				if r := &s.inputBlocks[bi].rows[ri]; r.tcase == ci && r.model != nil {
+					rows = append(rows, r)
+				}
+			}
+		}
+		row := []string{tc.num, tc.num + "-a", tc.inputResult}
+		for _, c := range cols {
+			if !containsInt32(mine, c) {
+				row = append(row, "-")
+				continue
+			}
+			row = append(row, m.inputValue(rows, c, tc.inputHits))
+		}
+		data.Rows = append(data.Rows, row)
+	}
+	return items, data
+}
+
+// テストケースの行の中から、入力欄のデータ項目 c に入れる値を1つ選ぶ。例の値を入れられる（経路の条件と、例の値に固めた項目が
+// 両立する。ほかの項目は自由）なら例の値。入れられなければ、範囲の外の値が要る結果なら下の外の値（無ければ上の外）、
+// ほかは代表値の行の値、それも無ければ導いた順で最初の行の値。行が無ければ例の値。
+func (m *Model) inputValue(rows []*vValRow, c int32, hits []pathHit) string {
+	vl := m.vals
+	ex := exampleText(vl, c)
+	if m.exampleFits(c, hits) {
+		return ex
+	}
+	var rep, first string
+	for _, r := range rows {
+		if !containsInt32(r.reads, c) {
+			continue
+		}
+		v := modelValue(vl, r.model, c, nil)
+		if v == ex {
+			return ex
+		}
+		if r.aim == aimRep && rep == "" {
+			rep = v
+		}
+		if first == "" {
+			first = v
+		}
+	}
+	// 範囲の外の値でだけ起きる結果なら、下の外の値。下の外が無ければ上の外の値（範囲の端が定数の整数の項目）
+	if it := &vl.items[c]; it.kind == vInt {
+		lo, okLo := constEnd(it.low)
+		hi, okHi := constEnd(it.high)
+		var below, above string
+		for _, r := range rows {
+			if !containsInt32(r.reads, c) {
+				continue
+			}
+			v := modelValue(vl, r.model, c, nil)
+			n, err := strconv.ParseInt(v, 10, 64)
+			switch {
+			case err != nil:
+			case okLo && n < lo && below == "":
+				below = v
+			case okHi && n > hi && above == "":
+				above = v
+			}
+		}
+		switch {
+		case below != "":
+			return below
+		case above != "":
+			return above
+		}
+	}
+	switch {
+	case rep != "":
+		return rep
+	case first != "":
+		return first
+	}
+	return ex
+}
+
+// 範囲の端が定数なら、その値。
+func constEnd(o *vOperand) (int64, bool) {
+	if o == nil || o.item >= 0 || len(o.terms) > 0 || o.arith != nil {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(o.lit, 10, 64)
+	return n, err == nil
+}
+
+// テスト条件の列の文。経路の記録の、見る範囲の外の system への呼び出し（いちばん外側）のうち、入力欄のデータ項目を読む最初の
+// 呼び出しの結果（「「チャージ完了」を返す」「エラー「金額が範囲外」を返す」）。結果の名前から組み立てる。値と結びつかない
+// 呼び出し（入力欄のデータ項目を読まない呼び出し）の結果は書かない。
+func (m *Model) inputResultText(trace []traceEvent, inputs []inputStep) string {
+	vl := m.vals
+	var items []int32
+	for _, i := range m.inputs {
+		for _, in := range inputs {
+			if vl.items[i].name == in.item && !containsInt32(items, i) {
+				items = append(items, i)
+			}
+		}
+	}
+	for _, x := range firstLayer(trace) {
+		if x.ret == nil || x.call.kind != "call" || m.inScope(x.call.to) {
+			continue
+		}
+		c := [2]string{x.call.to, x.call.callee}
+		reads := false
+		for _, i := range items {
+			reads = reads || m.callReads[c][i] || m.callReadsIn[c][i]
+		}
+		if !reads {
+			continue
+		}
+		if x.ret.fail {
+			return "エラー「" + x.ret.label + "」を返す"
+		}
+		return "「" + x.ret.label + "」を返す"
+	}
+	return ""
+}
+
+// 経路の分岐 hits の条件が、入力欄のデータ項目 c を例の値に固めても成り立つか。整数と文字列の項目だけ調べる（ほかは偽）。
+// 解けなかった（上限で止まった）ときも偽（通ったことにしない。行の値から選ぶ）。
+func (m *Model) exampleFits(c int32, hits []pathHit) bool {
+	vl := m.vals
+	it := &vl.items[c]
+	p := vl.prep
+	var r vOperand
+	switch {
+	case it.kind == vInt && p.exHas[c]:
+		r = vOperand{item: -1, lit: strconv.FormatInt(p.ex[c], 10)}
+	case it.kind == vText && p.texHas[c]:
+		v := p.tex[c]
+		r = vOperand{item: -1, str: &v}
+	default:
+		return false
+	}
+	for bi, b := range vl.groups {
+		gh := groupHits(vl, hits, bi)
+		if len(gh) == 0 {
+			continue
+		}
+		k := &vChecker{vl: vl, b: b}
+		f := k.pathFormula(gh, blockConds(vl, b))
+		if f == nil {
+			continue
+		}
+		cp := &compiler{b: b}
+		eq := cp.node(&vExpr{kind: exCompare, l: vOperand{item: c}, r: r, op: "is"})
+		if len(cp.errs) > 0 || eq == nil {
+			return false
+		}
+		if k.solve(k.withAssumes(fAndOf(f, eq))).status != solveSat {
+			return false
+		}
+	}
+	return true
+}
