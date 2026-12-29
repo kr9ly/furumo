@@ -51,6 +51,8 @@ func (m *Model) checkSameCases() {
 			scopes = append(scopes, []string{n})
 		}
 	}
+	// トリガーのあとの読み込み直しで、トリガーを受けた画面へもう1度移るシナリオ（reenter.go）。シナリオごとに1つ
+	reentered := map[*syntax.Scenario]bool{}
 	saved := m.scope
 	defer func() { m.scope = saved }()
 	for _, sc := range scopes {
@@ -102,6 +104,10 @@ func (m *Model) checkSameCases() {
 					n = shown - 1
 				}
 				for k, c := range cases {
+					if call, result, scr, ok := reenteredScreen(sq, c); ok && !reentered[sq.scen] {
+						reentered[sq.scen] = true
+						m.notef(sq.scen, "in scenario %q, the reload after the trigger picks %q for \"%s.%s\" and moves to screen %q again, where the trigger was. the steps do not end there. write the result to test with case", sq.scen.Name, result, call[0], call[1], scr)
+					}
 					num := fmt.Sprint(n + 1)
 					if len(cases) > 1 {
 						num = fmt.Sprintf("%d-%d", n+1, k+1)
