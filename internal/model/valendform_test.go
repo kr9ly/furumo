@@ -8,17 +8,18 @@ import (
 // 否定の文と、and で条件をつなぐ形は、文の最後の文字でなく、式の種類から決める。
 // 否定: matches は「当てはまらない」、値が2つの列挙は残りの値、3つ以上は「ではない」、not (A and B) は中に入れる。
 // and: 名詞のあとは「で」、形容詞は「大きく、」、「ない」は「ではなく、」「入らず、」、動詞は「入り、」、書く側の語は「」で囲み「で」。
+// or の片側の and は、読点でつないだら、その片側を「」で囲む。「で」だけなら囲まない。
 func TestConditionEndForms(t *testing.T) {
 	for _, c := range []struct{ rows, want string }{
 		{"よい when 支払い is not 未払い\n  サーバー.確かめる is だめ when 支払い is 未払い", "| 有効 | 支払い | 支払いが支払い済み |"},
 		{"よい when not (状態 is 完了)\n  サーバー.確かめる is だめ when 状態 is 完了", "| 有効 | 状態 | 状態が完了ではない |"},
 		{"よい when ナンバー matches \"[0-9]+\"\n  サーバー.確かめる is だめ when not ナンバー matches \"[0-9]+\"", "| 無効 | ナンバー | ナンバーが正規表現 `[0-9]+` に当てはまらない |"},
 		{"よい when not (金額 > 上限 and 種類 is 学生)\n  サーバー.確かめる is だめ when 金額 > 上限 and 種類 is 学生", "| 有効 | 金額と上限と種類 | 金額が上限以下か、種類が一般 |"},
-		{"よい when (金額 > 上限 and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 > 上限 and 種類 is 学生) or 上限 is 0)", "金額が上限より大きく、種類が学生か、上限が0 |"},
+		{"よい when (金額 > 上限 and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 > 上限 and 種類 is 学生) or 上限 is 0)", "「金額が上限より大きく、種類が学生」か、上限が0 |"},
 		{"よい when (金額 <= 上限 and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 <= 上限 and 種類 is 学生) or 上限 is 0)", "金額が上限以下で種類が学生か、上限が0 |"},
-		{"よい when (金額 is not 3 and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 is not 3 and 種類 is 学生) or 上限 is 0)", "金額が3ではなく、種類が学生か、上限が0 |"},
-		{"よい when (金額 not in 中くらい and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 not in 中くらい and 種類 is 学生) or 上限 is 0)", "金額が中くらいに入らず、種類が学生か、上限が0 |"},
-		{"よい when (金額 in 中くらい and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 in 中くらい and 種類 is 学生) or 上限 is 0)", "金額が中くらいに入り、種類が学生か、上限が0 |"},
+		{"よい when (金額 is not 3 and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 is not 3 and 種類 is 学生) or 上限 is 0)", "「金額が3ではなく、種類が学生」か、上限が0 |"},
+		{"よい when (金額 not in 中くらい and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 not in 中くらい and 種類 is 学生) or 上限 is 0)", "「金額が中くらいに入らず、種類が学生」か、上限が0 |"},
+		{"よい when (金額 in 中くらい and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 in 中くらい and 種類 is 学生) or 上限 is 0)", "「金額が中くらいに入り、種類が学生」か、上限が0 |"},
 		{"よい when (予約 is 無い and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((予約 is 無い and 種類 is 学生) or 上限 is 0)", "「予約が無い」で種類が学生か、上限が0 |"},
 		{"よい when (段階 is 待ち and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((段階 is 待ち and 種類 is 学生) or 上限 is 0)", "「まだ払っていない」で種類が学生か、上限が0 |"},
 		{"よい when any 明細.区分 is 仮 and 金額 > 上限\n  サーバー.確かめる is だめ when not (any 明細.区分 is 仮 and 金額 > 上限)", "| 「区分が仮」の明細がある |"},

@@ -714,11 +714,45 @@ func (w *condWriter) andPhrase(x *vExpr, step bool) condPhrase {
 
 // or の子の文。中の and は、前の条件の終わりの形でつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。
 // 手順の文の形（「支払い金額は、50000以下」）にしない。「か、」のあとに「は、」が続くと、区切りが読めない。
+// 中の and を1つでも読点でつないだら、その子を「」で囲む（「「金額が上限より大きく、種類が学生」か、上限が0」）。
+// 囲まないと、「か、」の読点と and の読点が並び、どこまでが or の片側かが読めない。「で」だけでつないだ子は囲まない
+// （列挙の値の名前の「」と重なる。「「会員の種類が一般」で予約の件数が2以下か、…」）。
 func (w *condWriter) orPart(x *vExpr) condPhrase {
 	if x.kind == exAnd {
-		return w.andPhrase(x, false)
+		p := w.andPhrase(x, false)
+		if w.andComma(x) {
+			// 囲んだあとは、名詞のように「で」でつなぐ（一覧の中でも「の」を付けない）
+			return condPhrase{"「" + p.text + "」", endSame}
+		}
+		return p
 	}
 	return w.phrase(x, false)
+}
+
+// and の文（andPhrase）が、条件のあいだを読点でつなぐか。つなぎ方は、前の条件の終わりの形（condPhrase.link）で決まる。
+func (w *condWriter) andComma(x *vExpr) bool {
+	if _, ok := w.notInAll(x, false); ok {
+		return false
+	}
+	if sa, _, ok := w.ruleParts(x.a); ok {
+		if sb, _, ok := w.ruleParts(x.b); ok && sa == sb {
+			return false
+		}
+	}
+	if x.a.kind == exAnd && w.andComma(x.a) || x.b.kind == exAnd && w.andComma(x.b) {
+		return true
+	}
+	var a condPhrase
+	if x.a.kind == exAnd {
+		a = w.andPhrase(x.a, false)
+	} else {
+		a = w.phrase(x.a, false)
+	}
+	switch a.end {
+	case endAdj, endNai, endZu, endRu, endSu:
+		return true
+	}
+	return false
 }
 
 // or の子が全部、同じ主語（一覧の外の項目そのもの）と定数の比べ方なら、主語を1つにした文（「チャージ金額が999以下か、50001以上」）。
