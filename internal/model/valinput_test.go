@@ -364,3 +364,125 @@ usecase 戻る by 会員 {
 		t.Errorf("導いた手順の行の結果が無い:\n%s", doc)
 	}
 }
+
+// 値を入れる手順があるテストケースの行は、行が入力欄のデータ項目を読まなくても、その列を「-」にせず例の値にする。
+// priority で期限切れが先に決まる行は金額を読まないが、テストする人は手順で金額を入れる。ほかの項目の「-」は変えない。
+const enteredUnreadSpec = `actor 利用者
+shape 端末 { }
+shape 通信 { fail 未到達 not applied }
+
+system サーバー as 通信 {
+  decision 判定する() {
+    result 有効
+    fail 金額不正
+    fail 期限切れ
+  }
+
+  entry 申し込む command by アプリ {
+    call 判定する() {
+      when result 有効 { result 受付完了 }
+      when fail 金額不正 { fail 金額不正 }
+      when fail 期限切れ { fail 期限切れ }
+    }
+  }
+}
+
+system アプリ as 端末 {
+  on 起動する by 利用者 { go replace 入力画面 }
+
+  screen 入力画面 {
+    input 金額 "金額の欄" keep
+
+    state 送信状態: 入力中 {
+      describe "利用者が入力できる"
+      show "金額の欄、送信ボタン、閉じるボタンが表示される"
+    } | 送信中 {
+      describe "アプリが送信している"
+      show "送信中と表示される"
+      transient
+    }
+
+    on 閉じるボタンを押す by 利用者 { go exit }
+
+    on 送信ボタンを押す by 利用者 {
+      when 送信状態 is 入力中 {
+        move 送信状態: 入力中 to 送信中
+        call サーバー.申し込む() {
+          when result 受付完了 {
+            move 送信状態: 送信中 to 入力中
+            show "受付完了と表示される"
+          }
+          when fail 金額不正 {
+            move 送信状態: 送信中 to 入力中
+            show "金額が不正と表示される"
+          }
+          when fail 期限切れ {
+            move 送信状態: 送信中 to 入力中
+            show "期限切れと表示される"
+          }
+          when fail 未到達 {
+            move 送信状態: 送信中 to 入力中
+            show "通信できなかったと表示される"
+          }
+        }
+      }
+      when 送信状態 is 送信中 { ignore }
+    }
+  }
+}
+
+values 申込 {
+  item 金額: int by 利用者 { example 1000 }
+  item 利用日: date of environment { example 2027-01-05 }
+  item 締切日: date of environment { example 2027-01-10 }
+
+  サーバー.判定する is 有効 when 金額 > 0 and 利用日 <= 締切日
+  サーバー.判定する is 金額不正 when 金額 <= 0
+  サーバー.判定する is 期限切れ when 利用日 > 締切日
+  priority サーバー.判定する: 期限切れ, 金額不正
+}
+
+usecase 申込をする by 利用者 {
+  from アプリ.入力画面.送信ボタンを押す {
+    case 送信状態 is 入力中 {
+      case サーバー.申し込む is 受付完了 {
+        scenario 成功する { e2e }
+      }
+      case サーバー.申し込む is 金額不正 {
+        scenario 金額が不正
+      }
+      case サーバー.申し込む is 期限切れ {
+        scenario 期限が切れた { e2e }
+      }
+      case サーバー.申し込む is 未到達 {
+        scenario 通信できない
+      }
+    }
+    case 送信状態 is 送信中 {
+      scenario 二重押下する
+    }
+  }
+}
+
+usecase 終了する by 利用者 {
+  from アプリ.入力画面.閉じるボタンを押す
+  scenario 画面を閉じる
+}
+`
+
+func TestEnteredInputNotDash(t *testing.T) {
+	m := buildSrc(t, enteredUnreadSpec)
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	for _, want := range []string{
+		"| 3 | 3-a | 利用日が締切日の1日後 | 2027-01-05 | 2027-01-04 | 1000 |",
+		"| 3 | 3-b | 利用日が締切日より後。金額が0以下 | 2027-01-05 | 2027-01-04 | 0 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}

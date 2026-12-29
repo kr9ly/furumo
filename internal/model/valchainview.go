@@ -177,8 +177,9 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		row := []string{num, "", rw.rowCondition(&r)}
 		cells := map[vCol]string{}
 		var cellKey []string
+		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
 		for _, c := range cols {
-			cells[c] = m.chainCell(vl, b, &r, c, reads)
+			cells[c] = m.chainCell(vl, b, &r, c, reads, entered)
 			cellKey = append(cellKey, fmt.Sprint(c), cells[c])
 		}
 		// 期待値の列は、表の行の全部を合わせた列にする（期待値の無い行は「-」）
@@ -376,8 +377,9 @@ func chainStepsText(ch *vChain) string {
 	return strings.Join(parts, "、")
 }
 
-// つないだ行の、列 c の値。
-func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads map[int32]bool) string {
+// つないだ行の、列 c の値。entered は、テストケースが値を入れる入力欄のデータ項目（enteredItems）。トリガーの手順の列で
+// 行が読まなくても、例の値にする。
+func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, entered map[int32]bool) string {
 	if r.model == nil || c.kind == colExpect {
 		return "-"
 	}
@@ -403,6 +405,9 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads m
 				return "-"
 			}
 		} else if !reads[c.item] {
+			if entered[c.item] {
+				return exampleText(vl, c.item)
+			}
 			return "-"
 		}
 	case colAfter, colPlain:

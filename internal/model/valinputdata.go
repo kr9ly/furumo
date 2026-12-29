@@ -86,6 +86,23 @@ func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table, cases 
 	return items, data, cases
 }
 
+// テストケースが値を入れる手順を持つ、入力欄のデータ項目。テストデータの行がその項目を読まなくても、テストする人は手順で
+// 何かの値を入れるので、行の値は「-」でなく例の値にする（2026-12-29）。
+func (m *Model) enteredItems(inputs []inputStep) map[int32]bool {
+	if len(inputs) == 0 {
+		return nil
+	}
+	out := map[int32]bool{}
+	for _, i := range m.inputs {
+		for _, in := range inputs {
+			if m.vals.items[i].name == in.item {
+				out[i] = true
+			}
+		}
+	}
+	return out
+}
+
 // テストケースの行の中から、入力欄のデータ項目 c に入れる値を1つ選ぶ。例の値を入れられる（経路の条件と、例の値に固めた項目が
 // 両立する。ほかの項目は自由）なら例の値。入れられなければ、範囲の外の値が要る結果なら下の外の値（無ければ上の外）、
 // ほかは代表値の行の値、それも無ければ導いた順で最初の行の値。行が無ければ例の値。

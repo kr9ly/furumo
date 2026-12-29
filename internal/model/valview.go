@@ -480,8 +480,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				reads[i] = true
 			}
 		}
+		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
 		for _, c := range cols {
 			switch {
+			case r.model != nil && !reads[c] && entered[c]:
+				// テストケースが値を入れる入力欄は、行が読まなくても例の値（テストする人は、手順で何かの値を入れる）
+				row = append(row, exampleText(vl, c))
 			case r.model == nil || !reads[c]:
 				row = append(row, "-")
 			case relText(vl, r.rels, c) != "":
@@ -491,7 +495,9 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				row = append(row, "")
 			default:
 				v := modelValue(vl, r.model, c, kids[c])
-				if it := &vl.items[c]; v == "" && (it.kind == vEnum || it.kind == vInt) {
+				if it := &vl.items[c]; v == "" && entered[c] {
+					v = exampleText(vl, c)
+				} else if v == "" && (it.kind == vEnum || it.kind == vInt) {
 					// 値の組が値を決めない（どの値でもテストの結果は変わらない）、例の無い列挙と整数。空の欄は、例の無い境界だけにする
 					v = "-"
 				}
