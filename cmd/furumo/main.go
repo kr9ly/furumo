@@ -519,6 +519,8 @@ func printValueCoverage(v model.ValueCoverage) bool {
 			fmt.Fprintf(stdout, "  %s:%d: %s also belongs to %s outside the test, so the test data does not have it\n", g.File, g.Line, quote(g.Values), g.Reason)
 		case "no-exact":
 			fmt.Fprintf(stdout, "  %s:%d: no integer values meet the boundary exactly. the test data uses the nearest values: %s\n", g.File, g.Line, quote(g.Values))
+		case "undecided":
+			fmt.Fprintf(stdout, "  %s:%d: could not decide which group these boundary values belong to, so the test design leaves them out of the boundary value table: %s\n", g.File, g.Line, quote(g.Values))
 		case "unsolved":
 			failed = true
 			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: the search for values stopped at its limit. the test data may lack rows\n", g.File, g.Line, g.Reason, strings.Join(g.Values, ", "))

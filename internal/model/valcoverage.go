@@ -170,8 +170,10 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			}
 		}
 		var bt [][]string
+		var undecided []vBoundVal
 		if len(parts) > 0 {
-			bt = m.boundaryTable(s, parts, rw, ids).Rows
+			tbl, und := m.boundaryTable(s, parts, rw, ids)
+			bt, undecided = tbl.Rows, und
 		}
 		for _, r := range bt {
 			if len(r) < 7 {
@@ -205,6 +207,21 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 				}
 				g := gap(aspect(p, over), "untested", reason)
 				g.Values = append(g.Values, val)
+			}
+		}
+		// どの組の境界かを決められなかった境界値は、表に出していないので、カバーしていないものとして数える
+		if len(undecided) > 0 {
+			var where syntax.Item
+			for _, p := range parts {
+				if p.point >= 0 {
+					where = vl.points[p.point].at
+					break
+				}
+			}
+			g := gap(where, "undecided", "")
+			for _, u := range undecided {
+				c.Boundaries++
+				g.Values = append(g.Values, u.text)
 			}
 		}
 		if dt, _ := m.decisionTable(s, parts, order); len(parts) > 0 && dt != nil && len(dt.Rows) > 0 {

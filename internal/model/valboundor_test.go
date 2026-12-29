@@ -138,3 +138,72 @@ func renderTestDataScope(t *testing.T, m *Model, scope []string) string {
 	}
 	return string(data)
 }
+
+// 組のほかの条件が、項目と定数の単純な比べ方でないとき（文字列、matches、一覧の中の項目、計算の式）も、
+// 行の値の組を固めて解いて、同じ組の点どうしを組にする。組の条件の文も付ける。
+// 前は、組を調べられないので同じ組とし、「B」の組の件数4と「B」でない組の件数3が1行になった。
+func TestBoundaryGroupsWithOpaqueConditions(t *testing.T) {
+	for _, c := range []struct{ name, items, cond, want1, want2 string }{
+		{"文字列", `item ナンバー: text 1..8 of サーバー.会員 { describe "ナンバー"; example "12" }`, `ナンバー is "B"`,
+			" | ナンバーが「B」で件数が4 |", " | ナンバーが「B」ではなく、件数が2 |"},
+		{"matches", `item ナンバー: text 1..8 of サーバー.会員 { describe "ナンバー"; example "12" }`, `ナンバー matches "[0-9]+"`,
+			" | ナンバーが正規表現 `[0-9]+` に当てはまり、件数が4 |", " | ナンバーが正規表現 `[0-9]+` に当てはまらず、件数が2 |"},
+		{"計算の式", `item 上限: int 0..9 of サーバー.会員 { describe "上限"; example 6 }`, `上限 + 上限 > 10`,
+			" | 上限に上限を足した数が10より大きく、件数が4 |", " | 上限に上限を足した数が10以下で件数が2 |"},
+	} {
+		src := strings.NewReplacer(
+			`item 種類: 一般 | 学生 of サーバー.会員 { describe "会員の種類" }`, c.items,
+			"(種類 is 一般 and 件数 < 3) or (種類 is 学生 and 件数 < 5)", "("+c.cond+" and 件数 < 5) or (not "+c.cond+" and 件数 < 3)",
+			"(種類 is 一般 and 件数 >= 3) or (種類 is 学生 and 件数 >= 5)", "("+c.cond+" and 件数 >= 5) or (not "+c.cond+" and 件数 >= 3)").Replace(orLimitSpec)
+		if src == orLimitSpec {
+			t.Fatalf("%s: 題材を作れなかった", c.name)
+		}
+		doc := renderTestDesign(t, loadRefundWith(t, src), []string{"サーバー"})
+		for _, want := range []string{c.want1, c.want2} {
+			if !strings.Contains(doc, want) {
+				t.Errorf("%s: %q が無い:\n%s", c.name, want, doc)
+			}
+		}
+		if strings.Contains(doc, "決められなかった") {
+			t.Errorf("%s: 組を決められなかった境界値がある:\n%s", c.name, doc)
+		}
+	}
+}
+
+// 解く計算が上限で止まって、どの組の境界かを決められないときは、組にせず、表の下に箇条書きで出す。coverage も、カバーしていないものとして数える。
+func TestBoundaryGroupUndecided(t *testing.T) {
+	old := rowEvalSteps
+	rowEvalSteps = 0
+	t.Cleanup(func() { rowEvalSteps = old })
+	src := strings.NewReplacer(
+		`item 種類: 一般 | 学生 of サーバー.会員 { describe "会員の種類" }`, `item ナンバー: text 1..8 of サーバー.会員 { describe "ナンバー"; example "12" }`,
+		"(種類 is 一般 and 件数 < 3) or (種類 is 学生 and 件数 < 5)", `(ナンバー is "B" and 件数 < 5) or (ナンバー is not "B" and 件数 < 3)`,
+		"(種類 is 一般 and 件数 >= 3) or (種類 is 学生 and 件数 >= 5)", `(ナンバー is "B" and 件数 >= 5) or (ナンバー is not "B" and 件数 >= 3)`).Replace(orLimitSpec)
+	m := loadRefundWith(t, src)
+	doc := renderTestDesign(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "次の境界値はどの組の境界かを決められなかったので、表に出していない。\n\n- 件数が") {
+		t.Errorf("決められなかった境界値の文と箇条書きが無い:\n%s", doc)
+	}
+	for _, line := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(line, "| ナンバーと件数 |") && strings.Contains(line, "| 件数が3 |") && strings.Contains(line, "| 件数が4 |") {
+			t.Errorf("組を決められない境界値どうしが1行にある: %s", line)
+		}
+	}
+	if err := m.SetScope(nil); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range m.ValueCoverage() {
+		for _, g := range c.Gaps {
+			if g.Kind == "undecided" && len(g.Values) > 0 {
+				found = true
+				if c.BoundariesCovered >= c.Boundaries {
+					t.Errorf("決められなかった境界値を、カバーしたものとして数えた: %d/%d", c.BoundariesCovered, c.Boundaries)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("coverage に、決められなかった境界値の報告が無い")
+	}
+}

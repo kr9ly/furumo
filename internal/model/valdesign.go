@@ -553,25 +553,91 @@ type vBoundVal struct {
 	// 組のほかの条件（boundOthers）と、境界値の行の値。2つの境界値を組にするとき、互いの組の条件を満たすかを調べる
 	others *vExpr
 	model  *vModel
+	// 組のほかの条件を、行の値で決められなかった（どの disjunct の点かが分からない）
+	groupUnknown bool
 }
 
 // 2つの境界値が、同じ組の境界か。どちらかの組のほかの条件を、もう片方の行の値が満たさなければ、別の組の点
-// （「種類が学生で件数が4」と「種類が一般で件数が3」は、件数の点が隣り合っても、組が違う）。調べられなければ、同じ組とする。
-func (m *Model) sameGroup(v, o vBoundVal) bool {
+// （「種類が学生で件数が4」と「種類が一般で件数が3」は、件数の点が隣り合っても、組が違う）。
+// 行の値で、成り立つか成り立たないかを決められなければ、known が偽（組にしない。表の下に出す）。
+func (m *Model) sameGroup(v, o vBoundVal, ev *rowEval) (same, known bool) {
+	if v.groupUnknown || o.groupUnknown {
+		return false, false
+	}
 	for _, c := range [][2]*vBoundVal{{&v, &o}, {&o, &v}} {
 		if c[0].others == nil || c[1].model == nil {
 			continue
 		}
-		if h, ok := m.simpleHolds(c[0].others, c[1].model); ok && !h {
-			return false
+		h, ok := ev.holds(c[0].others, c[1].model)
+		if !ok {
+			return false, false
+		}
+		if !h {
+			return false, true
 		}
 	}
-	return true
+	return true, true
+}
+
+// 式が、行の値の組で成り立つか。項目と定数の単純な比べ方と列挙は、値を読んで決める。ほかの式（文字列、matches、rule、
+// 一覧の中の項目、計算の式）は、行の値の組を全部固めて、式と、式の否定を解く。式だけが解ければ成り立ち、式が解けなければ
+// 成り立たない。どちらも解けるか、解く計算が上限で止まれば、ok が偽。
+type rowEval struct {
+	m  *Model
+	tc textCache
+}
+
+// rowEval が1回に解く手数の上限。テストで小さくして、決められない場合を確かめる（検証のモード）。
+var rowEvalSteps = maxSolveSteps
+
+func (ev *rowEval) holds(x *vExpr, md *vModel) (holds, ok bool) {
+	if md == nil {
+		return false, false
+	}
+	if h, ok := ev.m.simpleHolds(x, md); ok {
+		return h, true
+	}
+	vl := ev.m.vals
+	c := &compiler{b: vl.all}
+	fix := modelFixAll(md)
+	pos := solveFormulaWith(vl.all, fAndOf(c.node(x), fix), rowEvalSteps, &ev.tc)
+	if pos.status == solveUnsat {
+		return false, true
+	}
+	if pos.status != solveSat {
+		return false, false
+	}
+	neg := solveFormulaWith(vl.all, fAndOf(c.node(vl.negExpr(x)), fix), rowEvalSteps, &ev.tc)
+	if neg.status == solveUnsat {
+		return true, true
+	}
+	return false, false
+}
+
+// 値の組の全部の値を固める式。整数（一覧の要素の値と件数を含む）、列挙、中身の分からない条件（rule、正規表現、文字列の等しさ）の真偽。
+func modelFixAll(md *vModel) *fNode {
+	var parts []*fNode
+	for _, a := range md.ints {
+		parts = append(parts, leaf(lit{kind: lDiff, x: a.ref, y: zeroRef, c: a.v}), leaf(lit{kind: lDiff, x: zeroRef, y: a.ref, c: -a.v}))
+	}
+	for _, a := range md.enums {
+		parts = append(parts, leaf(lit{kind: lEnum, x: a.ref, set: 1 << uint(a.v)}))
+	}
+	for _, o := range md.opaque {
+		parts = append(parts, leaf(lit{kind: lOpaque, key: o.key, pos: o.pos}))
+	}
+	if len(parts) == 0 {
+		return nTrue
+	}
+	return fAndOf(parts...)
 }
 
 // 境界値分析の表。組ごとに1行（範囲の組は、下の端と上の端で2行）。
-func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter, ids map[[2]int]string) *view.Table {
+// 2つ目の返り値は、どの組の境界かを決められなかったので表に出さなかった境界値（表の行に出たものを除く）。
+func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter, ids map[[2]int]string) (*view.Table, []vBoundVal) {
 	vl := m.vals
+	ev := &rowEval{m: m}
+	var undecided []vBoundVal
 	t := &view.Table{Columns: []string{"境界", "境界値", "テストデータID", "同値パーティション", "境界値", "テストデータID", "同値パーティション"}}
 	// 行を、テストケースの順、記号の順に並べる
 	type ref struct{ g, i int }
@@ -656,14 +722,14 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				seen[k] = true
 				text := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
 				// 組のほかの条件（「会員の種類が一般で予約の件数が3以上」の「会員の種類が一般」）を、境界値の文の前に置く
-				others := m.boundOthers(p, r.model, ca)
+				others, gk := m.boundOthers(p, r.model, ca, ev)
 				if others != nil {
 					text = rw.w.phrase(others, false).link() + text
 				}
 				if c.shift != 0 {
 					text += "（ちょうど同じになる組は無い）"
 				}
-				out = append(out, vBoundVal{text: text, id: ids[[2]int{rf.g, rf.i}], key: k, others: others, model: r.model})
+				out = append(out, vBoundVal{text: text, id: ids[[2]int{rf.g, rf.i}], key: k, others: others, model: r.model, groupUnknown: !gk})
 			}
 		}
 		return out
@@ -844,9 +910,20 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 		var pairs [][2]int
 		usedO := map[int]bool{}
+		unknown := false
 		for a, v := range vs {
 			for b, o := range os {
-				if !usedO[b] && v.key.x == o.key.x && v.key.y == o.key.y && v.key.quant == o.key.quant && v.key.subAt == o.key.subAt && absI(v.key.c-o.key.c) == 1 && m.sameGroup(v, o) {
+				if usedO[b] || v.key.x != o.key.x || v.key.y != o.key.y || v.key.quant != o.key.quant || v.key.subAt != o.key.subAt || absI(v.key.c-o.key.c) != 1 {
+					continue
+				}
+				same, known := m.sameGroup(v, o, ev)
+				if !known {
+					// どの組の境界かを決められない。組にせず、表の下に出す
+					unknown = true
+					undecided = append(undecided, v, o)
+					continue
+				}
+				if same {
 					pairs = append(pairs, [2]int{a, b})
 					usedO[b] = true
 					break
@@ -865,8 +942,9 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			continue
 		}
 		if len(pairs) == 0 {
-			// 隣り合う点が無い。組の同値パーティションが2つだけなら、最初の点どうし。3つ以上なら、この組は隣り合わない
-			if single > 2 {
+			// 隣り合う点が無い。組の同値パーティションが2つだけなら、最初の点どうし。3つ以上なら、この組は隣り合わない。
+			// 隣り合う点はあるが、組を決められなかったときも、最初の点どうしにはしない
+			if single > 2 || unknown {
 				continue
 			}
 			pairs = [][2]int{{0, 0}}
@@ -886,20 +964,46 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), idOf(v, ok), p.id, textOf(o, ook), idOf(o, ook), inv.id})
 		}
 	}
-	return t
+	// 表の行に出た境界値は、ほかの組で決められなくても、表の下には出さない
+	inTable := map[[2]string]bool{}
+	for _, r := range t.Rows {
+		if len(r) >= 7 {
+			inTable[[2]string{r[1], r[2]}] = true
+			inTable[[2]string{r[4], r[5]}] = true
+		}
+	}
+	var out []vBoundVal
+	seen := map[[2]string]bool{}
+	for _, u := range undecided {
+		k := [2]string{u.text, u.id}
+		if inTable[k] || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, u)
+	}
+	// テストデータIDの順に並べる（読む人が、テストデータの表と並べて読める）
+	sort.SliceStable(out, func(i, j int) bool { return out[i].id < out[j].id })
+	return t, out
 }
 
 // 境界値の文の前に置く、同値パーティションの組のほかの条件（「会員の種類が一般」）。
 // 同値パーティションの条件のうち、行の値で成り立つ and のまとまりから、境界の点の条件（点と同じ項目を比べる条件）を除いたもの。
 // 無ければ nil。境界値の文だけでは、どの組の境界かが読めない（「予約の件数が2」は、一般の会員の境界か、学生の会員の境界か）。
-func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom) *vExpr {
+// known が偽なら、行の値で、どのまとまりが成り立つかを決められなかった。
+func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, ev *rowEval) (*vExpr, bool) {
 	if p.expr == nil || md == nil {
-		return nil
+		return nil, true
 	}
+	known := true
 	vl := m.vals
 	k := atomKey(at, false)
 	for _, d := range disjuncts(p.expr) {
-		if h, ok := m.simpleHolds(d, md); !ok || !h {
+		h, ok := ev.holds(d, md)
+		if !ok {
+			known = false
+		}
+		if !ok || !h {
 			continue
 		}
 		var others []*vExpr
@@ -923,9 +1027,22 @@ func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom) *vExpr {
 		for _, o := range others[1:] {
 			x = &vExpr{kind: exAnd, a: x, b: o}
 		}
-		return x
+		return x, true
 	}
-	return nil
+	return nil, known
+}
+
+// どの組の境界かを決められなかった境界値の、表の下の文と箇条書き。
+func undecidedBlock(us []vBoundVal) view.Block {
+	b := view.Block{Text: []string{"次の境界値はどの組の境界かを決められなかったので、表に出していない。"}}
+	for _, u := range us {
+		label := u.text
+		if u.id != "" {
+			label += "（テストデータ" + u.id + "）"
+		}
+		b.Tree = append(b.Tree, view.Branch{Label: label})
+	}
+	return b
 }
 
 // 境界値分析の表に、2つの境界値の組が同じ行があるか。
@@ -1535,8 +1652,16 @@ func (m *Model) designBlocks(blocks []view.Block, s vSectionRows, parts []vParti
 	if ext := m.externalNotes(s, order, parts); len(ext) > 0 {
 		blocks = append(blocks, view.Block{Text: ext})
 	}
-	if bt := m.boundaryTable(s, parts, rw, ids); len(bt.Rows) > 0 {
-		blocks = append(blocks, view.Block{Title: "境界値分析", Table: bt})
+	bt, undecided := m.boundaryTable(s, parts, rw, ids)
+	if len(bt.Rows) > 0 || len(undecided) > 0 {
+		b := view.Block{Title: "境界値分析"}
+		if len(bt.Rows) > 0 {
+			b.Table = bt
+		}
+		blocks = append(blocks, b)
+		if len(undecided) > 0 {
+			blocks = append(blocks, undecidedBlock(undecided))
+		}
 		if in := insideValues(s, ids); len(in) > 0 {
 			blocks = append(blocks, view.Block{Text: in})
 		}
