@@ -949,6 +949,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	var expect []string
+	// 結果に付く値の文は、その結果を返した期待結果の文に続けて書く（「「取得完了」を返す。載った冊数は1」。2026-12-29）
+	resultVals := m.resultValueTexts(&sq, trace)
 	back := m.backLabelOf(sq, sr)
 	// ユースケースのトリガーのあとに挟まる操作。beforeは、その操作の前の行の期待結果。
 	type opRow struct {
@@ -1139,6 +1141,13 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		return "「" + ev.label + "」"
 	}
+	returnText := func(ev traceEvent, i int) string {
+		s := outcome(ev) + "を返す"
+		if vs := resultVals[i]; len(vs) > 0 {
+			s += "。" + strings.Join(vs, "。")
+		}
+		return s
+	}
 	// テスト対象外の呼び出しが返した結果。経路の順。ユースケースのトリガーの行の、事前条件になる。
 	// rowは、見ているsystemがトリガーのsystemでなく、外からの呼び出しごとに行を分けたとき、その結果を受けた行（0から）
 	type returned struct {
@@ -1285,7 +1294,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if ev.direct {
 					return nil, nil, -1, rowsAt{}
 				}
-				expect = uniq(expect, outcome(ev)+"を返す")
+				expect = uniq(expect, returnText(ev, i))
 			case c.col:
 				// 待つのをやめたあとにentryが返した結果は、呼び出し元が受け取らない。準備するものではない
 				if ev.label != "" && !ev.cancelled {
@@ -1299,7 +1308,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if ev.direct || ev.applied {
 					return nil, nil, -1, rowsAt{}
 				}
-				expect = uniq(expect, outcome(ev)+"を返す")
+				expect = uniq(expect, returnText(ev, i))
 			case ev.direct || ev.applied:
 				// テスト対象の中の呼び出しが、届かなかったか、呼び出し先が処理をしたあとに失敗を返した。
 				// データでは起こせないので、前提に書く。
@@ -1656,6 +1665,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		// 値の層の事後条件は、その after を通った経路の記録の位置から、行を決める（2026-12-29）
 		for _, a := range m.afterTextsAt(&sq, trace) {
+			if a.result {
+				continue
+			}
 			k := 0
 			for k+1 < len(ops) && ops[k].at <= a.at {
 				k++

@@ -41,27 +41,28 @@ usecase 一覧を取得する {
 func afterIsSpec(after string) string { return strings.Replace(afterIsBase, "AFTER\n", after, 1) }
 
 func TestAfterIsEnumValue(t *testing.T) {
-	for _, c := range []struct{ name, after, post, ex1, ex2 string }{
+	for _, c := range []struct{ name, after, post1, post2, ex1, ex2 string }{
 		{"順序の無い列挙", `  item 載り方: 載っている | 載っていない of サーバー.一覧を取得する { describe "一覧に本が載っているか" }
   after サーバー.一覧を取得する is 取得完了 {
     載り方 is 載っている when 状態 is 貸出可
     載り方 is 載っていない when 状態 is 貸出中
   }
-`, "載り方が、状態が貸出可なら載っている、貸出中なら載っていない", "載っている", "載っていない"},
+`, "「取得完了」を返す。載り方は「載っている」", "「取得完了」を返す。載り方は「載っていない」", "載っている", "載っていない"},
 		{"順序のある列挙", `  item 載り方: 載らない < 載る of サーバー.一覧を取得する { describe "一覧への載り方" }
   after サーバー.一覧を取得する is 取得完了 {
     載り方 is 載る when 状態 is 貸出可
     載り方 is 載らない when 状態 is 貸出中
   }
-`, "載り方が、状態が貸出可なら載る、貸出中なら載らない", "載る", "載らない"},
+`, "「取得完了」を返す。載り方は「載る」", "「取得完了」を返す。載り方は「載らない」", "載る", "載らない"},
 	} {
 		src := afterIsSpec(c.after)
 		if got := diagLines(t, src); strings.Contains(got, "a.furumospec:") && !strings.Contains(got, ": warning: ") {
 			t.Errorf("%s: エラーがある:\n%s", c.name, got)
 		}
 		st := renderScoped(t, src, "サーバー", (*Model).testsDoc)
-		if !strings.Contains(st, c.post) {
-			t.Errorf("%s: 事後条件に %q が無い:\n%s", c.name, c.post, st)
+		// 結果に付く値は、期待結果の列に、テストケースの条件で決まった値だけを書く
+		if !strings.Contains(st, c.post1) || !strings.Contains(st, c.post2) {
+			t.Errorf("%s: 期待結果に %q と %q が無い:\n%s", c.name, c.post1, c.post2, st)
 		}
 		td := renderScoped(t, src, "サーバー", (*Model).valueTestsDoc)
 		if !strings.Contains(td, "| 期待値: 載り方 |") || !strings.Contains(td, " | "+c.ex1+" |") || !strings.Contains(td, " | "+c.ex2+" |") {
@@ -70,7 +71,7 @@ func TestAfterIsEnumValue(t *testing.T) {
 	}
 }
 
-// 文字列の値も書ける（前から書けた。事後条件の文に「」で出る）
+// 文字列の値も書ける（前から書けた。期待結果の文に「」で出る）
 func TestAfterIsTextValue(t *testing.T) {
 	src := afterIsSpec(`  item 案内の文: text 0..20 of サーバー.一覧を取得する { describe "一覧に添える案内の文" }
   after サーバー.一覧を取得する is 取得完了 {
@@ -81,9 +82,11 @@ func TestAfterIsTextValue(t *testing.T) {
 	if got := diagLines(t, src); strings.Contains(got, "a.furumospec:") && !strings.Contains(got, ": warning: ") {
 		t.Errorf("エラーがある:\n%s", got)
 	}
-	want := "案内の文が、状態が貸出可なら「載っています」、貸出中なら「載っていません」"
-	if st := renderScoped(t, src, "サーバー", (*Model).testsDoc); !strings.Contains(st, want) {
-		t.Errorf("事後条件に %q が無い:\n%s", want, st)
+	st := renderScoped(t, src, "サーバー", (*Model).testsDoc)
+	for _, want := range []string{"「取得完了」を返す。案内の文は「載っています」", "「取得完了」を返す。案内の文は「載っていません」"} {
+		if !strings.Contains(st, want) {
+			t.Errorf("期待結果に %q が無い:\n%s", want, st)
+		}
 	}
 }
 
@@ -98,5 +101,29 @@ func TestAfterIsUnknownEnumValue(t *testing.T) {
 	want := `"載ってる" is not a value of "載り方". did you mean: 載っている`
 	if !strings.Contains(got, want) {
 		t.Errorf("%q が無い:\n%s", want, got)
+	}
+}
+
+// 結果に付く値（データソースが呼び出しそのもの）は、期待結果の列に書く。「項目 is 値 when 条件」の行は、テストケースの経路の
+// 条件と両立する行だけにする。1つに決まれば値だけ、決まらなければ残った行で書く。事後条件は、状態の変化が無ければ「変わらない」
+func TestResultValueInExpect(t *testing.T) {
+	src := afterIsSpec(`  item 種類: 一般 | 学生 of environment { describe "会員の種類" }
+  item 載った冊数: int 0..1 of サーバー.一覧を取得する { describe "一覧に載った冊数" }
+  item 貸出期間: int 1..30 of サーバー.一覧を取得する { describe "貸出期間" }
+  after サーバー.一覧を取得する is 取得完了 {
+    載った冊数 is 1 when 状態 is 貸出可
+    載った冊数 is 0 when 状態 is 貸出中
+    貸出期間 is 21 when 種類 is 学生
+    貸出期間 is 14 when 種類 is 一般
+  }
+`)
+	st := renderScoped(t, src, "サーバー", (*Model).testsDoc)
+	for _, want := range []string{
+		"| 「取得完了」を返す。載った冊数は1。貸出期間は、種類が学生なら21、一般なら14 | 変わらない |",
+		"| 「取得完了」を返す。載った冊数は0。貸出期間は、種類が学生なら21、一般なら14 | 変わらない |",
+	} {
+		if !strings.Contains(st, want) {
+			t.Errorf("%q が無い:\n%s", want, st)
+		}
 	}
 }

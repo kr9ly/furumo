@@ -52,11 +52,18 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	}
 }
 
-// 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。テスト対象のsystemが返す値も出す。
+// 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。
+// 結果に付く値（データソースが呼び出しそのもの）は期待結果の列に、状態の変化は事後条件に書く（2026-12-29）。
 func TestAfterTextsIs(t *testing.T) {
 	m := loadGuideLibrary(t)
-	if posts := postTexts(m); !hasPostPair(posts, "貸出中の冊数が今回の貸出冊数だけ増える", "貸出期間が、会員の種類が学生なら21、一般なら14") {
-		t.Errorf("結果のあとの値の文が無い:\n%s", strings.Join(posts, "\n"))
+	found := false
+	for _, r := range m.testRows(m.seqs) {
+		if r.expect == "「貸出完了」を返す。貸出期間は、会員の種類が学生なら21、一般なら14" && r.state == "貸出中の冊数が今回の貸出冊数だけ増える" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("期待結果に結果に付く値、事後条件に状態の変化、のテストケースが無い:\n%s", strings.Join(postTexts(m), "\n"))
 	}
 }
 

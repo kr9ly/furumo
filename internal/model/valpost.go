@@ -15,7 +15,24 @@ import (
 func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 	var out []string
 	for _, t := range m.afterTextsAt(sq, trace) {
-		out = append(out, t.text)
+		if !t.result {
+			out = append(out, t.text)
+		}
+	}
+	return out
+}
+
+// 経路 trace の、結果に付く値の文（期待結果の列に書く）を、結果が返った記録の trace の添字ごとに返す。
+// 結果に付く値は、after の項目のデータソースが呼び出しそのもの（of system.呼び出し）のもの。読むだけ。並行に呼んでよい。
+func (m *Model) resultValueTexts(sq *sequence, trace []traceEvent) map[int][]string {
+	var out map[int][]string
+	for _, t := range m.afterTextsAt(sq, trace) {
+		if t.result {
+			if out == nil {
+				out = map[int][]string{}
+			}
+			out[t.at] = append(out[t.at], t.text)
+		}
 	}
 	return out
 }
@@ -24,6 +41,8 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 type afterText struct {
 	text string
 	at   int // after を通った、trace の添字（結果が返った記録）。同じ項目を2回変えたときは、終わったときの文と、その位置
+	// 結果に付く値（項目のデータソースが呼び出しそのもの）か。期待結果の列に書く。偽なら、状態の変化で、事後条件に書く（2026-12-29）
+	result bool
 }
 
 // 経路 trace の値の層の事後条件の文を、文ごとに、その after を通った位置と一緒に返す。並びは afterTexts と同じ。
@@ -57,9 +76,31 @@ func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
 			}
 		}
 		items = append(items, item)
-		texts = append(texts, afterText{s, at})
+		texts = append(texts, afterText{s, at, vl.items[item].src == srcCall})
 	}
 	w := &condWriter{vl: vl}
+	// 「項目 is 値 when 条件」の行は、経路の分岐のテスト条件と両立する行だけにする（2026-12-29）。1つに決まれば値だけを書き、
+	// 決まらなければ残った行で「AならX、BならY」と書く。どの行とも両立しなければ（起きない組）、全部の行で書く
+	var pathF *fNode
+	pathDone := false
+	k := &vChecker{vl: vl, b: vl.all}
+	fits := func(f *fNode) bool {
+		if !pathDone {
+			pathDone = true
+			hits, _, _ := m.pathHitsOf(m.newPathMaps(), sq, &keptPath{trace: trace})
+			conds := make([][]vDestCond, len(vl.points))
+			for _, h := range hits {
+				if conds[h.point] == nil {
+					conds[h.point] = k.conds(vl.points[h.point])
+				}
+			}
+			pathF = k.pathFormula(hits, conds)
+		}
+		if pathF == nil || f == nil {
+			return true
+		}
+		return k.solve(k.withAssumes(fAndOf(pathF, f))).status != solveUnsat
+	}
 	m.walkAftersAt(sq, trace, func(a *vAfter, ei int) {
 		at = ei
 		if near == nil {
@@ -68,9 +109,14 @@ func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
 		}
 		shown := func(item int32) bool { return m.afterShown(item, calls, near) }
 		for _, t := range a.tos {
-			if shown(t.item) {
-				put(t.item, w.afterTo(t))
+			if !shown(t.item) {
+				continue
 			}
+			if vl.items[t.item].src == srcCall {
+				put(t.item, w.resultValue([]vAfterIs{{item: t.item, val: t.val}}))
+				continue
+			}
+			put(t.item, w.afterTo(t))
 		}
 		for i := 0; i < len(a.iss); i++ {
 			item := a.iss[i].item
@@ -82,7 +128,25 @@ func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
 			for k+1 < len(a.iss) && a.iss[k+1].item == item {
 				k++
 			}
-			put(item, w.afterIs(a.iss[i:k+1]))
+			var rows []vAfterIs
+			for _, r := range a.iss[i : k+1] {
+				if fits(r.f) {
+					rows = append(rows, r)
+				}
+			}
+			switch {
+			case len(rows) == 1:
+				one := rows[0]
+				one.expr = nil
+				rows = []vAfterIs{one}
+			case len(rows) == 0:
+				rows = a.iss[i : k+1]
+			}
+			if vl.items[item].src == srcCall {
+				put(item, w.resultValue(rows))
+			} else {
+				put(item, w.afterIs(rows))
+			}
 			i = k
 		}
 	})
@@ -188,19 +252,41 @@ func (w *condWriter) afterTo(t vAfterTo) string {
 // 同じ項目の「項目 is 定数 when 条件」の行を1つにした文。「返却までの日数が、会員の種類が学生なら21、一般なら14」。
 func (w *condWriter) afterIs(rows []vAfterIs) string {
 	it := &w.vl.items[rows[0].item]
+	val := func(r vAfterIs) string { return w.operand(r.val, it, false) }
 	if len(rows) == 1 && rows[0].expr == nil {
-		return it.name + "が" + w.operand(rows[0].val, it, false) + "になる"
+		return it.name + "が" + val(rows[0]) + "になる"
 	}
+	// 主語のあとの読点は残す。主語と述語の組が2つある文（「返却までの日数が、会員の種類が学生なら21、一般なら14」）
+	return it.name + "が、" + w.afterIsParts(rows, val)
+}
+
+// 結果に付く値の文（期待結果の列に書く。2026-12-29）。状態の変化ではないので「になる」を付けない。列挙の値は「」で囲む。
+// 「載った冊数は1」「一覧の本は「載っている」」。条件で決まらなければ「貸出期間は、会員の種類が学生なら21、一般なら14」。
+func (w *condWriter) resultValue(rows []vAfterIs) string {
+	it := &w.vl.items[rows[0].item]
+	val := func(r vAfterIs) string {
+		v := w.operand(r.val, it, false)
+		if it.kind == vEnum {
+			v = "「" + v + "」"
+		}
+		return v
+	}
+	if len(rows) == 1 && rows[0].expr == nil {
+		return it.name + "は" + val(rows[0])
+	}
+	return it.name + "は、" + w.afterIsParts(rows, val)
+}
+
+// 「AならX、BならY」の部分。同じ項目の列挙で分ける行は、2つ目から主語を省く（「会員の種類が学生なら21、一般なら14」）。
+func (w *condWriter) afterIsParts(rows []vAfterIs, val func(vAfterIs) string) string {
 	var parts []string
 	subj := ""
 	for _, r := range rows {
-		val := w.operand(r.val, it, false)
 		if r.expr == nil {
-			parts = append(parts, "ほかは"+val)
+			parts = append(parts, "ほかは"+val(r))
 			continue
 		}
 		cond := w.sentence(r.expr, false)
-		// 同じ項目の列挙で分ける行は、2つ目から主語を省く（「会員の種類が学生なら21、一般なら14」）
 		s := ""
 		if r.expr.kind == exEnum && r.expr.l.item >= 0 {
 			s = w.name(r.expr.l, false) + "が"
@@ -209,10 +295,9 @@ func (w *condWriter) afterIs(rows []vAfterIs) string {
 			cond = strings.TrimPrefix(cond, s)
 		}
 		subj = s
-		parts = append(parts, cond+"なら"+val)
+		parts = append(parts, cond+"なら"+val(r))
 	}
-	// 主語のあとの読点は残す。主語と述語の組が2つある文（「返却までの日数が、会員の種類が学生なら21、一般なら14」）
-	return it.name + "が、" + strings.Join(parts, "、")
+	return strings.Join(parts, "、")
 }
 
 // 呼び出し先1つを呼ぶ system。
