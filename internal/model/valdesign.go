@@ -184,9 +184,20 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 	w := &condWriter{vl: vl}
 	var order []int32
 	seenPt := map[int32]bool{}
+	// どのテストケースも分岐先を決めていない state の分岐点（遷移元に全部の値を書いた move で読むだけ）は、操作が分岐していないので、
+	// 表に出さない（2026-12-30）。どの値でも同じ動きをするので、値の条件の切り方を確かめる対象でない
+	fixed := map[int32]bool{}
 	for _, c := range s.cases {
 		for _, h := range c.hits {
-			if !seenPt[h.point] {
+			pt := vl.points[h.point]
+			if all := uint64(1)<<uint(len(pt.dests)) - 1; pt.state == nil || h.dests&all != all {
+				fixed[h.point] = true
+			}
+		}
+	}
+	for _, c := range s.cases {
+		for _, h := range c.hits {
+			if !seenPt[h.point] && fixed[h.point] {
 				seenPt[h.point] = true
 				order = append(order, h.point)
 			}
