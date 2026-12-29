@@ -99,7 +99,8 @@ type Model struct {
 	screenKeys     map[*syntax.State]string // usecaseの探索で使う、画面のstateのキー。名前が重なるものだけ（screenStateKeys）
 	tops           map[*System]map[*Screen][]*syntax.State
 	diags          []*syntax.Error
-	vals           *valueLayer // 値の層。values のブロックが無ければnil
+	vals           *valueLayer             // 値の層。values のブロックが無ければnil
+	inputs         map[*syntax.Input]int32 // 画面の入力欄の、データ項目の番号（checkInputs）
 }
 
 // 同じ名前のgroupのブロックを統合したもの。
@@ -224,6 +225,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		m.resolveSystem(sys)
 	}
 	m.resolveValues()
+	m.checkInputs()
 	m.labelAfters()
 	m.prepareDecls()
 	m.collectCancels()

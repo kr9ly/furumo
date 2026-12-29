@@ -308,6 +308,14 @@ type Show struct {
 	Text string `json:"text"`
 }
 
+// 画面の入力欄（input データ項目 "欄の名前"）。Item は values のデータ項目の名前（ブロックの名前を前に付けてもよい）。
+// 入れた値は、画面の state と同じに、画面が隠れても残り、画面が無くなると消える。
+type Input struct {
+	Node
+	Item  []string `json:"item"`
+	Label string   `json:"label"`
+}
+
 // screenの遷移。Toは"screen"、"back"、"exit"のどれか。
 // Modeは、Toが"screen"のときの遷移の種類。"push"は離れた画面を残し、"replace"は無くし、"reset"は積んだ画面を全部無くす。
 // Toが"back"でScreenがあれば、下にあるその画面まで戻る（go back 画面）。

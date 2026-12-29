@@ -104,7 +104,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxSystemFail: set("never"),
 	ctxEntity:     set("state", "many"),
 	ctxValue:      set("state", "screen", "show", "external", "transient", "describe", "leave"),
-	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show"),
+	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show", KwInput),
 	ctxOperation:  set("result", "fail", "describe"),
 	ctxDecision:   set("result", "fail", "describe"),
 	ctxOutcome:    set("move"),
@@ -595,6 +595,16 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		return p.goStmt(n)
 	case "ignore":
 		return &Ignore{n}, nil
+	case KwInput:
+		item, err := p.dotted("the data item entered in the field")
+		if err != nil {
+			return nil, err
+		}
+		if !p.at(TokString, "") {
+			return nil, p.errAt(p.peek(), "input needs the field's name, in quotes, after the data item")
+		}
+		label, err := p.str("the field's name")
+		return &Input{Node: n, Item: item, Label: label}, err
 	case KwFresh:
 		name, err := p.name("the name of the given to point at an untouched record")
 		return &Fresh{Node: n, Name: name}, err

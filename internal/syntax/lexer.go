@@ -101,11 +101,15 @@ describe`) {
 	}
 	keywords[ExitKeep], keywords[ExitReset] = true, true
 	keywords[KwFresh] = true
+	keywords[KwInput] = true
 }
 
 // 画面かトリガーの given を、まだ何もしていない別のレコードに付け替える文のキーワード（2026-12-28）。
 // 語を替えるときは、ここだけを替える。
 const KwFresh = "fresh"
+
+// 画面の入力欄の語（2026-12-29に足した）。
+const KwInput = "input"
 
 type lexer struct {
 	path string

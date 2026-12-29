@@ -57,6 +57,10 @@ func TestParseForms(t *testing.T) {
 			fail b maybe applied
 			fail c }`,
 		"failの打ち消し": `system A as S { fail a { never "発生しない" } }`,
+		"画面の入力欄": `system A as S { screen チャージ {
+			input チャージ金額 "チャージする金額の欄"
+			input チャージ.上限 "上限の欄"
+		} }`,
 		"usecase": `usecase U { from A.画面.押す
 			case any 注文.出庫依頼.状況 is 出庫済み { }
 			case A.操作 is 失敗 { scenario 失敗する }
@@ -92,6 +96,8 @@ func TestParseErrors(t *testing.T) {
 		{"引数のあるdecision", "system A as S { decision 決める(x) { result はい } }", "a decision takes no parameters. write the values it decides from as items in values"},
 		{"decisionの中の手順", "system A as S { decision 決める() {\n result はい\n when a is p { }\n} }", "when cannot be written inside decision. a decision lists only describe, result and fail. to write steps, use process"},
 		{"decisionの結果のブロック", "system A as S { decision 決める() { result はい { move a: p to q } } }", "a result or fail of a decision has no block"},
+		{"欄の名前の無いinput", `system A as S { screen 画面 { input 金額 } }`, "input needs the field's name, in quotes"},
+		{"画面の外のinput", `system A as S { on x by u { input 金額 "金額の欄" } }`, "input cannot be written inside"},
 		{"画面の中のdecision", "system A as S { screen 画面 { decision 決める() { result はい } } }", "decision cannot be written inside screen"},
 	}
 	for _, c := range cases {
@@ -181,5 +187,23 @@ func TestParseUsecaseForms(t *testing.T) {
   scenario 一つ目 }`)
 	if len(errs) > 0 || f.Items[0].(*Usecase).Items[0].(*From).HasBlock {
 		t.Errorf("ブロックの無いfromが読めていない: %v", errs)
+	}
+}
+
+// input は、データ項目の名前（ブロックの名前を前に付けてもよい）と、欄の名前を持つ。
+func TestParseInput(t *testing.T) {
+	f, errs := Parse("a", `system A as S { screen チャージ {
+		input チャージ.チャージ金額 "チャージする金額の欄"
+	} }`)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	sc := f.Items[0].(*System).Items[0].(*Screen)
+	in, ok := sc.Items[0].(*Input)
+	if !ok {
+		t.Fatalf("input が読めない: %#v", sc.Items[0])
+	}
+	if strings.Join(in.Item, ".") != "チャージ.チャージ金額" || in.Label != "チャージする金額の欄" {
+		t.Errorf("input の中身が違う: %#v", in)
 	}
 }

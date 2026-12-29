@@ -121,6 +121,8 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 		p.items(inner("tx"), it.Body)
 	case *syntax.Show:
 		p.emit(ctx, fmt.Sprintf("show %q", it.Text))
+	case *syntax.Input:
+		p.emit(ctx, fmt.Sprintf("input %s %q", strings.Join(it.Item, "."), it.Label))
 	case *syntax.Go:
 		text := "go " + it.To
 		switch {
