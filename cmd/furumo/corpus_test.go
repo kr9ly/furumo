@@ -34,6 +34,7 @@ func TestCorpus(t *testing.T) {
 		{"same-result/after-enum", true, []string{"サーバー"}, nil},
 		{"same-result/after-int", true, []string{"サーバー"}, nil},
 		{"same-result/app-call", true, []string{"アプリ", "サーバー"}, nil},
+		{"same-result/no-difference", true, []string{"サーバー"}, nil},
 	}
 	muts, _ := filepath.Glob("testdata/corpus/bike-rental/mutations/*")
 	for _, m := range muts {

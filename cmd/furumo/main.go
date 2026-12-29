@@ -497,6 +497,9 @@ func printValueCoverage(v model.ValueCoverage) bool {
 		}
 		return strings.Join(q, ", ")
 	}
+	for _, d := range v.SameResult {
+		fmt.Fprintf(stdout, "    not counted: decision %q gives the same expected result and postcondition on every destination, so its test conditions are not counted\n", d)
+	}
 	failed := false
 	for _, g := range v.Gaps {
 		switch g.Kind {

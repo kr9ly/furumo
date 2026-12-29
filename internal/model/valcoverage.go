@@ -24,6 +24,8 @@ type ValueCoverage struct {
 	// テストデータに行はあるが、カバレッジアイテムが無い節（Gaps だけを報告する）
 	NoItems bool
 	Gaps    []ValueGap
+	// 全部の分岐先で期待結果と事後条件が同じなので、テスト条件を数えなかった判断（2026-12-29）
+	SameResult []string
 }
 
 // カバーしていないカバレッジアイテム、または、カバーしたかを確かめられなかったもの。furumospecの箇所ごとに1つ。
@@ -97,15 +99,18 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			continue
 		}
 		var parts []vPartition
-		var order []int32
+		var order, skipped []int32
 		if rows {
-			parts, order = m.equivPartitions(s, calls, near)
+			parts, order, skipped = m.equivPartitions(s, calls, near)
 		}
 		unprep := m.unprepared(s, near)
-		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 {
+		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 && len(skipped) == 0 {
 			continue
 		}
 		c := ValueCoverage{System: system, Usecase: sq.usecase.Name, From: strings.Join(s.from.Path, "."), NoItems: rows && len(parts) == 0}
+		for _, pi := range skipped {
+			c.SameResult = append(c.SameResult, m.vals.points[pi].label)
+		}
 		gaps := map[[2]string]*ValueGap{}
 		var keys [][2]string
 		gap := func(at syntax.Item, kind, reason string) *ValueGap {

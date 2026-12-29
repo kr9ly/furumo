@@ -66,9 +66,9 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		unsolved := s.unsolvedNums()
 		_, tbl := m.valueTable(s, rw, calls, near, ids)
 		var parts []vPartition
-		var order []int32
+		var order, skipped []int32
 		if tbl != nil && len(tbl.Rows) > 0 {
-			parts, order = m.equivPartitions(s, calls, near)
+			parts, order, skipped = m.equivPartitions(s, calls, near)
 		}
 		// データソースの一部がテスト対象でないので、準備できない項目（テストデータと同じ文）
 		var notes []string
@@ -96,6 +96,9 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		}
 		if len(notes) > 0 {
 			blocks = append(blocks, view.Block{Text: notes})
+		}
+		if len(skipped) > 0 && len(blocks) > 0 {
+			blocks = append(blocks, sameResultBlock(m.vals, skipped))
 		}
 		u := sq.usecase
 		i, ok := group[u.Name]
@@ -168,7 +171,9 @@ func (p *vPartition) kindText() string {
 }
 
 // 節の同値パーティション。並びは、操作が確かめる順で、組（同じ名前）ごとに有効、無効。
-func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near map[int32]bool) ([]vPartition, []int32) {
+// 3つ目の戻り値は、全部の分岐先で期待結果と事後条件が同じなので出さなかった判断の分岐点（見ている範囲で準備できる項目の
+// 条件を持つものだけ。テスト設計仕様書の表の下と coverage で知らせる）。
+func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near map[int32]bool) ([]vPartition, []int32, []int32) {
 	vl := m.vals
 	w := &condWriter{vl: vl}
 	var order []int32
@@ -199,6 +204,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		return succ, fail
 	}
 	var list []vPartition
+	var skipped []int32
 	seen := map[string]bool{}
 	// 見ている範囲で準備できる項目だけの条件（テストデータの列と同じ線引き）
 	inScope := func(p vPartition) bool {
@@ -259,6 +265,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		same, byPost := true, false
 		var firstExp, firstPost []string
 		seenFirst := false
+		withCases := 0 // テストケースが通る有効の分岐先の数
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
 				continue
@@ -271,6 +278,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 				continue
 			}
 			es, ps := succSets(pi, r.dest)
+			withCases++
 			switch {
 			case !seenFirst:
 				firstExp, firstPost, seenFirst = es, ps, true
@@ -281,6 +289,10 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			}
 		}
 		if same {
+			// 知らせるのは、テストケースが通る分岐先が2つ以上あるときだけ（1つだけなら、違いを比べていない）
+			if pt.state == nil && withCases >= 2 && m.condsInScope(pt, calls, near) {
+				skipped = append(skipped, pi)
+			}
 			continue
 		}
 		validExp := m.destExpects(s, pi, pt)
@@ -421,7 +433,35 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 	for i := range list {
 		list[i].id = fmt.Sprintf("EP%d", i+1)
 	}
-	return list, order
+	return list, order, skipped
+}
+
+// 分岐点の条件の行が、見ている範囲で準備できる項目を読むか。
+func (m *Model) condsInScope(pt *vPoint, calls map[[2]string]bool, near map[int32]bool) bool {
+	vl := m.vals
+	for _, r := range pt.rows {
+		if r.expr == nil || r.bad {
+			continue
+		}
+		for _, it := range vl.readsOf(r.expr) {
+			if pa := vl.items[it].parent; pa >= 0 {
+				it = pa
+			}
+			if near[it] && m.providable(&vl.items[it], calls) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 期待結果と事後条件が同じなので同値分割に出さなかった判断の、表の下の文と箇条書き（2026-12-29）。
+func sameResultBlock(vl *valueLayer, pts []int32) view.Block {
+	b := view.Block{Text: []string{"次の判断は、どの分岐先でも期待結果と事後条件が同じなので、同値分割に出していない。"}}
+	for _, pi := range pts {
+		b.Tree = append(b.Tree, view.Branch{Label: vl.points[pi].label})
+	}
+	return b
 }
 
 // 分岐点 pi の、有効の分岐先ごとの期待結果の列の文（2026-12-29）。その判断の分岐先のあいだで違うものだけを書く。
