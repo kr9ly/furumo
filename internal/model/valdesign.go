@@ -1003,6 +1003,8 @@ func outsideText(vl *valueLayer, it *vItem, out string) string {
 }
 
 // テストケースの手順 row（0から）の事後条件の文。事後条件が複数なら、改行でつないだまま。
+// 事後条件を行ごとに置いたテストケースで、その行が空なら（その行の呼び出しの中で変化が無く、ほかの行に変化がある）、「変わらない」。
+// 空のままだと、事後条件だけが違う分岐を見分けるとき、空と「変わらない」が別のものになる。
 func postAt(cells []string, row int) string {
 	if len(cells) < 3 {
 		return ""
@@ -1010,6 +1012,9 @@ func postAt(cells []string, row int) string {
 	rows := strings.Split(cells[2], rowSep)
 	if row < 0 || row >= len(rows) {
 		return ""
+	}
+	if rows[row] == "" && len(rows) > 1 && strings.Trim(cells[2], rowSep) != "" {
+		return unchangedText
 	}
 	return rows[row]
 }

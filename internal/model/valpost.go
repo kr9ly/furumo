@@ -13,6 +13,22 @@ import (
 
 // 経路 trace が着いた after の文。値の層が無ければ nil。読むだけ。並行に呼んでよい。
 func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
+	var out []string
+	for _, t := range m.afterTextsAt(sq, trace) {
+		out = append(out, t.text)
+	}
+	return out
+}
+
+// 値の層の事後条件の文1つと、その文の after を通った経路の記録の位置。
+type afterText struct {
+	text string
+	at   int // after を通った、trace の添字（結果が返った記録）。同じ項目を2回変えたときは、終わったときの文と、その位置
+}
+
+// 経路 trace の値の層の事後条件の文を、文ごとに、その after を通った位置と一緒に返す。並びは afterTexts と同じ。
+// サーバーの範囲のテスト仕様書で、外からの呼び出しごとに行を分けたテストケースは、この位置で、文を置く行を決める。
+func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
 	vl := m.vals
 	if vl == nil || vl.all == nil {
 		return nil
@@ -27,7 +43,8 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 	var calls map[[2]string]bool
 	var near map[int32]bool
 	var items []int32
-	var texts []string
+	var texts []afterText
+	at := 0
 	put := func(item int32, s string) {
 		if s == "" {
 			return
@@ -40,10 +57,11 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 			}
 		}
 		items = append(items, item)
-		texts = append(texts, s)
+		texts = append(texts, afterText{s, at})
 	}
 	w := &condWriter{vl: vl}
-	m.walkAfters(sq, trace, func(a *vAfter) {
+	m.walkAftersAt(sq, trace, func(a *vAfter, ei int) {
+		at = ei
 		if near == nil {
 			calls = m.outgoingCalls()
 			near = m.nearItems(calls)
@@ -73,6 +91,11 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 
 // 経路 trace が着いた after を、経路の順に渡す。読むだけ。並行に呼んでよい。
 func (m *Model) walkAfters(sq *sequence, trace []traceEvent, f func(a *vAfter)) {
+	m.walkAftersAt(sq, trace, func(a *vAfter, _ int) { f(a) })
+}
+
+// walkAfters と同じ。after と一緒に、その結果が返った記録の、trace の添字を渡す。
+func (m *Model) walkAftersAt(sq *sequence, trace []traceEvent, f func(a *vAfter, ei int)) {
 	vl := m.vals
 	type open struct{ sys, callee string }
 	var stack []open
@@ -101,7 +124,7 @@ func (m *Model) walkAfters(sq *sequence, trace []traceEvent, f func(a *vAfter)) 
 				for _, b := range vl.blocks {
 					for _, a := range b.afters {
 						if a.call[0] == top.sys && a.call[1] == top.callee && a.result == e.label {
-							f(a)
+							f(a, ei)
 						}
 					}
 				}

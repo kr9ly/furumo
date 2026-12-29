@@ -1150,6 +1150,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	}
 	// テスト対象外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
 	var outward []string
+	// 外からの呼び出しごとに行を分けたときの、事後条件の文ごとの行（トリガーの行から数えて何番目か。len(ops)）
+	var stateAt, outwardAt []int
 	lastShown := map[*syntax.State]string{} // stateごとに、期待結果でいちばん最後に見えた文（addShown）
 	sameMoved := sameStateGivensMoved(p, trace)
 	cancelReturned := false // 待つのをやめた呼び出しの結果（cancelled のreturn）を読んだ。キャンセルする操作の行で戻す
@@ -1225,7 +1227,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			// 操作をした人には、その場で見えない。あとから記録や相手の側の履歴で確認するので、期待結果には書かない
 			// （2026-12-24）。結果を準備する事前条件は、いままでどおり書く。
 			if i != start && m.external(ev) && m.commandCall(ev) {
-				outward = uniq(outward, commandText(m.partyText(ev.to), ev.label))
+				if t := commandText(m.partyText(ev.to), ev.label); !contains(outward, t) {
+					outward, outwardAt = append(outward, t), append(outwardAt, len(ops))
+				}
 			}
 		case "send":
 			// 送信も、事後条件に書く。送った先で誰に何が見えるかは、furumospecからは分からない。
@@ -1236,7 +1240,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if m.scope == nil && m.hasContent(m.Systems[ev.to]) {
 					text += sendUncheckedText
 				}
-				outward = uniq(outward, text)
+				if !contains(outward, text) {
+					outward, outwardAt = append(outward, text), append(outwardAt, len(ops))
+				}
 			}
 		case "return":
 			// この結果を待っていた呼び出しを探す。
@@ -1291,8 +1297,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			own := m.inScope(ev.from) || len(stack) > 0 && stack[len(stack)-1].col && !stack[len(stack)-1].ev.entry
 			if ev.label != "" && own {
 				// 1件のstateを続けて変えたときは、終わったときの値だけを書く。
-				if i, ok := last[ev.key]; ok && !ev.many {
+				if i, ok := last[ev.key]; ok && !ev.many && stateAt[i] == len(ops) {
 					state = append(state[:i], state[i+1:]...)
+					stateAt = append(stateAt[:i], stateAt[i+1:]...)
 					for k, j := range last {
 						if j > i {
 							last[k] = j - 1
@@ -1310,6 +1317,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if !contains(state, label) {
 					last[ev.key] = len(state)
 					state = append(state, label)
+					stateAt = append(stateAt, len(ops))
 				}
 				moved[ev.key] = true
 			}
@@ -1618,6 +1626,37 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	if len(p.setup) > 0 {
 		pre = narrowStartConds(pre, p, startConds)
 	}
+	// 外からの呼び出しごとに行を分けたときは、事後条件も、その呼び出しの中で起きた変化を、その行に書く（splitState。2026-12-29）。
+	// 前は、テストケース全体の事後条件を最後の行に置いていて、1行目の呼び出しが変えたものが、2行目に出ていた。
+	// 値の層の事後条件も、同じ行に書く
+	var splitState []string
+	if firstIn >= 0 && len(ops) > 0 {
+		rows := make([][]string, len(ops))
+		for i, t := range state {
+			rows[stateAt[i]] = append(rows[stateAt[i]], t)
+		}
+		// 値の層の事後条件は、その after を通った経路の記録の位置から、行を決める（2026-12-29）
+		for _, a := range m.afterTextsAt(&sq, trace) {
+			k := 0
+			for k+1 < len(ops) && ops[k].at <= a.at {
+				k++
+			}
+			rows[k] = append(rows[k], a.text)
+		}
+		for i, t := range outward {
+			rows[outwardAt[i]] = append(rows[outwardAt[i]], t)
+		}
+		// どの行にも変化が無ければ、行に分けずに「変わらない」の1つの文にする（いままでと同じ。テスト設計仕様書が読む）
+		changed := false
+		for _, r := range rows {
+			changed = changed || len(r) > 0
+		}
+		for _, r := range rows {
+			if changed {
+				splitState = append(splitState, bullets(r))
+			}
+		}
+	}
 	state = append(state, m.afterTexts(&sq, trace)...)
 	state = append(state, outward...)
 	if len(state) == 0 {
@@ -1898,7 +1937,20 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	if rowState != nil {
+	if splitState != nil {
+		if rowState == nil {
+			rowState = make([]string, len(actions))
+		}
+		for len(rowState) < len(actions) {
+			rowState = append(rowState, "")
+		}
+		for k, c := range splitState {
+			if trig+k < len(rowState) {
+				rowState[trig+k] = c
+			}
+		}
+		stateCell = strings.Join(rowState, rowSep)
+	} else if rowState != nil {
 		for len(rowState) < len(actions) {
 			rowState = append(rowState, "")
 		}

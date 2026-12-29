@@ -167,3 +167,59 @@ values 返金 {
 		}
 	}
 }
+
+// afterTextsAt は、afterTexts と同じ文を同じ並びで返し、文ごとに、その after の結果が返った経路の記録の位置を持つ。
+func TestAfterTextsAt(t *testing.T) {
+	m := loadShopSample(t, nil)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for i := range m.seqs {
+		sq := &m.seqs[i]
+		for _, p := range sq.all {
+			want := m.afterTexts(sq, p.trace)
+			got := m.afterTextsAt(sq, p.trace)
+			if len(got) != len(want) {
+				t.Fatalf("文の数が違う: %v と %v", got, want)
+			}
+			last := -1
+			for k, g := range got {
+				if g.text != want[k] {
+					t.Errorf("文が違う: %q と %q", g.text, want[k])
+				}
+				if g.at < 0 || g.at >= len(p.trace) || p.trace[g.at].kind != "return" && p.trace[g.at].kind != "decision" {
+					t.Errorf("%q の位置 %d が、結果の記録でない", g.text, g.at)
+				}
+				if g.at < last {
+					t.Errorf("位置が経路の順でない: %v", got)
+				}
+				last = g.at
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("値の層の事後条件の文が1つも無い")
+	}
+}
+
+// 事後条件を行ごとに置いたテストケースで、行が空なら「変わらない」と読む。ほかの行にも変化が無い（行に分けない1つの文）なら、そのまま。
+func TestPostAtEmptyRow(t *testing.T) {
+	for _, c := range []struct {
+		post string
+		row  int
+		want string
+	}{
+		{"甲" + rowSep + "", 1, unchangedText},
+		{"甲" + rowSep + "", 0, "甲"},
+		{"" + rowSep + "乙", 0, unchangedText},
+		{unchangedText, 0, unchangedText},
+		{"", 0, ""},
+		{rowSep, 1, ""},
+	} {
+		if got := postAt([]string{"", "", c.post}, c.row); got != c.want {
+			t.Errorf("%q の %d 行目: got %q, want %q", c.post, c.row, got, c.want)
+		}
+	}
+}
