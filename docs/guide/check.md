@@ -42,6 +42,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `the conditions of … and … of … overlap, for example when …` | テスト条件の重なり。条件を狭めるか、`priority` を書く（`furumo guide values`） |
 | `item … is entered by … and can be …, outside …, but no branch handles it` | 入れる値の範囲外の値を処理する分岐を足す。入れる画面が範囲外の値を入れさせないなら、`untested under` / `over` に理由を書く |
 | `scenario … has no values that reach it: … cannot happen …` | どの値でも、そのシナリオの経路を通れない。並んだ条件のどれかか、項目の範囲を直す。シナリオが要らないなら `case` を見直す |
+| `a combination written as never has values that reach it: …` | 判断の結果の `when` に `never` と書いた組み合わせを、値のブロックの条件が通す。起きるなら、その結果の処理を書く。起きないなら、起きない理由を値のブロックの条件に書く（`furumo guide values`） |
 | `after … is …, … can become …, outside …` | 事後条件の値が範囲を出る。到達する条件を狭めるか、範囲外の値を処理する分岐を足す |
 | `… after … changes a value that a later condition in the same operation reads, but the new value is not an expression furumo can carry …` | 同じ操作の中で、`after` が、列挙か文字列の値か一覧に変えた項目を、あとの判断が読んでいる。その判断は、始める前の値で読んだので、シナリオに当てはまる値が無い。判断を、値を変える前に置けるかを見る。置けなければ、あとの判断が、変えた項目ではなく、変える前の判断の結果を読む形に書く |
 | `the examples of values … do not reach a result on any path` | `example` を、どれかの成功の経路の条件を満たす値にする |

@@ -302,6 +302,8 @@ const (
 )
 
 type walker struct {
+	// 判断の結果の when で、本体が never のものに入った経路。値の層が、値の条件で起きうるかを解く（checkNeverValues）
+	neverEnds []neverEnd
 	// do の本体を読んでいるあいだの、その do が終わったあとの続き（continueDo）。when fail のブロックが終わると、
 	// do の残りは読まないが、同じ画面のほかの do は続く。doSys は、その do の system。ほかの system の entry の中の
 	// when fail は、entry を終えるだけなので、使わない
@@ -1443,6 +1445,14 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 				s = s.traced(w, traceEvent{from: fc.sc.sys.Name, to: "call\x00" + target, label: pathCond{subject: target, value: name, call: true}.sentence(), kind: "given"})
 			}
 		}
+		if w.tracing && w.scenSeen != nil && isNeverBlock(wn.Body) {
+			// 「ここではこの結果を返さない」と書いた。結果を受け取ったところまでの経路を覚える。usecase の case に合うかは問わない
+			for _, it := range wn.Body {
+				if nv, ok := it.(*syntax.Never); ok {
+					w.neverEnds = append(w.neverEnds, neverEnd{nv: nv, target: target, result: name, p: keptPath{trace: w.keptTrace(s.trace), origin: w.origins(s), vars: w.f.vars}})
+				}
+			}
+		}
 		s, done := w.event(s, wn, whens, target, name, "", func(cs *syntax.Case) bool { return contains(cs.Cond.Values, name) })
 
 		if done {
@@ -1799,6 +1809,10 @@ func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.I
 	m.checkStopCases(from, items)
 	m.keepSequences(u, from, items, w, sysName, viewer)
 	m.keepCoverage(u, from, items, w)
+	for _, ne := range w.neverEnds {
+		ne.u, ne.from = u, from
+		m.neverEnds = append(m.neverEnds, ne)
+	}
 	if m.leaveCovered == nil {
 		m.leaveCovered, m.cancelCovered = map[*syntax.Value]bool{}, map[*syntax.Call]bool{}
 	}
@@ -3560,4 +3574,13 @@ func andParts(e syntax.Expr) []syntax.Expr {
 		return append(andParts(b.Left), andParts(b.Right)...)
 	}
 	return []syntax.Expr{e}
+}
+
+// 結果の when の本体の never に入った経路。target と result は、受け取った呼び出しの相手と結果の名前。
+type neverEnd struct {
+	target, result string
+	nv             *syntax.Never
+	p              keptPath
+	u              *syntax.Usecase
+	from           *syntax.From
 }

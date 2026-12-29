@@ -387,8 +387,14 @@ func (m *Model) checkValuePaths() {
 		}
 		return out
 	}
-	ps := vl.solvePaths(paths)
+	nevers, neverPaths := m.neverValuePaths()
+	all := paths
+	if len(neverPaths) > 0 {
+		all = append(paths[:len(paths):len(paths)], neverPaths...)
+	}
+	ps := vl.solvePaths(all)
 	k := &vChecker{vl: vl, b: vl.all}
+	m.checkNeverValues(k, ps, len(paths), nevers, neverPaths)
 	for _, d := range ps.scenarios(k, paths, m.seqs) {
 		m.reportValue(d)
 	}
@@ -508,6 +514,82 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 		}
 	})
 	return ps
+}
+
+// 判断の結果の when の本体に never と書いた経路のうち、never と書いた結果そのものが値のブロックに条件を持つもの（2026-12-29）。
+// 経路の最後の分岐が、その判断のその結果のものだけを返す。値の条件を持たない結果（ほかの system の operation の結果など）は、
+// 値の層では決まらないので、読まない。返す2つは同じ長さで、i 番目の経路は i 番目の never のもの
+func (m *Model) neverValuePaths() ([]neverEnd, []valuePath) {
+	if len(m.neverEnds) == 0 {
+		return nil, nil
+	}
+	vl := m.vals
+	pm := m.newPathMaps()
+	var nevers []neverEnd
+	var out []valuePath
+	for i := range m.neverEnds {
+		ne := &m.neverEnds[i]
+		sq := &sequence{usecase: ne.u, from: ne.from}
+		hits, _, _ := m.pathHitsOf(pm, sq, &ne.p)
+		if len(hits) == 0 {
+			continue
+		}
+		last := hits[len(hits)-1]
+		lp := vl.points[last.point]
+		if lp.label != ne.target {
+			continue
+		}
+		own := false
+		for d, name := range lp.dests {
+			own = own || name == ne.result && last.dests&(1<<uint(d)) != 0
+		}
+		if !own {
+			continue
+		}
+		nevers = append(nevers, *ne)
+		out = append(out, valuePath{hits: hits, pins: m.statePins(&ne.p), seq: -1})
+	}
+	return nevers, out
+}
+
+// never と書いた組み合わせを、値の条件が通すかを報告する。ps は、scenario の経路（先頭の n 本）のあとに neverPaths を
+// 並べて、1回で解いたもの。1つの never に経路が複数入れば、成り立つものが1本でもあればエラー、無くて解けないものが
+// あれば警告にする（通ったことにしない）
+func (m *Model) checkNeverValues(k *vChecker, ps *pathSolved, n int, nevers []neverEnd, neverPaths []valuePath) {
+	type verdict struct {
+		sat, unknown int // 成り立つ経路と、解けない経路の番号（neverPaths の中）。無ければ -1
+	}
+	got := map[*syntax.Never]*verdict{}
+	var order []*syntax.Never
+	for i, ne := range nevers {
+		v := got[ne.nv]
+		if v == nil {
+			v = &verdict{-1, -1}
+			got[ne.nv] = v
+			order = append(order, ne.nv)
+		}
+		switch ps.keyRes[ps.pathRes[n+i]].status {
+		case solveSat:
+			if v.sat < 0 {
+				v.sat = i
+			}
+		case solveUnknown:
+			if v.unknown < 0 {
+				v.unknown = i
+			}
+		}
+	}
+	for _, nv := range order {
+		v := got[nv]
+		switch {
+		case v.sat >= 0:
+			hits := neverPaths[v.sat].hits
+			m.errf(nv, "a combination written as never has values that reach it: %s, under %s. write how the result is handled, or a condition in the values that rules this combination out", k.hitsText(hits), k.blocksText(hits))
+		case v.unknown >= 0:
+			hits := neverPaths[v.unknown].hits
+			m.notef(nv, "could not decide whether values reach the combination written as never: %s: %s", k.hitsText(hits), k.whyOf(ps.keyRes[ps.pathRes[n+v.unknown]]))
+		}
+	}
 }
 
 // 分岐が出る値のブロックの名前（文に出すもの）。「values "a"」「values "a" and "b"」。

@@ -14,10 +14,12 @@ type Model struct {
 	// fresh の文ごとの、付け替えたレコードのキーの印（freshSuffix）から、その given の名前へ。drift の項目の文とハッシュで、
 	// キーに入っているファイルと行を外すのに使う（freshNames）。名前の解決で作る
 	freshSuffixes map[string]string
-	Actors        map[string]*syntax.Actor
-	Shapes        map[string]*syntax.Shape
-	Systems       map[string]*System
-	Usecases      []*syntax.Usecase
+	// 判断の結果の when の本体の never に入った経路（walker.neverEnds）。usecase ごとの経路の探索で集める
+	neverEnds []neverEnd
+	Actors    map[string]*syntax.Actor
+	Shapes    map[string]*syntax.Shape
+	Systems   map[string]*System
+	Usecases  []*syntax.Usecase
 	// usecaseのまとまり。最初に現れた順。groupを書いていなければ空
 	Groups []*Group
 
