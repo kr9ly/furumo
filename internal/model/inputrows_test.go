@@ -73,6 +73,40 @@ func TestInputRowsInE2E(t *testing.T) {
 	}
 }
 
+// 値の条件が entry の中の decision にだけあっても、entry が処理を始めない通信の失敗のテストケースに、入れる行を足す。
+// 経路の記録は decision を持たないが、操作は入れた値を送っている。アプリの範囲のテストデータにも、そのテストケースの行が出る。
+func TestInputRowsWhenRequestNotDelivered(t *testing.T) {
+	src := strings.NewReplacer(
+		"shape 端末の中 { }", "shape 端末の中 { }\nshape 通信 { fail 未到達 not applied }",
+		"system サーバー as 端末の中 {", "system サーバー as 通信 {",
+		"          when fail 上限超過 { move 状態: 送信中 to 入力中 }", "          when fail 上限超過 { move 状態: 送信中 to 入力中 }\n          when fail 未到達 { move 状態: 送信中 to 入力中 }",
+		"  case サーバー.確かめる is 超える { scenario 上限で断る { e2e } }", "  case サーバー.確かめる is 超える { scenario 上限で断る { e2e } }\n  case サーバー.チャージする is 未到達 { scenario 届かない }",
+	).Replace(inputRowsSpec)
+	m := buildSrc(t, src)
+	found := false
+	for _, sq := range m.seqs {
+		if sq.scen.Name != "届かない" {
+			continue
+		}
+		for _, p := range m.casePaths(sq) {
+			_, cells, _, _ := m.testCaseRows(sq, p, nil)
+			if cells == nil {
+				continue
+			}
+			found = true
+			if !strings.Contains(cells[0], "2. チャージする金額の欄にチャージ金額を入れる") {
+				t.Errorf("通信の失敗のテストケースに、入れる行が無い:\n%s", cells[0])
+			}
+		}
+	}
+	if !found {
+		t.Fatal("テストケース「届かない」が無い")
+	}
+	if doc := renderScoped(t, src, "アプリ", (*Model).valueTestsDoc); !strings.Contains(doc, "| 3 | エラー「未到達」を返す | 10 |") {
+		t.Errorf("通信の失敗のテストケースの行が無い:\n%s", doc)
+	}
+}
+
 // 番号の振り直しと、戻ったときの文。
 func TestInsertInputRows(t *testing.T) {
 	in := inputRows{

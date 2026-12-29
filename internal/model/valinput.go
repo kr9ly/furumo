@@ -471,7 +471,7 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 }
 
 // 手順 i（0から）の呼び出しが、条件で読むデータ項目。経路の記録の位置がある手順は、その手順の始まりから、次に始まりのある
-// 手順の前までの記録を読む。位置の無い手順（導いた手順と setup を展開した行）は、手順の導出が記録した呼び出し先（ra.calls）と、
+// 手順の前までの記録を読む。記録の entry の呼び出しは、その中で呼ぶ呼び出しも読む（callReadsIn）。位置の無い手順（導いた手順と setup を展開した行）は、手順の導出が記録した呼び出し先（ra.calls）と、
 // その中で呼ぶ呼び出しを読む（callReadsIn）。
 func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
 	out := map[int32]bool{}
@@ -507,6 +507,13 @@ func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
 		}
 		for it := range m.callReads[c] {
 			out[it] = true
+		}
+		// 呼び出した entry の中（decision、ほかの system の entry）が読むデータ項目も読む。経路の記録は、通信の失敗で
+		// entry が処理を始めなかった経路に、中の decision を持たない。それでも、操作は入れた値を送っている
+		if e.kind == "call" {
+			for it := range m.callReadsIn[c] {
+				out[it] = true
+			}
 		}
 	}
 	return out
