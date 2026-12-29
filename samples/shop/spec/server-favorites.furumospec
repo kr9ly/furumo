@@ -61,9 +61,10 @@ system サーバー as ネットワーク越し {
   }
 
   entry 商品をお気に入りに登録する command by アプリ idempotent {
-    describe "商品を会員のお気に入りに登録する。販売を終えた商品も登録できる"
+    describe "商品を会員のお気に入りに登録する"
     given セッション: セッション "この端末のログイン"
     given お気に入り: お気に入り "会員の、この商品のお気に入り"
+    given 商品: 商品 "お気に入りに入れる商品"
 
     call ログインを確認する(セッション) {
       when result ログイン中 { }
@@ -71,8 +72,8 @@ system サーバー as ネットワーク越し {
     }
     when お気に入り.登録 is 登録済み { result 登録完了 }
     when お気に入り.登録 is 未登録 {
-      move お気に入り.登録: 未登録 to 登録済み
-      result 登録完了
+      when 商品.販売 is 販売中 { move お気に入り.登録: 未登録 to 登録済み; result 登録完了 }
+      when 商品.販売 is 販売終了 { move お気に入り.登録: 未登録 to 登録済み; result 登録完了 }
     }
   }
 
