@@ -17,8 +17,8 @@ func TestBoundaryInsideOr(t *testing.T) {
 	}
 	doc := renderTestDesign(t, m, []string{"サーバー"})
 	for _, want := range []string{
-		"| 種類と件数 | 件数が2 | 有効: 種類と件数 | 件数が3 | 無効: 種類と件数（上限、1） | 1-a・2-a |",
-		"| 種類と件数 | 件数が4 | 有効: 種類と件数 | 件数が5 | 無効: 種類と件数（上限、2） | 1-b・2-b |",
+		"| 種類と件数 | 件数が2 | 1-a | EP1 | 件数が3 | 2-a | EP2 |",
+		"| 種類と件数 | 件数が4 | 1-b | EP1 | 件数が5 | 2-b | EP3 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -29,7 +29,7 @@ func TestBoundaryInsideOr(t *testing.T) {
 // 誤りの条件が「列挙 and 比べる式」（クーポンが有りで、経過が残り日数より大きい）でも、成功の側の比べる式との境界を出す。
 func TestBoundaryAgainstAndCondition(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, couponAndSpec), []string{"サーバー"})
-	if !strings.Contains(doc, "| 経過と残り日数 | 経過が残り日数と同じ | 有効: 経過と残り日数 | 経過が残り日数より1大きい | 無効: クーポンと経過と残り日数 |") {
+	if !strings.Contains(doc, "| 経過と残り日数 | 経過が残り日数と同じ | 3-a | EP3 | 経過が残り日数より1大きい | 4-a | EP4 |") {
 		t.Errorf("境界値分析の行が無い:\n%s", doc)
 	}
 }

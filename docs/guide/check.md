@@ -123,7 +123,7 @@ usecase 送る / from アプリ.送信.送る
 usecase カートを見て変える / from アプリ.カート.数を変える
   8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
   test conditions for the tests of "サーバー": 8 equivalence partition(s), 8 boundary value(s), 4 decision table rule(s). the test data covers 7, 6 and 4
-  spec/values-cart.furumospec:13: untested under "アプリの数を変える欄は、1から上限までしか入れられない". not covered: equivalence partition "無効: 変更後の数量（テスト対象外）", boundary value(s) "変更後の数量が0"
+  spec/values-cart.furumospec:13: untested under "アプリの数を変える欄は、1から上限までしか入れられない". not covered: equivalence partition EP8 "変更後の数量が0以下か、カートの上限数より大きい", boundary value(s) "変更後の数量が0"
   spec/values-cart.furumospec:14: untested over "アプリの数を変える欄は、1から上限までしか入れられない". not covered: boundary value(s) "変更後の数量がカートの上限数より1大きい"
   spec/values-cart.furumospec:21: infeasible by assume, so no test data has it: "明細が0件で対象商品がカート内"
 ```

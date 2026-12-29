@@ -35,7 +35,7 @@ type ValueGap struct {
 	Aspect string
 	// untested の理由、または、unsolved の scenario の名前
 	Reason string
-	// カバーしていないもの（同値パーティションの名前、境界値の文、組み合わせの文）
+	// カバーしていないもの（同値パーティションのIDと条件の文、境界値の文、組み合わせの文）
 	Partitions []string
 	Values     []string
 }
@@ -152,21 +152,21 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			}
 			return first
 		}
-		byLabel := map[string]*vPartition{}
+		byID := map[string]*vPartition{}
 		for i := range parts {
 			p := &parts[i]
-			byLabel[p.label()] = p
+			byID[p.id] = p
 			c.Partitions++
 			if p.skip == nil {
 				c.PartitionsCovered++
 				continue
 			}
 			g := gap(aspect(p, false), "untested", *p.skip)
-			g.Partitions = append(g.Partitions, p.label())
+			g.Partitions = append(g.Partitions, p.coverName())
 			if p.skipOver != nil {
 				// 下と上で理由が違う範囲の外は、上の外の行にも同値パーティションを書く
 				g := gap(aspect(p, true), "untested", *p.skipOver)
-				g.Partitions = append(g.Partitions, p.label())
+				g.Partitions = append(g.Partitions, p.coverName())
 			}
 		}
 		var bt [][]string
@@ -174,17 +174,17 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			bt = m.boundaryTable(s, parts, rw, ids).Rows
 		}
 		for _, r := range bt {
-			if len(r) < 6 {
+			if len(r) < 7 {
 				continue
 			}
-			side := strings.Split(r[5], "・")
-			for k, at := range [][2]int{{1, 2}, {3, 4}} {
+			// 境界値、テストデータID、同値パーティションのIDの組が、2つ
+			for _, at := range [][3]int{{1, 2, 3}, {4, 5, 6}} {
 				c.Boundaries++
-				val, label := r[at[0]], r[at[1]]
-				if k < len(side) && side[k] != "-" {
+				val, id, label := r[at[0]], r[at[1]], r[at[2]]
+				if id != "-" {
 					c.BoundariesCovered++
 					if strings.Contains(val, "ちょうど同じになる組は無い") {
-						p := byLabel[label]
+						p := byID[label]
 						var where syntax.Item
 						if p != nil && p.point >= 0 {
 							where = vl.points[p.point].at
@@ -194,7 +194,7 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 					}
 					continue
 				}
-				p := byLabel[label]
+				p := byID[label]
 				if p == nil || p.skip == nil {
 					continue
 				}

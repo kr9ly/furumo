@@ -38,7 +38,7 @@ func TestValueCoverageShop(t *testing.T) {
 		gaps = append(gaps, fmt.Sprintf("%d %s %s %v %v", g.Line, g.Kind, g.Aspect, g.Partitions, g.Values))
 	}
 	want := []string{
-		"13 untested under [無効: 新しい数（テスト対象外）] [新しい数が0]",
+		`13 untested under [EP8 "新しい数が0以下か、100以上"] [新しい数が0]`,
 		"13 untested over [] [新しい数が100]",
 		"17 infeasible  [] [明細が0件で変える商品がカートに有る]",
 	}
@@ -141,14 +141,14 @@ func TestValueCoverageUntestedReasons(t *testing.T) {
 		}
 	}
 	want := []string{
-		"under 欄 [無効: 新しい数（テスト対象外）] [新しい数が0]",
-		"over 上限より大きい数は、アプリが送らない [無効: 新しい数（テスト対象外）] [新しい数が100]",
+		`under 欄 [EP8 "新しい数が0以下か、100以上"] [新しい数が0]`,
+		`over 上限より大きい数は、アプリが送らない [EP8 "新しい数が0以下か、100以上"] [新しい数が100]`,
 	}
 	if strings.Join(gaps, "\n") != strings.Join(want, "\n") {
 		t.Errorf("テスト対象外の行:\n%s", strings.Join(gaps, "\n"))
 	}
 	doc := renderTestDesign(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "テスト対象外。0以下: 欄。100以上: 上限より大きい数は、アプリが送らない") {
+	if !strings.Contains(doc, "| - | 0以下: 欄。100以上: 上限より大きい数は、アプリが送らない |") {
 		t.Errorf("期待結果に、側ごとの理由が無い:\n%s", doc)
 	}
 }

@@ -503,7 +503,7 @@ func printValueCoverage(v model.ValueCoverage) bool {
 		case "untested":
 			var what []string
 			if len(g.Partitions) > 0 {
-				what = append(what, "equivalence partition "+quote(g.Partitions))
+				what = append(what, "equivalence partition "+strings.Join(g.Partitions, ", "))
 			}
 			if len(g.Values) > 0 {
 				what = append(what, "boundary value(s) "+quote(g.Values))

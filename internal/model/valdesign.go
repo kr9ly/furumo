@@ -24,7 +24,7 @@ import (
 //
 // -system を付けたときだけ出す（同値分割は、操作を受ける system の側で決まる）。
 
-const designIntro = "操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータID」の列は、境界値を持つテストデータのID"
+const designIntro = "操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータID」の列は、境界値を持つテストデータのID。境界値分析の「同値パーティション」の列は、同じ節の同値分割の表のID"
 
 func (m *Model) testDesignDoc() view.Doc {
 	d, _ := m.testDesignDocOf(nil)
@@ -128,30 +128,43 @@ type vPartition struct {
 	// 条件の行の分岐点と分岐先、期待結果を取ったテストケース。範囲の組は point が -1
 	point, dest int32
 	tcase       int
-	// 同じ名前の同値パーティションを見分ける、期待結果の名前（「（車が見つからない）」）。重ならなければ空
-	suffix string
+	// 節の中の同値パーティションのID（「EP1」）。節ごとに1から。境界値分析の表と coverage の報告は、IDで指す
+	id string
+	// テストしない理由の文（範囲の外の無効同値パーティション）。下と上で理由が違えば、側ごとに書く
+	skipText string
 	// 事後条件。期待結果が同じで事後条件だけが違う分岐点の、有効同値パーティションだけが持つ（表の期待結果に添える）
 	post string
 	// 条件の式。範囲の組は nil
 	expr *vExpr
 }
 
-// 表の期待結果の列の文。事後条件を持つ同値パーティションは、期待結果に、テスト仕様書の事後条件の文を添える。
+// 表の期待結果の列の文。テストしない同値パーティションは「-」（理由は、テスト対象外の理由の列）。
 func (p *vPartition) expectText() string {
-	if p.post == "" {
-		return p.expect
+	if p.skip != nil {
+		return "-"
 	}
-	return p.expect + "。事後条件: " + strings.Join(strings.Split(p.post, "\n"), "。")
+	return p.expect
 }
 
-func (p *vPartition) label() string {
+// 表の事後条件の列の文（テスト仕様書の事後条件の文）。持たなければ「-」。
+func (p *vPartition) postText() string {
+	if p.post == "" {
+		return "-"
+	}
+	return strings.Join(strings.Split(p.post, "\n"), "。")
+}
+
+// coverage の報告で同値パーティションを指す文（「EP8 "変更後の数量が0以下か、カートの上限数より大きい"」）。
+func (p *vPartition) coverName() string {
+	return fmt.Sprintf("%s %q", p.id, p.text)
+}
+
+// 表の区分の列の文。
+func (p *vPartition) kindText() string {
 	if p.valid {
-		return "有効: " + p.name + p.suffix
+		return "有効"
 	}
-	if p.skip != nil {
-		return "無効: " + p.name + "（テスト対象外）"
-	}
-	return "無効: " + p.name + p.suffix
+	return "無効"
 }
 
 // 節の同値パーティション。並びは、操作が確かめる順で、組（同じ名前）ごとに有効、無効。
@@ -360,47 +373,23 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			continue
 		}
 		expect = "テスト対象外: " + *reason
+		skipText := *reason
 		if overReason != nil && *overReason != *reason {
 			// 下と上で理由が違えば、範囲の外の側ごとに書く
 			expect = "テスト対象外。" + outs[0] + ": " + *reason + "。" + outs[1] + ": " + *overReason
+			skipText = outs[0] + ": " + *reason + "。" + outs[1] + ": " + *overReason
 		} else {
 			overReason = nil
 		}
 		outs[0] = subj + outs[0]
 		inv := vPartition{key: valid.key, name: name, items: valid.items, rng: i, point: -1, text: strings.Join(outs, "か、"),
-			expect: expect, skip: reason, skipOver: overReason}
+			expect: expect, skip: reason, skipOver: overReason, skipText: skipText}
 		list = append(list, inv)
 	}
 	list = groupPartitions(list)
-	// 同じ名前の同値パーティションが2つ以上あれば、期待結果の名前を括弧で足す（境界値分析は、名前で指す）
-	count := map[string]int{}
+	// IDは、節の中の並びの順。名前（データ項目）が同じ同値パーティションは、IDで見分ける
 	for i := range list {
-		count[list[i].label()]++
-	}
-	for i := range list {
-		if count[list[i].label()] > 1 {
-			if r := resultName(list[i].expect); r != "" {
-				list[i].suffix = "（" + r + "）"
-			}
-		}
-	}
-	// それでも重なる（同じ期待結果の無効同値パーティションが、下と上に2つ。期待結果が同じで事後条件だけが違う有効同値パーティション）なら、
-	// 番号を足す。事後条件の違いは、期待結果の列で読む
-	count = map[string]int{}
-	for i := range list {
-		count[list[i].label()]++
-	}
-	nth := map[string]int{}
-	for i := range list {
-		l := list[i].label()
-		if count[l] > 1 {
-			nth[l]++
-			if list[i].suffix != "" {
-				list[i].suffix = strings.TrimSuffix(list[i].suffix, "）") + fmt.Sprintf("、%d）", nth[l])
-			} else {
-				list[i].suffix = fmt.Sprintf("（%d）", nth[l])
-			}
-		}
+		list[i].id = fmt.Sprintf("EP%d", i+1)
 	}
 	return list, order
 }
@@ -524,11 +513,34 @@ func (m *Model) sectionInputs(s vSectionRows) []int32 {
 	return sortedIDs(read)
 }
 
+// 同値分割の表。事後条件の列と、テスト対象外の理由の列は、該当する同値パーティションがある節にだけ出す。
 func partitionTable(parts []vPartition) *view.Table {
-	t := &view.Table{Columns: []string{"同値パーティション", "条件", "期待結果"}}
+	post, skip := false, false
+	for i := range parts {
+		post = post || parts[i].post != ""
+		skip = skip || parts[i].skip != nil
+	}
+	t := &view.Table{Columns: []string{"ID", "区分", "データ項目", "条件", "期待結果"}}
+	if post {
+		t.Columns = append(t.Columns, "事後条件")
+	}
+	if skip {
+		t.Columns = append(t.Columns, "テスト対象外の理由")
+	}
 	for i := range parts {
 		p := &parts[i]
-		t.Rows = append(t.Rows, []string{p.label(), p.text, p.expectText()})
+		row := []string{p.id, p.kindText(), p.name, p.text, p.expectText()}
+		if post {
+			row = append(row, p.postText())
+		}
+		if skip {
+			reason := "-"
+			if p.skip != nil {
+				reason = p.skipText
+			}
+			row = append(row, reason)
+		}
+		t.Rows = append(t.Rows, row)
 	}
 	return t
 }
@@ -543,7 +555,7 @@ type vBoundVal struct {
 // 境界値分析の表。組ごとに1行（範囲の組は、下の端と上の端で2行）。
 func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter, ids map[[2]int]string) *view.Table {
 	vl := m.vals
-	t := &view.Table{Columns: []string{"境界", "境界値", "同値パーティション", "境界値", "同値パーティション", "テストデータID"}}
+	t := &view.Table{Columns: []string{"境界", "境界値", "テストデータID", "同値パーティション", "境界値", "テストデータID", "同値パーティション"}}
 	// 行を、テストケースの順、記号の順に並べる
 	type ref struct{ g, i int }
 	var refs []ref
@@ -791,14 +803,14 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					if !ook || hasPair(t.Rows, textOf(v, ok), o.text) {
 						continue
 					}
-					t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), o.text, q.label(), idOf(v, ok) + "・" + idOf(o, ook)})
+					t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), idOf(v, ok), p.id, o.text, idOf(o, ook), q.id})
 					continue
 				}
 				o, ook := endVal(p.rng, side.out)
 				if !ook && inv.skip != nil {
 					o, ook = vBoundVal{text: outsideText(vl, it, side.out)}, true
 				}
-				t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "・" + idOf(o, ook)})
+				t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), idOf(v, ok), p.id, textOf(o, ook), idOf(o, ook), inv.id})
 			}
 			continue
 		}
@@ -823,7 +835,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			// 無効の側の値が、範囲の1つ外の値の行にだけある（入れる値の範囲の端が、条件の境目と同じ）。
 			// 有効の側の点と、無効の同値パーティションの条件の点が隣り合えば、その2つが境界
 			if v, o, ok := outsideNext(vs, inv); ok {
-				t.Rows = append(t.Rows, []string{p.name, v.text, p.label(), o.text, inv.label(), idOf(v, true) + "・" + idOf(o, true)})
+				t.Rows = append(t.Rows, []string{p.name, v.text, idOf(v, true), p.id, o.text, idOf(o, true), inv.id})
 				continue
 			}
 		}
@@ -849,7 +861,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				// 無効の側が範囲の1つ外だけのとき、その値は境界値の行でなく、範囲の外の値の行にある
 				o, ook = outsideVal(inv)
 			}
-			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "・" + idOf(o, ook)})
+			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), idOf(v, ok), p.id, textOf(o, ook), idOf(o, ook), inv.id})
 		}
 	}
 	return t
@@ -858,7 +870,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 // 境界値分析の表に、2つの境界値の組が同じ行があるか。
 func hasPair(rows [][]string, a, b string) bool {
 	for _, r := range rows {
-		if len(r) > 3 && r[1] == a && r[3] == b {
+		if len(r) > 4 && r[1] == a && r[4] == b {
 			return true
 		}
 	}

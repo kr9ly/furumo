@@ -8,7 +8,7 @@ import (
 // 上の端の無い整数の項目の、範囲の同値パーティションの文は「1以上」。「1からまで」としない。
 func TestRangeWithoutUpperEnd(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, savedFirstSpec), []string{"S"})
-	if !strings.Contains(doc, "| 有効: 大きさ | 大きさが1以上 |") {
+	if !strings.Contains(doc, "| 有効 | 大きさ | 大きさが1以上 |") {
 		t.Errorf("上の端の無い範囲の文が違う:\n%s", doc)
 	}
 }
