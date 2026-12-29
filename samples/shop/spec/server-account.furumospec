@@ -35,9 +35,9 @@ system サーバー as ネットワーク越し {
   }
 
   entity 届け先 {
-    state 登録: 未登録 { describe "届け先が登録されていない" }
+    state 登録: 未登録 { describe "購入者が届け先を登録していない" }
               | 登録済み {
-                  describe "届け先が登録されている"
+                  describe "購入者が届け先を登録した"
                   state 既定: 既定以外 { describe "既定の届け先ではない届け先" }
                             | 既定 { describe "既定の届け先" }
                 }
@@ -69,7 +69,7 @@ system サーバー as ネットワーク越し {
   }
 
   entry 届け先の一覧を取得する query by アプリ {
-    describe "会員の届け先の一覧を返す"
+    describe "会員の届け先の一覧を取得する"
     given セッション: セッション "この端末のログイン"
 
     call ログインを確認する(セッション) {

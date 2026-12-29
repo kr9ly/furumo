@@ -25,7 +25,7 @@ system 注文サーバー as ネットワーク越し {
               | 請求中     { describe "代金を請求している" }
               | 支払い済み { describe "支払いが済んでいる" }
               | 返金中     { describe "代金を返金している" }
-              | 取消済み   { describe "注文が取り消されている" }
+              | 取消済み   { describe "注文の取り消しが済んでいる" }
   }
 
   entry 注文の代金を支払う command by アプリ idempotent {

@@ -89,7 +89,7 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
-  Note over p1: 事前条件: 購入者が支払う注文は「代金を返金している。または注文が取り消されている」
+  Note over p1: 事前条件: 購入者が支払う注文は「代金を返金している。または注文の取り消しが済んでいる」
   p0->>p1: 注文の代金を支払う
   p1-->>p0: エラー: 注文が取消済み
 ```
@@ -141,7 +141,7 @@ sequenceDiagram
 sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
-  Note over p1: 事前条件: 購入者が取り消す注文は「注文が取り消されている」
+  Note over p1: 事前条件: 購入者が取り消す注文は「注文の取り消しが済んでいる」
   p0->>p1: 注文を取り消す
   p1-->>p0: 取消済み
 ```

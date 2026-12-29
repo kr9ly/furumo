@@ -12,7 +12,7 @@ system 予約サーバー as ネットワーク越し {
   entity 枠 {
     @note "会議室1つの、時間帯1つ"
     state 状況: 空き     { describe "枠が空いている" }
-              | 予約済み { describe "枠が予約されている" }
+              | 予約済み { describe "社員が枠を予約した" }
   }
 
   entry 空きを調べる query by アプリ {

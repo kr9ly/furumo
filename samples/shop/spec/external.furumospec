@@ -19,7 +19,7 @@ system 決済 as ネットワーク越し {
   }
 
   operation 代金を返金する command {
-    describe "払われた代金を返金する"
+    describe "購入者が払った代金を返金する"
     result 返金完了
   }
 }

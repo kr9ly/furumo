@@ -2,7 +2,7 @@ system サーバー as ネットワーク越し {
   describe "ネットショップのサーバー"
 
   entity クーポン {
-    state 登録: 未登録   { describe "入れたコードのクーポンが登録されていない" }
+    state 登録: 未登録   { describe "入れたコードのクーポンが無い" }
               | 登録済み {
                   describe "入れたコードのクーポンがある"
                   external "運営者がクーポンを作る。このfurumospecには書かない"
