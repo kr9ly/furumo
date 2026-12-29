@@ -15,6 +15,11 @@ import (
 //
 // 解決したデータ項目は m.inputs に持つ。入れる操作の行と、戻ったときの期待結果（手順の導出）が読む。
 func (m *Model) checkInputs() {
+	defer func() {
+		if len(m.inputs) > 0 {
+			m.buildCallReads()
+		}
+	}()
 	for _, sysName := range sortedKeys(m.Systems) {
 		sys := m.Systems[sysName]
 		for _, scrName := range sortedKeys(sys.Screens) {
@@ -51,8 +56,55 @@ func (m *Model) checkInputs() {
 					m.inputs = map[*syntax.Input]int32{}
 				}
 				m.inputs[in] = i
+				if m.screenInputs == nil {
+					m.screenInputs = map[string][]*syntax.Input{}
+				}
+				m.screenInputs[scrName] = append(m.screenInputs[scrName], in)
 				if !m.readFromScreen(sys, scr)[i] {
 					m.notef(in, "no entry that screen %q calls reads data item %q, so the field is not tied to the test data and no step enters it. read it in a condition of values, or remove the field", scrName, it.name)
+				}
+			}
+		}
+	}
+}
+
+// 呼び出し先ごとの、分岐点の条件の行と after が読むデータ項目。手順の導出は並行に動くので、Build のうちに作っておく。
+func (m *Model) buildCallReads() {
+	vl := m.vals
+	m.callReads = map[[2]string]map[int32]bool{}
+	add := func(c [2]string) func(vOperand) {
+		set := m.callReads[c]
+		if set == nil {
+			set = map[int32]bool{}
+			m.callReads[c] = set
+		}
+		return func(o vOperand) {
+			if o.item >= 0 {
+				set[o.item] = true
+			}
+		}
+	}
+	for _, pt := range vl.points {
+		if pt.state != nil {
+			continue
+		}
+		f := add(pt.call)
+		for _, r := range pt.rows {
+			if r.expr != nil {
+				walkOperands(vl, r.expr, f)
+			}
+		}
+	}
+	for _, b := range vl.blocks {
+		for _, a := range b.afters {
+			f := add(a.call)
+			for _, t := range a.tos {
+				walkArith(t.val, f)
+			}
+			for _, is := range a.iss {
+				walkArith(is.val, f)
+				if is.expr != nil {
+					walkOperands(vl, is.expr, f)
 				}
 			}
 		}
@@ -249,4 +301,102 @@ func (m *Model) readFromScreen(sys *System, scr *Screen) map[int32]bool {
 		}
 	}
 	return read
+}
+
+// 手順の前に足す、入力欄に値を入れる操作の行。before は、手順の番号（入れる行を差し込む前。1から）。
+type inputStep struct {
+	before int
+	field  string // 欄の名前（「チャージする金額の欄」）
+	item   string // データ項目の名前（「チャージ金額」）。テストデータの列の見出しと同じ
+	text   string // 手順の文（「チャージする金額の欄にチャージ金額を入れる」）
+	shown  string // 期待結果（「チャージする金額の欄に入れた値が表示される」）
+}
+
+// 手順 at（差し込む前の番号）の期待結果に足す、表示に戻った画面の入力欄に、入れた値が残っていること。
+// 文（「チャージする金額の欄に手順3で入れたチャージ金額が表示されている」）は、手順の番号を読み替えたあとに、手順の導出が作る。
+type inputKept struct {
+	at    int
+	field string
+	item  string
+	from  int // 入れた手順（差し込む前の番号）
+}
+
+// テストケースの手順ごとに、入れる操作の行と、戻ったときに残っている入力欄を決める。ra は testCaseRows の行ごとの情報。
+//
+// 入れる行は、操作を受けた画面の1回（開いた手順の番号で見分ける）に入力欄があり、その手順の経路の記録の呼び出しが、
+// 入力欄のデータ項目を条件で読むとき、その手順の前に足す。同じ画面の1回で、もう入れてあれば足さない（値が残っていて、
+// 同じ値で続ける）。開き直した画面は別の1回なので、もう1度足す。
+// 経路の記録の無い手順（setup の行と、起動からユースケースのトリガーの前まで導いた行）は、呼び出しが分からないので足さない。
+//
+// 戻ったときの文は、操作のあとに表示に戻った画面の1回に、入れた値の残っている入力欄があるとき。
+func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
+	if len(m.inputs) == 0 || len(ra.screens) == 0 {
+		return nil, nil
+	}
+	type inst struct {
+		scr    string
+		opened int
+	}
+	entered := map[inst]map[*syntax.Input]int{}
+	var steps []inputStep
+	var kept []inputKept
+	for i, s := range ra.screens {
+		n := i + 1
+		if ins := m.screenInputs[s.screen]; len(ins) > 0 && i < len(ra.at) && ra.at[i] >= 0 {
+			reads := m.stepReads(ra, i)
+			k := inst{s.screen, s.opened}
+			for _, in := range ins {
+				item := m.inputs[in]
+				if !reads[item] || entered[k][in] > 0 {
+					continue
+				}
+				if entered[k] == nil {
+					entered[k] = map[*syntax.Input]int{}
+				}
+				entered[k][in] = n
+				name := m.vals.items[item].name
+				steps = append(steps, inputStep{before: n, field: in.Label, item: name,
+					text: in.Label + "に" + name + "を入れる", shown: in.Label + "に入れた値が表示される"})
+			}
+		}
+		if i >= len(ra.returns) {
+			continue
+		}
+		for _, r := range ra.returns[i].screens {
+			k := inst{r.screen, r.opened}
+			for _, in := range m.screenInputs[r.screen] {
+				if from := entered[k][in]; from > 0 {
+					kept = append(kept, inputKept{at: n, field: in.Label, item: m.vals.items[m.inputs[in]].name, from: from})
+				}
+			}
+		}
+	}
+	return steps, kept
+}
+
+// 手順 i（0から）の経路の記録の呼び出しが、条件で読むデータ項目。記録は、その手順の始まりから、次に始まりのある手順の前まで。
+func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
+	from, to := ra.at[i], len(ra.trace)
+	for j := i + 1; j < len(ra.at); j++ {
+		if ra.at[j] >= 0 {
+			to = ra.at[j]
+			break
+		}
+	}
+	out := map[int32]bool{}
+	for _, e := range ra.trace[from:min(to, len(ra.trace))] {
+		var c [2]string
+		switch e.kind {
+		case "call":
+			c = [2]string{e.to, e.callee}
+		case "decision":
+			c = [2]string{e.from, e.callee}
+		default:
+			continue
+		}
+		for it := range m.callReads[c] {
+			out[it] = true
+		}
+	}
+	return out
 }

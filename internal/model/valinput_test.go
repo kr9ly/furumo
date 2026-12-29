@@ -1,6 +1,7 @@
 package model
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -100,4 +101,64 @@ func TestInputCheck(t *testing.T) {
 			t.Errorf("%s: got %v, want %q", c.input, got, c.want)
 		}
 	}
+}
+
+// 入れる行は、画面の1回で入力欄のデータ項目を読む呼び出しのある手順の前に、1回だけ足す。開き直した画面には、もう1度足す。
+// 表示に戻った画面の1回に、入れた値の残っている入力欄があれば、その手順の期待結果に足す。経路の記録の無い手順には足さない。
+func TestStepInputs(t *testing.T) {
+	f, errs := syntax.Parse("a.furumospec", strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"
+    input 備考 "備考の欄"`, 1))
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	charge := []traceEvent{{kind: "call", from: "アプリ", to: "サーバー", callee: "チャージする"}, {kind: "decision", from: "サーバー", callee: "確かめる", label: "よい"}}
+	var trace []traceEvent
+	at := func() int { return len(trace) }
+	// 手順: 1 起動（記録なし） 2 チャージ（画面の1回は手順1） 3 もう1度チャージ（同じ1回） 4 完了の画面の操作で戻る 5 開き直した画面でチャージ 6 記録の無い行
+	ra := rowsAt{}
+	ra.at = append(ra.at, -1)
+	ra.screens = append(ra.screens, stepScreen{"", 0})
+	ra.at = append(ra.at, at())
+	trace = append(trace, charge...)
+	ra.screens = append(ra.screens, stepScreen{"チャージ", 1})
+	ra.at = append(ra.at, at())
+	trace = append(trace, charge...)
+	ra.screens = append(ra.screens, stepScreen{"チャージ", 1})
+	ra.at = append(ra.at, at())
+	trace = append(trace, traceEvent{kind: "show"})
+	ra.screens = append(ra.screens, stepScreen{"完了", 3})
+	ra.at = append(ra.at, at())
+	trace = append(trace, charge...)
+	ra.screens = append(ra.screens, stepScreen{"チャージ", 5})
+	ra.at = append(ra.at, -1)
+	ra.screens = append(ra.screens, stepScreen{"チャージ", 6})
+	ra.trace = trace
+	ra.returns = make([]stepReturn, len(ra.screens))
+	ra.returns[3] = stepReturn{screens: []stepScreen{{"チャージ", 1}}}
+	steps, kept := m.stepInputs(ra)
+	want := []inputStep{
+		{before: 2, field: "チャージする金額の欄", item: "チャージ金額", text: "チャージする金額の欄にチャージ金額を入れる", shown: "チャージする金額の欄に入れた値が表示される"},
+		{before: 5, field: "チャージする金額の欄", item: "チャージ金額", text: "チャージする金額の欄にチャージ金額を入れる", shown: "チャージする金額の欄に入れた値が表示される"},
+	}
+	if !reflect.DeepEqual(steps, want) {
+		t.Errorf("入れる行:\n got %+v\nwant %+v", steps, want)
+	}
+	if wantK := []inputKept{{at: 4, field: "チャージする金額の欄", item: "チャージ金額", from: 2}}; !reflect.DeepEqual(kept, wantK) {
+		t.Errorf("戻ったときの文:\n got %+v\nwant %+v", kept, wantK)
+	}
+	// 入力欄の無い画面と、入力欄の無いfurumospecでは、何も足さない
+	m2, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", "", 1))})
+	if s, k := m2.stepInputs(ra); s != nil || k != nil {
+		t.Errorf("入力欄が無いのに足した: %v %v", s, k)
+	}
+}
+
+func mustParse(t *testing.T, src string) *syntax.File {
+	t.Helper()
+	f, errs := syntax.Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	return f
 }
