@@ -105,9 +105,10 @@ func TestInputCheck(t *testing.T) {
 }
 
 // 入れる行は、画面の1回で入力欄のデータ項目を読む呼び出しのある手順の前に、1回だけ足す。開き直した画面には、もう1度足す。
-// 表示に戻った画面の1回に、入れた値の残っている入力欄があれば、その手順の期待結果に足す。経路の記録の無い手順には足さない。
+// 表示に戻った画面の1回に、入れた値の残っている入力欄があれば、その手順の期待結果に足す（keep を書いた入力欄だけ）。
+// 経路の記録の無い手順には足さない。
 func TestStepInputs(t *testing.T) {
-	f, errs := syntax.Parse("a.furumospec", strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"
+	f, errs := syntax.Parse("a.furumospec", strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄" keep
     input 備考 "備考の欄"`, 1))
 	if len(errs) > 0 {
 		t.Fatal(errs[0])
@@ -155,6 +156,11 @@ func TestStepInputs(t *testing.T) {
 	if wantK := []inputKept{{at: 4, field: "チャージする金額の欄", item: "チャージ金額", from: 2}}; !reflect.DeepEqual(kept, wantK) {
 		t.Errorf("戻ったときの文:\n got %+v\nwant %+v", kept, wantK)
 	}
+	// keep の無い入力欄は、入れる行は同じに足し、戻ったときの文は返さない
+	m3, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"`, 1))})
+	if s, k := m3.stepInputs(ra); !reflect.DeepEqual(s, want) || k != nil {
+		t.Errorf("keep の無い入力欄:\n got %+v %+v\nwant %+v []", s, k, want)
+	}
 	// 入力欄の無い画面と、入力欄の無いfurumospecでは、何も足さない
 	m2, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", "", 1))})
 	if s, k := m2.stepInputs(ra); s != nil || k != nil {
@@ -162,9 +168,10 @@ func TestStepInputs(t *testing.T) {
 	}
 }
 
-// 操作のあとも同じ画面にとどまったときは、画面の state が入れたときの値に戻ったときだけ、入れた値が残っている文を返す。
+// 操作のあとも同じ画面にとどまったときは、画面の state が入れたときの値に戻ったときだけ、入れた値が残っている文を返す
+// （keep を書いた入力欄だけ）。
 func TestStepInputsSameScreen(t *testing.T) {
-	m, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"`, 1))})
+	m, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄" keep`, 1))})
 	charge := []traceEvent{{kind: "call", from: "アプリ", to: "サーバー", callee: "チャージする"}, {kind: "decision", from: "サーバー", callee: "確かめる", label: "超える"}}
 	in := map[string]string{"チャージ\x00状態": "入力中"}
 	done := map[string]string{"チャージ\x00状態": "完了"}
@@ -182,6 +189,10 @@ func TestStepInputsSameScreen(t *testing.T) {
 	_, kept := m.stepInputs(ra)
 	if want := []inputKept{{at: 2, field: "チャージする金額の欄", item: "チャージ金額", from: 2}}; !reflect.DeepEqual(kept, want) {
 		t.Errorf("戻ったときの文:\n got %+v\nwant %+v", kept, want)
+	}
+	plain, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"`, 1))})
+	if _, k := plain.stepInputs(ra); k != nil {
+		t.Errorf("keep の無い入力欄に、戻ったときの文: %+v", k)
 	}
 }
 

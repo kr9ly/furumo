@@ -190,10 +190,12 @@ func TestParseUsecaseForms(t *testing.T) {
 	}
 }
 
-// input は、データ項目の名前（ブロックの名前を前に付けてもよい）と、欄の名前を持つ。
+// input は、データ項目の名前（ブロックの名前を前に付けてもよい）と、欄の名前を持つ。最後に keep を書ける。
 func TestParseInput(t *testing.T) {
 	f, errs := Parse("a", `system A as S { screen チャージ {
 		input チャージ.チャージ金額 "チャージする金額の欄"
+		input 備考 "備考の欄" keep
+		describe "チャージの画面"
 	} }`)
 	if len(errs) > 0 {
 		t.Fatal(errs[0])
@@ -203,7 +205,13 @@ func TestParseInput(t *testing.T) {
 	if !ok {
 		t.Fatalf("input が読めない: %#v", sc.Items[0])
 	}
-	if strings.Join(in.Item, ".") != "チャージ.チャージ金額" || in.Label != "チャージする金額の欄" {
+	if strings.Join(in.Item, ".") != "チャージ.チャージ金額" || in.Label != "チャージする金額の欄" || in.Keep {
 		t.Errorf("input の中身が違う: %#v", in)
+	}
+	if k, ok := sc.Items[1].(*Input); !ok || k.Label != "備考の欄" || !k.Keep {
+		t.Errorf("keep を書いた input の中身が違う: %#v", sc.Items[1])
+	}
+	if len(sc.Items) != 3 {
+		t.Errorf("keep のあとの describe が読めない: %d 個", len(sc.Items))
 	}
 }

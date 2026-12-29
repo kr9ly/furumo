@@ -122,7 +122,11 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 	case *syntax.Show:
 		p.emit(ctx, fmt.Sprintf("show %q", it.Text))
 	case *syntax.Input:
-		p.emit(ctx, fmt.Sprintf("input %s %q", strings.Join(it.Item, "."), it.Label))
+		text := fmt.Sprintf("input %s %q", strings.Join(it.Item, "."), it.Label)
+		if it.Keep {
+			text += " keep"
+		}
+		p.emit(ctx, text)
 	case *syntax.Go:
 		text := "go " + it.To
 		switch {

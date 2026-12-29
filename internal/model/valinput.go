@@ -399,6 +399,8 @@ type inputKept struct {
 // 同じ値で続ける）。開き直した画面は別の1回なので、もう1度足す。
 // 経路の記録の無い手順（setup の行と、起動からユースケースのトリガーの前まで導いた行）は、手順の導出が記録した呼び出し先で読む。
 //
+// 戻ったときの文は、keep を書いた入力欄だけ（画面を開いているあいだ値が残る、と書く側が宣言したもの）。keep の無い入力欄は、
+// 入れたあとに値が残るかを書いていないので、furumoは残るとも消えるとも読まない。
 // 戻ったときの文は、操作のあとに表示に戻った画面の1回に、入れた値の残っている入力欄があるとき。操作のあとも同じ画面の1回を
 // 表示しているときは、その画面の state の値が、入れた手順の操作の前の値と同じとき（失敗して入力に戻った）。state が別の値の
 // あいだ（送っている途中、成功した、結果が分からない）は、欄が表示されているかが分からないので出さない。
@@ -444,7 +446,7 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 		for _, r := range back {
 			k := inst{r.screen, r.opened}
 			for _, in := range m.screenInputs[r.screen] {
-				if from := entered[k][in]; from > 0 {
+				if from := entered[k][in]; from > 0 && in.Keep {
 					kept = append(kept, inputKept{at: n, field: in.Label, item: m.vals.items[m.inputs[in]].name, from: from})
 				}
 			}
@@ -459,7 +461,7 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 				continue
 			}
 			for _, in := range m.screenInputs[r.screen] {
-				if from := entered[k][in]; from > 0 {
+				if from := entered[k][in]; from > 0 && in.Keep {
 					kept = append(kept, inputKept{at: n, field: in.Label, item: m.vals.items[m.inputs[in]].name, from: from})
 				}
 			}

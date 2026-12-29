@@ -308,12 +308,14 @@ type Show struct {
 	Text string `json:"text"`
 }
 
-// 画面の入力欄（input データ項目 "欄の名前"）。Item は values のデータ項目の名前（ブロックの名前を前に付けてもよい）。
-// 入れた値は、画面の state と同じに、画面が隠れても残り、画面が無くなると消える。
+// 画面の入力欄（input データ項目 "欄の名前" [keep]）。Item は values のデータ項目の名前（ブロックの名前を前に付けてもよい）。
+// Keep は、画面を開いているあいだ、入れた値が残ると宣言したか（最後の keep）。残るのは、画面が隠れて戻ったときと、
+// 同じ画面にとどまったとき。宣言しなければ、あとの手順で値が残っているかを、furumoは読まない
 type Input struct {
 	Node
 	Item  []string `json:"item"`
 	Label string   `json:"label"`
+	Keep  bool     `json:"keep,omitempty"`
 }
 
 // screenの遷移。Toは"screen"、"back"、"exit"のどれか。

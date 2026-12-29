@@ -604,7 +604,12 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			return nil, p.errAt(p.peek(), "input needs the field's name, in quotes, after the data item")
 		}
 		label, err := p.str("the field's name")
-		return &Input{Node: n, Item: item, Label: label}, err
+		in := &Input{Node: n, Item: item, Label: label}
+		if err == nil && p.atKw(ExitKeep) {
+			p.pos++
+			in.Keep = true
+		}
+		return in, err
 	case KwFresh:
 		name, err := p.name("the name of the given to point at an untouched record")
 		return &Fresh{Node: n, Name: name}, err
