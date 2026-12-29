@@ -1019,7 +1019,14 @@ func (r *vResolver) resolveAfter(a *syntax.After) {
 			n := r.m.errCount()
 			x := r.operand(it, &syntax.Operand{Path: it.Item})
 			v := vOperand{item: -1}
-			if it.Value != nil {
+			// 項目が列挙なら、値の名前は、その列挙の値（条件の比べる式の右辺と同じ読み方）。lit に値の名前を持つ（valrowafter.go が読む）
+			if xi := r.itemOf(x); xi != nil && xi.kind == vEnum && it.Value != nil && len(it.Value.Path) == 1 && !it.Value.Count {
+				if indexOf(xi.enum, it.Value.Path[0]) >= 0 {
+					v = vOperand{item: -1, lit: it.Value.Path[0]}
+				} else {
+					r.errf(it, "%q is not a value of %q%s", it.Value.Path[0], xi.name, nearName(it.Value.Path[0], xi.enum))
+				}
+			} else if it.Value != nil {
 				v = r.operand(it, it.Value)
 			}
 			e := r.expr(it, it.Expr)
