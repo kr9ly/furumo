@@ -791,14 +791,14 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					if !ook || hasPair(t.Rows, textOf(v, ok), o.text) {
 						continue
 					}
-					t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), o.text, q.label(), idOf(v, ok) + "、" + idOf(o, ook)})
+					t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), o.text, q.label(), idOf(v, ok) + "・" + idOf(o, ook)})
 					continue
 				}
 				o, ook := endVal(p.rng, side.out)
 				if !ook && inv.skip != nil {
 					o, ook = vBoundVal{text: outsideText(vl, it, side.out)}, true
 				}
-				t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "、" + idOf(o, ook)})
+				t.Rows = append(t.Rows, []string{p.name + side.title, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "・" + idOf(o, ook)})
 			}
 			continue
 		}
@@ -823,7 +823,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			// 無効の側の値が、範囲の1つ外の値の行にだけある（入れる値の範囲の端が、条件の境目と同じ）。
 			// 有効の側の点と、無効の同値パーティションの条件の点が隣り合えば、その2つが境界
 			if v, o, ok := outsideNext(vs, inv); ok {
-				t.Rows = append(t.Rows, []string{p.name, v.text, p.label(), o.text, inv.label(), idOf(v, true) + "、" + idOf(o, true)})
+				t.Rows = append(t.Rows, []string{p.name, v.text, p.label(), o.text, inv.label(), idOf(v, true) + "・" + idOf(o, true)})
 				continue
 			}
 		}
@@ -849,7 +849,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				// 無効の側が範囲の1つ外だけのとき、その値は境界値の行でなく、範囲の外の値の行にある
 				o, ook = outsideVal(inv)
 			}
-			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "、" + idOf(o, ook)})
+			t.Rows = append(t.Rows, []string{p.name, textOf(v, ok), p.label(), textOf(o, ook), inv.label(), idOf(v, ok) + "・" + idOf(o, ook)})
 		}
 	}
 	return t
@@ -1055,7 +1055,7 @@ func (m *Model) decisionTable(s vSectionRows, parts []vPartition, order []int32)
 				nums = append(nums, c.num)
 			}
 		}
-		addRule(cells, s.cases[succ].expect, strings.Join(nums, "、"))
+		addRule(cells, s.cases[succ].expect, strings.Join(nums, "・"))
 	}
 	var notes []string
 	for k, c := range conds {

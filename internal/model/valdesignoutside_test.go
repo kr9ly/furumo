@@ -9,7 +9,7 @@ import (
 // 範囲の上の端は、テストしないと書いていないので、テスト対象外の同値パーティションと組にしない。
 func TestBoundaryOutsideOnlyBranch(t *testing.T) {
 	doc := renderScoped(t, outsideOnlySpec, "S", (*Model).testDesignDoc)
-	if !strings.Contains(doc, "| 大きさ | 大きさが20 | 有効: 大きさ（送れた、1） | 大きさが21 | 無効: 大きさ | 1-a、2-a |") {
+	if !strings.Contains(doc, "| 大きさ | 大きさが20 | 有効: 大きさ（送れた、1） | 大きさが21 | 無効: 大きさ | 1-a・2-a |") {
 		t.Errorf("条件の境界の相手に、範囲の1つ外の値が無い:\n%s", doc)
 	}
 	if strings.Contains(doc, "| 大きさの上限 |") {

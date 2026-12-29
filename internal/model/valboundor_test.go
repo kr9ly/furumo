@@ -17,8 +17,8 @@ func TestBoundaryInsideOr(t *testing.T) {
 	}
 	doc := renderTestDesign(t, m, []string{"サーバー"})
 	for _, want := range []string{
-		"| 種類と件数 | 件数が2 | 有効: 種類と件数 | 件数が3 | 無効: 種類と件数（上限、1） | 1-a、2-a |",
-		"| 種類と件数 | 件数が4 | 有効: 種類と件数 | 件数が5 | 無効: 種類と件数（上限、2） | 1-b、2-b |",
+		"| 種類と件数 | 件数が2 | 有効: 種類と件数 | 件数が3 | 無効: 種類と件数（上限、1） | 1-a・2-a |",
+		"| 種類と件数 | 件数が4 | 有効: 種類と件数 | 件数が5 | 無効: 種類と件数（上限、2） | 1-b・2-b |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)

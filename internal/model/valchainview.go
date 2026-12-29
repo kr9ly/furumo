@@ -286,7 +286,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				t.rows[i] = append(t.rows[i], v)
 			}
 		}
-		out = append(out, vShapedTable{nums: strings.Join(nums, "、"), steps: t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
+		out = append(out, vShapedTable{nums: strings.Join(nums, "・"), steps: t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
 	}
 	return out, shownItems
 }
@@ -514,7 +514,7 @@ func plainTableText(sec valueTestSection) string {
 			nums = append(nums, r[0])
 		}
 	}
-	return "番号" + strings.Join(nums, "、") + ": 前の手順は値を使わない"
+	return "番号" + strings.Join(nums, "・") + ": 前の手順は値を使わない"
 }
 
 // データ項目の表に、つないだ行の表の列に出る項目を足す。

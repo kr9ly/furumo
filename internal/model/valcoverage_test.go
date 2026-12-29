@@ -112,7 +112,7 @@ func TestUnsolvedSectionsInDocs(t *testing.T) {
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}
-	want := "値の探索が上限で止まり、テストデータを導けなかった。テストケース: 1、2"
+	want := "値の探索が上限で止まり、テストデータを導けなかった。テストケース: 1・2"
 	for _, d := range []view.Doc{m.valueTestsDoc(), m.testDesignDoc()} {
 		_, data, err := view.Render(d, view.Options{Table: "md", Graph: "text", Seq: "steps"})
 		if err != nil {

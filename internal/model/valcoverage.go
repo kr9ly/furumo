@@ -177,7 +177,7 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			if len(r) < 6 {
 				continue
 			}
-			side := strings.Split(r[5], "、")
+			side := strings.Split(r[5], "・")
 			for k, at := range [][2]int{{1, 2}, {3, 4}} {
 				c.Boundaries++
 				val, label := r[at[0]], r[at[1]]

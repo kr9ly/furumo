@@ -190,7 +190,7 @@ values 金額 {
 	for _, want := range []string{
 		"| 有効: 預かりと合計（1） | 預かりが合計以上 | 確定したと表示される |",
 		"| 有効: 預かりと合計（2） | 預かりが合計より小さい | 足りないと表示される |",
-		"| 預かりと合計 | 預かりが合計と同じ | 有効: 預かりと合計（1） | 預かりが合計より1小さい | 有効: 預かりと合計（2） | 1-a、2-a |",
+		"| 預かりと合計 | 預かりが合計と同じ | 有効: 預かりと合計（1） | 預かりが合計より1小さい | 有効: 預かりと合計（2） | 1-a・2-a |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%s が無い:\n%s", want, doc)
@@ -372,7 +372,7 @@ values v {
 }
 `
 	design := renderScoped(t, src, "サーバー", (*Model).testDesignDoc)
-	if !strings.Contains(design, "| テストケース | 1、2 | 3 |") {
+	if !strings.Contains(design, "| テストケース | 1・2 | 3 |") {
 		t.Errorf("成功のルールに、同じルールに入るテストケースが全部無い:\n%s", design)
 	}
 }
@@ -400,7 +400,7 @@ usecase 取り消す { from サーバー.取り消す { case サーバー.最後
 	for _, want := range []string{
 		"| 有効: 件数（取り消した、1） | 件数が2以上 | 「取り消した」を返す。事後条件: 変わらない |",
 		"| 有効: 件数（取り消した、2） | 件数が1 | 「取り消した」を返す。事後条件: 予約が無い |",
-		"| 件数 | 件数が2 | 有効: 件数（取り消した、1） | 件数が1 | 有効: 件数（取り消した、2） | 1-a、2-a |",
+		"| 件数 | 件数が2 | 有効: 件数（取り消した、1） | 件数が1 | 有効: 件数（取り消した、2） | 1-a・2-a |",
 	} {
 		if !strings.Contains(design, want) {
 			t.Errorf("事後条件だけが違う分岐の行が無い: %s\n%s", want, design)
@@ -504,8 +504,8 @@ func TestTestDesignBoundaryAtRangeEnd(t *testing.T) {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDesign(t, m, []string{"サーバー"})
 	for _, want := range []string{
-		"| 金額 | 金額が1000 | 有効: 金額 | 金額が999 | 無効: 金額（金額が範囲外、1） | 1-a、2-a |",
-		"| 金額 | 金額が50000 | 有効: 金額 | 金額が50001 | 無効: 金額（金額が範囲外、2） | 1-b、2-b |",
+		"| 金額 | 金額が1000 | 有効: 金額 | 金額が999 | 無効: 金額（金額が範囲外、1） | 1-a・2-a |",
+		"| 金額 | 金額が50000 | 有効: 金額 | 金額が50001 | 無効: 金額（金額が範囲外、2） | 1-b・2-b |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
@@ -525,7 +525,7 @@ func TestTestDesignRangeWithInvalidInside(t *testing.T) {
 	doc := renderTestDesign(t, m, []string{"サーバー"})
 	for _, want := range []string{
 		"| 有効: 金額 | 金額が1から100000まで | 値の範囲だけでは決まらない。ほかのテスト条件による |",
-		"| 金額の下限 | 金額が1 | 有効: 金額 | 金額が0 | 無効: 金額（テスト対象外） | 2-c、- |",
+		"| 金額の下限 | 金額が1 | 有効: 金額 | 金額が0 | 無効: 金額（テスト対象外） | 2-c・- |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)

@@ -699,9 +699,9 @@ func unsolvedText(nums []string, rows bool) string {
 		return ""
 	}
 	if !rows {
-		return "値の探索が上限で止まり、テストデータを導けなかった。テストケース: " + strings.Join(nums, "、")
+		return "値の探索が上限で止まり、テストデータを導けなかった。テストケース: " + strings.Join(nums, "・")
 	}
-	return "値の探索が上限で止まったテストケースがあり、その行が欠けているかもしれない。テストケース: " + strings.Join(nums, "、")
+	return "値の探索が上限で止まったテストケースがあり、その行が欠けているかもしれない。テストケース: " + strings.Join(nums, "・")
 }
 
 // 節の、値の探索が上限で止まったテストケースの番号。テストケースの順。
