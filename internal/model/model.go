@@ -104,6 +104,7 @@ type Model struct {
 	screenInputs   map[string][]*syntax.Input   // 画面の名前ごとの、データ項目を解決できた入力欄（書いた順。checkInputs）
 	itemFields     map[int32][]string           // データ項目ごとの、入力欄の文（「チャージの画面のチャージする金額の欄」。checkInputs）
 	callReads      map[[2]string]map[int32]bool // 呼び出し先（system と名前）ごとの、分岐点の条件の行と after が読むデータ項目（入力欄があるときだけ。checkInputs）
+	callReadsIn    map[[2]string]map[int32]bool // entry ごとの、その中で呼ぶ呼び出しの全部が読むデータ項目（入力欄があるときだけ。buildCallReadsIn）
 }
 
 // 同じ名前のgroupのブロックを統合したもの。

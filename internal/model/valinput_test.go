@@ -138,7 +138,8 @@ func TestStepInputs(t *testing.T) {
 	ra.screens = append(ra.screens, stepScreen{"チャージ", 7})
 	ra.trace = trace
 	ra.calls = make([][][2]string, len(ra.screens))
-	ra.calls[6] = [][2]string{{"サーバー", "チャージする"}, {"サーバー", "確かめる"}}
+	// 手順の導出は、呼んだ entry だけを記録する。値の条件は、その中の decision（確かめる）にある
+	ra.calls[6] = [][2]string{{"サーバー", "チャージする"}}
 	ra.returns = make([]stepReturn, len(ra.screens))
 	ra.returns[3] = stepReturn{screens: []stepScreen{{"チャージ", 1}}}
 	steps, kept := m.stepInputs(ra)
@@ -157,6 +158,29 @@ func TestStepInputs(t *testing.T) {
 	m2, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", "", 1))})
 	if s, k := m2.stepInputs(ra); s != nil || k != nil {
 		t.Errorf("入力欄が無いのに足した: %v %v", s, k)
+	}
+}
+
+// 操作のあとも同じ画面にとどまったときは、画面の state が入れたときの値に戻ったときだけ、入れた値が残っている文を返す。
+func TestStepInputsSameScreen(t *testing.T) {
+	m, _ := Build([]*syntax.File{mustParse(t, strings.Replace(inputSpec, "%INPUT%", `input チャージ金額 "チャージする金額の欄"`, 1))})
+	charge := []traceEvent{{kind: "call", from: "アプリ", to: "サーバー", callee: "チャージする"}, {kind: "decision", from: "サーバー", callee: "確かめる", label: "超える"}}
+	in := map[string]string{"チャージ\x00状態": "入力中"}
+	done := map[string]string{"チャージ\x00状態": "完了"}
+	scr := stepScreen{"チャージ", 1}
+	// 手順: 1 起動 2 チャージして断られ、入力中に戻る 3 もう1度チャージして完了 4 完了の画面のまま
+	ra := rowsAt{
+		at:         []int{-1, 0, 2, -1},
+		trace:      append(append([]traceEvent{}, charge...), charge...),
+		screens:    []stepScreen{{"", 0}, scr, scr, scr},
+		returns:    make([]stepReturn, 4),
+		shown:      [][]stepScreen{{scr}, {scr}, {scr}, {scr}},
+		valsBefore: []map[string]string{nil, in, in, done},
+		valsAfter:  []map[string]string{in, in, done, done},
+	}
+	_, kept := m.stepInputs(ra)
+	if want := []inputKept{{at: 2, field: "チャージする金額の欄", item: "チャージ金額", from: 2}}; !reflect.DeepEqual(kept, want) {
+		t.Errorf("戻ったときの文:\n got %+v\nwant %+v", kept, want)
 	}
 }
 

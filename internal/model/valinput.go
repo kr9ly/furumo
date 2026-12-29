@@ -1,6 +1,8 @@
 package model
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -74,6 +76,7 @@ func (m *Model) checkInputs() {
 
 // 呼び出し先ごとの、分岐点の条件の行と after が読むデータ項目。手順の導出は並行に動くので、Build のうちに作っておく。
 func (m *Model) buildCallReads() {
+	defer m.buildCallReadsIn()
 	vl := m.vals
 	m.callReads = map[[2]string]map[int32]bool{}
 	add := func(c [2]string) func(vOperand) {
@@ -110,6 +113,70 @@ func (m *Model) buildCallReads() {
 				if is.expr != nil {
 					walkOperands(vl, is.expr, f)
 				}
+			}
+		}
+	}
+}
+
+// 呼び出し先ごとの、その呼び出しと、その中で呼ぶ呼び出し（ほかの system の entry、process、decision）の全部が読むデータ項目。
+// 手順の導出が記録する呼び出し先（rowsAt の calls）は、操作が呼んだ entry だけで、その中の呼び出しを持たない。
+// 値の条件を entry の中の decision に書いた furumospec でも、導いた手順の行に入れる行を足すのに使う。
+func (m *Model) buildCallReadsIn() {
+	m.callReadsIn = map[[2]string]map[int32]bool{}
+	body := func(c [2]string) []syntax.Item {
+		sys := m.Systems[c[0]]
+		if sys == nil {
+			return nil
+		}
+		if e := sys.Entries[c[1]]; e != nil {
+			return e.Body
+		}
+		if p := sys.Processes[c[1]]; p != nil {
+			return p.Body
+		}
+		return nil
+	}
+	var walk func(owner string, items []syntax.Item, seen map[[2]string]bool)
+	walk = func(owner string, items []syntax.Item, seen map[[2]string]bool) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Call:
+				var c [2]string
+				switch {
+				case it.Self, it.Inline:
+				case len(it.Target) == 2:
+					c = [2]string{it.Target[0], it.Target[1]}
+				case len(it.Target) == 1:
+					c = [2]string{owner, it.Target[0]}
+				}
+				if c[0] != "" && !seen[c] {
+					seen[c] = true
+					walk(c[0], body(c), seen)
+				}
+				walk(owner, it.Body, seen)
+			case *syntax.When:
+				walk(owner, it.Body, seen)
+			case *syntax.Tx:
+				walk(owner, it.Body, seen)
+			case *syntax.Do:
+				walk(owner, it.Body, seen)
+			}
+		}
+	}
+	for _, sysName := range sortedKeys(m.Systems) {
+		sys := m.Systems[sysName]
+		for _, name := range sortedKeys(sys.Entries) {
+			c := [2]string{sysName, name}
+			seen := map[[2]string]bool{c: true}
+			walk(sysName, sys.Entries[name].Body, seen)
+			set := map[int32]bool{}
+			for d := range seen {
+				for it := range m.callReads[d] {
+					set[it] = true
+				}
+			}
+			if len(set) > 0 {
+				m.callReadsIn[c] = set
 			}
 		}
 	}
@@ -332,7 +399,9 @@ type inputKept struct {
 // 同じ値で続ける）。開き直した画面は別の1回なので、もう1度足す。
 // 経路の記録の無い手順（setup の行と、起動からユースケースのトリガーの前まで導いた行）は、手順の導出が記録した呼び出し先で読む。
 //
-// 戻ったときの文は、操作のあとに表示に戻った画面の1回に、入れた値の残っている入力欄があるとき。
+// 戻ったときの文は、操作のあとに表示に戻った画面の1回に、入れた値の残っている入力欄があるとき。操作のあとも同じ画面の1回を
+// 表示しているときは、その画面の state の値が、入れた手順の操作の前の値と同じとき（失敗して入力に戻った）。state が別の値の
+// あいだ（送っている途中、成功した、結果が分からない）は、欄が表示されているかが分からないので出さない。
 func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 	if len(m.inputs) == 0 || len(ra.screens) == 0 {
 		return nil, nil
@@ -342,6 +411,8 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 		opened int
 	}
 	entered := map[inst]map[*syntax.Input]int{}
+	// 入れた手順の、操作の前の画面の state の値。同じ画面にとどまったときは、この値に戻ったときだけ、入れた値が残っているとする
+	enteredVals := map[inst]map[string]string{}
 	var steps []inputStep
 	var kept []inputKept
 	for i, s := range ra.screens {
@@ -358,16 +429,35 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 					entered[k] = map[*syntax.Input]int{}
 				}
 				entered[k][in] = n
+				if _, ok := enteredVals[k]; !ok && i < len(ra.valsBefore) {
+					enteredVals[k] = screenVals(ra.valsBefore[i], s.screen)
+				}
 				name := m.vals.items[item].name
 				steps = append(steps, inputStep{before: n, field: in.Label, item: name,
 					text: in.Label + "に" + name + "を入れる", shown: in.Label + "に入れた値が表示される"})
 			}
 		}
-		if i >= len(ra.returns) {
+		var back []stepScreen
+		if i < len(ra.returns) {
+			back = ra.returns[i].screens
+		}
+		for _, r := range back {
+			k := inst{r.screen, r.opened}
+			for _, in := range m.screenInputs[r.screen] {
+				if from := entered[k][in]; from > 0 {
+					kept = append(kept, inputKept{at: n, field: in.Label, item: m.vals.items[m.inputs[in]].name, from: from})
+				}
+			}
+		}
+		// 操作のあとも同じ画面の1回を表示していて、その画面の state が、入れたときの値に戻った（失敗して入力に戻った）
+		if i >= len(ra.shown) || i >= len(ra.valsAfter) {
 			continue
 		}
-		for _, r := range ra.returns[i].screens {
+		for _, r := range ra.shown[i] {
 			k := inst{r.screen, r.opened}
+			if len(entered[k]) == 0 || slices.Contains(back, r) || !maps.Equal(screenVals(ra.valsAfter[i], r.screen), enteredVals[k]) {
+				continue
+			}
 			for _, in := range m.screenInputs[r.screen] {
 				if from := entered[k][in]; from > 0 {
 					kept = append(kept, inputKept{at: n, field: in.Label, item: m.vals.items[m.inputs[in]].name, from: from})
@@ -379,13 +469,17 @@ func (m *Model) stepInputs(ra rowsAt) ([]inputStep, []inputKept) {
 }
 
 // 手順 i（0から）の呼び出しが、条件で読むデータ項目。経路の記録の位置がある手順は、その手順の始まりから、次に始まりのある
-// 手順の前までの記録を読む。位置の無い手順（導いた手順と setup を展開した行）は、手順の導出が記録した呼び出し先（ra.calls）を読む。
+// 手順の前までの記録を読む。位置の無い手順（導いた手順と setup を展開した行）は、手順の導出が記録した呼び出し先（ra.calls）と、
+// その中で呼ぶ呼び出しを読む（callReadsIn）。
 func (m *Model) stepReads(ra rowsAt, i int) map[int32]bool {
 	out := map[int32]bool{}
 	if i >= len(ra.at) || ra.at[i] < 0 {
 		if i < len(ra.calls) {
 			for _, c := range ra.calls[i] {
 				for it := range m.callReads[c] {
+					out[it] = true
+				}
+				for it := range m.callReadsIn[c] {
 					out[it] = true
 				}
 			}
