@@ -229,7 +229,7 @@ func (textGraph) Render(g *Graph) string {
 			if r.Note != "" {
 				parts = append(parts, r.Note)
 			}
-			fmt.Fprintf(&b, "  ・%s → %s\n", r.Label, strings.Join(parts, "、"))
+			fmt.Fprintf(&b, "  ・%s → %s\n", r.Label, strings.Join(parts, "・"))
 		}
 		plain := 0
 		for _, e := range edges {
@@ -244,7 +244,7 @@ func (textGraph) Render(g *Graph) string {
 		switch {
 		case n.Kind == "exit":
 		case !leaves && !enters:
-			b.WriteString("  入る矢印も、出る矢印も無い\n")
+			b.WriteString("  入る矢印も出る矢印も無い\n")
 		case !leaves:
 			b.WriteString("  出る矢印が無い\n")
 		case !enters:
@@ -311,7 +311,8 @@ func GraphTable(g *Graph) *Table {
 			if r.Note != "" {
 				parts = append(parts, r.Note)
 			}
-			add(r.Label, strings.Join(parts, "、"))
+			// 遷移先が2つ以上なら、セルの中で改行して並べる（2026-12-28）
+			add(r.Label, strings.Join(parts, "\n"))
 		}
 		plain := 0
 		for _, e := range out[n.ID] {
@@ -328,7 +329,7 @@ func GraphTable(g *Graph) *Table {
 			if note == "" {
 				note = "出る矢印が無い"
 			} else {
-				note = "入る矢印も、出る矢印も無い"
+				note = "入る矢印も出る矢印も無い"
 			}
 			add("", "")
 		}

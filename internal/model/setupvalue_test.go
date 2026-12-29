@@ -58,7 +58,7 @@ func TestSetupValueConds(t *testing.T) {
 // 残す。「最初の値は、テストデータを見る」とは書かない。クーポンの見本の「クーポンを解除する」は、前の形のまま。
 func TestSetupValueCondsMany(t *testing.T) {
 	doc := renderDoc(loadSample(t, "coupon/spec", nil), "scenario-tests")
-	want := "| 1 | クーポンを解除する | A1、B1、C1、C2、C3 | 1. 「クーポンを適用する」を行う |  |  |"
+	want := "| 1 | クーポンを解除する | A1・B1・C1・C2・C3 | 1. 「クーポンを適用する」を行う |  |  |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

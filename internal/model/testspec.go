@@ -42,7 +42,7 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 	d := view.Doc{
 		ID:      "scenario-tests",
 		Title:   "シナリオテスト仕様書（" + kind + "）",
-		Intro:   []string{intro},
+		Intro:   intro,
 		Readers: "テスター、実装者、設計のレビュアー",
 		Purpose: "テストを書く前に、どのテストケースを書くか、テストケースごとの事前条件と期待結果と事後条件を読み取る。設計のレビューでは、設計に書いた場合を、事前条件と期待結果の組として見渡して、考えていなかった場合や、結果が想定と違う場合を見つける",
 	}
@@ -200,7 +200,7 @@ func externalOnly(v *fvar, set map[int]bool) bool {
 //   - 範囲を渡す: そのsystemだけのテスト。テスト対象外のsystemが返す結果を、事前条件に書く。テスト対象の分岐ごとに分ける
 //
 // 冒頭の文は、何を動かし、何を準備するかを書く。準備する相手は、経路の上で、テスト対象からテスト対象外へ出る呼び出しの相手。
-func (m *Model) testsKind() (kind, intro string) {
+func (m *Model) testsKind() (kind string, intro []string) {
 	var inside []string
 	for _, name := range sortedKeys(m.Systems) {
 		if m.inScope(name) && m.hasContent(m.Systems[name]) {
@@ -227,19 +227,55 @@ func (m *Model) testsKind() (kind, intro string) {
 	for i, name := range outside {
 		outside[i] = m.partyText(name)
 	}
-	prepare := ""
-	if len(outside) > 0 {
-		prepare = strings.Join(outside, "、") + "が返す結果は、事前条件として準備する。"
-	}
 	if m.scope == nil {
 		// E2Eテストであることは、題が言う。
-		return "E2E", targetText(inside) + prepare
+		return "E2E", introText(inside, outside)
 	}
 	names := sortedKeys(m.scope)
 	for i, name := range names {
 		names[i] = m.partyText(name)
 	}
-	return strings.Join(names, "、"), targetText(names) + prepare
+	return strings.Join(names, "、"), introText(names, outside)
+}
+
+// 冒頭の段落。テスト対象（JSTQBのtest object）と、結果を準備する相手。名前は、1つならそのまま、2つなら「と」でつなぎ、
+// 3つ以上なら箇条書きにする（2026-12-28）。名前に「の」が入るのがふつうなので、読点や中黒で並べると、切れ目を読み違える
+// （「データベース・決済のサービス」が「（データベースと決済）のサービス」に読める）。両方が1文なら、1つの段落にする。
+func introText(targets, outside []string) []string {
+	var out []string
+	inline := func(names []string) (string, bool) {
+		switch len(names) {
+		case 1:
+			return names[0], true
+		case 2:
+			return names[0] + "と" + names[1], true
+		}
+		return "", false
+	}
+	list := func(names []string) string { return "- " + strings.Join(names, "\n- ") }
+	t, tok := inline(targets)
+	p, pok := inline(outside)
+	switch {
+	case len(targets) == 0:
+	case tok && (len(outside) == 0 || pok):
+		line := "テスト対象は" + t + "。"
+		if len(outside) > 0 {
+			line += p + "が返す結果は事前条件として準備する。"
+		}
+		return []string{line}
+	case tok:
+		out = append(out, "テスト対象は"+t+"。")
+	default:
+		out = append(out, "テスト対象:", list(targets))
+	}
+	switch {
+	case len(outside) == 0:
+	case pok:
+		out = append(out, p+"が返す結果は事前条件として準備する。")
+	default:
+		out = append(out, "次の相手が返す結果は事前条件として準備する。", list(outside))
+	}
+	return out
 }
 
 // アプリを閉じても残る値（exit keep の entity の state）の初期値を、テスト仕様書の初めに1回だけ書く文。テスト対象に、
@@ -270,18 +306,7 @@ func (m *Model) exitKeepText() string {
 	if len(vals) == 0 {
 		return ""
 	}
-	return "どのテストケースも、アプリを閉じても残る次の値が、この状態から始める: " + strings.Join(vals, "、")
-}
-
-// 冒頭の1文目。テスト対象（JSTQBのtest object）を並べる。2つなら「AとB」、3つ以上なら「A、B、C」。
-func targetText(names []string) string {
-	switch len(names) {
-	case 0:
-		return ""
-	case 2:
-		return "テスト対象は、" + names[0] + "と、" + names[1] + "。"
-	}
-	return "テスト対象は、" + strings.Join(names, "、") + "。"
+	return "どのテストケースも次の状態から始める。アプリを閉じても残る値: " + strings.Join(vals, "、")
 }
 
 // `e2e` の指定のあるシナリオが1つも無いときの、E2Eテストの仕様書の文。
@@ -589,7 +614,7 @@ func preCell(symbols map[string]string, c numConds) string {
 	}
 	cells := make([]string, c.rows)
 	for i, refs := range per {
-		cells[i] = strings.Join(refs, "、")
+		cells[i] = strings.Join(refs, "・")
 	}
 	return strings.Join(cells, rowSep)
 }
@@ -694,14 +719,19 @@ func (m *Model) decisionTexts(system, name, result string) ([]condText, bool) {
 // appliedは、呼び出し先が処理をしたあとで、maybe appliedのfailが返ること。
 // 「…の呼び出しが、処理をしたあとで、エラー「成否が分からない」を返す」。処理をしていない場合と、文を分ける。
 func callText(party, op string, nth int, result string, fail, applied bool) string {
+	if applied {
+		// 読点を外すと「呼び出しが処理をした」と読めるので、処理をした相手を主語にする。読点は、主語と述語の組2つのあいだ
+		times := ""
+		if nth > 0 {
+			times = fmt.Sprintf("%d回目の", nth)
+		}
+		return party + "が" + times + "「" + op + "」を処理したあとで、呼び出しがエラー「" + result + "」を返す"
+	}
 	text := party + "の「" + op + "」の"
 	if nth > 0 {
 		text += fmt.Sprintf("%d回目の", nth)
 	}
 	text += "呼び出しが"
-	if applied {
-		text += "、処理をしたあとで、"
-	}
 	if fail {
 		return text + "エラー「" + result + "」を返す"
 	}
@@ -714,7 +744,7 @@ func callText(party, op string, nth int, result string, fail, applied bool) stri
 func sendText(party, op string) string { return party + "に「" + op + "」を送ってある" }
 
 // E2Eテストで、送った先もテスト対象のときに、送信の事後条件の文に足す文。
-const sendUncheckedText = "（応答を待たない送信。処理の結果は、ここでは確かめない）"
+const sendUncheckedText = "（応答を待たない送信。処理の結果はここでは確かめない）"
 
 // 相手のstateを変える呼び出しの事後条件の文。「決済のサービスの「払われた代金を返金する」を呼び出してある」。
 // 事前条件の文（…の「…」の呼び出しが「…」を返す）と、語を揃える。事後条件のほかの文と並べて読めるように、
@@ -1156,7 +1186,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					text, fromOrigin = o, ok
 				} else if moved[ev.key] {
 					// 事前条件のデータの条件に直せなかった。経路の途中でstateを変えたあとに見た条件は、そう書く。
-					text = "ここまでの変更のあとで、" + text
+					text = "ここまでの変更のあとで「" + text + "」"
 					afterChange = true
 				}
 			}
@@ -1660,7 +1690,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				// 同じ呼び出しで、始めた行が違い、進んでいるあいだが重なる
 				if i != j && a.about == b.about && a.issued != b.issued && a.issued <= b.recv && b.issued <= a.recv {
 					if c := &pre[a.at]; !strings.HasPrefix(c.text, "手順") {
-						c.text = fmt.Sprintf("手順%dで始めた、%s", base+a.issued, c.text)
+						c.text = fmt.Sprintf("手順%dで始めた%s", base+a.issued, c.text)
 					}
 					break
 				}
@@ -2393,9 +2423,9 @@ func addDoOrders(cases []caseDos) {
 // do の終わる順の文。2つなら「「A」が、「B」より先に終わる」。3つ以上なら「「A」、「B」、「C」の順に終わる」。
 func doOrderText(d []string) string {
 	if len(d) == 2 {
-		return "「" + d[0] + "」が、「" + d[1] + "」より先に終わる"
+		return "「" + d[0] + "」が「" + d[1] + "」より先に終わる"
 	}
-	return "「" + strings.Join(d, "」、「") + "」の順に終わる"
+	return "「" + strings.Join(d, "」「") + "」の順に終わる"
 }
 
 // 事前条件の並び（行の順）に、condを、同じ行の事前条件の後ろに入れた新しい並びを返す。もとの並びは変えない（持っておいたテストケースと共有している）。

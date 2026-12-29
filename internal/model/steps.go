@@ -1186,7 +1186,7 @@ func (sp *stepper) cancels(cs []*syntax.Cancel, w *stepWait) bool {
 // 文言は、この2つで替える
 const (
 	systemOnMark  = "（テスト環境で発生させる）"
-	systemOnIntro = systemOnMark + "の行は、テストする人の操作ではない。時計を進める、通知を送る、のように、テスト環境から発生させる。"
+	systemOnIntro = systemOnMark + "の行はテストする人の操作ではない。テスト環境で時計を進めたり通知を送ったりして発生させる。"
 )
 
 // アクターの操作と、systemが起こす on を、手順の行にする。waitingは、応答を待つ間の操作。
@@ -2132,7 +2132,7 @@ func (m *Model) deriveAllSteps() {
 }
 
 // 起動からの手順を導けなかったことを、テスト仕様書とシーケンス図に書く文。
-const underivedText = "起動からの手順を導けなかった。事前条件の状態を作ってから、次の操作をする"
+const underivedText = "起動からの手順を導けなかった。事前条件の状態を作ってから次の操作をする"
 
 // 画面の操作から始まるscenarioで、起動からの手順を導けなかったか。checkStepsが警告するものと同じ。
 func (m *Model) underived(sq sequence) bool {

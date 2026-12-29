@@ -342,6 +342,15 @@ func (m *Model) scenariosDocOf(g *Group) view.Doc {
 	return d
 }
 
+// 持ち主の付いた、状態の条件の文。画面は「（画面）で…」。entity は「（given の説明）は「…」」と、describe の文を「」で囲む。
+// 読点で区切ると、短い句のあとの読点になる。外すと「注文の手続きで選んだものは支払い方法に…」が、選んだものが選んだ、と読める（2026-12-28）
+func ownedText(ev traceEvent) string {
+	if strings.HasSuffix(ev.owner, "は") {
+		return ev.owner + "「" + ev.label + "」"
+	}
+	return ev.owner + ev.label
+}
+
 // scenario1つの経路を、文書に出す流れにする。
 func (m *Model) seqView(sq sequence) *view.Sequence {
 	sq.path = m.pickTail(sq, sq.path)
@@ -415,7 +424,7 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 				break
 			}
 			hoisted[j] = true
-			seq.Steps = append(seq.Steps, view.Step{From: join(tr[j].from), Label: tr[j].owner + tr[j].label, Kind: "pre"})
+			seq.Steps = append(seq.Steps, view.Step{From: join(tr[j].from), Label: ownedText(tr[j]), Kind: "pre"})
 		}
 	}
 	for i, ev := range sq.path.trace {
@@ -423,7 +432,7 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 			continue
 		}
 		if ev.kind == "cond" && ev.owner != "" {
-			seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), Label: ev.owner + ev.label, Kind: "pre"})
+			seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), Label: ownedText(ev), Kind: "pre"})
 			continue
 		}
 		if ev.kind == "decision" {

@@ -23,7 +23,7 @@ usecase 受ける { from サーバー.受ける { case 写真.状況 is 無い {
 func TestSendToTestedSystem(t *testing.T) {
 	m := buildSrc(t, sendTestedSrc)
 	e2e := renderDoc(m, "scenario-tests")
-	if !strings.Contains(e2e, "サーバーに「受ける」を送ってある（応答を待たない送信。処理の結果は、ここでは確かめない） |") {
+	if !strings.Contains(e2e, "サーバーに「受ける」を送ってある（応答を待たない送信。処理の結果はここでは確かめない） |") {
 		t.Errorf("E2Eテストの事後条件に文が無い:\n%s", e2e)
 	}
 	if err := m.SetScope([]string{"窓口"}); err != nil {

@@ -107,7 +107,7 @@ func (m *Model) SplitViews(kind string) []SplitDoc {
 		case "scenario-tests":
 			d, counts = m.groupTestsDoc(g)
 			kind, intro := m.testsKind()
-			index.Title, index.Intro = "シナリオテスト仕様書（"+kind+"）", []string{intro}
+			index.Title, index.Intro = "シナリオテスト仕様書（"+kind+"）", intro
 		case "test-data":
 			var links map[*syntax.Scenario]bool
 			d, links, counts.cases = m.valueTestsDocOf(g)

@@ -1259,11 +1259,11 @@ func (w *walker) condOwner(path []string, fc fctx) string {
 		if text == "" {
 			text = "「" + path[0] + "」"
 		}
-		return text + "は、"
+		return text + "は"
 	}
 	for _, scr := range fc.sc.sys.chain(fc.sc.screen) {
 		if scr.States[path[0]] != nil {
-			return screenText(fc.sc.sys, scr.Def.Name) + "で、"
+			return screenText(fc.sc.sys, scr.Def.Name) + "で"
 		}
 	}
 	return ""
@@ -2955,9 +2955,9 @@ func (w *walker) returnCase(st pstate, fc fctx, g *syntax.Go, k func(pstate)) bo
 			s.leaveBys = append(s.leaveBys[:len(s.leaveBys):len(s.leaveBys)], w.f.m.systemLeaver(sys, scr, lst, lst.Values[lidx].Name, c))
 		}
 		w.curSys, w.curQuant, w.curAt = sys.Name, "", c
-		text := fmt.Sprintf("%sを離れたときに、状態「%s」が「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), sd.Name, name)
+		text := fmt.Sprintf("%sを離れたときに状態「%s」が「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), sd.Name, name)
 		if d := describeOf(sd.Values[idx]); d != "" {
-			text = fmt.Sprintf("%sを離れたときに、%s", orName(describeIn(scr.Def.Items), scr.Def.Name), d)
+			text = fmt.Sprintf("%sを離れたときに「%s」", orName(describeIn(scr.Def.Items), scr.Def.Name), d)
 		}
 		s, done := w.event(s, &syntax.When{}, nil, subject, name, text, func(c2 *syntax.Case) bool { return c2 == c })
 		if done {

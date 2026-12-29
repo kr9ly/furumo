@@ -364,7 +364,7 @@ system アプリ as 中 {
 }
 usecase 入る by 利用者 { from アプリ.主.入る { case 端末.ログイン is していない { scenario 入る { e2e } } case 端末.ログイン is している { untested "省く" } } }
 `
-	const want = "どのテストケースも、アプリを閉じても残る次の値が、この状態から始める: アプリでログインしていない"
+	const want = "どのテストケースも次の状態から始める。アプリを閉じても残る値: アプリでログインしていない"
 	for _, c := range []struct {
 		src  string
 		args []string

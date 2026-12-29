@@ -36,8 +36,8 @@ func TestDoOrderPrecondition(t *testing.T) {
 	}
 	doc := renderDoc(m, "scenario-tests")
 	for _, want := range []string{
-		"| 1-1 | 開いて読む |  | 1. 起動する | 1. 画面「一覧」へ遷移する<br>2. 一覧 |  |\n|  |  | 「本文を読み込む」が、「未送信のメッセージを確かめる」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. 読み込み中<br>5. 本文<br>6. マーク無し | 変わらない |",
-		"| 1-2 |  |  | 1. 起動する | 1. 画面「一覧」へ遷移する<br>2. 一覧 |  |\n|  |  | 「未送信のメッセージを確かめる」が、「本文を読み込む」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. マーク無し<br>5. 読み込み中<br>6. 本文 | 変わらない |",
+		"| 1-1 | 開いて読む |  | 1. 起動する | 1. 画面「一覧」へ遷移する<br>2. 一覧 |  |\n|  |  | 「本文を読み込む」が「未送信のメッセージを確かめる」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. 読み込み中<br>5. 本文<br>6. マーク無し | 変わらない |",
+		"| 1-2 |  |  | 1. 起動する | 1. 画面「一覧」へ遷移する<br>2. 一覧 |  |\n|  |  | 「未送信のメッセージを確かめる」が「本文を読み込む」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. マーク無し<br>5. 読み込み中<br>6. 本文 | 変わらない |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -72,7 +72,7 @@ func TestDoOrderWarnsWithoutDescribe(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := renderDoc(m, "scenario-tests")
-	if want := "「読む処理」が、「未送信のメッセージを確かめる」より先に終わる"; !strings.Contains(doc, want) {
+	if want := "「読む処理」が「未送信のメッセージを確かめる」より先に終わる"; !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}
 }
@@ -111,7 +111,7 @@ func TestDoFailContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := renderDoc(m, "scenario-tests")
-	want := "| - サーバーの「読む」の呼び出しがエラー「届かない」を返す<br>- 「本文を読み込む」が、「未送信のメッセージを確かめる」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. 読み込み中<br>5. 読めない<br>6. マーク無し | 変わらない |"
+	want := "| - サーバーの「読む」の呼び出しがエラー「届かない」を返す<br>- 「本文を読み込む」が「未送信のメッセージを確かめる」より先に終わる | 2. 開く | 1. 画面「詳細」へ遷移する<br>2. 詳細<br>3. 読む前<br>4. 読み込み中<br>5. 読めない<br>6. マーク無し | 変わらない |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

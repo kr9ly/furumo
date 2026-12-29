@@ -140,7 +140,7 @@ func TestHiddenCallProcessed(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc = renderDoc(m, "scenario-tests")
-	if !strings.Contains(doc, "手順3で始めた、サーバーの「届ける」の呼び出しが") {
+	if !strings.Contains(doc, "手順3で始めたサーバーの「届ける」の呼び出しが") {
 		t.Errorf("同じ呼び出しが2つ進んでいるのに、どちらの結果かを書いていない:\n%s", doc)
 	}
 }
