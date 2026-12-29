@@ -1,0 +1,9 @@
+exit 0
+== stdout
+usecase 申込をする / from アプリ.入力画面.送信ボタンを押す
+  6 branch(es). 6 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 4 equivalence partition(s), 4 boundary value(s), 3 decision table rule(s). the test data covers all of them
+usecase 終了する / from アプリ.入力画面.閉じるボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+e2e: 2 scenario(s) marked e2e. they do not cover 0 of the 1 call(s) and entry(s). not an error
+== stderr

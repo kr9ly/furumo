@@ -1,0 +1,12 @@
+screens: exit 0 
+navigation: exit 0 
+sequences: exit 0 
+scenario-tests: exit 0 
+test-data: exit 0 
+open-issues: exit 0 
+scenario-tests.アプリ: exit 0 
+test-data.アプリ: exit 0 
+test-design.アプリ: exit 0 
+scenario-tests.経費サーバー: exit 0 
+test-data.経費サーバー: exit 0 
+test-design.経費サーバー: exit 0 

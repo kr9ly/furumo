@@ -1,0 +1,10 @@
+actor 会員
+shape 端末の中 { }
+shape サーバー通信 {
+  fail 未到達 not applied
+  fail 応答不明 maybe applied
+}
+shape 機器通信 {
+  fail 機器未到達 not applied
+  fail 機器応答不明 maybe applied
+}

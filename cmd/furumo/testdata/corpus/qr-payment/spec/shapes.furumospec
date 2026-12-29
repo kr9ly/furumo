@@ -1,0 +1,71 @@
+actor 会員
+
+shape 端末の中 { }
+
+system 端末 as 端末の中 {
+  describe "会員のスマートフォン"
+  @note "スマートフォンの時計が、コードの期限を知らせる"
+}
+
+shape サーバーへの通信 {
+  fail 通信エラー not applied
+  fail 応答なし maybe applied
+  fail ログイン期限切れ not applied
+}
+
+shape 銀行への通信 {
+  fail 銀行の応答なし maybe applied
+}
+
+shape 送るだけの通信 { }
+
+system 銀行 as 銀行への通信 {
+  describe "会員が登録した口座のある銀行"
+
+  operation 口座から引き落とす command {
+    describe "チャージする金額を登録してある口座から引き落とす"
+    result 引き落とし完了
+    fail 口座の残高不足
+    fail 口座が利用不可
+  }
+
+  operation 引き落としを照会する query {
+    describe "受付番号の引き落としが済んでいるかを照会する"
+    result 引き落とし済み
+    result 引き落とされていない
+  }
+}
+
+system 店の決済の窓口 as 送るだけの通信 {
+  describe "店のレジや店のアプリとつながっている、店の決済の窓口"
+
+  operation 支払われたことを知らせる command {
+    describe "支払いが済んだことを店に知らせる"
+    result 受付完了
+  }
+}
+
+system 通知のサービス as 送るだけの通信 {
+  describe "会員のスマートフォンにプッシュ通知を送るサービス"
+  @note "送るだけで、届いたかどうかは確かめない"
+
+  operation コードで支払われたことを知らせる command {
+    describe "支払い用のコードで支払いが済んだことを会員のアプリに知らせる"
+    result 送信完了
+  }
+
+  operation 残高不足で支払えなかったことを知らせる command {
+    describe "残高が足りずに支払い用のコードで支払えなかったことを会員のアプリに知らせる"
+    result 送信完了
+  }
+
+  operation 上限超過で支払えなかったことを知らせる command {
+    describe "1回に支払える上限を超えていて支払い用のコードで支払えなかったことを会員のアプリに知らせる"
+    result 送信完了
+  }
+
+  operation 取り消されたことを通知する command {
+    describe "支払いの取り消しを会員にプッシュ通知で知らせる"
+    result 送信完了
+  }
+}

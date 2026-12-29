@@ -1,0 +1,84 @@
+usecase 貸出手続きをする by 会員 {
+  from アプリ.利用手続き.貸出ボタンを押す {
+    case 操作状態 is 待機中 {
+      case サーバー.貸出を開始する is 貸出完了 { scenario 貸出を完了する { e2e } }
+      case サーバー.貸出を開始する is 貸出済み { scenario 同行者が先に借りたときは重複貸出しない { meanwhile 貸出を完了する by other 会員; e2e } }
+      case サーバー.貸出を開始する is 処理中 { scenario 別の処理中なら貸出しない }
+      case サーバー.貸出を開始する is 結果確認が必要 {
+        scenario 貸出の結果が分からない {
+          e2e { case 鍵管理.解錠を要求する is 機器応答不明 }
+        }
+      }
+      case サーバー.貸出を開始する is 返却済みの枠 { scenario 返却済みの枠では借りられない }
+      case サーバー.貸出を開始する is 利用時間範囲外 { scenario 予定時間が範囲外なら借りられない }
+      case サーバー.貸出を開始する is 充電不足 { scenario 残量が不足すると借りられない }
+      case サーバー.貸出を開始する is 解錠拒否 { scenario 解錠に失敗する }
+      case サーバー.貸出を開始する is 機器通信失敗 { scenario 機器に通信できず借りられない }
+      case サーバー.貸出を開始する is 未到達 { scenario サーバーに貸出要求が届かない }
+      case サーバー.貸出を開始する is 応答不明 { scenario サーバーの貸出結果が分からない }
+    }
+    case 操作状態 is 送信中 { scenario 送信中に貸出を押しても変わらない }
+  }
+}
+
+usecase 返却手続きをする by 会員 {
+  from アプリ.利用手続き.返却ボタンを押す {
+    case 操作状態 is 待機中 {
+      case サーバー.返却する is 返却完了 { scenario 返却を完了する { e2e { setup 貸出を完了する } } }
+      case サーバー.返却する is 返却済み { scenario 返却済みと分かる }
+      case サーバー.返却する is 処理中 { scenario 別の処理中なら返却しない }
+      case サーバー.返却する is 結果確認が必要 {
+        scenario 返却の結果が分からない {
+          e2e { setup 貸出を完了する; case 鍵管理.施錠を要求する is 機器応答不明 }
+        }
+      }
+      case サーバー.返却する is 未貸出 { scenario まだ貸していない自転車は返却しない }
+      case サーバー.返却する is 施錠拒否 { scenario 施錠に失敗する }
+      case サーバー.返却する is 機器通信失敗 { scenario 機器に通信できず返却できない }
+      case サーバー.返却する is 未到達 { scenario サーバーに返却要求が届かない }
+      case サーバー.返却する is 応答不明 { scenario サーバーの返却結果が分からない }
+    }
+    case 操作状態 is 送信中 { scenario 送信中に返却を押しても変わらない }
+  }
+}
+
+usecase 貸出返却の状態を確認する by 会員 {
+  from アプリ.利用手続き.状態確認ボタンを押す {
+    case 操作状態 is 待機中 {
+      case サーバー.状態を確認する is 貸出前 { scenario 貸出前と確認する }
+      case サーバー.状態を確認する is 貸出中 {
+        scenario 貸出中と確認する {
+          e2e { setup 貸出の結果が分からない; case 鍵管理.解錠結果を照会する is 実行済み }
+        }
+      }
+      case サーバー.状態を確認する is 返却済み {
+        scenario 返却済みと確認する {
+          e2e { setup 返却の結果が分からない; case 鍵管理.施錠結果を照会する is 実行済み }
+        }
+      }
+      case サーバー.状態を確認する is 確認待ち { scenario 未確定ならさらに確認するよう案内する }
+      case サーバー.状態を確認する is 処理中 { scenario 別の処理中と分かる }
+      case サーバー.状態を確認する is 機器通信失敗 { scenario 機器に通信できず確認できない }
+      case サーバー.状態を確認する is 未到達 { scenario サーバーに確認要求が届かない }
+      case サーバー.状態を確認する is 応答不明 { scenario サーバーの確認結果が分からない }
+    }
+    case 操作状態 is 送信中 { scenario 送信中に状態確認を押しても変わらない }
+  }
+}
+
+usecase ヘルプを開く by 会員 {
+  from アプリ.利用手続き.ヘルプボタンを押す
+  scenario 操作方法を読む
+}
+
+usecase 操作に戻る by 会員 {
+  from アプリ.ヘルプ.戻るボタンを押す {
+    case 利用手続き.操作状態 is 送信中 { scenario 応答待ちにヘルプを開いてから戻る }
+    scenario ヘルプから戻る
+  }
+}
+
+usecase アプリを閉じる by 会員 {
+  from アプリ.利用手続き.閉じるボタンを押す
+  scenario アプリを終了する
+}

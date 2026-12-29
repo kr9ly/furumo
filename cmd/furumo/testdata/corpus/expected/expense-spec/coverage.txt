@@ -1,0 +1,167 @@
+exit 0
+== stdout
+usecase アプリを起動する / from アプリ.起動する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase ログインする / from アプリ.ログイン.ログインボタンを押す
+  5 branch(es). 5 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/expense/spec/usecases-app.furumospec:14: scenario ログインの応答が届かない
+    3 path(s) reach it
+usecase ログインし直す / from アプリ.ログインし直す.ログインし直すボタンを押す
+  5 branch(es). 5 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/expense/spec/usecases-app.furumospec:25: scenario ログインし直す応答が届かない
+    3 path(s) reach it
+usecase 入力の画面を開く / from アプリ.一覧.入力ボタンを押す
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 申請を開く / from アプリ.一覧.申請を開く
+  4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "アプリ": 2 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers all of them
+usecase 申請する / from アプリ.入力.申請ボタンを押す
+  62 branch(es). 62 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "アプリ": 4 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers 3, 0 and 0
+  testdata/corpus/expense/spec/values.furumospec:114: untested over "20文字までで、整数でない文字を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP4 "金額の欄の文字数が21以上"
+  test conditions for the tests of "経費サーバー": 31 equivalence partition(s), 16 boundary value(s), 15 decision table rule(s). the test data covers 29, 15 and 15
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:70: untested over "201文字で、200文字を超える説明を確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP29 "説明の文字数が202以上", boundary value(s) "説明の文字数が202"
+  testdata/corpus/expense/spec/values.furumospec:71: untested over "20文字までで、形の違う文字列を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP31 "利用日の文字列の文字数が21以上"
+  testdata/corpus/expense/spec/usecases-app.furumospec:60: scenario 申請がエラーになると入力の画面にとどまる
+    3 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:61: scenario 申請の応答が届かない
+    6 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:64: scenario 内容が正しくないと下書きを作れない
+    3 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:65: scenario 下書きを作る応答が届かない
+    6 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:70: scenario 変えたあとの申請が失敗する
+    17 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:73: scenario 下書きを変えられないと入力の画面にとどまる
+    12 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:74: scenario 下書きを変える応答が届かない
+    16 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:83: scenario 開いた申請を変えたあとの申請が失敗する
+    16 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:85: scenario ほかの端末で内容を変えていると入力の画面にとどまる
+    2 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:86: scenario ほかの端末で申請か削除していると一覧に戻る
+    2 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:88: scenario 開いた申請を変えられないと入力の画面にとどまる
+    8 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:89: scenario 開いた申請を変える応答が届かない
+    16 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:93: scenario 開いた申請が申請できる状態でなければ一覧に戻る
+    2 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:94: scenario 開いた申請の申請がエラーになると入力の画面にとどまる
+    4 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:95: scenario 開いた申請の申請の応答が届かない
+    8 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:101: scenario 版を読み直して変えてから申請する
+    47 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:102: scenario 版を読み直したあとの変更が失敗する
+    70 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:104: scenario 読み直した申請が下書きでも差し戻しでもなければ一覧に戻る
+    3 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:107: scenario 読み直せないと入力の画面にとどまる
+    4 path(s) reach it
+usecase もう1度送る / from アプリ.入力.再送ボタンを押す
+  8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 31 equivalence partition(s), 16 boundary value(s), 15 decision table rule(s). the test data covers 29, 14 and 15
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:70: untested over "201文字で、200文字を超える説明を確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP29 "説明の文字数が202以上", boundary value(s) "説明の文字数が202"
+  testdata/corpus/expense/spec/values.furumospec:71: untested over "20文字までで、形の違う文字列を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP31 "利用日の文字列の文字数が21以上"
+  testdata/corpus/expense/spec/usecases-app.furumospec:120: scenario 下書きを作る呼び出しを同じ依頼で送り直す
+    37 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:121: scenario 内容を変える呼び出しを送り直す
+    47 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:122: scenario 申請する呼び出しを同じ依頼で送り直す
+    17 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:123: scenario 開いた申請の内容を変える呼び出しを送り直す
+    47 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:124: scenario 開いた申請を申請する呼び出しを同じ依頼で送り直す
+    17 path(s) reach it
+  testdata/corpus/expense/spec/usecases-app.furumospec:125: scenario 開いた申請を読み直す呼び出しを送り直す
+    126 path(s) reach it
+usecase 入力欄に入れる / from アプリ.入力.入力欄に入れる
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 一覧に戻る / from アプリ.入力.戻るボタンを押す
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 利用者を登録する / from 経費サーバー.利用者を登録する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 承認者を設定する / from 経費サーバー.承認者を設定する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase ログインする / from 経費サーバー.ログインする
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 下書きを作る / from 経費サーバー.下書きを作る
+  8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 17 equivalence partition(s), 10 boundary value(s), 8 decision table rule(s). the test data covers 15, 9 and 8
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:70: untested over "201文字で、200文字を超える説明を確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP15 "説明の文字数が202以上", boundary value(s) "説明の文字数が202"
+  testdata/corpus/expense/spec/values.furumospec:71: untested over "20文字までで、形の違う文字列を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP17 "利用日の文字列の文字数が21以上"
+usecase 申請を変える / from 経費サーバー.申請を変える
+  23 branch(es). 23 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 23 equivalence partition(s), 14 boundary value(s), 11 decision table rule(s). the test data covers 21, 13 and 11
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:70: untested over "201文字で、200文字を超える説明を確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP21 "説明の文字数が202以上", boundary value(s) "説明の文字数が202"
+  testdata/corpus/expense/spec/values.furumospec:71: untested over "20文字までで、形の違う文字列を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP23 "利用日の文字列の文字数が21以上"
+  testdata/corpus/expense/spec/usecases-server.furumospec:70: scenario 内容が正しくないと申請中の申請を変えられない
+    3 path(s) reach it
+usecase 下書きを削除する / from 経費サーバー.下書きを削除する
+  8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 6 equivalence partition(s), 2 boundary value(s), 4 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+usecase 申請する / from 経費サーバー.申請する
+  14 branch(es). 14 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 10 equivalence partition(s), 6 boundary value(s), 6 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+usecase 取り下げる / from 経費サーバー.取り下げる
+  9 branch(es). 9 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 6 equivalence partition(s), 2 boundary value(s), 4 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+usecase 承認する / from 経費サーバー.承認する
+  31 branch(es). 31 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 13 equivalence partition(s), 6 boundary value(s), 5 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+usecase 差し戻す / from 経費サーバー.差し戻す
+  30 branch(es). 30 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 14 equivalence partition(s), 6 boundary value(s), 6 decision table rule(s). the test data covers 13, 5 and 6
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:86: untested over "201文字で、200文字を超えるコメントを確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP14 "コメントの文字数が202以上", boundary value(s) "コメントの文字数が202"
+usecase 承認を取り消す / from 経費サーバー.承認を取り消す
+  19 branch(es). 19 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 12 equivalence partition(s), 6 boundary value(s), 6 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:135: infeasible by assume, so no test data has it: "承認時刻が取り消した時刻より後"
+usecase 申請を見る / from 経費サーバー.申請を見る
+  12 branch(es). 12 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 8 equivalence partition(s), 2 boundary value(s), 4 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+usecase 自分の申請を一覧する / from 経費サーバー.自分の申請を一覧する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 4 equivalence partition(s), 2 boundary value(s), 3 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+usecase 承認する申請を一覧する / from 経費サーバー.承認する申請を一覧する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 4 equivalence partition(s), 2 boundary value(s), 3 decision table rule(s). the test data covers all of them
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+e2e: 3 scenario(s) marked e2e. they do not cover 11 of the 17 call(s) and entry(s). not an error
+  testdata/corpus/expense/spec/app.furumospec:71: call 経費サーバー.ログインする
+    covered by the trigger of the usecase in: ログインし直す.ログインし直すと前の画面に戻る, ログインし直す.ログインし直す応答が届かない
+  testdata/corpus/expense/spec/app.furumospec:185: call 経費サーバー.申請を変える
+    covered by the trigger of the usecase in: 申請する.下書きを変えるときにログインの期限が切れる, 申請する.下書きを変える応答が届かない, もう1度送る.内容を変える呼び出しを送り直す
+  testdata/corpus/expense/spec/app.furumospec:235: call 経費サーバー.申請を見る
+    covered by the trigger of the usecase in: 申請する.版を読み直して変えてから申請する, 申請する.版を読み直したあとの変更が失敗する, 申請する.読み直した申請が下書きでも差し戻しでもなければ一覧に戻る and 3 more
+  testdata/corpus/expense/spec/server.furumospec:129: entry 経費サーバー.利用者を登録する, called from 管理者
+    covered by the trigger of the usecase in: 利用者を登録する.利用者を登録する
+  testdata/corpus/expense/spec/server.furumospec:136: entry 経費サーバー.承認者を設定する, called from 管理者
+    covered by the trigger of the usecase in: 承認者を設定する.承認者を変える, 承認者を設定する.登録していない利用者の承認者は変えられない
+  testdata/corpus/expense/spec/server.furumospec:278: entry 経費サーバー.取り下げる, called from 申請者
+    covered by the trigger of the usecase in: 取り下げる.申請中の申請を取り下げる, 取り下げる.一次承認済みの申請を取り下げる, 取り下げる.ログインの期限が切れていると取り下げられない and 3 more
+  testdata/corpus/expense/spec/server.furumospec:305: entry 経費サーバー.承認する, called from 承認者
+    covered by the trigger of the usecase in: 承認する.申請を承認する, 承認する.高額の申請を一次承認する, 承認する.一次承認済みの申請を二次承認する and 17 more
+  testdata/corpus/expense/spec/server.furumospec:385: entry 経費サーバー.差し戻す, called from 承認者
+    covered by the trigger of the usecase in: 差し戻す.申請を差し戻す, 差し戻す.一次承認済みの申請を二次承認者が差し戻す, 差し戻す.一次承認者で二次承認者の人が差し戻す and 16 more
+  testdata/corpus/expense/spec/server.furumospec:453: entry 経費サーバー.承認を取り消す, called from 承認者
+    covered by the trigger of the usecase in: 承認を取り消す.一次承認を取り消すと申請中に戻る, 承認を取り消す.二次承認を取り消すと一次承認済みに戻る, 承認を取り消す.一次承認者だけの承認を取り消すと申請中に戻る and 8 more
+  testdata/corpus/expense/spec/server.furumospec:504: entry 経費サーバー.申請を見る, called from 利用者
+    covered by the trigger of the usecase in: 申請を見る.申請者が自分の申請を見る, 申請を見る.承認者が申請を見る, 申請を見る.二次承認者が申請を見る and 5 more
+  testdata/corpus/expense/spec/server.furumospec:538: entry 経費サーバー.承認する申請を一覧する, called from 承認者
+    covered by the trigger of the usecase in: 承認する申請を一覧する.承認する申請を一覧する, 承認する申請を一覧する.ログインの期限が切れていると承認する申請を一覧できない
+== stderr

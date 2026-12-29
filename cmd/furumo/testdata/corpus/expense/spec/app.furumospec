@@ -1,0 +1,334 @@
+system アプリ as 端末の中 {
+  describe "申請者のアプリ"
+
+  decision 金額の欄を確かめる() {
+    describe "金額の欄の文字が、整数の文字かを確かめる"
+    result 金額が整数
+    fail 金額が整数でない
+  }
+
+  decision 開ける申請かを確かめる() {
+    describe "一覧で選んだ申請が、一覧にある自分の下書きか差し戻しの申請かを確かめる"
+    @ref "変更3"
+    result 開ける申請
+    fail 開けない申請
+  }
+
+  decision 入力欄を比べる() {
+    describe "入力欄の金額、説明、利用日が、アプリが持つ開いた申請の内容と同じかを確かめる"
+    @ref "変更3"
+    result 内容が同じ
+    result 内容が違う
+  }
+
+  decision 読み直した申請を確かめる() {
+    describe "読み直した申請が、下書きか差し戻しの申請かを確かめる"
+    @ref "変更3"
+    result 変えられる申請
+    fail 変えられない申請
+  }
+
+  entity 入力の対象 exit reset {
+    @ref "変更3"
+    state 対象: 新しい申請 { describe "開いた申請が無い（申請者が入力ボタンで入力の画面を開いたか、入力の画面を離れた）" }
+              | 開いた申請 { describe "申請者が一覧で自分の下書きか差し戻しの申請を開いた" }
+  }
+
+  on 起動する by 申請者 {
+    describe "アプリを起動する"
+    go replace ログイン
+  }
+
+  screen ログイン {
+    describe "ログインの画面"
+    state ログイン状態: 入力中 { describe "申請者がログインする前"; show "利用者IDの欄とログインボタンが表示される" }
+                      | ログイン中 { describe "アプリがログインしている"; show "ログインの応答を待っていると表示される"; transient }
+
+    on ログインボタンを押す by 申請者 {
+      describe "利用者IDを入れて、ログインボタンを押す"
+      when ログイン状態 is ログイン中 { ignore }
+      when ログイン状態 is 入力中 {
+        move ログイン状態: 入力中 to ログイン中
+        call 経費サーバー.ログインする() {
+          when result ログイン完了 { go replace 一覧 }
+          when fail 権限なし { move ログイン状態: ログイン中 to 入力中; show "権限なしと表示される" }
+          when fail 応答なし { move ログイン状態: ログイン中 to 入力中; show "結果不明と表示される" }
+        }
+      }
+    }
+  }
+
+  screen ログインし直す {
+    describe "ログインの期限が切れたときの、ログインの画面"
+    state 再ログイン状態: 入力中 { describe "申請者がログインし直す前"; show "ログイン期限切れと、利用者IDの欄とログインボタンが表示される" }
+                        | ログイン中 { describe "アプリがログインし直している"; show "ログインの応答を待っていると表示される"; transient }
+
+    on ログインし直すボタンを押す by 申請者 {
+      describe "利用者IDを入れて、ログインボタンを押す"
+      when 再ログイン状態 is ログイン中 { ignore }
+      when 再ログイン状態 is 入力中 {
+        move 再ログイン状態: 入力中 to ログイン中
+        call 経費サーバー.ログインする() {
+          when result ログイン完了 { go back }
+          when fail 権限なし { move 再ログイン状態: ログイン中 to 入力中; show "権限なしと表示される" }
+          when fail 応答なし { move 再ログイン状態: ログイン中 to 入力中; show "結果不明と表示される" }
+        }
+      }
+    }
+  }
+
+  screen 一覧 {
+    describe "自分の申請の一覧の画面"
+    given 入力の対象: 入力の対象 "入力の画面で入力する申請"
+    state 読み込み状態: 読み込み前 { describe "アプリが一覧を読み込む前"; show "読み込み中と表示される" }
+                      | 読み込み中 { describe "アプリが一覧を読み込んでいる"; show "読み込み中と表示される"; transient }
+                      | 読み込み済み { describe "アプリが自分の申請の一覧を表示している"; show "自分の申請の一覧と、入力ボタンが表示される" }
+                      | 読み込み不明 { describe "一覧の応答が届かなかった"; show "結果不明と、前に読み込んだ一覧と、入力ボタンが表示される" }
+
+    do 一覧を読み込む while 読み込み状態 is 読み込み前 {
+      describe "自分の申請の一覧を読み込む"
+      move 読み込み状態: 読み込み前 to 読み込み中
+      call 経費サーバー.自分の申請を一覧する() {
+        when result 一覧取得完了 { move 読み込み状態: 読み込み中 to 読み込み済み }
+        when fail ログイン期限切れ {
+          move 読み込み状態: 読み込み中 to 読み込み前
+          go push ログインし直す
+        }
+        when fail 応答なし { move 読み込み状態: 読み込み中 to 読み込み不明 }
+      }
+    }
+
+    on 入力ボタンを押す by 申請者 {
+      describe "入力ボタンを押す"
+      when 読み込み状態 is 読み込み前 | 読み込み中 { ignore }
+      when 読み込み状態 is 読み込み済み | 読み込み不明 {
+        move 読み込み状態: 読み込み済み | 読み込み不明 to 読み込み前
+        move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請
+        go push 入力
+      }
+    }
+
+    on 申請を開く by 申請者 {
+      describe "一覧の申請を選んで開く"
+      @ref "変更3"
+      when 読み込み状態 is 読み込み前 | 読み込み中 { ignore }
+      when 読み込み状態 is 読み込み済み | 読み込み不明 {
+        call 開ける申請かを確かめる() {
+          when result 開ける申請 {
+            move 読み込み状態: 読み込み済み | 読み込み不明 to 読み込み前
+            move 入力の対象.対象: 新しい申請 | 開いた申請 to 開いた申請
+            show "入力欄に開いた申請の金額、説明、利用日が入り、差し戻しのコメントが表示される"
+            go push 入力
+          }
+          when fail 開けない申請 { ignore }
+        }
+      }
+    }
+  }
+
+  screen 入力 {
+    describe "申請を入力する画面"
+    input 金額の欄 "金額の欄" keep
+    input 説明 "説明の欄" keep
+    input 利用日の文字列 "利用日の欄" keep
+    given 作成の依頼: 経費サーバー.作成の依頼 "下書きを作る依頼"
+    given 申請の依頼: 経費サーバー.申請の依頼 "申請する依頼"
+    given 入力の対象: 入力の対象 "入力の画面で入力する申請"
+
+    state 送信状態: 入力中 { describe "申請者が入力している"; show "入力欄と申請ボタンが表示される" }
+                  | 作成中 { describe "アプリが下書きを作っている"; show "応答を待っていると表示される"; transient }
+                  | 変更中 { describe "アプリが下書きの内容を変えている"; show "応答を待っていると表示される"; transient }
+                  | 申請送信中 { describe "アプリが申請している"; show "応答を待っていると表示される"; transient }
+                  | 読み直し中 { describe "アプリが開いた申請のいまの版を読み直している"; show "応答を待っていると表示される"; transient; @ref "変更3" }
+                  | 結果不明 {
+                      describe "アプリが送った呼び出しの応答が届かなかった"
+                      state 届かなかった呼び出し: 作成 { describe "下書きを作る呼び出しの応答が届かなかった"; show "結果不明と、再送ボタンと戻るボタンが表示される" }
+                                              | 変更 { describe "内容を変える呼び出しの応答が届かなかった"; show "結果不明と、再送ボタンと戻るボタンが表示される" }
+                                              | 申請 { describe "申請する呼び出しの応答が届かなかった"; show "結果不明と、再送ボタンと戻るボタンが表示される" }
+                                              | 開いた申請の変更 { describe "開いた申請の内容を変える呼び出しの応答が届かなかった"; show "結果不明と、再送ボタンと戻るボタンが表示される"; @ref "変更3" }
+                                              | 開いた申請の申請 { describe "開いた申請を申請する呼び出しの応答が届かなかった"; show "結果不明と、再送ボタンと戻るボタンが表示される"; @ref "変更3" }
+                                              | 読み直し { describe "開いた申請を読み直す呼び出しの応答が届かなかった"; show "結果不明と、再送ボタンと戻るボタンが表示される"; @ref "変更3" }
+                    }
+    state 下書き: 未作成 { describe "この申請の操作で、まだ下書きを作っていない"; show "入力欄の値が表示される" }
+                | 作成済み { describe "この申請の操作で、下書きを作った"; show "入力欄の値が表示される"; @note "1回の申請の操作では下書きを1つだけ作る。画面を離れると画面ごと無くなる" }
+    state 版: 読んだ版 { describe "アプリが持つ開いた申請の版を、申請のいまの版として使う"; show "入力欄の値が表示される"; @ref "変更3" }
+            | 古い版 { describe "サーバーが内容が変更済みを返し、アプリが持つ開いた申請の版が古い"; show "入力欄の値が表示される"; @ref "変更3" }
+
+    process 申請を送る() {
+      move 送信状態: 作成中 | 変更中 | 結果不明 to 申請送信中
+      call 経費サーバー.申請する(申請の依頼) {
+        when result 申請完了 { go back }
+        when result 申請済み { go back }
+        when fail ログイン期限切れ { move 送信状態: 申請送信中 to 入力中; go push ログインし直す }
+        when fail 該当する申請なし { move 送信状態: 申請送信中 to 入力中; show "該当する申請なしと表示される" }
+        when fail 権限なし { move 送信状態: 申請送信中 to 入力中; show "権限なしと表示される" }
+        when fail 状態が変更済み { move 送信状態: 申請送信中 to 入力中; show "状態が変更済みと表示される" }
+        when fail 締め切り後 { move 送信状態: 申請送信中 to 入力中; show "締め切り後と表示される" }
+        when fail 月の上限超過 { move 送信状態: 申請送信中 to 入力中; show "月の上限超過と表示される" }
+        when fail 応答なし { move 送信状態: 申請送信中 to 結果不明 { 届かなかった呼び出し = 申請 } }
+      }
+    }
+
+    process 下書きを作って申請する() {
+      call 経費サーバー.下書きを作る(作成の依頼) {
+        when result 作成完了 { move 下書き: 未作成 | 作成済み to 作成済み; fresh 申請の依頼; call 申請を送る() }
+        when result 作成済み { move 下書き: 未作成 | 作成済み to 作成済み; fresh 申請の依頼; call 申請を送る() }
+        when fail ログイン期限切れ { move 送信状態: 作成中 to 入力中; go push ログインし直す }
+        when fail 金額が範囲外 { move 送信状態: 作成中 to 入力中; show "金額が範囲外と表示される" }
+        when fail 説明が範囲外 { move 送信状態: 作成中 to 入力中; show "説明が範囲外と表示される" }
+        when fail 利用日が不正 { move 送信状態: 作成中 to 入力中; show "利用日が不正と表示される" }
+        when fail 応答なし { move 送信状態: 作成中 to 結果不明 { 届かなかった呼び出し = 作成 } }
+      }
+    }
+
+    process 下書きを変えて申請する() {
+      call 経費サーバー.申請を変える() {
+        when result 変更完了 { fresh 申請の依頼; call 申請を送る() }
+        when fail ログイン期限切れ { move 送信状態: 変更中 to 入力中; go push ログインし直す }
+        when fail 該当する申請なし { move 送信状態: 変更中 to 入力中; show "該当する申請なしと表示される" }
+        when fail 権限なし { move 送信状態: 変更中 to 入力中; show "権限なしと表示される" }
+        when fail 状態が変更済み { move 送信状態: 変更中 to 入力中; show "状態が変更済みと表示される" }
+        when fail 内容が変更済み { move 送信状態: 変更中 to 入力中; show "内容が変更済みと表示される" }
+        when fail 金額が範囲外 { move 送信状態: 変更中 to 入力中; show "金額が範囲外と表示される" }
+        when fail 説明が範囲外 { move 送信状態: 変更中 to 入力中; show "説明が範囲外と表示される" }
+        when fail 利用日が不正 { move 送信状態: 変更中 to 入力中; show "利用日が不正と表示される" }
+        when fail 月の上限超過 { move 送信状態: 変更中 to 入力中; show "月の上限超過と表示される" }
+        when fail 応答なし { move 送信状態: 変更中 to 結果不明 { 届かなかった呼び出し = 変更 } }
+      }
+    }
+
+    process 開いた申請を送る() {
+      @ref "変更3"
+      move 送信状態: 入力中 | 変更中 | 結果不明 to 申請送信中
+      call 経費サーバー.申請する(申請の依頼) {
+        when result 申請完了 { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; go back }
+        when result 申請済み { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; go back }
+        when fail ログイン期限切れ { move 送信状態: 申請送信中 to 入力中; go push ログインし直す }
+        when fail 該当する申請なし { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; show "該当する申請なしと表示される"; go back }
+        when fail 状態が変更済み { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; show "状態が変更済みと表示される"; go back }
+        when fail 権限なし { move 送信状態: 申請送信中 to 入力中; show "権限なしと表示される" }
+        when fail 締め切り後 { move 送信状態: 申請送信中 to 入力中; show "締め切り後と表示される" }
+        when fail 月の上限超過 { move 送信状態: 申請送信中 to 入力中; show "月の上限超過と表示される" }
+        when fail 応答なし { move 送信状態: 申請送信中 to 結果不明 { 届かなかった呼び出し = 開いた申請の申請 } }
+      }
+    }
+
+    process 開いた申請を変えて申請する() {
+      @ref "変更3"
+      call 経費サーバー.申請を変える() {
+        when result 変更完了 { fresh 申請の依頼; call 開いた申請を送る() }
+        when fail ログイン期限切れ { move 送信状態: 変更中 to 入力中; go push ログインし直す }
+        when fail 該当する申請なし { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; show "該当する申請なしと表示される"; go back }
+        when fail 状態が変更済み { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; show "状態が変更済みと表示される"; go back }
+        when fail 内容が変更済み { move 送信状態: 変更中 to 入力中; move 版: 読んだ版 | 古い版 to 古い版; show "内容が変更済みと表示される" }
+        when fail 権限なし { move 送信状態: 変更中 to 入力中; show "権限なしと表示される" }
+        when fail 金額が範囲外 { move 送信状態: 変更中 to 入力中; show "金額が範囲外と表示される" }
+        when fail 説明が範囲外 { move 送信状態: 変更中 to 入力中; show "説明が範囲外と表示される" }
+        when fail 利用日が不正 { move 送信状態: 変更中 to 入力中; show "利用日が不正と表示される" }
+        when fail 月の上限超過 { move 送信状態: 変更中 to 入力中; show "月の上限超過と表示される" }
+        when fail 応答なし { move 送信状態: 変更中 to 結果不明 { 届かなかった呼び出し = 開いた申請の変更 } }
+      }
+    }
+
+    process 版を読み直して申請する() {
+      @ref "変更3"
+      call 経費サーバー.申請を見る() {
+        when result 取得完了 {
+          call 読み直した申請を確かめる() {
+            when result 変えられる申請 {
+              move 版: 読んだ版 | 古い版 to 読んだ版
+              move 送信状態: 読み直し中 to 変更中
+              call 開いた申請を変えて申請する()
+            }
+            when fail 変えられない申請 { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; show "状態が変更済みと表示される"; go back }
+          }
+        }
+        when fail ログイン期限切れ { move 送信状態: 読み直し中 to 入力中; go push ログインし直す }
+        when fail 該当する申請なし { move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請; show "該当する申請なしと表示される"; go back }
+        when fail 権限なし { move 送信状態: 読み直し中 to 入力中; show "権限なしと表示される" }
+        when fail 応答なし { move 送信状態: 読み直し中 to 結果不明 { 届かなかった呼び出し = 読み直し } }
+      }
+    }
+
+    on 申請ボタンを押す by 申請者 {
+      describe "申請ボタンを押す"
+      when 送信状態 is 作成中 | 変更中 | 申請送信中 | 読み直し中 | 結果不明 { ignore }
+      when 送信状態 is 入力中 {
+        call 金額の欄を確かめる() {
+          when result 金額が整数 {
+            when 入力の対象.対象 is 新しい申請 {
+              when 下書き is 未作成 {
+                fresh 作成の依頼
+                move 送信状態: 入力中 to 作成中
+                call 下書きを作って申請する()
+              }
+              when 下書き is 作成済み {
+                move 送信状態: 入力中 to 変更中
+                call 下書きを変えて申請する()
+              }
+            }
+            when 入力の対象.対象 is 開いた申請 {
+              when 版 is 古い版 {
+                move 送信状態: 入力中 to 読み直し中
+                call 版を読み直して申請する()
+              }
+              when 版 is 読んだ版 {
+                call 入力欄を比べる() {
+                  when result 内容が違う {
+                    move 送信状態: 入力中 to 変更中
+                    call 開いた申請を変えて申請する()
+                  }
+                  when result 内容が同じ {
+                    fresh 申請の依頼
+                    call 開いた申請を送る()
+                  }
+                }
+              }
+            }
+          }
+          when fail 金額が整数でない { show "金額が範囲外と表示される" }
+        }
+      }
+    }
+
+    on 再送ボタンを押す by 申請者 {
+      describe "再送ボタンを押す"
+      when 送信状態 is 入力中 | 作成中 | 変更中 | 申請送信中 | 読み直し中 { ignore }
+      when 送信状態 is 結果不明 {
+        when 届かなかった呼び出し is 作成 {
+          move 送信状態: 結果不明 to 作成中
+          call 下書きを作って申請する()
+        }
+        when 届かなかった呼び出し is 変更 {
+          move 送信状態: 結果不明 to 変更中
+          call 下書きを変えて申請する()
+        }
+        when 届かなかった呼び出し is 申請 { call 申請を送る() }
+        when 届かなかった呼び出し is 開いた申請の変更 {
+          move 送信状態: 結果不明 to 変更中
+          call 開いた申請を変えて申請する()
+        }
+        when 届かなかった呼び出し is 開いた申請の申請 { call 開いた申請を送る() }
+        when 届かなかった呼び出し is 読み直し {
+          move 送信状態: 結果不明 to 読み直し中
+          call 版を読み直して申請する()
+        }
+      }
+    }
+
+    on 入力欄に入れる by 申請者 {
+      describe "入力欄の文字を変える"
+      when 送信状態 is 作成中 | 変更中 | 申請送信中 | 読み直し中 | 結果不明 { ignore }
+      when 送信状態 is 入力中 { show "入れた文字が入力欄に表示される" }
+    }
+
+    on 戻るボタンを押す by 申請者 {
+      describe "戻るボタンを押す"
+      when 送信状態 is 作成中 | 変更中 | 申請送信中 | 読み直し中 { ignore }
+      when 送信状態 is 入力中 | 結果不明 {
+        move 入力の対象.対象: 新しい申請 | 開いた申請 to 新しい申請
+        go back
+      }
+    }
+  }
+}

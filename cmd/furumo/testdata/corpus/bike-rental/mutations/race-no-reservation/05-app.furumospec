@@ -1,0 +1,102 @@
+system アプリ as 端末の中 {
+  describe "会員のレンタサイクルアプリ"
+  on 起動する by 会員 { describe "アプリを起動する"; go replace 利用手続き }
+
+  screen 利用手続き {
+    describe "利用手続きの画面"
+    given 枠: サーバー.利用枠 "予約した利用枠"
+    input 利用予定分数 "利用予定時間の欄" keep
+    state 操作状態: 待機中 {
+      describe "会員が貸出・返却・状態確認を操作できる"
+      show "利用予定時間の欄と貸出・返却・状態確認・ヘルプ・閉じるボタンが表示される"
+    } | 貸出送信中 {
+      describe "アプリが貸出の応答を待っている"
+      show "貸出処理中と表示される。貸出・返却・状態確認は押しても何も起きない。ヘルプと閉じるボタンは操作できる"
+      transient
+      leave to 待機中
+    } | 返却送信中 {
+      describe "アプリが返却の応答を待っている"
+      show "返却処理中と表示される。貸出・返却・状態確認は押しても何も起きない。ヘルプと閉じるボタンは操作できる"
+      transient
+      leave to 待機中
+    } | 照会送信中 {
+      describe "アプリが状態確認の応答を待っている"
+      show "確認処理中と表示される。貸出・返却・状態確認は押しても何も起きない。ヘルプと閉じるボタンは操作できる"
+      transient
+      leave to 待機中
+    }
+
+    policy サーバー通信の失敗 {
+      when fail 未到達 { move 操作状態: 貸出送信中 | 返却送信中 | 照会送信中 to 待機中; show "通信できなかったと表示される" }
+      when fail 応答不明 { move 操作状態: 貸出送信中 | 返却送信中 | 照会送信中 to 待機中; show "結果が不明なため状態確認するよう案内が表示される" }
+    }
+
+    on 貸出ボタンを押す by 会員 {
+      when 操作状態 is 貸出送信中 | 返却送信中 | 照会送信中 { ignore }
+      when 操作状態 is 待機中 {
+        move 操作状態: 待機中 to 貸出送信中
+        call サーバー.貸出を開始する(枠) {
+          policy サーバー通信の失敗
+          when result 貸出完了 { move 操作状態: 貸出送信中 to 待機中; show "貸出完了と表示される" }
+          when result 貸出済み { move 操作状態: 貸出送信中 to 待機中; show "既に貸出済みと表示される" }
+          when fail 処理中 { move 操作状態: 貸出送信中 to 待機中; show "別の処理を実行中と表示される" }
+          when fail 結果確認が必要 { move 操作状態: 貸出送信中 to 待機中; show "先行する指令の結果が未確定のため状態確認するよう案内が表示される" }
+          when fail 機器結果不明 { move 操作状態: 貸出送信中 to 待機中; show "今回の指令の結果が不明なため状態確認するよう案内が表示される" }
+          when fail 返却済みの枠 { move 操作状態: 貸出送信中 to 待機中; show "返却済みの利用枠と表示される" }
+          when fail 利用時間範囲外 { move 操作状態: 貸出送信中 to 待機中; show "利用予定時間が範囲外と表示される" }
+          when fail 充電不足 { move 操作状態: 貸出送信中 to 待機中; show "バッテリー残量が足りないと表示される" }
+          when fail 解錠拒否 { move 操作状態: 貸出送信中 to 待機中; show "解錠できなかったと表示される" }
+          when fail 機器通信失敗 { move 操作状態: 貸出送信中 to 待機中; show "鍵管理サービスに通信できないと表示される" }
+        }
+      }
+    }
+
+    on 返却ボタンを押す by 会員 {
+      when 操作状態 is 貸出送信中 | 返却送信中 | 照会送信中 { ignore }
+      when 操作状態 is 待機中 {
+        move 操作状態: 待機中 to 返却送信中
+        call サーバー.返却する(枠) {
+          policy サーバー通信の失敗
+          when result 返却完了 { move 操作状態: 返却送信中 to 待機中; show "返却完了と表示される" }
+          when result 返却済み { move 操作状態: 返却送信中 to 待機中; show "既に返却済みと表示される" }
+          when fail 処理中 { move 操作状態: 返却送信中 to 待機中; show "別の処理を実行中と表示される" }
+          when fail 結果確認が必要 { move 操作状態: 返却送信中 to 待機中; show "先行する指令の結果が未確定のため状態確認するよう案内が表示される" }
+          when fail 機器結果不明 { move 操作状態: 返却送信中 to 待機中; show "今回の指令の結果が不明なため状態確認するよう案内が表示される" }
+          when fail 未貸出 { move 操作状態: 返却送信中 to 待機中; show "まだ貸出していないと表示される" }
+          when fail 施錠拒否 { move 操作状態: 返却送信中 to 待機中; show "施錠できなかったと表示される" }
+          when fail 機器通信失敗 { move 操作状態: 返却送信中 to 待機中; show "鍵管理サービスに通信できないと表示される" }
+        }
+      }
+    }
+
+    on 状態確認ボタンを押す by 会員 {
+      when 操作状態 is 貸出送信中 | 返却送信中 | 照会送信中 { ignore }
+      when 操作状態 is 待機中 {
+        move 操作状態: 待機中 to 照会送信中
+        call サーバー.状態を確認する(枠) {
+          policy サーバー通信の失敗
+          when result 貸出前 { move 操作状態: 照会送信中 to 待機中; show "貸出前と表示される" }
+          when result 貸出中 { move 操作状態: 照会送信中 to 待機中; show "貸出中と表示される" }
+          when result 返却済み { move 操作状態: 照会送信中 to 待機中; show "返却済みと表示される" }
+          when result 確認待ち { move 操作状態: 照会送信中 to 待機中; show "まだ結果が確定していないと表示される" }
+          when fail 処理中 { move 操作状態: 照会送信中 to 待機中; show "別の処理を実行中と表示される" }
+          when fail 機器通信失敗 { move 操作状態: 照会送信中 to 待機中; show "鍵管理サービスに通信できないと表示される" }
+        }
+      }
+    }
+
+    on ヘルプボタンを押す by 会員 { go push ヘルプ }
+    on 閉じるボタンを押す by 会員 {
+      when 操作状態 is 待機中 { go exit }
+      when 操作状態 is 貸出送信中 { go exit }
+      when 操作状態 is 返却送信中 { go exit }
+      when 操作状態 is 照会送信中 { go exit }
+    }
+  }
+
+  screen ヘルプ {
+    describe "ヘルプの画面"
+    show "操作方法、応答不明時は状態を確認する案内、戻るボタンが表示される"
+    on 戻るボタンを押す by 会員 { go back }
+  }
+}

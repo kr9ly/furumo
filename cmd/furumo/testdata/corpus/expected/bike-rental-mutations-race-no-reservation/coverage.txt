@@ -1,0 +1,44 @@
+exit 0
+== stdout
+usecase 貸出手続きをする / from アプリ.利用手続き.貸出ボタンを押す
+  14 branch(es). 14 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 5 equivalence partition(s), 6 boundary value(s), 4 decision table rule(s). the test data covers all of them
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:19: scenario サーバーの貸出結果が分からない
+    11 path(s) reach it
+usecase 返却手続きをする / from アプリ.利用手続き.返却ボタンを押す
+  12 branch(es). 12 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:41: scenario サーバーの返却結果が分からない
+    9 path(s) reach it
+usecase 貸出返却の状態を確認する / from アプリ.利用手続き.状態確認ボタンを押す
+  10 branch(es). 10 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:50: scenario 貸出前と確認する
+    2 path(s) reach it
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:52: scenario 貸出中と確認する
+    3 path(s) reach it
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:57: scenario 返却済みと確認する
+    2 path(s) reach it
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:61: scenario 未確定ならさらに確認するよう案内する
+    2 path(s) reach it
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:63: scenario 機器に通信できず確認できない
+    4 path(s) reach it
+  testdata/corpus/bike-rental/mutations/race-no-reservation/06-app-usecases.furumospec:65: scenario サーバーの確認結果が分からない
+    15 path(s) reach it
+usecase ヘルプを開く / from アプリ.利用手続き.ヘルプボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 操作に戻る / from アプリ.ヘルプ.戻るボタンを押す
+  3 branch(es). 3 reach a scenario, 0 marked untested, 0 neither
+usecase アプリを閉じる / from アプリ.利用手続き.閉じるボタンを押す
+  4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
+usecase サーバーで貸出する / from サーバー.貸出を開始する
+  12 branch(es). 12 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 5 equivalence partition(s), 6 boundary value(s), 4 decision table rule(s). the test data covers all of them
+usecase サーバーで返却する / from サーバー.返却する
+  9 branch(es). 9 reach a scenario, 0 marked untested, 0 neither
+usecase サーバーで状態を確認する / from サーバー.状態を確認する
+  16 branch(es). 16 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/bike-rental/mutations/race-no-reservation/07-server-usecases.furumospec:39: scenario 解錠を照会できなければ確認待ちに戻す
+    2 path(s) reach it
+  testdata/corpus/bike-rental/mutations/race-no-reservation/07-server-usecases.furumospec:45: scenario 施錠を照会できなければ確認待ちに戻す
+    2 path(s) reach it
+e2e: 10 scenario(s) marked e2e. they do not cover 0 of the 7 call(s) and entry(s). not an error
+== stderr

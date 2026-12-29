@@ -1,0 +1,27 @@
+system 鍵管理 as 機器通信 {
+  describe "スマートロック管理サービス"
+  @note "貸出・返却ごとの指令IDを使う。照会は同一指令IDの確定結果を返す。未実行確定は後から実行されないことを保証する。"
+
+  operation 解錠を要求する command {
+    describe "対象の自転車の解錠を要求する"
+    result 解錠完了
+    fail 解錠拒否
+  }
+  operation 施錠を要求する command {
+    describe "対象の自転車の施錠を要求する"
+    result 施錠完了
+    fail 施錠拒否
+  }
+  operation 解錠結果を照会する query {
+    describe "発行済みの解錠指令の結果を照会する"
+    result 実行済み
+    result 未実行確定
+    result 未確定
+  }
+  operation 施錠結果を照会する query {
+    describe "発行済みの施錠指令の結果を照会する"
+    result 実行済み
+    result 未実行確定
+    result 未確定
+  }
+}

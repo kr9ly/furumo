@@ -1,0 +1,33 @@
+# 回帰テストの題材
+
+このディレクトリの題材は、furumoの出力が変わったことを見つけるためにある。書き方を学ぶための見本ではない。見本は `samples/` にある。
+
+## 書き方の手本にしない
+
+題材のfurumospecは、furumoを試した利用者とエージェントが書いたものを、そのまま置いている。整った書き方とは限らない。`mutations/` には、わざと誤りを入れたfurumospecもある。
+
+見本に無い書き方を含む題材を選んだ。`fresh`、`rule`、文字列の項目、`range`、時刻の項目、入力欄、いくつもの `decision` が、その例である。
+
+## 題材
+
+| ディレクトリ | 題材 | 固定する出力 |
+|---|---|---|
+| `expense/spec` | 経費の申請 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ、`src` と `test` と `testlib` に対する `drift` の報告 |
+| `bike-rental/spec` | レンタサイクル | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `bike-rental/spec-initial` | レンタサイクルの初めの版 | `check`、`coverage` |
+| `bike-rental/repro-exit-data` | 応答を待たずに終了する手順の再現 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `bike-rental/mutations/*` | レンタサイクルに誤りを1つずつ入れた版 | `check`、`coverage` |
+| `qr-payment/spec` | コード決済 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `input-field/spec` | 入力欄の手順の再現 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+
+期待値は `expected/` にある。`views` は、範囲を付けない仕様書と、`system` ごとの仕様書の両方を置く。
+
+## 期待値の出し直し
+
+テストは `cmd/furumo/corpus_test.go` の `TestCorpus` にある。furumoを変えると、出力が期待値と違うことがある。意図した変更なら、`cmd/furumo` で次のコマンドを実行して期待値を出し直す。
+
+```sh
+FURUMO_REGEN_CORPUS=1 go test -run TestCorpus .
+```
+
+出し直したあとは、期待値の差分を読んでからコミットする。差分に意図しない変化があれば、furumoの側を直す。

@@ -1,0 +1,546 @@
+system 経費サーバー as ネットワーク越し {
+  describe "経費の申請を受け付けるサーバー"
+
+  entity 利用者 {
+    state 登録: 未登録 { describe "登録していない利用者" }
+              | 登録済み { describe "管理者が登録した利用者"; @note "利用者を消す操作は要件に無い" }
+  }
+
+  entity 申請 {
+    state 状況: 未作成 { describe "まだ作っていない申請" }
+              | 下書き { describe "申請者が作って、まだ申請していない申請" }
+              | 申請中 { describe "承認を待っている申請" }
+              | 一次承認済み { describe "一次承認者が承認して、二次承認者の承認を待っている申請"; @ref "変更1" }
+              | 承認済み { describe "承認者が承認した申請"; @note "最後に承認した人が取り消すと、承認の前の状態に戻る（変更2）。ほかには次にできることは無い" }
+              | 差し戻し { describe "承認者が差し戻した申請" }
+              | 取り下げ { describe "申請者が取り下げた申請"; @note "終わりの状態。要件の表で、次にできることは無い" }
+              | 削除済み { describe "申請者が削除した下書き"; @note "削除した下書きは、もう扱わない" }
+  }
+
+  entity 作成の依頼 {
+    state 受付: 未受付 { describe "まだ下書きを作っていない作成の依頼" }
+              | 受付済み { describe "下書きを作った作成の依頼"; @note "成功した requestId は、同じ結果を返すために残す" }
+  }
+
+  entity 申請の依頼 {
+    state 受付: 未受付 { describe "まだ申請していない申請の依頼" }
+              | 受付済み { describe "申請した申請の依頼"; @note "成功した requestId は、同じ結果を返すために残す" }
+  }
+
+  decision トークンを確かめる() {
+    describe "トークンが、発行から30分のあいだのものかを確かめる"
+    result トークンが有効
+    fail ログイン期限切れ
+  }
+
+  decision 申請者かを確かめる() {
+    describe "操作する人が、申請を作った申請者かを確かめる"
+    result 申請者本人
+    fail 申請者でない
+  }
+
+  decision 承認する人を確かめる() {
+    describe "操作する人が、申請者のいまの承認者（一次承認者）か、一次承認者のいまの承認者（二次承認者）か、その両方かを確かめる。申請者は、どちらにも当たらない"
+    @ref "変更1"
+    result 一次承認者
+    result 二次承認者
+    result 一次承認者で二次承認者
+    fail 承認者でない
+  }
+
+  decision 取り消す人を確かめる() {
+    describe "操作する人が、承認を取り消せる人かを確かめる。申請に承認の記録があれば、最後に行われた承認（取り消した承認を除く）をした本人だけ。承認者を変えたあとも本人である。承認の記録が無い申請では、申請者のいまの一次承認者か二次承認者（状態が変更済みを返すため）"
+    @ref "変更2"
+    result 取り消せる人
+    fail 取り消せる人でない
+  }
+
+  decision 取り消し期限を確かめる() {
+    describe "最後に行われた承認から、24時間たっていないかを確かめる"
+    @ref "変更2"
+    result 取り消し期限内
+    fail 取り消し期限切れ
+  }
+
+  decision 承認の前の状態を確かめる() {
+    describe "承認済みの申請が、二次承認者の承認で承認済みになったか、一次承認者の承認だけで承認済みになったかを確かめる"
+    @ref "変更2"
+    result 一次承認済みから承認済み
+    result 申請中から承認済み
+  }
+
+  decision 承認の段階を確かめる() {
+    describe "申請中の申請を一次承認者が承認したときに、二次承認者の承認が要るかを確かめる。金額が50,000円以上で、一次承認者に承認者がいれば要る"
+    @ref "変更1"
+    result 二次承認が要る
+    result 一次承認で足りる
+  }
+
+  decision 見る人を確かめる() {
+    describe "申請を見る人が、申請者か、申請者のいまの承認者（一次承認者）か、一次承認者のいまの承認者（二次承認者）かを確かめる。一次承認者で二次承認者でもある人は、一次承認者として見る"
+    result 申請者が見る
+    result 承認者が見る
+    result 二次承認者が見る
+    fail 見る権限がない
+  }
+
+  decision 版を確かめる() {
+    describe "送られた版が、申請のいまの版と同じかを確かめる"
+    result 版が一致
+    fail 版が違う
+  }
+
+  decision 内容を確かめる() {
+    describe "金額、説明、利用日が正しいかを、この順に確かめる"
+    result 内容が正しい
+    fail 金額が範囲外
+    fail 説明が範囲外
+    fail 利用日が不正
+  }
+
+  decision コメントを確かめる() {
+    describe "差し戻しのコメントの長さを確かめる"
+    result コメントが正しい
+    fail コメントが範囲外
+  }
+
+  decision 締め切りを確かめる() {
+    describe "利用日の月の翌月5日の終わり（日本時間）までかを確かめる"
+    result 締め切り前
+    fail 締め切り後
+  }
+
+  decision 申請の上限を確かめる() {
+    describe "申請すると、同じ月の申請の金額の合計が上限を超えるかを確かめる"
+    result 申請の上限内
+    fail 申請の上限超過
+  }
+
+  decision 変更の上限を確かめる() {
+    describe "申請中の申請を変えると、同じ月の申請の金額の合計が上限を超えるかを確かめる"
+    result 変更の上限内
+    fail 変更の上限超過
+  }
+
+  policy ログインの確認 {
+    when fail ログイン期限切れ { fail ログイン期限切れ }
+  }
+
+  entry 利用者を登録する command by 管理者 idempotent {
+    describe "利用者と、その承認者を登録する"
+    given 利用者: 利用者 "登録する利用者"
+    move 利用者.登録: 未登録 | 登録済み to 登録済み
+    result 登録完了
+  }
+
+  entry 承認者を設定する command by 管理者 {
+    describe "利用者の承認者を変える"
+    given 利用者: 利用者 "承認者を変える利用者"
+    when 利用者.登録 is 未登録 { fail 該当する利用者なし }
+    when 利用者.登録 is 登録済み { result 設定完了 }
+  }
+
+  entry ログインする command by アプリ {
+    describe "利用者としてログインして、トークンを受け取る"
+    given 利用者: 利用者 "ログインする利用者"
+    when 利用者.登録 is 未登録 { fail 権限なし }
+    when 利用者.登録 is 登録済み { result ログイン完了 }
+  }
+
+  entry 下書きを作る command(依頼: 作成の依頼) by アプリ {
+    describe "入力した内容で、申請の下書きを作る"
+    given 申請: 申請 "作る申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 依頼.受付 is 受付済み { result 作成済み }
+    when 依頼.受付 is 未受付 {
+      when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ | 削除済み { never "まだ受け付けていない依頼の申請は、まだ作っていない" }
+      when 申請.状況 is 未作成 {
+        call 内容を確かめる() {
+          when result 内容が正しい { }
+          when fail 金額が範囲外 { fail 金額が範囲外 }
+          when fail 説明が範囲外 { fail 説明が範囲外 }
+          when fail 利用日が不正 { fail 利用日が不正 }
+        }
+        move 申請.状況: 未作成 to 下書き
+        move 依頼.受付: 未受付 to 受付済み
+        result 作成完了
+      }
+    }
+  }
+
+  entry 申請を変える command by アプリ {
+    describe "下書きか、申請中か、差し戻しの申請の内容を変える"
+    given 申請: 申請 "変える申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 申請者かを確かめる() {
+        when result 申請者本人 { }
+        when fail 申請者でない { fail 権限なし }
+      }
+      when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+      when 申請.状況 is 一次承認済み | 承認済み | 取り下げ { fail 状態が変更済み }
+      when 申請.状況 is 下書き | 差し戻し {
+        call 版を確かめる() {
+          when result 版が一致 { }
+          when fail 版が違う { fail 内容が変更済み }
+        }
+        call 内容を確かめる() {
+          when result 内容が正しい { }
+          when fail 金額が範囲外 { fail 金額が範囲外 }
+          when fail 説明が範囲外 { fail 説明が範囲外 }
+          when fail 利用日が不正 { fail 利用日が不正 }
+        }
+        result 変更完了
+      }
+      when 申請.状況 is 申請中 {
+        call 版を確かめる() {
+          when result 版が一致 { }
+          when fail 版が違う { fail 内容が変更済み }
+        }
+        call 内容を確かめる() {
+          when result 内容が正しい { }
+          when fail 金額が範囲外 { fail 金額が範囲外 }
+          when fail 説明が範囲外 { fail 説明が範囲外 }
+          when fail 利用日が不正 { fail 利用日が不正 }
+        }
+        call 変更の上限を確かめる() {
+          when result 変更の上限内 { }
+          when fail 変更の上限超過 { fail 月の上限超過 }
+        }
+        result 変更完了
+      }
+    }
+  }
+
+  entry 下書きを削除する command by アプリ {
+    describe "下書きを削除する"
+    given 申請: 申請 "削除する下書き"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 申請者かを確かめる() {
+        when result 申請者本人 { }
+        when fail 申請者でない { fail 権限なし }
+      }
+      when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+      when 申請.状況 is 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+      when 申請.状況 is 下書き {
+        move 申請.状況: 下書き to 削除済み
+        result 削除完了
+      }
+    }
+  }
+
+  entry 申請する command(依頼: 申請の依頼) by アプリ {
+    describe "下書きか差し戻しの申請を、承認者に申請する"
+    given 申請: 申請 "申請する申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 依頼.受付 is 受付済み { result 申請済み }
+    when 依頼.受付 is 未受付 {
+      when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+      when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+        call 申請者かを確かめる() {
+          when result 申請者本人 { }
+          when fail 申請者でない { fail 権限なし }
+        }
+        when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+        when 申請.状況 is 申請中 | 一次承認済み | 承認済み | 取り下げ { fail 状態が変更済み }
+        when 申請.状況 is 下書き | 差し戻し {
+          call 締め切りを確かめる() {
+            when result 締め切り前 { }
+            when fail 締め切り後 { fail 締め切り後 }
+          }
+          call 申請の上限を確かめる() {
+            when result 申請の上限内 { }
+            when fail 申請の上限超過 { fail 月の上限超過 }
+          }
+          move 申請.状況: 下書き | 差し戻し to 申請中
+          move 依頼.受付: 未受付 to 受付済み
+          result 申請完了
+        }
+      }
+    }
+  }
+
+  entry 取り下げる command by 申請者 {
+    describe "申請中か一次承認済みの申請を取り下げる"
+    given 申請: 申請 "取り下げる申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 申請者かを確かめる() {
+        when result 申請者本人 { }
+        when fail 申請者でない { fail 権限なし }
+      }
+      when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+      when 申請.状況 is 下書き | 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+      when 申請.状況 is 申請中 {
+        move 申請.状況: 申請中 to 取り下げ
+        result 取り下げ完了
+      }
+      when 申請.状況 is 一次承認済み {
+        @ref "変更1"
+        move 申請.状況: 一次承認済み to 取り下げ
+        result 取り下げ完了
+      }
+    }
+  }
+
+  entry 承認する command by 承認者 {
+    describe "見た版の申請を承認する。一次承認者は申請中の申請を、二次承認者は一次承認済みの申請を承認する"
+    @ref "変更1"
+    given 申請: 申請 "承認する申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 承認する人を確かめる() {
+        when result 一次承認者 {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き { fail 権限なし }
+          when 申請.状況 is 一次承認済み { fail 権限なし }
+          when 申請.状況 is 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+          when 申請.状況 is 申請中 {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            call 承認の段階を確かめる() {
+              when result 二次承認が要る {
+                move 申請.状況: 申請中 to 一次承認済み
+                result 一次承認完了
+              }
+              when result 一次承認で足りる {
+                move 申請.状況: 申請中 to 承認済み
+                result 承認完了
+              }
+            }
+          }
+        }
+        when result 二次承認者 {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き | 申請中 { fail 権限なし }
+          when 申請.状況 is 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+          when 申請.状況 is 一次承認済み {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            move 申請.状況: 一次承認済み to 承認済み
+            result 承認完了
+          }
+        }
+        when result 一次承認者で二次承認者 {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き { fail 権限なし }
+          when 申請.状況 is 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+          when 申請.状況 is 申請中 {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            call 承認の段階を確かめる() {
+              when result 二次承認が要る {
+                move 申請.状況: 申請中 to 一次承認済み
+                result 一次承認完了
+              }
+              when result 一次承認で足りる {
+                move 申請.状況: 申請中 to 承認済み
+                result 承認完了
+              }
+            }
+          }
+          when 申請.状況 is 一次承認済み {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            move 申請.状況: 一次承認済み to 承認済み
+            result 承認完了
+          }
+        }
+        when fail 承認者でない { fail 権限なし }
+      }
+    }
+  }
+
+  entry 差し戻す command by 承認者 {
+    describe "見た版の申請を、コメントを付けて差し戻す。一次承認者は申請中の申請を、二次承認者は一次承認済みの申請を差し戻す"
+    @ref "変更1"
+    given 申請: 申請 "差し戻す申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 承認する人を確かめる() {
+        when result 一次承認者 {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き { fail 権限なし }
+          when 申請.状況 is 一次承認済み { fail 権限なし }
+          when 申請.状況 is 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+          when 申請.状況 is 申請中 {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            call コメントを確かめる() {
+              when result コメントが正しい { }
+              when fail コメントが範囲外 { fail コメントが範囲外 }
+            }
+            move 申請.状況: 申請中 to 差し戻し
+            result 差し戻し完了
+          }
+        }
+        when result 二次承認者 {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き | 申請中 { fail 権限なし }
+          when 申請.状況 is 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+          when 申請.状況 is 一次承認済み {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            call コメントを確かめる() {
+              when result コメントが正しい { }
+              when fail コメントが範囲外 { fail コメントが範囲外 }
+            }
+            move 申請.状況: 一次承認済み to 差し戻し
+            result 差し戻し完了
+          }
+        }
+        when result 一次承認者で二次承認者 {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き { fail 権限なし }
+          when 申請.状況 is 承認済み | 差し戻し | 取り下げ { fail 状態が変更済み }
+          when 申請.状況 is 申請中 | 一次承認済み {
+            call 版を確かめる() {
+              when result 版が一致 { }
+              when fail 版が違う { fail 内容が変更済み }
+            }
+            call コメントを確かめる() {
+              when result コメントが正しい { }
+              when fail コメントが範囲外 { fail コメントが範囲外 }
+            }
+            move 申請.状況: 申請中 | 一次承認済み to 差し戻し
+            result 差し戻し完了
+          }
+        }
+        when fail 承認者でない { fail 権限なし }
+      }
+    }
+  }
+
+  entry 承認を取り消す command by 承認者 {
+    describe "自分が最後に行った承認を、見た版で取り消す"
+    @ref "変更2"
+    given 申請: 申請 "承認を取り消す申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 取り消す人を確かめる() {
+        when result 取り消せる人 { }
+        when fail 取り消せる人でない { fail 権限なし }
+      }
+      when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+      when 申請.状況 is 下書き | 申請中 | 差し戻し | 取り下げ { fail 状態が変更済み }
+      when 申請.状況 is 一次承認済み {
+        call 版を確かめる() {
+          when result 版が一致 { }
+          when fail 版が違う { fail 内容が変更済み }
+        }
+        call 取り消し期限を確かめる() {
+          when result 取り消し期限内 { }
+          when fail 取り消し期限切れ { fail 取り消し期限切れ }
+        }
+        move 申請.状況: 一次承認済み to 申請中
+        result 取り消し完了
+      }
+      when 申請.状況 is 承認済み {
+        call 版を確かめる() {
+          when result 版が一致 { }
+          when fail 版が違う { fail 内容が変更済み }
+        }
+        call 取り消し期限を確かめる() {
+          when result 取り消し期限内 { }
+          when fail 取り消し期限切れ { fail 取り消し期限切れ }
+        }
+        call 承認の前の状態を確かめる() {
+          when result 一次承認済みから承認済み {
+            move 申請.状況: 承認済み to 一次承認済み
+            result 取り消し完了
+          }
+          when result 申請中から承認済み {
+            move 申請.状況: 承認済み to 申請中
+            result 取り消し完了
+          }
+        }
+      }
+    }
+  }
+
+  entry 申請を見る query by 利用者 {
+    describe "申請を1件読む"
+    given 申請: 申請 "見る申請"
+    call トークンを確かめる() {
+      when result トークンが有効 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 申請.状況 is 未作成 | 削除済み { fail 該当する申請なし }
+    when 申請.状況 is 下書き | 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ {
+      call 見る人を確かめる() {
+        when result 申請者が見る { result 取得完了 }
+        when result 承認者が見る {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き { fail 権限なし }
+          when 申請.状況 is 申請中 | 一次承認済み | 承認済み | 差し戻し | 取り下げ { result 取得完了 }
+        }
+        when result 二次承認者が見る {
+          when 申請.状況 is 未作成 | 削除済み { never "該当する申請なしは、先に返した" }
+          when 申請.状況 is 下書き | 申請中 { fail 権限なし }
+          when 申請.状況 is 一次承認済み | 承認済み | 差し戻し | 取り下げ { result 取得完了 }
+        }
+        when fail 見る権限がない { fail 権限なし }
+      }
+    }
+  }
+
+  entry 自分の申請を一覧する query by アプリ {
+    describe "自分が作った申請を、削除した下書きを除いて全部読む"
+    call トークンを確かめる() {
+      when result トークンが有効 { result 一覧取得完了 }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+  }
+
+  entry 承認する申請を一覧する query by 承認者 {
+    describe "自分が一次承認者である申請中の申請と、自分が二次承認者である一次承認済みの申請を読む"
+    @ref "変更1"
+    call トークンを確かめる() {
+      when result トークンが有効 { result 一覧取得完了 }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+  }
+}

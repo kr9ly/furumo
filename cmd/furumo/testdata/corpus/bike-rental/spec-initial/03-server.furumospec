@@ -1,0 +1,131 @@
+system サーバー as サーバー通信 {
+  describe "レンタサイクルのサーバー"
+
+  entity 利用枠 {
+    state 利用状況: 貸出前 { describe "まだ貸し出していない利用枠" }
+      | 解錠中 { describe "解錠指令の応答を待つ利用枠"; transient }
+      | 解錠確認待ち { describe "解錠指令の結果が未確定の利用枠" }
+      | 解錠照会中 { describe "解錠指令の結果を照会している利用枠"; transient }
+      | 貸出中 { describe "貸し出した利用枠" }
+      | 施錠中 { describe "施錠指令の応答を待つ利用枠"; transient }
+      | 施錠確認待ち { describe "施錠指令の結果が未確定の利用枠" }
+      | 施錠照会中 { describe "施錠指令の結果を照会している利用枠"; transient }
+      | 返却済み { describe "返却が済んだ利用枠"; @note "利用枠は再利用しない" }
+  }
+
+  decision 貸出可否を判定する() {
+    describe "利用予定時間とバッテリー残量を確認する"
+    result 貸出可
+    fail 利用時間範囲外
+    fail 充電不足
+  }
+
+  entry 貸出を開始する command(枠: 利用枠) by アプリ {
+    describe "貸出を開始する"
+    when 枠.利用状況 is 解錠中 | 解錠照会中 | 施錠中 | 施錠照会中 { fail 処理中 }
+    when 枠.利用状況 is 解錠確認待ち | 施錠確認待ち { fail 結果確認が必要 }
+    when 枠.利用状況 is 貸出中 { result 貸出済み }
+    when 枠.利用状況 is 返却済み { fail 返却済みの枠 }
+    when 枠.利用状況 is 貸出前 {
+      call 貸出可否を判定する() {
+        when result 貸出可 { }
+        when fail 利用時間範囲外 { fail 利用時間範囲外 }
+        when fail 充電不足 { fail 充電不足 }
+      }
+      move 枠.利用状況: 貸出前 to 解錠中
+      call 鍵管理.解錠を要求する() {
+        when result 解錠完了 {
+          move 枠.利用状況: 解錠中 to 貸出中
+          result 貸出完了
+        }
+        when fail 解錠拒否 {
+          move 枠.利用状況: 解錠中 to 貸出前
+          fail 解錠拒否
+        }
+        when fail 機器未到達 {
+          move 枠.利用状況: 解錠中 to 貸出前
+          fail 機器通信失敗
+        }
+        when fail 機器応答不明 {
+          move 枠.利用状況: 解錠中 to 解錠確認待ち
+          fail 結果確認が必要
+        }
+      }
+    }
+  }
+
+  entry 返却する command(枠: 利用枠) by アプリ {
+    describe "自転車を返却する"
+    when 枠.利用状況 is 解錠中 | 解錠照会中 | 施錠中 | 施錠照会中 { fail 処理中 }
+    when 枠.利用状況 is 解錠確認待ち | 施錠確認待ち { fail 結果確認が必要 }
+    when 枠.利用状況 is 貸出前 { fail 未貸出 }
+    when 枠.利用状況 is 返却済み { result 返却済み }
+    when 枠.利用状況 is 貸出中 {
+      move 枠.利用状況: 貸出中 to 施錠中
+      call 鍵管理.施錠を要求する() {
+        when result 施錠完了 {
+          move 枠.利用状況: 施錠中 to 返却済み
+          result 返却完了
+        }
+        when fail 施錠拒否 {
+          move 枠.利用状況: 施錠中 to 貸出中
+          fail 施錠拒否
+        }
+        when fail 機器未到達 {
+          move 枠.利用状況: 施錠中 to 貸出中
+          fail 機器通信失敗
+        }
+        when fail 機器応答不明 {
+          move 枠.利用状況: 施錠中 to 施錠確認待ち
+          fail 結果確認が必要
+        }
+      }
+    }
+  }
+
+  entry 状態を確認する command(枠: 利用枠) by アプリ {
+    describe "貸出・返却の状態を確認する"
+    when 枠.利用状況 is 解錠中 | 解錠照会中 | 施錠中 | 施錠照会中 { fail 処理中 }
+    when 枠.利用状況 is 貸出前 { result 貸出前 }
+    when 枠.利用状況 is 貸出中 { result 貸出中 }
+    when 枠.利用状況 is 返却済み { result 返却済み }
+    when 枠.利用状況 is 解錠確認待ち {
+      move 枠.利用状況: 解錠確認待ち to 解錠照会中
+      call 鍵管理.解錠結果を照会する() {
+        when result 実行済み {
+          move 枠.利用状況: 解錠照会中 to 貸出中
+          result 貸出中
+        }
+        when result 未実行確定 {
+          move 枠.利用状況: 解錠照会中 to 貸出前
+          result 貸出前
+        }
+        when result 未確定 {
+          move 枠.利用状況: 解錠照会中 to 解錠確認待ち
+          result 確認待ち
+        }
+        when fail 機器未到達 { move 枠.利用状況: 解錠照会中 to 解錠確認待ち; fail 機器通信失敗 }
+        when fail 機器応答不明 { move 枠.利用状況: 解錠照会中 to 解錠確認待ち; fail 機器通信失敗 }
+      }
+    }
+    when 枠.利用状況 is 施錠確認待ち {
+      move 枠.利用状況: 施錠確認待ち to 施錠照会中
+      call 鍵管理.施錠結果を照会する() {
+        when result 実行済み {
+          move 枠.利用状況: 施錠照会中 to 返却済み
+          result 返却済み
+        }
+        when result 未実行確定 {
+          move 枠.利用状況: 施錠照会中 to 貸出中
+          result 貸出中
+        }
+        when result 未確定 {
+          move 枠.利用状況: 施錠照会中 to 施錠確認待ち
+          result 確認待ち
+        }
+        when fail 機器未到達 { move 枠.利用状況: 施錠照会中 to 施錠確認待ち; fail 機器通信失敗 }
+        when fail 機器応答不明 { move 枠.利用状況: 施錠照会中 to 施錠確認待ち; fail 機器通信失敗 }
+      }
+    }
+  }
+}

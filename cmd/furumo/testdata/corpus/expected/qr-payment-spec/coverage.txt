@@ -1,0 +1,154 @@
+exit 0
+== stdout
+usecase 残高を見る / from アプリ.起動する
+  4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/qr-payment/spec/usecases.furumospec:7: scenario 通信できずに残高を読み込めない
+    2 path(s) reach it
+usecase 残高を見る / from アプリ.ホーム.再読み込みボタンを押す
+  5 branch(es). 5 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/qr-payment/spec/usecases.furumospec:13: scenario 読み込み直しても残高を読み込めない
+    2 path(s) reach it
+usecase ログインし直す / from アプリ.ログイン.ログインボタンを押す
+  16 branch(es). 2 reach a scenario, 14 marked untested, 0 neither
+  testdata/corpus/qr-payment/spec/usecases.furumospec:25: case leave rest, untested "どの画面から来ても、ログインの画面から戻る受け方は同じ。ホームで確かめる"
+    11 value(s) with leave to, left and come back to:
+      チャージ.チャージ状態 is チャージ中 (2 leaving trigger(s))
+      ホーム.読み込み状態 is 読み込み済み (1 leaving trigger(s))
+      ホーム.読み込み状態 is 読み込み失敗 (1 leaving trigger(s))
+      履歴.続きの読み込み状態 is 続きを読み込み中 (2 leaving trigger(s))
+      履歴.読み込み状態 is 読み込み中 (2 leaving trigger(s))
+      支払いの詳細.読み込み状態 is 読み込み中 (1 leaving trigger(s))
+      支払い用コード.コード状態 is 発行中 (1 leaving trigger(s))
+      支払い用コード.コード状態 is 表示中 (1 leaving trigger(s))
+      支払い金額の入力.支払い状態 is 支払い中 (1 leaving trigger(s))
+      支払い金額の入力.支払い状態 is 残高不足 (1 leaving trigger(s))
+      読み取り.確認状態 is 確認中 (1 leaving trigger(s))
+usecase 残高を取得する / from サーバー.残高を取得する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase チャージする / from アプリ.ホーム.チャージボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 金額を入れてチャージする / from アプリ.チャージ.チャージボタンを押す
+  11 branch(es). 11 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 5 equivalence partition(s), 6 boundary value(s), 4 decision table rule(s). the test data covers all of them
+  testdata/corpus/qr-payment/spec/usecases.furumospec:52: scenario チャージできたかが分からない
+    8 path(s) reach it
+usecase 金額を入れてチャージする / from アプリ.チャージ.もう1度試すボタンを押す
+  12 branch(es). 6 reach a scenario, 6 marked untested, 0 neither
+  testdata/corpus/qr-payment/spec/usecases.furumospec:59: scenario もう1度試すとチャージできていた
+    3 path(s) reach it
+  testdata/corpus/qr-payment/spec/usecases.furumospec:61: scenario もう1度試してもチャージできたかが分からない
+    15 path(s) reach it
+usecase チャージの画面から戻る / from アプリ.チャージ.戻るボタンを押す
+  1 branch(es). 1 reach a scenario, 0 marked untested, 0 neither
+usecase チャージを受け付ける / from サーバー.チャージする
+  14 branch(es). 14 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 5 equivalence partition(s), 6 boundary value(s), 4 decision table rule(s). the test data covers all of them
+usecase 店のコードを読み取る / from アプリ.ホーム.読み取って支払うボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase コードを読み取って店を確かめる / from アプリ.読み取り.コードを読み取る
+  7 branch(es). 7 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 4 equivalence partition(s), 0 boundary value(s), 2 decision table rule(s). the test data covers 3, 0 and 2
+  testdata/corpus/qr-payment/spec/values.furumospec:73: untested under "カメラは、中身を読み取れたQRコードだけを渡す". not covered: equivalence partition EP4 "読み取ったコードの文字数が0か、501以上"
+  testdata/corpus/qr-payment/spec/values.furumospec:74: untested over "QRコードに入る文字の数は、500文字より少ない". not covered: equivalence partition EP4 "読み取ったコードの文字数が0か、501以上"
+  testdata/corpus/qr-payment/spec/usecases.furumospec:109: scenario 通信できずに店を確かめられない
+    2 path(s) reach it
+usecase 読み取りの画面から戻る / from アプリ.読み取り.戻るボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 店のコードを確認する / from サーバー.店のコードを確認する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 4 equivalence partition(s), 0 boundary value(s), 2 decision table rule(s). the test data covers 3, 0 and 2
+  testdata/corpus/qr-payment/spec/values.furumospec:73: untested under "カメラは、中身を読み取れたQRコードだけを渡す". not covered: equivalence partition EP4 "読み取ったコードの文字数が0か、501以上"
+  testdata/corpus/qr-payment/spec/values.furumospec:74: untested over "QRコードに入る文字の数は、500文字より少ない". not covered: equivalence partition EP4 "読み取ったコードの文字数が0か、501以上"
+usecase 金額を入れて店に支払う / from アプリ.支払い金額の入力.支払うボタンを押す
+  8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 8 equivalence partition(s), 8 boundary value(s), 4 decision table rule(s). the test data covers 7, 7 and 4
+  testdata/corpus/qr-payment/spec/values.furumospec:25: untested under "アプリの金額の欄は、1円より小さい金額を入れさせない". not covered: equivalence partition EP8 "支払い金額が0以下", boundary value(s) "支払い金額が0"
+  testdata/corpus/qr-payment/spec/usecases.furumospec:135: scenario 支払えたかが分からない
+    4 path(s) reach it
+usecase 残高が足りないときにチャージする / from アプリ.支払い金額の入力.チャージボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 支払えたかが分からないときに履歴を見る / from アプリ.支払い金額の入力.履歴ボタンを押す
+  6 branch(es). 2 reach a scenario, 4 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 2 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers all of them
+  testdata/corpus/qr-payment/spec/usecases.furumospec:149: scenario 支払えたかが分からないときに履歴を開く
+    2 path(s) reach it
+usecase 支払い金額の入力から戻る / from アプリ.支払い金額の入力.戻るボタンを押す
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 支払い完了の画面を閉じる / from アプリ.支払い完了.閉じるボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 店への支払いを受け付ける / from サーバー.店に支払う
+  5 branch(es). 5 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 8 equivalence partition(s), 8 boundary value(s), 4 decision table rule(s). the test data covers 7, 7 and 4
+  testdata/corpus/qr-payment/spec/values.furumospec:25: untested under "アプリの金額の欄は、1円より小さい金額を入れさせない". not covered: equivalence partition EP8 "支払い金額が0以下", boundary value(s) "支払い金額が0"
+usecase 支払い用のコードを出す / from アプリ.ホーム.コードを見せて支払うボタンを押す
+  4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/qr-payment/spec/usecases.furumospec:184: scenario 通信できずにコードを用意できない
+    3 path(s) reach it
+usecase コードで支払われたことを知る / from アプリ.支払い用コード.コードで支払われたという知らせが届く
+  2 branch(es). 1 reach a scenario, 1 marked untested, 0 neither
+usecase コードで支払われたことを知る / from アプリ.支払い用コード.残高不足で支払えなかったという知らせが届く
+  2 branch(es). 1 reach a scenario, 1 marked untested, 0 neither
+usecase コードで支払われたことを知る / from アプリ.支払い用コード.上限超過で支払えなかったという知らせが届く
+  2 branch(es). 1 reach a scenario, 1 marked untested, 0 neither
+usecase コードの期限が切れる / from アプリ.支払い用コード.コードの期限が切れる
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase ほかのアプリから戻る / from アプリ.支払い用コード.アプリに戻る
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase コードを用意し直す / from アプリ.支払い用コード.再読み込みボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase コードを用意し直す / from アプリ.支払い用コード.新しいコードを出すボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase コードの画面を閉じる / from アプリ.支払い用コード.閉じるボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase コードを発行する / from サーバー.支払い用コードを発行する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase コードで支払いを受け付ける / from サーバー.コードで支払う
+  7 branch(es). 7 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 8 equivalence partition(s), 8 boundary value(s), 4 decision table rule(s). the test data covers 7, 7 and 4
+  testdata/corpus/qr-payment/spec/values.furumospec:44: untested under "店の決済の窓口は、1円より小さい金額を送らない". not covered: equivalence partition EP8 "請求金額が0以下", boundary value(s) "請求金額が0"
+usecase 履歴を見る / from アプリ.ホーム.履歴ボタンを押す
+  6 branch(es). 6 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 3 equivalence partition(s), 4 boundary value(s), 0 decision table rule(s). the test data covers all of them
+  testdata/corpus/qr-payment/spec/usecases.furumospec:253: scenario 履歴を見る
+    2 path(s) reach it
+  testdata/corpus/qr-payment/spec/usecases.furumospec:255: scenario 通信できずに履歴を読み込めない
+    2 path(s) reach it
+usecase 履歴を見る / from アプリ.履歴.再読み込みボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 履歴の続きを読み込む / from アプリ.履歴.下までスクロールする
+  8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 2 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers all of them
+  testdata/corpus/qr-payment/spec/usecases.furumospec:266: scenario 通信できずに続きを読み込めない
+    2 path(s) reach it
+usecase 支払いの詳細を見る / from アプリ.履歴.支払いを選ぶ
+  6 branch(es). 6 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/qr-payment/spec/usecases.furumospec:278: scenario 支払いの詳細を読み込めない
+    3 path(s) reach it
+usecase 支払いの詳細を見る / from アプリ.取消の通知を開く
+  6 branch(es). 1 reach a scenario, 5 marked untested, 0 neither
+usecase 支払いの詳細を見る / from アプリ.支払いの詳細.再読み込みボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 履歴の画面から戻る / from アプリ.履歴.戻るボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 履歴の画面から戻る / from アプリ.支払いの詳細.戻るボタンを押す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 履歴を返す / from サーバー.履歴を取得する
+  3 branch(es). 3 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 3 equivalence partition(s), 4 boundary value(s), 0 decision table rule(s). the test data covers all of them
+usecase 履歴を返す / from サーバー.履歴の次のページを取得する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 2 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers all of them
+usecase 支払いの詳細を返す / from サーバー.支払いの詳細を取得する
+  3 branch(es). 3 reach a scenario, 0 marked untested, 0 neither
+usecase 支払いを取り消す / from サーバー.支払いを取り消す
+  3 branch(es). 3 reach a scenario, 0 marked untested, 0 neither
+e2e: 7 scenario(s) marked e2e. they do not cover 4 of the 12 call(s) and entry(s). not an error
+  testdata/corpus/qr-payment/spec/app.furumospec:331: call サーバー.履歴の次のページを取得する
+    covered by the trigger of the usecase in: 履歴の続きを読み込む.続きを読み込むとまだ続きがある, 履歴の続きを読み込む.続きを最後まで読み込む, 履歴の続きを読み込む.通信できずに続きを読み込めない and 1 more
+  testdata/corpus/qr-payment/spec/server.furumospec:79: call 銀行.引き落としを照会する
+    covered by the trigger of the usecase in: 金額を入れてチャージする.もう1度試してもチャージできたかが分からない, 金額を入れてチャージする.もう1度試すとチャージできていた, 金額を入れてチャージする.もう1度試すとチャージされていなかった
+  testdata/corpus/qr-payment/spec/server.furumospec:149: entry サーバー.コードで支払う, called from 店の決済の窓口
+    covered by the trigger of the usecase in: コードで支払いを受け付ける.読み取られたコードで支払う, コードで支払いを受け付ける.残高が足りなければコードでの支払いを断る, コードで支払いを受け付ける.1回の上限を超えればコードでの支払いを断る and 3 more
+  testdata/corpus/qr-payment/spec/server.furumospec:221: entry サーバー.支払いを取り消す, called from 店の決済の窓口
+    covered by the trigger of the usecase in: 支払いを取り消す.支払いを取り消して残高に戻す, 支払いを取り消す.取り消し済みの支払いは二重に戻さない, 支払いを取り消す.受け付けていない支払いは取り消せない
+== stderr

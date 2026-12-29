@@ -1,0 +1,10 @@
+actor 申請者
+actor 承認者
+actor 管理者
+actor 利用者
+
+shape ネットワーク越し {
+  fail 応答なし maybe applied
+}
+
+shape 端末の中 { }
