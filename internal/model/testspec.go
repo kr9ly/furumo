@@ -437,8 +437,9 @@ type caseOf struct {
 	// rowTrace は、テストケースを作った経路の記録。E2Eテストで続き（戻った画面の読み込み直し）を選び直すと、p.trace と違う
 	rowAt    []int
 	rowTrace []traceEvent
-	dos      [][]string // 行ごとの、画面が自分で始めて、その行のうちに終えた処理（rowsAt の dos）
-	renum    []int      // 入力欄に値を入れる行を差し込む前の手順の番号から、あとの番号への対応（rowsAt の renum）
+	dos      [][]string  // 行ごとの、画面が自分で始めて、その行のうちに終えた処理（rowsAt の dos）
+	renum    []int       // 入力欄に値を入れる行を差し込む前の手順の番号から、あとの番号への対応（rowsAt の renum）
+	inputs   []inputStep // 差し込んだ入れる行（rowsAt の inputs）
 }
 
 // シナリオ1つの、テスト仕様書に載るテストケースを、載る順に返す。中身が同じ経路は1つにし、残すほうの経路を持つ。
@@ -524,13 +525,13 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 				// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
 				// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
 				if betterTrace(p.trace, rows[i].p.trace) {
-					rows[i] = caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum}
+					rows[i] = caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum, inputs: rowAt.inputs}
 				}
 				merged[i] = append(merged[i], p)
 				continue
 			}
 			dup[key] = len(rows)
-			rows = append(rows, caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum})
+			rows = append(rows, caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum, inputs: rowAt.inputs})
 			merged = append(merged, []keptPath{p})
 		}
 	}
@@ -900,6 +901,9 @@ type rowsAt struct {
 	// 入力欄に値を入れる行を差し込む前の手順の番号から、あとの番号への対応（inputrows.go）。添字は前の番号から1を引いたもの。
 	// 差し込みが無ければnil。testCaseRows の外で手順の番号を書く文（テストデータの文書、実行不可能の事前条件）が、これで読み替える
 	renum []int
+	// 差し込んだ入れる行（stepInputs の返したもの）。before は差し込む前の手順の番号。差し込みが無ければnil。
+	// テストデータの表が、列の見出しの番号を、入れる行の番号にするのに使う（renum と合わせて読む）
+	inputs []inputStep
 }
 
 // testCaseTrigPick と同じ。4つ目は、テストケースの行ごとの、経路の記録（p.trace。続きを選んだあとのもの）の始まりの位置。
@@ -2027,6 +2031,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if steps, kept := m.stepInputs(ra); len(steps) > 0 || len(kept) > 0 {
 			r := insertInputRows(inputRows{actions: actions, expects: expects, pre: pre, state: stateCell, trig: trig, ra: ra}, steps, kept)
 			actions, expects, pre, stateCell, trig, ra = r.actions, r.expects, r.pre, r.state, r.trig, r.ra
+			ra.inputs = steps
 		}
 	}
 	// 文の中の手順の番号の目印を、番号に差し替える（stepref.go）。差し込みが無くても、目印を番号に戻す

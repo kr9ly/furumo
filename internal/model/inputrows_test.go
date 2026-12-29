@@ -119,3 +119,24 @@ func TestScreensDocInputs(t *testing.T) {
 		t.Errorf("画面の仕様書に入力欄が無い:\n%s", data)
 	}
 }
+
+// テスト仕様書のテストケース（caseOf）は、差し込んだ入れる行を、差し込む前の番号のまま持つ。テストデータの表が読む。
+func TestCaseInputs(t *testing.T) {
+	m := buildSrc(t, inputRowsSpec)
+	n := 0
+	for _, sq := range m.seqs {
+		for _, c := range m.casesOf(sq) {
+			n++
+			want := []inputStep{{before: 2, field: "チャージする金額の欄", item: "チャージ金額", text: "チャージする金額の欄にチャージ金額を入れる", shown: "チャージする金額の欄に入れた値が表示される"}}
+			if !reflect.DeepEqual(c.inputs, want) {
+				t.Errorf("%s: 入れる行 %+v", sq.scen.Name, c.inputs)
+			}
+			if !reflect.DeepEqual(c.renum, []int{1, 3}) {
+				t.Errorf("%s: 番号の対応 %v", sq.scen.Name, c.renum)
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("テストケースが無い")
+	}
+}
