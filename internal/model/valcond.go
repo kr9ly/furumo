@@ -1046,6 +1046,32 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 	if len(hits) == 0 {
 		return ""
 	}
+	// 文は、分岐の並びと、読んだ state の値だけで決まる。同じ鍵の経路は、1回だけ解く（検証のモードでは、解き直して比べる）
+	pins := m.statePins(&p)
+	var kb strings.Builder
+	for _, h := range hits {
+		fmt.Fprintf(&kb, "%d.%d.%d,", h.point, h.dests, h.sub)
+	}
+	for _, pn := range pins {
+		fmt.Fprintf(&kb, "p%d.%d,", pn.item, pn.set)
+	}
+	key := kb.String()
+	if v, ok := m.unreachMemo.Load(key); ok {
+		if verifyGraphMemo {
+			if got := m.unreachableTextOf(hits, pins, &p); got != v.(string) {
+				panic(fmt.Sprintf("unreachableText: the memo %q differs from %q for %s", v, got, key))
+			}
+		}
+		return v.(string)
+	}
+	t := m.unreachableTextOf(hits, pins, &p)
+	m.unreachMemo.Store(key, t)
+	return t
+}
+
+// unreachableText の本体。hits は経路の分岐の並び、pins は読んだ state の値、p は文に state の値を書くための経路。
+func (m *Model) unreachableTextOf(hits []pathHit, pins []vPin, p *keptPath) string {
+	vl := m.vals
 	k := &vChecker{vl: vl, b: vl.all}
 	conds := make([][]vDestCond, len(vl.points))
 	for _, h := range hits {
@@ -1059,12 +1085,12 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 	}
 	// 経路が読んだ state の値も、assume と一緒に効かせる（check の到達の検査と同じ材料）
 	var texts []string
-	pn := k.pinNode(m.statePins(&p))
+	pn := k.pinNode(pins)
 	if k.solve(k.withAssumes(f)).status != solveUnsat {
 		if pn == nil || k.solve(k.withAssumes(fAndOf(f, pn))).status != solveUnsat {
 			return ""
 		}
-		texts = m.pinnedStateTexts(k, &p)
+		texts = m.pinnedStateTexts(k, p)
 	} else {
 		// 入れる値の範囲の1つ外の値でだけ入る分岐（1..大きさの上限 の項目で「大きさの上限より大きい」）は、起きる。
 		// check の到達の検査（solveOutside）と、テストデータの行と同じ扱い

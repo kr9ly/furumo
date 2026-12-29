@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -110,6 +111,8 @@ type Model struct {
 	itemFields     map[int32][]string           // データ項目ごとの、入力欄の文（「チャージの画面のチャージする金額の欄」。checkInputs）
 	callReads      map[[2]string]map[int32]bool // 呼び出し先（system と名前）ごとの、分岐点の条件の行と after が読むデータ項目（入力欄があるときだけ。checkInputs）
 	callReadsIn    map[[2]string]map[int32]bool // entry ごとの、その中で呼ぶ呼び出しの全部が読むデータ項目（入力欄があるときだけ。buildCallReadsIn）
+	// unreachableText の結果。経路の分岐の並びと、読んだ state の値の鍵から、文へ。手順の導出が同じ経路を何度も読む
+	unreachMemo sync.Map
 }
 
 // 同じ名前のgroupのブロックを統合したもの。
