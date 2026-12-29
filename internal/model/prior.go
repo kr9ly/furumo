@@ -61,9 +61,12 @@ func (m *Model) priorText(pr *syntax.Prior) string {
 // scenarioが終わったときに、stateがなっている値。stateの定義ごとに、最後に変えた先の値。値に入って決まった、中のstateも含む。
 // scenarioに流れ込む経路が複数あれば、どの経路でも同じ値になるものだけを返す。
 // 経路が変えないstateは、事前条件のデータが1つの値に決まっていれば、その値のまま終わる（「有る」ならそのまま終わる経路）。
-func produced(sq *sequence) map[*syntax.State]string {
+func produced(sq *sequence) map[*syntax.State]string { return producedBy(sq.all) }
+
+// produced と同じ。経路の集まりを渡す。
+func producedBy(paths []keptPath) map[*syntax.State]string {
 	var out map[*syntax.State]string
-	for _, p := range sq.all {
+	for _, p := range paths {
 		made := map[*syntax.State]string{}
 		for st, set := range originByState(p, nil) {
 			if len(set) != 1 {
@@ -98,7 +101,12 @@ func (m *Model) madeBy(pr *syntax.Prior, p keptPath) map[string]bool {
 	if ps == nil {
 		return out
 	}
-	made := produced(ps)
+	return madeFrom(produced(ps), p)
+}
+
+// 経路の、事前条件のデータの条件のうち、made（stateごとの、終わったときの値）が作るものを返す。キーは、stateのキー。
+func madeFrom(made map[*syntax.State]string, p keptPath) map[string]bool {
+	out := map[string]bool{}
 	for key, set := range p.origin {
 		v := p.vars[key]
 		if v == nil || v.many || v.prefix == "" || len(set) == len(v.st.Values) {
@@ -205,9 +213,26 @@ func (m *Model) checkPriorNames() {
 			}
 			// 指したscenarioが、このscenarioの事前条件を、1つは準備すること。準備しないなら、書く意味が無い。
 			// 事前条件は、entityのstateだけ。画面のstateは、手順が起動から導くので、数えない。
+			// E2Eテストでは、setupは、指したscenarioのE2Eテストのテストケースを行う（setupCandidates）。e2e のブロックの条件で
+			// 経路を絞ったscenarioなら、絞った経路が終わったときの値も、準備するものとして数える。全部の経路の共通部分だけを見ると、
+			// 同じ結果を返す経路に、stateを変えるものと変えないものがあるとき、E2Eテストの仕様書には載るテストケースを、エラーにする
+			made := []map[*syntax.State]string{produced(cands[0])}
+			if pr.Kind == "setup" && len(cands[0].scen.E2EBlocks) > 0 {
+				if e2e := m.e2eProduced(cands[0]); e2e != nil {
+					made = append(made, e2e)
+				}
+			}
+			makesIn := func(p keptPath) bool {
+				for _, mk := range made {
+					if len(madeFrom(mk, p)) > 0 {
+						return true
+					}
+				}
+				return false
+			}
 			makes := false
 			for _, p := range sq.all {
-				makes = makes || len(m.madeBy(pr, p)) > 0
+				makes = makes || makesIn(p)
 			}
 			// 2つ目からのsetupが要るものを準備するsetupも、書く意味がある（コンビニ払いで確定してから、払われた知らせ）。
 			if pr.Kind == "setup" && !makes {
@@ -222,7 +247,7 @@ func (m *Model) checkPriorNames() {
 					}
 					if os := m.priorSeq(other); os != nil {
 						for _, p := range os.all {
-							makes = makes || len(m.madeBy(pr, p)) > 0
+							makes = makes || makesIn(p)
 						}
 					}
 				}
@@ -238,6 +263,23 @@ func (m *Model) checkPriorNames() {
 			}
 		}
 	}
+}
+
+// E2Eテストで、scenarioのテストケースにする経路（e2e のブロックの条件で絞ったもの）が、終わったときになっているstateの値。
+// テストケースが無ければnil。
+func (m *Model) e2eProduced(sq *sequence) map[*syntax.State]string {
+	if m.scope != nil {
+		return nil
+	}
+	_, merged := m.casesWithPaths(*sq)
+	var paths []keptPath
+	for _, ps := range merged {
+		paths = append(paths, ps...)
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	return producedBy(paths)
 }
 
 // 指したscenarioの経路のどれかが、after で値を変えるか（2026-12-27）。
