@@ -195,12 +195,100 @@ func exprText(e syntax.Expr) string {
 	return ""
 }
 
-// scenarioの経路で起きることを、1つを1行にして返す。
-func traceLines(paths []keptPath) []string {
+// 経路の中の、fresh で付け替えたレコードの名前を、drift の文の言い方に置き換える。付け替えていなければ nil。
+// 付け替えたレコードのキーには、fresh の文のファイルと行が入っている（freshSuffix）。drift の文とハッシュに入れると、
+// furumospecを置いた場所や、上に行を足しただけで、ハッシュが変わる。経路の中で初めて現れた順に、同じ given の
+// レコードを数えて書く。付け替えたレコードをもう1度付け替えると、キーには fresh の文の印が続けて2つ並ぶ
+func (m *Model) freshNames(p keptPath) func(string) string {
+	if len(m.freshSuffixes) == 0 {
+		return nil
+	}
+	names := map[string]string{} // 続けて並んだ印から、置き換える語へ
+	count := map[string]int{}
+	for _, ev := range p.trace {
+		for _, text := range [2]string{ev.key, ev.label} {
+			m.freshChains(text, func(_, _ int, chain, given string) {
+				if _, ok := names[chain]; !ok {
+					count[given]++
+					names[chain] = freshName(count[given])
+				}
+			})
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return func(text string) string {
+		var b strings.Builder
+		last := 0
+		m.freshChains(text, func(start, end int, chain, _ string) {
+			b.WriteString(text[last:start])
+			b.WriteString(names[chain])
+			last = end
+		})
+		if last == 0 {
+			return text
+		}
+		b.WriteString(text[last:])
+		return b.String()
+	}
+}
+
+// text の中の、fresh の文の印が続けて並んだ所ごとに、f を呼ぶ。given は、最初の印の fresh の文の given の名前。
+func (m *Model) freshChains(text string, f func(start, end int, chain, given string)) {
+	for i := 0; i < len(text); {
+		at := strings.IndexByte(text[i:], freshMark[0])
+		if at < 0 {
+			return
+		}
+		start := i + at
+		end, given := start, ""
+		for end < len(text) {
+			// 行の番号は、ほかの印の行の番号で始まることがある（「:3」と「:30」）。いちばん長く当たる印を取る
+			best, name := "", ""
+			for suf, n := range m.freshSuffixes {
+				if len(suf) > len(best) && strings.HasPrefix(text[end:], suf) {
+					best, name = suf, n
+				}
+			}
+			if best == "" {
+				break
+			}
+			if given == "" {
+				given = name
+			}
+			end += len(best)
+		}
+		if end == start {
+			i = start + 1
+			continue
+		}
+		f(start, end, text[start:end], given)
+		i = end
+	}
+}
+
+// fresh で付け替えたレコードの、drift の文で given の名前に付ける語。n は、経路の中で、同じ given を付け替えた何回目か。
+func freshName(n int) string {
+	if n == 1 {
+		return "（新しいレコード）"
+	}
+	return fmt.Sprintf("（%dつ目の新しいレコード）", n)
+}
+
+func renamed(r func(string) string, s string) string {
+	if r == nil {
+		return s
+	}
+	return r(s)
+}
+
+// scenarioの経路で起きることを、1つを1行にして返す。rens は、経路ごとの、fresh のレコードの名前の置き換え（freshNames）。
+func traceLines(paths []keptPath, rens []func(string) string) []string {
 	verbs := map[string]string{"call": "calls", "return": "returns", "send": "sends", "show": "shows", "move": "state changes", "given": "condition", "cond": "branches on condition", "self": "starts on its own", "note": "condition when it starts"}
 	seen := map[string]bool{}
 	var out []string
-	for _, p := range paths {
+	for pi, p := range paths {
 		for _, ev := range p.trace {
 			if ev.kind == "siblings" {
 				continue // テスト仕様書で、手順の終わりの値から埋める位置。furumospecの文ではない
@@ -231,6 +319,7 @@ func traceLines(paths []keptPath) []string {
 			if ev.kind == "given" && ev.gstate != nil {
 				label = narrowedGiven(ev, p)
 			}
+			label = renamed(rens[pi], label)
 			line += strings.Join(strings.FieldsFunc(label, func(r rune) bool { return r == '\n' }), " ")
 			if !seen[line] {
 				seen[line] = true

@@ -429,6 +429,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 				m.resolveCancel(it, sc)
 			}
 		case *syntax.Fresh:
+			if m.freshSuffixes == nil {
+				m.freshSuffixes = map[string]string{}
+			}
+			m.freshSuffixes[freshSuffix(it)] = it.Name
 			if sc.givens[it.Name] == nil {
 				m.errf(it, "%s %q: there is no given with this name. %s points a given of this screen or this trigger at an untouched record", syntax.KwFresh, it.Name, syntax.KwFresh)
 			} else if !m.freshPasses(items[i+1:], it.Name, sc, map[*syntax.Process]bool{}) {

@@ -442,14 +442,19 @@ const freshMark = "\x02fresh"
 
 // fresh の文のあとの fctx。given の名前を、文の位置ごとに決まる、別のレコードの名前に向ける。
 func (fc fctx) freshen(it *syntax.Fresh) fctx {
-	file, line := it.Pos()
 	same := make(map[string]string, len(fc.same)+1)
 	for k, v := range fc.same {
 		same[k] = v
 	}
-	same[fc.norm(it.Name)] = fmt.Sprintf("%s%s@%s:%d", fc.inst(it.Name), freshMark, file, line)
+	same[fc.norm(it.Name)] = fc.inst(it.Name) + freshSuffix(it)
 	fc.same = same
 	return fc
+}
+
+// fresh の文で付け替えたレコードのキーに付ける印。文の位置ごとに決まる
+func freshSuffix(it *syntax.Fresh) string {
+	file, line := it.Pos()
+	return fmt.Sprintf("%s@%s:%d", freshMark, file, line)
 }
 
 // キーの名前に \x02 を使うのは freshMark だけなので、1バイトで探す（state のキーを作るたびに呼ぶ）

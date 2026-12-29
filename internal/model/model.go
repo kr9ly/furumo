@@ -11,10 +11,13 @@ import (
 
 // 起点のディレクトリの下のfurumospecを統合したもの。
 type Model struct {
-	Actors   map[string]*syntax.Actor
-	Shapes   map[string]*syntax.Shape
-	Systems  map[string]*System
-	Usecases []*syntax.Usecase
+	// fresh の文ごとの、付け替えたレコードのキーの印（freshSuffix）から、その given の名前へ。drift の項目の文とハッシュで、
+	// キーに入っているファイルと行を外すのに使う（freshNames）。名前の解決で作る
+	freshSuffixes map[string]string
+	Actors        map[string]*syntax.Actor
+	Shapes        map[string]*syntax.Shape
+	Systems       map[string]*System
+	Usecases      []*syntax.Usecase
 	// usecaseのまとまり。最初に現れた順。groupを書いていなければ空
 	Groups []*Group
 

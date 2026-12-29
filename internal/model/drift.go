@@ -311,7 +311,12 @@ func (d *drifter) scenario(sq sequence) {
 		plain[key] = st.Name
 	}
 	var paths []string
-	for _, p := range sq.all {
+	rens := make([]func(string) string, len(sq.all))
+	for i, p := range sq.all {
+		rens[i] = d.m.freshNames(p)
+	}
+	for pi, p := range sq.all {
+		ren := rens[pi]
 		var b strings.Builder
 		for _, ev := range p.trace {
 			if ev.kind == "siblings" {
@@ -333,7 +338,7 @@ func (d *drifter) scenario(sq sequence) {
 			if ev.kind == "given" && ev.gstate != nil {
 				label = narrowedGiven(ev, p)
 			}
-			fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%s|%v%s\n", ev.kind, ev.from, ev.to, unordered(label), ev.fail, key, ev.inner, cmd)
+			fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%s|%v%s\n", ev.kind, ev.from, ev.to, unordered(renamed(ren, label)), ev.fail, renamed(ren, key), ev.inner, cmd)
 		}
 		paths = append(paths, b.String())
 	}
@@ -344,7 +349,7 @@ func (d *drifter) scenario(sq sequence) {
 		// 手順は、並びに意味がある。行の順のまま、内容に入れる。
 		content = strings.Join(steps, "\n") + "\n==\n" + content
 	}
-	lines := append(steps, traceLines(sq.all)...)
+	lines := append(steps, traceLines(sq.all, rens)...)
 	// テストデータの行。テストを書く人が値を写す元なので、値が変われば、テストのマーカーを報告する
 	if data := d.data[sq.usecase.Name+"."+sq.scen.Name]; data != nil {
 		content += "\n==\n" + strings.Join(data.content, "\n")
