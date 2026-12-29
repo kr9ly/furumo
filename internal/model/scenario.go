@@ -2341,7 +2341,7 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
 	from := "「" + strings.Join(mv.From, "」か「") + "」"
-	// manyの子の変更は、値のdescribeが全部あれば、describeで書く（「仮の明細が全部、確定した明細になる」）。
+	// manyの子の変更は、値のdescribeが全部あれば、describeで書く（「仮の明細の全部が確定した明細になる」）。
 	// 事前条件の件数の言い方と同じく、furumospecの名前を出さない
 	if v.many && v.st != nil {
 		desc := func(name string) string {
@@ -2361,11 +2361,11 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 			to, fs := desc(mv.To), strings.Join(froms, "か")
 			switch {
 			case mv.All:
-				ev.label = fs + "が全部、" + to + "になる"
+				ev.label = fs + "の全部が" + to + "になる"
 			case len(mv.From) == 0:
 				ev.label = to + "が1件増える"
 			default:
-				ev.label = fs + "の1件が、" + to + "になる"
+				ev.label = fs + "の1件が" + to + "になる"
 			}
 			return ev
 		}
@@ -2376,7 +2376,7 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 	case v.many && len(mv.From) == 0:
 		ev.label = "状態「" + key + "」が「" + mv.To + "」のものが1件増える"
 	case v.many:
-		ev.label = "状態「" + key + "」が" + from + "のものの1件が、「" + mv.To + "」になる"
+		ev.label = "状態「" + key + "」が" + from + "のものの1件が「" + mv.To + "」になる"
 	default:
 		ev.label = "状態「" + key + "」が「" + mv.To + "」になる"
 		if idx := valueIndex(v.st, mv.To); idx != absent {

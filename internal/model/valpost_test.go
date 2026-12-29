@@ -38,7 +38,7 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	posts := postTexts(m)
 	for _, want := range [][2]string{
 		{"カートに商品が入っている", "カート内の数量が1増える"},
-		{"カート内の数量が変更後の数量になる", "データベースの「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
+		{"カート内の数量が変更後の数量になる", "データベースの「カートの商品の数を新しい数に書き換える」を呼び出してある"},
 	} {
 		if !hasPostPair(posts, want[0], want[1]) {
 			t.Errorf("%q のあとに %q が続く事後条件が無い:\n%s", want[0], want[1], strings.Join(posts, "\n"))

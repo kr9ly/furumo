@@ -460,7 +460,7 @@ usecase 確定 { from 倉庫.確定する { scenario 確定する } }
 		t.Fatal(err)
 	}
 	doc := renderDoc(m, "scenario-tests")
-	if !strings.Contains(doc, "| 仮の明細が全部、確定した明細になる |") {
+	if !strings.Contains(doc, "| 仮の明細の全部が確定した明細になる |") {
 		t.Errorf("事後条件が describe で書かれていない:\n%s", doc)
 	}
 }
