@@ -194,7 +194,7 @@ func TestBoundaryPairsSameName(t *testing.T) {
 	}
 	for _, want := range []string{
 		"| 支払い金額 | 支払い金額が500000 | 1-b | EP1 | 支払い金額が500001 | 2-c | EP2 |",
-		"| 本人確認と支払い金額 | 支払い金額が50000 | 1-c | EP3 | 支払い金額が50001 | 2-a | EP4 |",
+		"| 本人確認と支払い金額 | 支払い金額が50000 | 1-c | EP3 | 「本人確認が未確認」で支払い金額が50001 | 2-a | EP4 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)

@@ -638,6 +638,8 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				}
 				seen[k] = true
 				text := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
+				// 組のほかの条件（「会員の種類が一般で予約の件数が3以上」の「会員の種類が一般」）を、境界値の文の前に置く
+				text = m.boundOthers(p, r.model, ca, rw.w) + text
 				if c.shift != 0 {
 					text += "（ちょうど同じになる組は無い）"
 				}
@@ -865,6 +867,45 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		}
 	}
 	return t
+}
+
+// 境界値の文の前に置く、同値パーティションの組のほかの条件と、つなぐ語（「「会員の種類が一般」で」）。
+// 同値パーティションの条件のうち、行の値で成り立つ and のまとまりから、境界の点の条件（点と同じ項目を比べる条件）を除いたもの。
+// 無ければ ""。境界値の文だけでは、どの組の境界かが読めない（「予約の件数が2」は、一般の会員の境界か、学生の会員の境界か）。
+func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, w *condWriter) string {
+	if p.expr == nil || md == nil {
+		return ""
+	}
+	vl := m.vals
+	k := atomKey(at, false)
+	for _, d := range disjuncts(p.expr) {
+		if h, ok := m.simpleHolds(d, md); !ok || !h {
+			continue
+		}
+		var others []*vExpr
+		found := false
+		for _, c := range conjuncts(d) {
+			hit := false
+			for _, a := range collectAtoms((&compiler{b: vl.all}).node(c), -1, nil) {
+				ak := atomKey(a, false)
+				hit = hit || ak.x == k.x && ak.y == k.y && ak.quant == k.quant
+			}
+			if hit {
+				found = true
+			} else {
+				others = append(others, c)
+			}
+		}
+		if !found || len(others) == 0 {
+			continue
+		}
+		x := others[0]
+		for _, o := range others[1:] {
+			x = &vExpr{kind: exAnd, a: x, b: o}
+		}
+		return w.phrase(x, false).link()
+	}
+	return ""
 }
 
 // 境界値分析の表に、2つの境界値の組が同じ行があるか。
