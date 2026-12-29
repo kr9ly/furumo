@@ -48,6 +48,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `… is also written in values …` | 1つの分岐点の分岐先を、1つの値のブロックにまとめる |
 | `item … needs an example`、`many … needs an example of its count` | 項目に `example` を書く |
 | `example … of rule … does not satisfy …`、`example not … of rule … satisfies the rule` | `rule` の式か、例の値を直す（`furumo guide value-types`） |
+| `rule … has no expression, so furumo cannot tell which value satisfies it`、`… does not satisfy it` | 式の無い `rule` に、満たす値を `example`、満たさない値を `example not` で書く。値の条件が読む側の例だけでよい（`furumo guide value-types`） |
 | `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、E2Eテストのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
 | `data item "…" is not in any values block`、`… is in more than one values block` | `input` のデータ項目を、`values` の `item` の名前で書く。2つのブロックにあれば `ブロック.項目` と書く（`furumo guide screen`） |
 | `data item "…" is not entered by anyone`、`… is entered by "…", but screen "…" belongs to system "…"` | 欄のデータ項目は、画面の `system` か画面の操作の `by` が入れる値。項目の `by` を直すか、別の項目を欄にする |

@@ -67,10 +67,10 @@ parking.furumospec:98: example "12a" of rule "ナンバーの形" does not satis
 
 ### 中身を書けない条件は、式の無い `rule` にし、`requires` で前提を書く
 
-登録した一覧にあるか、のように、furumospecに中身を書けない条件は、式を書かずに `describe` だけの `rule` にする。その条件を満たす値が、ほかの条件も満たすなら、`requires` に書く。書かないと、`check` が、2つの関係を警告する。
+登録した一覧にあるか、のように、furumospecに中身を書けない条件は、式を書かずに `describe` だけの `rule` にする。その条件を満たす値が、ほかの条件も満たすなら、`requires` に書く。書かないと、`check` が、2つの関係を警告する。furumoは、式の無い `rule` をどの値が満たすかを知らない。値の条件が満たす側で読むなら `example`、満たさない側（`not`）で読むなら `example not` を書く。テストデータの値は、この例から取る。書かなければ、`check` がエラーにする。
 
 ```furumospec excerpt
-rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v) }
+rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v); example "12"; example not "34" }
 ```
 
 ```
@@ -267,7 +267,7 @@ values 精算 {
   bound 割引の上限: int of 駐車場 { describe "割引券1枚で割り引ける時間の上限（分）" }
 
   rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches "[0-9]{1,4}"; example "12"; example not "12a" }
-  rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v) }
+  rule 入庫した車にある(v: text) { describe "入庫した車のナンバーの一覧にある"; requires ナンバーの形(v); example "12"; example not "34" }
 
   記録.車を検索する is 該当する車あり when 入庫した車にある(ナンバー)
   記録.車を検索する is 該当する車なし when ナンバーの形(ナンバー) and not 入庫した車にある(ナンバー)

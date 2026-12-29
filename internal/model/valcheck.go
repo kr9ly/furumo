@@ -192,6 +192,7 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	k.aspects()
 	k.outside()
 	k.requiresNotes()
+	k.ruleExamples()
 	for _, a := range k.b.afters {
 		k.afterIs(a)
 	}
@@ -992,6 +993,71 @@ func (k *vChecker) receivesText(x int32, n int64) (bool, unknownWhy) {
 		}
 	}
 	return false, why
+}
+
+// 式の無い rule（describe と requires だけの rule）を、値の条件が満たす側で読むなら example、満たさない側（not）で読むなら
+// example not が要る。無ければエラー（2026-12-29）。furumoは、どの値が満たすかを知らないので、テストデータの値を、書く側の例から取る。
+// 例が無いと、満たさない側のテストケースにも、項目の example（満たすかもしれない値）が入っていた。
+func (k *vChecker) ruleExamples() {
+	b := k.b
+	need := map[int32]*[2]bool{} // rule ごとの、満たす側と満たさない側で読むか
+	var visit func(n *fNode)
+	visit = func(n *fNode) {
+		if n == nil {
+			return
+		}
+		switch n.op {
+		case fAnd, fOr:
+			for _, kd := range n.kids {
+				visit(kd)
+			}
+		case fLit:
+			l := n.lit
+			switch l.kind {
+			case lOpaque:
+				if l.key.kind == 0 {
+					s := need[l.key.a]
+					if s == nil {
+						s = &[2]bool{}
+						need[l.key.a] = s
+					}
+					if l.pos {
+						s[0] = true
+					} else {
+						s[1] = true
+					}
+				}
+			case lQuant:
+				visit(l.q)
+			}
+		}
+	}
+	for _, f := range b.rowF {
+		visit(f)
+	}
+	for _, ri := range b.useRules {
+		rl := b.rules[ri]
+		s := need[ri]
+		if s == nil || rl.body != nil {
+			continue
+		}
+		var has [2]bool
+		for _, it := range rl.decl.Items {
+			if e, ok := it.(*syntaxValueExample); ok {
+				if e.Not {
+					has[1] = true
+				} else {
+					has[0] = true
+				}
+			}
+		}
+		if s[0] && !has[0] {
+			k.errf(rl.decl, "rule %q has no expression, so furumo cannot tell which value satisfies it. write example <value> in its { }", rl.decl.Name)
+		}
+		if s[1] && !has[1] {
+			k.errf(rl.decl, "rule %q has no expression, so furumo cannot tell which value does not satisfy it. write example not <value> in its { }", rl.decl.Name)
+		}
+	}
 }
 
 // 中身の分からない rule（中身の式も requires も無いもの）を、正規表現の条件もかかる項目に使っていれば、警告する。

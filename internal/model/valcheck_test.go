@@ -223,7 +223,7 @@ const deliveryValues = `values 届け先の入力 {
   item 氏名: text 0..200 by 購入者 { untested empty "x"; untested under "x"; untested over "x"; example "山田花子" }
   item 電話番号: text 0..30 by 購入者 { untested empty "x"; untested under "x"; untested over "x"; example "0312345678" }
   rule 郵便番号の形(値: text) { 値 matches "[0-9]{3}-?[0-9]{4}" }
-  rule 実在する(値: text) { requires 郵便番号の形(値) }
+  rule 実在する(値: text) { requires 郵便番号の形(値); example "100-0001"; example not "100-0002" }
   rule 氏名の形(値: text) { 値 matches ".{1,50}" }
   rule 電話番号の形(値: text) { 値 matches "0[0-9]{9,10}" }
   入力の検査.届け先を確かめる is 正しい when 実在する(郵便番号) and 氏名の形(氏名) and 電話番号の形(電話番号)
@@ -277,7 +277,7 @@ func TestValuesTextGap(t *testing.T) {
 
 // requires の無い中身の分からない rule と、同じ項目の正規表現は、警告する。
 func TestValuesRequiresNote(t *testing.T) {
-	src := strings.Replace(deliveryValues, "  rule 実在する(値: text) { requires 郵便番号の形(値) }", "  rule 実在する(値: text) { describe \"一覧にある\" }", 1)
+	src := strings.Replace(deliveryValues, "  rule 実在する(値: text) { requires 郵便番号の形(値); example \"100-0001\"; example not \"100-0002\" }", "  rule 実在する(値: text) { describe \"一覧にある\"; example \"100-0001\"; example not \"100-0002\" }", 1)
 	src = strings.Replace(src, "is 郵便番号が正しくない when not 実在する(郵便番号)", "is 郵便番号が正しくない when not 実在する(郵便番号) or not 郵便番号の形(郵便番号)", 1)
 	src = strings.Replace(src, "is 正しい when 実在する(郵便番号)", "is 正しい when 郵便番号の形(郵便番号) and 実在する(郵便番号)", 1)
 	src = strings.Replace(src, "PRIORITY", "  priority 入力の検査.届け先を確かめる: 郵便番号が正しくない, 氏名が正しくない, 電話番号が正しくない", 1)
@@ -329,7 +329,7 @@ func TestValuesExamples(t *testing.T) {
 	for _, d := range build(t, deliverySpec, `values V {
   item 名前: text 0..5 by 購入者 { untested over "x"; example "abcdefg" }
   rule 形(v: text) { v matches "[0-9]{3}"; example "123"; example "12a"; example not "456" }
-  rule 一覧にある(v: text) { requires 形(v); example "999"; example "abc" }
+  rule 一覧にある(v: text) { requires 形(v); example "999"; example "abc"; example not "998" }
   rule 小さい(n: int) { n <= 3; example 2; example 5 }
   入力の検査.届け先を確かめる is 正しい when 形(名前) and 一覧にある(名前)
   入力の検査.届け先を確かめる is 氏名が正しくない when not (形(名前) and 一覧にある(名前))
@@ -354,6 +354,61 @@ func TestValuesExamples(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("diags = %q", got)
+	}
+}
+
+// 式の無い rule は、値の条件が満たす側で読むなら example、満たさない側で読むなら example not が要る。式のある rule には求めない。
+func TestOpaqueRuleExamples(t *testing.T) {
+	for _, c := range []struct {
+		rules, rows string
+		want        []string
+	}{
+		// 両側で読み、例が無い
+		{`rule 一覧にある(v: text) { describe "一覧にある" }`,
+			`is 正しい when 一覧にある(名前)
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 一覧にある(名前)`,
+			[]string{`rule "一覧にある" has no expression, so furumo cannot tell which value satisfies it. write example <value> in its { }`,
+				`rule "一覧にある" has no expression, so furumo cannot tell which value does not satisfy it. write example not <value> in its { }`}},
+		// 満たす側だけで読む。example だけを求める
+		{`rule 一覧にある(v: text) { describe "一覧にある" }`,
+			`is 正しい when 一覧にある(名前)
+  入力の検査.届け先を確かめる is 氏名が正しくない when 名前 is "x"`,
+			[]string{`rule "一覧にある" has no expression, so furumo cannot tell which value satisfies it. write example <value> in its { }`}},
+		// 満たさない側だけで読む。example not だけを求める（example はある）
+		{`rule 一覧にある(v: text) { describe "一覧にある"; example "a" }`,
+			`is 正しい when not 一覧にある(名前)
+  入力の検査.届け先を確かめる is 氏名が正しくない when 名前 is "x"`,
+			[]string{`rule "一覧にある" has no expression, so furumo cannot tell which value does not satisfy it. write example not <value> in its { }`}},
+		// 例が両側にある
+		{`rule 一覧にある(v: text) { describe "一覧にある"; example "a"; example not "b" }`,
+			`is 正しい when 一覧にある(名前)
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 一覧にある(名前)`, nil},
+		// 式のある rule には求めない
+		{`rule 一覧にある(v: text) { v matches "[a-c]" }`,
+			`is 正しい when 一覧にある(名前)
+  入力の検査.届け先を確かめる is 氏名が正しくない when not 一覧にある(名前)`, nil},
+	} {
+		var got []string
+		for _, d := range build(t, deliverySpec, `values V {
+  item 名前: text 1..5 by 購入者 { untested under "x"; untested over "x"; untested empty "x"; example "a" }
+  `+c.rules+`
+  入力の検査.届け先を確かめる `+c.rows+`
+  入力の検査.届け先を確かめる is 郵便番号が正しくない external "x"
+  入力の検査.届け先を確かめる is 電話番号が正しくない external "x"
+}`) {
+			if strings.Contains(d.Msg, "has no expression") {
+				got = append(got, d.Msg)
+			}
+		}
+		if len(got) != len(c.want) {
+			t.Errorf("%s / %s:\n got %q\nwant %q", c.rules, c.rows, got, c.want)
+			continue
+		}
+		for _, w := range c.want {
+			if !containsString(got, w) {
+				t.Errorf("%s: missing %q in %q", c.rules, w, got)
+			}
+		}
 	}
 }
 
