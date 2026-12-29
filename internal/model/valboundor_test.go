@@ -34,6 +34,35 @@ func TestBoundaryAgainstAndCondition(t *testing.T) {
 	}
 }
 
+// or の片側の書き順を入れ替えても、境界値分析は、同じ組の点どうしを組にする。前は、学生の側を先に書くと、
+// 学生の件数4（有効）と一般の件数3（無効）が、件数の点が隣り合うので1行になり、一般の件数2と3の行が無かった。
+func TestBoundaryPairsWithinGroup(t *testing.T) {
+	swapped := strings.NewReplacer(
+		"(種類 is 一般 and 件数 < 3) or (種類 is 学生 and 件数 < 5)", "(種類 is 学生 and 件数 < 5) or (種類 is 一般 and 件数 < 3)",
+		"(種類 is 一般 and 件数 >= 3) or (種類 is 学生 and 件数 >= 5)", "(種類 is 学生 and 件数 >= 5) or (種類 is 一般 and 件数 >= 3)").Replace(orLimitSpec)
+	if swapped == orLimitSpec {
+		t.Fatal("書き順を入れ替えられなかった")
+	}
+	for _, src := range []string{orLimitSpec, swapped} {
+		doc := renderTestDesign(t, loadRefundWith(t, src), []string{"サーバー"})
+		for _, want := range []string{
+			"| 種類と件数 | 「種類が一般」で件数が2 | ",
+			" | 「種類が一般」で件数が3 | ",
+			"| 種類と件数 | 「種類が学生」で件数が4 | ",
+			" | 「種類が学生」で件数が5 | ",
+		} {
+			if !strings.Contains(doc, want) {
+				t.Errorf("%q が無い:\n%s", want, doc)
+			}
+		}
+		for _, line := range strings.Split(doc, "\n") {
+			if strings.HasPrefix(line, "| 種類と件数 |") && strings.Contains(line, "一般") && strings.Contains(line, "学生") {
+				t.Errorf("組の違う境界値が1行にある: %s", line)
+			}
+		}
+	}
+}
+
 const orLimitSpec = `
 shape 中 { }
 system 窓口 as 中 { }

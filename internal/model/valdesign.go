@@ -550,6 +550,23 @@ type vBoundVal struct {
 	text string
 	id   string
 	key  vAtomKey // 比べる式の点（隣り合う点を組にする）
+	// 組のほかの条件（boundOthers）と、境界値の行の値。2つの境界値を組にするとき、互いの組の条件を満たすかを調べる
+	others *vExpr
+	model  *vModel
+}
+
+// 2つの境界値が、同じ組の境界か。どちらかの組のほかの条件を、もう片方の行の値が満たさなければ、別の組の点
+// （「種類が学生で件数が4」と「種類が一般で件数が3」は、件数の点が隣り合っても、組が違う）。調べられなければ、同じ組とする。
+func (m *Model) sameGroup(v, o vBoundVal) bool {
+	for _, c := range [][2]*vBoundVal{{&v, &o}, {&o, &v}} {
+		if c[0].others == nil || c[1].model == nil {
+			continue
+		}
+		if h, ok := m.simpleHolds(c[0].others, c[1].model); ok && !h {
+			return false
+		}
+	}
+	return true
 }
 
 // 境界値分析の表。組ごとに1行（範囲の組は、下の端と上の端で2行）。
@@ -639,11 +656,14 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				seen[k] = true
 				text := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
 				// 組のほかの条件（「会員の種類が一般で予約の件数が3以上」の「会員の種類が一般」）を、境界値の文の前に置く
-				text = m.boundOthers(p, r.model, ca, rw.w) + text
+				others := m.boundOthers(p, r.model, ca)
+				if others != nil {
+					text = rw.w.phrase(others, false).link() + text
+				}
 				if c.shift != 0 {
 					text += "（ちょうど同じになる組は無い）"
 				}
-				out = append(out, vBoundVal{text: text, id: ids[[2]int{rf.g, rf.i}], key: k})
+				out = append(out, vBoundVal{text: text, id: ids[[2]int{rf.g, rf.i}], key: k, others: others, model: r.model})
 			}
 		}
 		return out
@@ -826,7 +846,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		usedO := map[int]bool{}
 		for a, v := range vs {
 			for b, o := range os {
-				if !usedO[b] && v.key.x == o.key.x && v.key.y == o.key.y && v.key.quant == o.key.quant && v.key.subAt == o.key.subAt && absI(v.key.c-o.key.c) == 1 {
+				if !usedO[b] && v.key.x == o.key.x && v.key.y == o.key.y && v.key.quant == o.key.quant && v.key.subAt == o.key.subAt && absI(v.key.c-o.key.c) == 1 && m.sameGroup(v, o) {
 					pairs = append(pairs, [2]int{a, b})
 					usedO[b] = true
 					break
@@ -869,12 +889,12 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 	return t
 }
 
-// 境界値の文の前に置く、同値パーティションの組のほかの条件と、つなぐ語（「「会員の種類が一般」で」）。
+// 境界値の文の前に置く、同値パーティションの組のほかの条件（「会員の種類が一般」）。
 // 同値パーティションの条件のうち、行の値で成り立つ and のまとまりから、境界の点の条件（点と同じ項目を比べる条件）を除いたもの。
-// 無ければ ""。境界値の文だけでは、どの組の境界かが読めない（「予約の件数が2」は、一般の会員の境界か、学生の会員の境界か）。
-func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, w *condWriter) string {
+// 無ければ nil。境界値の文だけでは、どの組の境界かが読めない（「予約の件数が2」は、一般の会員の境界か、学生の会員の境界か）。
+func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom) *vExpr {
 	if p.expr == nil || md == nil {
-		return ""
+		return nil
 	}
 	vl := m.vals
 	k := atomKey(at, false)
@@ -903,9 +923,9 @@ func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, w *condWriter) 
 		for _, o := range others[1:] {
 			x = &vExpr{kind: exAnd, a: x, b: o}
 		}
-		return w.phrase(x, false).link()
+		return x
 	}
-	return ""
+	return nil
 }
 
 // 境界値分析の表に、2つの境界値の組が同じ行があるか。
