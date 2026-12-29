@@ -677,7 +677,7 @@ values 日計 {
 // 入れる値の範囲の中の有効同値パーティションの期待結果。成功のテストケースの期待結果が2つ以上なら、範囲だけでは決まらない。
 func TestRangePartitionExpect(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, posDecisionSpec), []string{"レジ"})
-	if !strings.Contains(doc, "| 有効 | 預かり | 預かりが0から2000まで | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
+	if !strings.Contains(doc, "| 有効 | 預かり | 預かりが0以上2000以下 | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
 		t.Errorf("範囲の行の期待結果が1つのテストケースの期待結果になる:\n%s", doc)
 	}
 }

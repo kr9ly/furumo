@@ -688,6 +688,10 @@ func (w *condWriter) notInAll(x *vExpr, step bool) (string, bool) {
 // and の文。前の条件の終わりの形で、つなぐ形を決める（「金額が上限以下で種類が学生」「金額が上限より大きく、種類が学生」
 // 「「予約が無い」で種類が学生」）。
 func (w *condWriter) andPhrase(x *vExpr, step bool) condPhrase {
+	// 同じ整数の項目の、下の端と上の端の比べ方どうしは、主語をまとめる（「金額が1000以上50000以下」）
+	if p, ok := w.rangeAnd(x, step); ok {
+		return p
+	}
 	// 同じ主語の、範囲に入らない条件どうしは、主語を1つにする（「通る時刻が、夜の前半にも夜の後半にも入らない」）
 	if s, ok := w.notInAll(x, step); ok {
 		return condPhrase{s, endZu}
@@ -710,6 +714,43 @@ func (w *condWriter) andPhrase(x *vExpr, step bool) condPhrase {
 	}
 	a, b := part(x.a), part(x.b)
 	return condPhrase{a.link() + b.text, b.end}
+}
+
+// and の両側が、同じ整数の項目（一覧の外。件数と計算の式でない）と、定数か項目の比べ方で、片方が「以上」、もう片方が「以下」
+// （定数の「より大きい」「より小さい」は、1つずらして「以上」「以下」にしたもの）なら、主語と「で」を1つにまとめた文
+// （「金額が1000以上50000以下」）。同値パーティションの表の、項目の範囲の行と同じ形。式の構造で決める。
+// 「から…まで」は、端を含むかが文から決まらないので使わない（2026-12-29）。
+func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
+	a, b := x.a, x.b
+	if a.kind != exCompare || b.kind != exCompare || a.quant != "" || b.quant != "" {
+		return condPhrase{}, false
+	}
+	simple := func(o vOperand) bool { return !o.count && len(o.terms) == 0 && o.arith == nil && o.str == nil }
+	l := a.l
+	if l.item < 0 || !simple(l) || b.l.item != l.item || !simple(b.l) || !simple(a.r) || !simple(b.r) {
+		return condPhrase{}, false
+	}
+	it := &w.vl.items[l.item]
+	if it.kind != vInt || it.parent >= 0 {
+		return condPhrase{}, false
+	}
+	// 入れる値の項目を主語に入れ替える比べ方（compare の step）は、まとめない
+	if step && (w.isBy(a.r) || w.isBy(b.r)) && !w.isBy(l) {
+		return condPhrase{}, false
+	}
+	oa, ra := constPred(it, l, a.r, a.op)
+	ob, rb := constPred(it, l, b.r, b.op)
+	var lo, hi vOperand
+	switch {
+	case oa == ">=" && ob == "<=":
+		lo, hi = ra, rb
+	case oa == "<=" && ob == ">=":
+		lo, hi = rb, ra
+	default:
+		return condPhrase{}, false
+	}
+	subj := w.operand(l, it, false)
+	return condPhrase{join(subj, w.operand(lo, it, false)+"以上"+w.operand(hi, it, false)+"以下", step && w.isBy(l), false), endNoun}, true
 }
 
 // or の子の文。中の and は、前の条件の終わりの形でつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。

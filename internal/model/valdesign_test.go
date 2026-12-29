@@ -524,7 +524,7 @@ func TestTestDesignRangeWithInvalidInside(t *testing.T) {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDesign(t, m, []string{"サーバー"})
 	for _, want := range []string{
-		"| 有効 | 金額 | 金額が1から100000まで | 値の範囲だけでは決まらない。ほかのテスト条件による |",
+		"| 有効 | 金額 | 金額が1以上100000以下 | 値の範囲だけでは決まらない。ほかのテスト条件による |",
 		"| 金額の下限 | 金額が1 | 2-c | EP4 | 金額が0 | - | EP5 |",
 	} {
 		if !strings.Contains(doc, want) {

@@ -24,10 +24,10 @@ func TestBoundaryOutsideOnlyBranch(t *testing.T) {
 	if !strings.Contains(wide, "| 大きさの上限 | 大きさが100 | 2-b | EP3 | 大きさが101 | 2-c | EP2 |") {
 		t.Errorf("上の端の1つ外を受ける同値パーティションと組になっていない:\n%s", wide)
 	}
-	if !strings.Contains(wide, "| 有効 | 大きさ | 大きさが1から100まで | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
+	if !strings.Contains(wide, "| 有効 | 大きさ | 大きさが1以上100以下 | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
 		t.Errorf("範囲の中に誤りになる値があるのに、範囲の組の期待結果が決まっている:\n%s", wide)
 	}
-	if !strings.Contains(doc, "| 有効 | 大きさ | 大きさが1から20まで | 「送れた」を返す |") {
+	if !strings.Contains(doc, "| 有効 | 大きさ | 大きさが1以上20以下 | 「送れた」を返す |") {
 		t.Errorf("範囲の1つ外だけで誤りになる項目の、範囲の組の期待結果が「送れた」でない:\n%s", doc)
 	}
 }

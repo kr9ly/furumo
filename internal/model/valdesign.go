@@ -339,8 +339,9 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			name, subj, unit = it.name+"の文字数", it.name+"の文字数が", ""
 		}
 		key := refKey([]vref{{item: i}})
-		// 端の無い側は書かない（上の端が無ければ「1以上」）
-		text := subj + endWord(vl, it.low) + unit + "から" + endWord(vl, it.high) + unit + "まで"
+		// 端の無い側は書かない（上の端が無ければ「1以上」）。両端があれば「1以上20以下」（2026-12-29。「から…まで」は端を含むかが
+		// 文から決まらない）
+		text := subj + endWord(vl, it.low) + unit + "以上" + endWord(vl, it.high) + unit + "以下"
 		if it.high == nil {
 			text = subj + endWord(vl, it.low) + unit + "以上"
 		} else if it.low == nil {
