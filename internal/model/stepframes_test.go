@@ -10,6 +10,9 @@ import (
 // ユースケースのトリガーの行の、操作のあとの画面の値（rowsAt の valsAfter）は、経路の記録の go と画面の state の move を
 // スタックに当てて求める（traceFrames）。手順の探索でトリガーを実行し直した終わりの値（replayTrigger）と同じになる。
 // 比べるのは、トリガーの行が最後の行のテストケース（あとに挟まる操作が無い）。
+//
+// あわせて、入れ子の画面（タブ）を表示しているときは、操作のあとに表示している画面の全部に、いちばん上の画面に続けて
+// 入れ子の画面が並ぶことを確かめる（ネットショップの見本のホームの画面）。見本の全部のテストケースを回すのを1回にまとめる。
 func TestTraceFramesMatchReplay(t *testing.T) {
 	old := allScreens
 	allScreens = true
@@ -23,9 +26,13 @@ func TestTraceFramesMatchReplay(t *testing.T) {
 	}
 	for name, m := range subjects {
 		compared, nested, skipped := 0, 0, 0
+		homeNested := false
 		for _, sq := range m.seqs {
 			for _, p := range m.casePaths(sq) {
 				_, cells, trig, ra := m.testCaseRows(sq, p, nil)
+				if cells != nil && checkShownNested(t, sq.scen.Name, ra) {
+					homeNested = true
+				}
 				if cells == nil || trig != len(ra.at)-1 || trig >= len(ra.valsAfter) || ra.valsAfter[trig] == nil {
 					continue
 				}
@@ -63,6 +70,9 @@ func TestTraceFramesMatchReplay(t *testing.T) {
 		}
 		if compared == 0 {
 			t.Errorf("%s: 比べたテストケースが無い", name)
+		}
+		if name == "shop/spec" && !homeNested {
+			t.Error("ホームの画面の入れ子の画面を表示している手順が無い")
 		}
 		t.Logf("%s: %d件を比べた（入れ子の画面を表示しているもの %d件）。比べなかったもの %d件", name, compared, nested, skipped)
 	}
@@ -102,36 +112,24 @@ func TestStepVals(t *testing.T) {
 	}
 }
 
-// 入れ子の画面（タブ）を表示しているときは、操作のあとに表示している画面の全部に、いちばん上の画面に続けて入れ子の画面が並ぶ。
-func TestStepShownNested(t *testing.T) {
-	old := allScreens
-	allScreens = true
-	t.Cleanup(func() { allScreens = old })
-	m := loadSample(t, "shop/spec", nil)
+// テストケース1つの、ホームの画面で入れ子の画面を表示している手順を確かめる。入れ子の画面の1回は、ホームの画面の1回と同じ。
+// ホームの画面のタブの値がある。そういう手順があれば true。
+func checkShownNested(t *testing.T, scen string, ra rowsAt) bool {
+	t.Helper()
 	found := false
-	for _, sq := range m.seqs {
-		for _, p := range m.casePaths(sq) {
-			_, cells, _, ra := m.testCaseRows(sq, p, nil)
-			if cells == nil {
-				continue
-			}
-			for i, list := range ra.shown {
-				if len(list) < 2 || list[0].screen != "ホーム" {
-					continue
-				}
-				found = true
-				for _, s := range list[1:] {
-					if s.opened != list[0].opened {
-						t.Errorf("%s: 手順%d: 入れ子の画面 %q の1回が、ホームの画面の1回と違う", sq.scen.Name, i+1, s.screen)
-					}
-				}
-				if tab := screenVals(ra.valsAfter[i], "ホーム")["タブ"]; tab == "" {
-					t.Errorf("%s: 手順%d: ホームの画面のタブの値が無い", sq.scen.Name, i+1)
-				}
+	for i, list := range ra.shown {
+		if len(list) < 2 || list[0].screen != "ホーム" {
+			continue
+		}
+		found = true
+		for _, s := range list[1:] {
+			if s.opened != list[0].opened {
+				t.Errorf("%s: 手順%d: 入れ子の画面 %q の1回が、ホームの画面の1回と違う", scen, i+1, s.screen)
 			}
 		}
+		if tab := screenVals(ra.valsAfter[i], "ホーム")["タブ"]; tab == "" {
+			t.Errorf("%s: 手順%d: ホームの画面のタブの値が無い", scen, i+1)
+		}
 	}
-	if !found {
-		t.Error("ホームの画面の入れ子の画面を表示している手順が無い")
-	}
+	return found
 }
