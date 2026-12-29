@@ -120,6 +120,8 @@ type stepWait struct {
 	row int
 	// 呼び出しの前に、同じトリガーの fresh で付け替えたレコードの state。E2Eテストの再生で、この呼び出しの前に初期値にする
 	fresh []*syntax.State
+	// 呼び出しを始めた操作の行の位置（lineList の n）。応答のあとの続きで呼んだ呼び出しは、この行に記録する（markCall）
+	at int
 }
 
 // 探索の途中の状態。stackは、表示した画面の重なり。最後が、いまアクティブな画面。
@@ -128,6 +130,9 @@ type stepState struct {
 	wait  *stepWait
 	lines *lineList
 	acts  int // アクターの操作の数（systemが起こす on も数える）
+	// 応答のあとの続きを読んでいるあいだ、その呼び出しを始めた操作の行の位置（stepWait の at）。0なら、いちばん最後の操作の行。
+	// 続きで呼んだ呼び出しを、続きを読んでいる時点の最後の操作の行ではなく、始めた操作の行に記録する（markCall）。キーには入れない
+	markAt int
 	// いまのトリガーの fresh で付け替えたレコードの state。トリガーの始めに空にする（fire）。キーには入れない
 	freshed []*syntax.State
 	fails   int // 通ってきたfailの数
@@ -408,11 +413,28 @@ func (s *stepState) showOf(items ...shownText) {
 	s.lines = p
 }
 
-// 呼び出し先を、最後の操作の行に記録する（入力欄のあるfurumospecだけ。行が画面のスタックを持つときだけ）。markDo と同じく写し直して書く。
-func (s *stepState) markCall(sys, name string) {
-	var after []*lineList
+// いまの処理を始めた操作の行の位置（lineList の n）。応答のあとの続きなら、呼び出しを始めた操作の行。
+// そうでなければ、いちばん最後の操作の行。行が無ければ0。
+func (s *stepState) opAt() int {
+	if s.markAt > 0 {
+		return s.markAt
+	}
 	at := s.lines
 	for at != nil && at.l.Note {
+		at = at.prev
+	}
+	return at.len()
+}
+
+// 呼び出し先を、いまの処理を始めた操作の行（opAt）に記録する（入力欄のあるfurumospecだけ。行が画面のスタックを持つときだけ）。
+// markDo と同じく、その行から後ろを写し直して書く。
+// 応答のあとの続きで呼んだ呼び出しは、続きを読んでいる時点の最後の操作の行ではなく、始めた操作の行に入る（2026-12-29）。
+// 前は、応答を待つあいだに別の操作をすると、その操作の行に入り、値の層が、入れる行をその操作の前に足していた。
+func (s *stepState) markCall(sys, name string) {
+	target := s.opAt()
+	var after []*lineList
+	at := s.lines
+	for at != nil && at.n > target {
 		after = append(after, at)
 		at = at.prev
 	}
@@ -1135,7 +1157,7 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 				sp.run(statements(wc.Body), 0, s, sc, depth, func(s2 stepState) { sp.sink(s2) }, ret)
 			}
 		}
-		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop, row: st.acts, fresh: st.freshed}
+		st.wait = &stepWait{call: c, whens: whens, cont: outcome, sp: sp, by: sp.acting, screen: scr, stop: stop, row: st.acts, fresh: st.freshed, at: st.opAt()}
 		sp.sink(st)
 	}
 }
@@ -1148,6 +1170,7 @@ func (sp *stepper) fire(name string, body []syntax.Item, st stepState, sc scope)
 	sp.sink = func(s stepState) { out = append(out, s) }
 	start := st.clone()
 	start.freshed = nil
+	start.markAt = 0
 	sp.run(statements(body), 0, start, sp.fireScope(sc, body), 0, func(s stepState) { sp.sink(s) }, func(string, stepState) {})
 	return sp.applyCancels(st.wait, out)
 }
@@ -1177,6 +1200,7 @@ func (sp *stepper) fireScope(sc scope, body []syntax.Item) scope {
 // 応答待ち（起動からの記録の状態、setupで指したシナリオが終わった状態）の続きを読むときは、作った stepper を
 // ロックして、その sink を一時的に差し替える。前は、自分の sink を立てていたので、続きの状態を受け取れなかった。
 func (sp *stepper) resume(w *stepWait, wn *syntax.When, st stepState) []stepState {
+	st.markAt = w.at
 	return sp.resumeWith(w, func() { w.cont(wn, st) })
 }
 
@@ -1216,6 +1240,7 @@ func (sp *stepper) applyCancels(prev *stepWait, outs []stepState) []stepState {
 			res = append(res, s)
 			continue
 		}
+		s.markAt = w.at
 		res = append(res, sp.resumeWith(w, func() { w.stop(s) })...)
 	}
 	return res
