@@ -224,31 +224,31 @@ func TestSubstConditionText(t *testing.T) {
 		}
 	}
 	design := renderScoped(t, minlastSpec, "倉庫", (*Model).testDesignDoc)
-	if !strings.Contains(design, "| 数 | 数が1 | 2-a | EP1 | 数が0 | 3-a | EP4 |") {
+	if !strings.Contains(design, "| 数 | 数が1 | 2-a | EP1 | 数が0 | 3-a | EP2 |") {
 		t.Errorf("出せるかの境界の行が、始める前の値の行を指していない:\n%s", design)
 	}
 	// 外からの呼び出しごとに行を分けたテストケースで、あとの呼び出しの中の判断（残り）の同値パーティションは、
-	// その判断を含む行（残りを見る）の期待結果で分ける
+	// その判断の結果で分ける
 	for _, want := range []string{
-		"| 有効 | 数 | （「一つ減らす」のあと）数が1以上 | 「残りがある」を返す |",
-		"| 有効 | 数 | （「一つ減らす」のあと）数が0 | 「空」を返す |",
-		"| 数 | （「一つ減らす」のあと）数が1 | 1-a | EP2 | （「一つ減らす」のあと）数が0 | 2-a | EP3 |",
+		"| EP3 | 有効 | 数 | （「一つ減らす」のあと）数が1以上 | 「残りがある」 | 1-a |",
+		"| EP4 | 有効 | 数 | （「一つ減らす」のあと）数が0 | 「空になった」 | 2-a |",
+		"| 数 | （「一つ減らす」のあと）数が1 | 1-a | EP3 | （「一つ減らす」のあと）数が0 | 2-a | EP4 |",
 	} {
 		if !strings.Contains(design, want) {
 			t.Errorf("%q が無い:\n%s", want, design)
 		}
 	}
 	design = renderScoped(t, twoDecisionsSpec, "倉庫", (*Model).testDesignDoc)
-	if !strings.Contains(design, "| 数 | （「出せるかを確かめる」のあと）数が2 | 2-a | EP2 | （「出せるかを確かめる」のあと）数が1 | 3-b | EP3 |") {
+	if !strings.Contains(design, "| 数 | （「出せるかを確かめる」のあと）数が2 | 2-a | EP3 | （「出せるかを確かめる」のあと）数が1 | 3-b | EP4 |") {
 		t.Errorf("代入した条件の境界の行が無い:\n%s", design)
 	}
 	// 出せるかの境界（数が1と0）。有効の側の点（数が1）は、あとの判断で期待結果が分かれたテストケース（最後だった）にある。
-	// 同じ分岐先を通るので、有効同値パーティション（期待結果は、まだある）の境界値として出す
-	if !strings.Contains(design, "| 数 | 数が1 | 3-a | EP1 | 数が0 | 1-a | EP4 |") {
+	// 同じ分岐先を通るので、有効同値パーティションの境界値として出す
+	if !strings.Contains(design, "| 数 | 数が1 | 3-a | EP1 | 数が0 | 1-a | EP2 |") {
 		t.Errorf("出せるかの境界の行が無い:\n%s", design)
 	}
 	// 同値パーティションの条件にも、どの呼び出しのあとかを添える
-	if !strings.Contains(design, "| 有効 | 数 | （「出せるかを確かめる」のあと）数が1以下 | 「最後だった」を返す |") {
+	if !strings.Contains(design, "| EP4 | 有効 | 数 | （「出せるかを確かめる」のあと）数が1以下 | 「空になった」 | 3-a |") {
 		t.Errorf("代入した判断の同値パーティションの条件に、呼び出しの名前が無い:\n%s", design)
 	}
 }

@@ -148,7 +148,7 @@ func TestValueCoverageUntestedReasons(t *testing.T) {
 		t.Errorf("テスト対象外の行:\n%s", strings.Join(gaps, "\n"))
 	}
 	doc := renderTestDesign(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "| - | 0以下: 欄。100以上: 上限より大きい数は、アプリが送らない |") {
-		t.Errorf("期待結果に、側ごとの理由が無い:\n%s", doc)
+	if !strings.Contains(doc, "| 新しい数が0以下か、100以上 | 0以下: 欄。100以上: 上限より大きい数は、アプリが送らない |") {
+		t.Errorf("テスト対象外の理由に、側ごとの理由が無い:\n%s", doc)
 	}
 }

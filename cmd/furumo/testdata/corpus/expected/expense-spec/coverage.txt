@@ -64,7 +64,7 @@ usecase 申請する / from アプリ.入力.申請ボタンを押す
 usecase もう1度送る / from アプリ.入力.再送ボタンを押す
   8 branch(es). 8 reach a scenario, 0 marked untested, 0 neither
   test conditions for the tests of "アプリ": 2 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers all of them
-  test conditions for the tests of "経費サーバー": 31 equivalence partition(s), 16 boundary value(s), 15 decision table rule(s). the test data covers 29, 14 and 15
+  test conditions for the tests of "経費サーバー": 31 equivalence partition(s), 16 boundary value(s), 15 decision table rule(s). the test data covers 29, 15 and 15
   testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
   testdata/corpus/expense/spec/values.furumospec:70: untested over "201文字で、200文字を超える説明を確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP29 "説明の文字数が202以上", boundary value(s) "説明の文字数が202"
   testdata/corpus/expense/spec/values.furumospec:71: untested over "20文字までで、形の違う文字列を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP31 "利用日の文字列の文字数が21以上"

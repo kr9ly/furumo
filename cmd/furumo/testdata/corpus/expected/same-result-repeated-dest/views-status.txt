@@ -6,4 +6,4 @@ test-data: exit 0 furumospec has nothing for this document. without -system, it 
 open-issues: exit 0 
 scenario-tests.サーバー: exit 0 
 test-data.サーバー: exit 0 
-test-design.サーバー: exit 0 furumospec has nothing for this document
+test-design.サーバー: exit 0 

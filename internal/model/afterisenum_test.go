@@ -172,16 +172,16 @@ func buildSrcNotes(t *testing.T, src string) *Model {
 	return m
 }
 
-// どの分岐先でも期待結果と事後条件が同じ判断は、同値分割に出さず、テスト設計仕様書の表の下と coverage で知らせる。
-// テストデータの境界値の行は残す（事前条件の値として要る）
+// どの分岐先でも期待結果と事後条件が同じ判断も、同値分割に出し、表のすぐ下に、テストで区別できないことを書く。coverage は、
+// 数えずに知らせる。テストデータの境界値の行は残す（事前条件の値として要る）
 func TestSameResultDecisionReported(t *testing.T) {
 	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/no-difference/spec.furumospec")
 	if err != nil {
 		t.Fatal(err)
 	}
 	design := renderScoped(t, string(src), "サーバー", (*Model).testDesignDoc)
-	if !strings.Contains(design, "次の判断は、どの分岐先でも期待結果と事後条件が同じなので、同値分割に出していない。") || !strings.Contains(design, "- サーバー.一覧に載せるかを判定する") {
-		t.Errorf("表の下の文が無い:\n%s", design)
+	if !strings.Contains(design, "判断: 本の1冊について、貸出できる本の一覧に載せるかを決める") || !strings.Contains(design, "| EP3 | 有効 | 状態と展示の終了日の有無と今日と展示の終了日 | 状態が貸出中か廃棄済みか、「展示の終了日の有無があり」で今日が展示の終了日より後 | 「載せない」 | 3-a |\n\n"+sameResultText) {
+		t.Errorf("判断の表と、表のすぐ下の文が無い:\n%s", design)
 	}
 	m := buildSrcNotes(t, string(src))
 	cov := m.ValueCoverage()

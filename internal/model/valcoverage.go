@@ -102,6 +102,7 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 		var order, skipped []int32
 		if rows {
 			parts, order, skipped = m.equivPartitions(s, calls, near)
+			parts = countedParts(parts)
 		}
 		unprep := m.unprepared(s, near)
 		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 && len(skipped) == 0 {

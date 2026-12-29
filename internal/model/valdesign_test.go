@@ -26,11 +26,12 @@ func renderTestDesign(t *testing.T, m *Model, scope []string) string {
 func TestTestDesignDoc(t *testing.T) {
 	doc := renderTestDesign(t, loadRowsShop(t, nil), []string{"サーバー"})
 	for _, want := range []string{
-		"| 有効 | カートの数とカートの上限 | カートの数がカートの上限より小さい | 「入れた」を返す |",
-		"| 無効 | カートの数とカートの上限 | カートの数がカートの上限と同じ | エラー「上限に達している」を返す |",
+		"呼び出し: データベースの「カートの上限を確かめる」",
+		"| EP3 | 有効 | カートの数とカートの上限 | カートの数がカートの上限より小さい | 「まだ入る」を返す | 4-a |",
+		"| EP4 | 無効 | カートの数とカートの上限 | カートの数がカートの上限と同じ | エラー「上限に達している」を返す | 3-a |",
 		"| カートの数とカートの上限 | カートの数がカートの上限より1小さい | 4-b | EP3 | カートの数がカートの上限と同じ | 3-a | EP4 |",
 		// 入れる値の範囲外の値は、テストしないと書いたので、行は出して理由を書く
-		"| 無効 | 新しい数 | 新しい数が0以下か、100以上 | - | 欄 |",
+		"| EP8 | 無効 | 新しい数 | 新しい数が0以下か、100以上 | 欄 |",
 		"| 新しい数の下限 | 新しい数が1 | 2-c | EP7 | 新しい数が0 | - | EP8 |",
 		// デシジョンテーブル: 確かめる順と priority の順。前の条件はN、後ろは -
 		"| 条件: 変える商品がカートに無い | N | - | Y | N |",
@@ -67,7 +68,7 @@ func TestTestDesignArith(t *testing.T) {
 	for _, want := range []string{
 		"同値パーティションの中で確かめる値: 合計金額が人数で割り切れる（テストデータID 1-a）",
 		"同値パーティションの中で確かめる値: 合計金額から1を引いた数が人数で割り切れる（テストデータID 1-b）",
-		"| 無効 | 人数 | 人数が0以下か、11以上 | - | 画面 |",
+		"| EP6 | 無効 | 人数 | 人数が0以下か、11以上 | 画面 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
@@ -188,8 +189,8 @@ values 金額 {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDesign(t, m, []string{"レジ"})
 	for _, want := range []string{
-		"| 有効 | 預かりと合計 | 預かりが合計以上 | 確定したと表示される |",
-		"| 有効 | 預かりと合計 | 預かりが合計より小さい | 足りないと表示される |",
+		"| EP1 | 有効 | 預かりと合計 | 預かりが合計以上 | 「足りる」 | 1-a |",
+		"| EP2 | 無効 | 預かりと合計 | 預かりが合計より小さい | エラー「足りない」 | 2-a |",
 		"| 預かりと合計 | 預かりが合計と同じ | 1-a | EP1 | 預かりが合計より1小さい | 2-a | EP2 |",
 	} {
 		if !strings.Contains(doc, want) {
@@ -398,8 +399,8 @@ usecase 取り消す { from サーバー.取り消す { case サーバー.最後
 `
 	design := renderScoped(t, src, "サーバー", (*Model).testDesignDoc)
 	for _, want := range []string{
-		"| 有効 | 件数 | 件数が2以上 | 「取り消した」を返す | 変わらない |",
-		"| 有効 | 件数 | 件数が1 | 「取り消した」を返す | 予約が無い |",
+		"| EP1 | 有効 | 件数 | 件数が2以上 | 「まだ残る」 | 1-a |",
+		"| EP2 | 有効 | 件数 | 件数が1 | 「最後」 | 2-a |",
 		"| 件数 | 件数が2 | 1-a | EP1 | 件数が1 | 2-a | EP2 |",
 	} {
 		if !strings.Contains(design, want) {
@@ -524,7 +525,7 @@ func TestTestDesignRangeWithInvalidInside(t *testing.T) {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDesign(t, m, []string{"サーバー"})
 	for _, want := range []string{
-		"| 有効 | 金額 | 金額が1以上100000以下 | 値の範囲だけでは決まらない。ほかのテスト条件による |",
+		"| 有効 | 金額 | 金額が1以上100000以下 | - |",
 		"| 金額の下限 | 金額が1 | 2-c | EP4 | 金額が0 | - | EP5 |",
 	} {
 		if !strings.Contains(doc, want) {

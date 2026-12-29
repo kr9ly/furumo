@@ -183,9 +183,9 @@ func TestCancelledEntryFinishes(t *testing.T) {
 		t.Errorf("サーバーのテストに、アプリの操作の行がある:\n%s", doc)
 	}
 	design := renderDoc(m, "test-design")
-	// 読んだ版は、範囲の中（1からサーバーの版まで）でも競合する値があるので、範囲の組の期待結果は、範囲だけでは決まらない
-	if !strings.Contains(design, "デシジョンテーブル") || !strings.Contains(design, "| 有効 | 読んだ版 | 読んだ版が1以上サーバーの版以下 | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
-		t.Errorf("サーバーのテスト設計仕様書のデシジョンテーブルか、有効な値の期待結果が違う:\n%s", design)
+	// 読んだ版の範囲の組は、分岐点に属さないので、入れる値の範囲の表に出す（結果の列は無い）
+	if !strings.Contains(design, "デシジョンテーブル") || !strings.Contains(design, "入れる値の範囲\n\n| ID | 区分 | データ項目 | 条件 | テスト対象外の理由 |\n|---|---|---|---|---|\n| EP3 | 有効 | 読んだ版 | 読んだ版が1以上サーバーの版以下 | - |") {
+		t.Errorf("サーバーのテスト設計仕様書のデシジョンテーブルか、入れる値の範囲の表が違う:\n%s", design)
 	}
 	if err := m.SetScope([]string{"アプリ"}); err != nil {
 		t.Fatal(err)

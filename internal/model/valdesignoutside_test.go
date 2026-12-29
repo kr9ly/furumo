@@ -19,16 +19,16 @@ func TestBoundaryOutsideOnlyBranch(t *testing.T) {
 		t.Errorf("下の端の行が無い:\n%s", doc)
 	}
 	// 範囲の上の端（100）が分岐の境目（20）と違えば、上の端の1つ外（101）は、それを受ける分岐の無効同値パーティションと組にする。
-	// 範囲の中（21から100）にも誤りになる値があるので、範囲の組の有効同値パーティションの期待結果は、範囲だけでは決まらない
+	// 範囲の組は、入れる値の範囲の表に、結果の列なしで出す（範囲の中に誤りになる値があっても、期待結果の文を書かない）
 	wide := renderScoped(t, strings.Replace(outsideOnlySpec, "int 1..20", "int 1..100", 1), "S", (*Model).testDesignDoc)
 	if !strings.Contains(wide, "| 大きさの上限 | 大きさが100 | 2-b | EP3 | 大きさが101 | 2-c | EP2 |") {
 		t.Errorf("上の端の1つ外を受ける同値パーティションと組になっていない:\n%s", wide)
 	}
-	if !strings.Contains(wide, "| 有効 | 大きさ | 大きさが1以上100以下 | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
-		t.Errorf("範囲の中に誤りになる値があるのに、範囲の組の期待結果が決まっている:\n%s", wide)
+	if !strings.Contains(wide, "| 有効 | 大きさ | 大きさが1以上100以下 | - |") || strings.Contains(wide, undecidedByRange) {
+		t.Errorf("範囲の組が、入れる値の範囲の表に結果の列なしで出ていない:\n%s", wide)
 	}
-	if !strings.Contains(doc, "| 有効 | 大きさ | 大きさが1以上20以下 | 「送れた」を返す |") {
-		t.Errorf("範囲の1つ外だけで誤りになる項目の、範囲の組の期待結果が「送れた」でない:\n%s", doc)
+	if !strings.Contains(doc, "| 有効 | 大きさ | 大きさが1以上20以下 | - |") {
+		t.Errorf("範囲の1つ外だけで誤りになる項目の、範囲の組の行が無い:\n%s", doc)
 	}
 }
 

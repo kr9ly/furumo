@@ -24,7 +24,17 @@ import (
 //
 // -system を付けたときだけ出す（同値分割は、操作を受ける system の側で決まる）。
 
-const designIntro = "操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。期待結果の列には、その条件で分かれる結果を書く。ほかの条件で決まる結果は書かない。境界値分析の「テストデータID」の列は、境界値を持つテストデータのID。境界値分析の「同値パーティション」の列は、同じ節の同値分割の表のID"
+// 冒頭の文。同値分割の表の読み方は、箇条書きにする（2026-12-29）。
+var designIntro = []string{
+	"操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある",
+	"同値分割の表は、判断、呼び出し、状態ごとに分ける。\n\n" +
+		"- 1行は、条件の1つ\n" +
+		"- 結果の列は、その条件が成り立つときの、判断の結果、呼び出しが返す結果、状態\n" +
+		"- 区分が無効の行は、判断がエラーにする条件か、操作がエラーで終わる条件\n" +
+		"- テストデータIDの例の列は、その条件を確かめるテストデータの1つ。「-」は、確かめるテストデータが無い\n" +
+		"- 操作の期待結果は、デシジョンテーブルとシナリオテスト仕様書にある",
+	"境界値分析の「テストデータID」の列は、境界値を持つテストデータのID。境界値分析の「同値パーティション」の列は、同じ節の同値分割の表のID",
+}
 
 func (m *Model) testDesignDoc() view.Doc {
 	d, _ := m.testDesignDocOf(nil)
@@ -37,7 +47,7 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 	d := view.Doc{
 		ID:      "test-design",
 		Title:   "テスト設計仕様書（" + kind + "）",
-		Intro:   []string{designIntro},
+		Intro:   designIntro,
 		Readers: "テストを設計する人、仕様を確かめる人",
 		Purpose: "値の境界で、どちらの結果になるかを、要件と見比べて確かめる。テストケースが、どの同値パーティションと境界値を確かめるかを見る",
 	}
@@ -89,16 +99,13 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 			if pre := m.designPreconds(s, parts); len(pre) > 0 {
 				blocks = append(blocks, view.Block{Text: []string{"事前条件: " + strings.Join(pre, "。")}})
 			}
-			blocks = m.designBlocks(blocks, s, parts, order, rw, ids)
+			blocks = m.designBlocks(blocks, s, parts, order, rw, ids, skipped)
 			if t := unsolvedText(unsolved, true); t != "" {
 				blocks = append(blocks, view.Block{Text: []string{t}})
 			}
 		}
 		if len(notes) > 0 {
 			blocks = append(blocks, view.Block{Text: notes})
-		}
-		if len(skipped) > 0 && len(blocks) > 0 {
-			blocks = append(blocks, sameResultBlock(m.vals, skipped))
 		}
 		u := sq.usecase
 		i, ok := group[u.Name]
@@ -135,10 +142,16 @@ type vPartition struct {
 	id string
 	// テストしない理由の文（範囲の外の無効同値パーティション）。下と上で理由が違えば、側ごとに書く
 	skipText string
-	// 事後条件。期待結果が同じで事後条件だけが違う分岐点の、有効同値パーティションだけが持つ（表の期待結果に添える）
-	post string
 	// 条件の式。範囲の組は nil
 	expr *vExpr
+	// 表の結果の列の文（分岐点の、その分岐先の結果）。範囲の組は ""
+	result string
+	// 分岐先が、書いた人が断る結果と宣言した fail（判断の fail、呼び出しのエラー）。valid が真でも、表の区分は無効
+	reject bool
+	// テストケースが通らない分岐先（表に出すが、境界値分析とデシジョンテーブルは使わない）
+	nocase bool
+	// テストで区別できない分岐点か、テストケースが通らない分岐先の行。coverage は数えない（2026-12-29。表には出す）
+	uncounted bool
 }
 
 // 表の期待結果の列の文。テストしない同値パーティションは「-」（理由は、テスト対象外の理由の列）。
@@ -149,14 +162,6 @@ func (p *vPartition) expectText() string {
 	return p.expect
 }
 
-// 表の事後条件の列の文（テスト仕様書の事後条件の文）。持たなければ「-」。
-func (p *vPartition) postText() string {
-	if p.post == "" {
-		return "-"
-	}
-	return strings.Join(strings.Split(p.post, "\n"), "。")
-}
-
 // coverage の報告で同値パーティションを指す文（「EP8 "変更後の数量が0以下か、カートの上限数より大きい"」）。
 func (p *vPartition) coverName() string {
 	return fmt.Sprintf("%s %q", p.id, p.text)
@@ -164,15 +169,16 @@ func (p *vPartition) coverName() string {
 
 // 表の区分の列の文。
 func (p *vPartition) kindText() string {
-	if p.valid {
+	if p.valid && !p.reject {
 		return "有効"
 	}
 	return "無効"
 }
 
 // 節の同値パーティション。並びは、操作が確かめる順で、組（同じ名前）ごとに有効、無効。
-// 3つ目の戻り値は、全部の分岐先で期待結果と事後条件が同じなので出さなかった判断の分岐点（見ている範囲で準備できる項目の
-// 条件を持つものだけ。テスト設計仕様書の表の下と coverage で知らせる）。
+// 行は、分岐点ごとに、操作が確かめる順に並べる。範囲の組は最後（2026-12-29）。
+// 3つ目の戻り値は、全部の分岐先で期待結果と事後条件が同じなので、テストでは結果を区別できない判断の分岐点（見ている範囲で
+// 準備できる項目の条件を持つものだけ。テスト設計仕様書の表の下と coverage で知らせる）。
 func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near map[int32]bool) ([]vPartition, []int32, []int32) {
 	vl := m.vals
 	w := &condWriter{vl: vl}
@@ -220,7 +226,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		return true
 	}
 	add := func(p vPartition) {
-		k := p.text + "\x00" + p.expect
+		k := fmt.Sprint(p.point, "\x00", p.dest, "\x00", p.text, "\x00", p.expect)
 		if p.key == "" || seen[k] || !inScope(p) {
 			return
 		}
@@ -261,7 +267,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		// 全部の分岐先が有効で、期待結果も同じ分岐点は、値で振る舞いが分かれない（どの値でも同じ結果）。表に出さない
 		// 期待結果が同じで事後条件だけが違う分岐点は、出す。同値パーティションの期待結果に、事後条件を添えて、違いを読めるようにする
 		// 分岐先ごとに、通るテストケースの期待結果と事後条件の集合で比べる（2026-12-29。前は、分岐先を通る最初の1件だけを比べた）
-		same, byPost := true, false
+		same := true
 		var firstExp, firstPair string
 		seenFirst := false
 		withCases := map[int32]bool{} // テストケースが通る有効の分岐先（条件の行でなく、分岐先で数える）
@@ -288,7 +294,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 				same = false
 			case ps != firstPair:
 				// 期待結果の集合が同じで、期待結果と事後条件の組が違う
-				same, byPost = false, true
+				same = false
 			}
 		}
 		if same {
@@ -296,16 +302,18 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 			if pt.state == nil && len(withCases) >= 2 && m.condsInScope(pt, calls, near) {
 				skipped = append(skipped, pi)
 			}
-			continue
 		}
-		validExp := m.destExpects(s, pi, pt)
+		// 分岐点は全部出す（2026-12-29。前は、全部の分岐先で期待結果と事後条件が同じ分岐点を出さなかった）
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
 				continue
 			}
 			succ, fail := through(pi, r.dest)
+			reject := m.outcomeFails(pt, r.dest)
+			nocase := succ < 0 && fail < 0
 			switch {
-			case succ >= 0:
+			case succ >= 0 || nocase:
+				// テストケースが通らない分岐先も、有効の分岐先と同じに and で分けて出す。区分は、書いた結果だけで決める
 				// and で分ける。同じデータ項目の条件どうし（06:00以後で、22:00より前）は、1つの同値パーティションに戻す
 				var groups [][]*vExpr
 				var keys []string
@@ -328,12 +336,15 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 						x = &vExpr{kind: exAnd, a: x, b: y}
 					}
 					p := m.partitionOf(w, x)
-					p.text = afterText(pi, succ, x, p.text)
-					p.valid, p.expect = true, validExp[r.dest]
-					if byPost {
-						p.post = s.cases[succ].postOf(pi)
+					p.valid, p.tcase = true, succ
+					if nocase {
+						p.tcase = -1
+					} else {
+						p.text = afterText(pi, succ, x, p.text)
+						p.expect = s.cases[succ].expectOf(pi)
 					}
-					p.point, p.dest, p.tcase = pi, r.dest, succ
+					p.point, p.dest, p.result, p.reject, p.nocase = pi, r.dest, m.outcomeText(pt, r.dest), reject, nocase
+					p.uncounted = same || nocase
 					add(p)
 				}
 			case fail >= 0:
@@ -343,6 +354,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 					p.text = afterText(pi, fail, x, p.text)
 					p.expect = s.cases[fail].expectOf(pi)
 					p.point, p.dest, p.tcase = pi, r.dest, fail
+					p.result, p.reject = m.outcomeText(pt, r.dest), reject
 					add(p)
 				}
 			}
@@ -432,6 +444,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		list = append(list, inv)
 	}
 	list = groupPartitions(list)
+	byPoint(list, order)
 	// IDは、節の中の並びの順。名前（データ項目）が同じ同値パーティションは、IDで見分ける
 	for i := range list {
 		list[i].id = fmt.Sprintf("EP%d", i+1)
@@ -466,136 +479,6 @@ func (m *Model) condsInScope(pt *vPoint, calls map[[2]string]bool, near map[int3
 		}
 	}
 	return false
-}
-
-// 期待結果と事後条件が同じなので同値分割に出さなかった判断の、表の下の文と箇条書き（2026-12-29）。
-func sameResultBlock(vl *valueLayer, pts []int32) view.Block {
-	b := view.Block{Text: []string{"次の判断は、どの分岐先でも期待結果と事後条件が同じなので、同値分割に出していない。"}}
-	for _, pi := range pts {
-		b.Tree = append(b.Tree, view.Branch{Label: vl.points[pi].label})
-	}
-	return b
-}
-
-// 分岐点 pi の、有効の分岐先ごとの期待結果の列の文（2026-12-29）。その判断の分岐先のあいだで違うものだけを書く。
-// 分岐先ごとに、通るテストケースの期待結果の集合を作る（成功で終わるものが無い分岐先は、誤りで終わるものの集合。比べる相手に入れる）。
-// 全部の分岐先の集合に共通する期待結果を外し、そのあと、残った期待結果の項目のうち、全部の分岐先に出る項目を外す。
-// 外すと何も残らない分岐先は、その分岐先の期待結果をそのまま書く。残った期待結果が2つ以上なら、どれも1項目なら「か」で
-// つなぎ、2項目以上のものがあれば欄の中の箇条書きにする。
-func (m *Model) destExpects(s vSectionRows, pi int32, pt *vPoint) map[int32]string {
-	sets := map[int32][][]string{}
-	var dests []int32
-	add := func(d int32, succ bool) {
-		for _, c := range s.cases {
-			if c.succ != succ {
-				continue
-			}
-			for _, h := range c.hits {
-				if h.point != pi || h.dests&(1<<uint(d)) == 0 {
-					continue
-				}
-				it := c.expectItemsOf(pi)
-				key := strings.Join(it, "\x00")
-				dup := false
-				for _, x := range sets[d] {
-					dup = dup || strings.Join(x, "\x00") == key
-				}
-				if !dup {
-					sets[d] = append(sets[d], it)
-				}
-				break
-			}
-		}
-	}
-	for _, r := range pt.rows {
-		if r.expr == nil || r.bad || containsInt32(dests, r.dest) {
-			continue
-		}
-		add(r.dest, true)
-		if len(sets[r.dest]) == 0 {
-			add(r.dest, false)
-		}
-		if len(sets[r.dest]) > 0 {
-			dests = append(dests, r.dest)
-		}
-	}
-	key := func(it []string) string { return strings.Join(it, "\x00") }
-	inAll := func(it []string) bool {
-		if len(dests) < 2 {
-			return false
-		}
-		for _, d := range dests {
-			found := false
-			for _, x := range sets[d] {
-				found = found || key(x) == key(it)
-			}
-			if !found {
-				return false
-			}
-		}
-		return true
-	}
-	rest := map[int32][][]string{}
-	for _, d := range dests {
-		for _, it := range sets[d] {
-			if !inAll(it) {
-				rest[d] = append(rest[d], it)
-			}
-		}
-		if len(rest[d]) == 0 {
-			rest[d] = sets[d]
-		}
-	}
-	// 項目の単位: 全部の分岐先に出る項目を外す
-	count := map[string]int{}
-	for _, d := range dests {
-		seen := map[string]bool{}
-		for _, it := range rest[d] {
-			for _, x := range it {
-				if !seen[x] {
-					seen[x] = true
-					count[x]++
-				}
-			}
-		}
-	}
-	out := map[int32]string{}
-	for _, d := range dests {
-		var alts [][]string
-		for _, it := range rest[d] {
-			var keep []string
-			for _, x := range it {
-				if len(dests) < 2 || count[x] < len(dests) {
-					keep = append(keep, x)
-				}
-			}
-			if len(keep) == 0 {
-				keep = it
-			}
-			alts = append(alts, keep)
-		}
-		multi := false
-		for _, a := range alts {
-			multi = multi || len(a) > 1
-		}
-		switch {
-		case len(alts) == 1:
-			out[d] = strings.Join(alts[0], "。")
-		case !multi:
-			var ss []string
-			for _, a := range alts {
-				ss = append(ss, a[0])
-			}
-			out[d] = strings.Join(ss, "か、")
-		default:
-			lines := []string{"次のどれか"}
-			for _, a := range alts {
-				lines = append(lines, "- "+strings.Join(a, "。"))
-			}
-			out[d] = strings.Join(lines, "\n")
-		}
-	}
-	return out
 }
 
 // 期待結果の文の、結果の名前（「エラー「車が見つからない」を返す」の「車が見つからない」）。
@@ -715,38 +598,6 @@ func (m *Model) sectionInputs(s vSectionRows) []int32 {
 		}
 	}
 	return sortedIDs(read)
-}
-
-// 同値分割の表。事後条件の列と、テスト対象外の理由の列は、該当する同値パーティションがある節にだけ出す。
-func partitionTable(parts []vPartition) *view.Table {
-	post, skip := false, false
-	for i := range parts {
-		post = post || parts[i].post != ""
-		skip = skip || parts[i].skip != nil
-	}
-	t := &view.Table{Columns: []string{"ID", "区分", "データ項目", "条件", "期待結果"}}
-	if post {
-		t.Columns = append(t.Columns, "事後条件")
-	}
-	if skip {
-		t.Columns = append(t.Columns, "テスト対象外の理由")
-	}
-	for i := range parts {
-		p := &parts[i]
-		row := []string{p.id, p.kindText(), p.name, p.text, p.expectText()}
-		if post {
-			row = append(row, p.postText())
-		}
-		if skip {
-			reason := "-"
-			if p.skip != nil {
-				reason = p.skipText
-			}
-			row = append(row, reason)
-		}
-		t.Rows = append(t.Rows, row)
-	}
-	return t
 }
 
 // 境界値の1つ（テストデータの行の、1つの元）。
@@ -884,7 +735,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				if !s.cases[r.tcase].passes(p.point, p.dest) {
 					continue
 				}
-			} else if s.cases[r.tcase].expectOf(p.point) != p.expect {
+			} else if !p.reaches(s.cases[r.tcase], p.point) {
 				continue
 			}
 			// 行の値が、この同値パーティションの条件を満たさなければ、この同値パーティションの境界値ではない
@@ -972,7 +823,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 	outsideVal := func(q *vPartition) (vBoundVal, bool) {
 		for _, rf := range refs {
 			r := &s.blocks[rf.g].rows[rf.i]
-			if r.model == nil || s.cases[r.tcase].succ || s.cases[r.tcase].expectOf(q.point) != q.expect {
+			if r.model == nil || s.cases[r.tcase].succ || !q.reaches(s.cases[r.tcase], q.point) {
 				continue
 			}
 			for _, c := range r.cites {
@@ -999,7 +850,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				}
 				for qi := range ps {
 					q := &ps[qi]
-					if q.valid || q.rng >= 0 || q.expr == nil || q.expect != s.cases[r.tcase].expectOf(q.point) {
+					if q.valid || q.rng >= 0 || q.expr == nil || !q.reaches(s.cases[r.tcase], q.point) {
 						continue
 					}
 					if h, ok := m.simpleHolds(q.expr, r.model); ok && h {
@@ -1015,7 +866,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 		qa := collectAtoms((&compiler{b: vl.all}).node(q.expr), -1, nil)
 		for _, rf := range refs {
 			r := &s.blocks[rf.g].rows[rf.i]
-			if r.model == nil || s.cases[r.tcase].succ || s.cases[r.tcase].expectOf(q.point) != q.expect {
+			if r.model == nil || s.cases[r.tcase].succ || !q.reaches(s.cases[r.tcase], q.point) {
 				continue
 			}
 			for _, c := range r.cites {
@@ -1384,15 +1235,6 @@ func expectItemsAt(cells []string, row int) []string {
 		out = append(out, e)
 	}
 	return out
-}
-
-// テストケースの、分岐点 pi を含む行の期待結果の項目。
-func (c *vTestCase) expectItemsOf(pi int32) []string {
-	r := c.trig
-	if x, ok := c.rowOf[pi]; ok && x != c.trig {
-		r = x
-	}
-	return expectItemsAt(c.cells, r)
 }
 
 // デシジョンテーブル。条件は、無効同値パーティション（テスト対象外を除く）を、操作が確かめる順に並べたもの。
@@ -1873,8 +1715,9 @@ func (m *Model) simpleHolds(x *vExpr, md *vModel) (holds, ok bool) {
 }
 
 // 同値パーティションのある節の、表と文。
-func (m *Model) designBlocks(blocks []view.Block, s vSectionRows, parts []vPartition, order []int32, rw *rowWriter, ids map[[2]int]string) []view.Block {
-	blocks = append(blocks, view.Block{Title: "同値分割", Table: partitionTable(parts)})
+func (m *Model) designBlocks(blocks []view.Block, s vSectionRows, parts []vPartition, order []int32, rw *rowWriter, ids map[[2]int]string, same []int32) []view.Block {
+	blocks = append(blocks, m.partitionBlocks(s, parts, ids, same)...)
+	parts = partsWithCases(parts)
 	if ext := m.externalNotes(s, order, parts); len(ext) > 0 {
 		blocks = append(blocks, view.Block{Text: ext})
 	}
