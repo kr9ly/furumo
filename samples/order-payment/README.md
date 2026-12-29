@@ -146,7 +146,7 @@ $ furumo check spec/
 spec/server.furumospec:50: call 決済.代金を請求する() does not handle the fail "限度額超過"
 ```
 
-支払う操作の中の決済の呼び出しが、増えた結果を処理していない、というエラーである。AIがfurumospecの支払う操作に、この結果を処理する文を足す。そのあと `furumo drift` を実行すると、furumoは、決済を呼び出している行を報告する。支払う関数の先頭も報告されるが、下の出力では省いてある。
+支払う操作の中の決済の呼び出しが、増えた結果を処理していない、というエラーである。AIがfurumospecの支払う操作に、この結果を処理する文を足す。そのあと `furumo drift -code . -since main spec/` を実行すると、furumoは、決済を呼び出している行を報告する。支払う関数の先頭も報告されるが、下の出力では省いてある。
 
 ```
 order.go:61: changed in furumospec: 注文サーバー.注文の代金を支払う > 決済.代金を請求する

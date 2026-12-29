@@ -79,7 +79,7 @@ sequenceDiagram
   p0->>p1: 予約ボタンを押す
   p1-->>p0: 送信中と表示される。予約ボタンは押せない
   p1->>p2: 枠を予約する
-  p2-)p3: 予約した社員に、予約できたことを知らせる
+  p2-)p3: 予約した社員に予約できたことを知らせる
   p2-->>p1: 予約完了
   p1-->>p0: 予約の完了の画面へ遷移する
 ```
@@ -90,7 +90,7 @@ furumoは、同じfurumospecから、テスト仕様書を生成する。次の�
 |---|---|---|---|---|---|
 | 1 | 社員が会議室を予約する | 枠が空いている | 1. アプリを起動する | 1. 会議室の空きの一覧へ遷移する<br>2. 読み込み中と表示される<br>3. 会議室と時間帯ごとの空きの一覧が表示される |  |
 |  |  |  | 2. 空いている枠を選ぶ | 1. 予約の確認の画面へ遷移する<br>2. 会議室、時間帯、予約ボタンが表示される |  |
-|  |  |  | 3. 予約ボタンを押す | 1. 送信中と表示される。予約ボタンは押せない<br>2. 予約の完了の画面へ遷移する | - 枠が予約されている<br>- 通知のサービスに「予約した社員に、予約できたことを知らせる」を送ってある |
+|  |  |  | 3. 予約ボタンを押す | 1. 送信中と表示される。予約ボタンは押せない<br>2. 予約の完了の画面へ遷移する | - 社員が枠を予約した<br>- 通知のサービスに「予約した社員に予約できたことを知らせる」を送ってある |
 | 2 | 先に予約されていて予約できない | 枠が空いている | 1. アプリを起動する | 1. 会議室の空きの一覧へ遷移する<br>2. 読み込み中と表示される<br>3. 会議室と時間帯ごとの空きの一覧が表示される |  |
 |  |  |  | 2. 空いている枠を選ぶ | 1. 予約の確認の画面へ遷移する<br>2. 会議室、時間帯、予約ボタンが表示される |  |
 |  |  |  | 3. ほかの社員が「社員が会議室を予約する」を行う |  |  |
@@ -100,13 +100,15 @@ furumoは、同じfurumospecから、テスト仕様書を生成する。次の�
 
 ### AIへの報告
 
-AIがfurumospecを書くと、furumoは、furumospecを検査して、書かれていない場合を報告する。上の `entry` から1つ目の `when` を消すと、furumoは、次の行を報告する。
+AIがfurumospecを書くと、furumoは、furumospecを検査して、書かれていない場合を報告する。上の `entry` から1つ目の `when` を消すと、furumoは次の3つのエラーを報告する。警告の行は省いた。
 
 ```
-server.furumospec:30: no when matches this combination: "枠.状況" is "予約済み". add a branch, or write never with a reason if it cannot happen
+spec/app.furumospec:59: call 予約サーバー.枠を予約する() handles "予約重複". the callee does not return this
+spec/server.furumospec:30: no when matches this combination: "枠.状況" is "予約済み". add a branch, or write never with a reason if it cannot happen
+spec/usecases.furumospec:8: no path matches this case. no path beyond the cases so far takes the branch where "予約サーバー.枠を予約する" is "予約重複"
 ```
 
-「枠の状況が予約済みの場合に一致する `when` が無い」という報告である。AIは、この報告を読んで、furumospecを直す。
+2行目は「枠の状況が予約済みの場合に一致する `when` が無い」という報告である。1行目と3行目は、消した `when` が返していたエラー「予約重複」を、アプリと `usecase` がまだ受け取ると書いている、という報告である。AIは、この報告を読んでfurumospecを直す。
 
 ### 設計を変えたとき
 
