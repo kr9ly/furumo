@@ -49,6 +49,9 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `item … needs an example`、`many … needs an example of its count` | 項目に `example` を書く |
 | `example … of rule … does not satisfy …`、`example not … of rule … satisfies the rule` | `rule` の式か、例の値を直す（`furumo guide value-types`） |
 | `e2e condition … is not about any end-to-end test case`、`no test case of setup … ends in a state that scenario … starts from` | `e2e` の中の条件か `setup` が、E2Eテストのテストケースに合わない。エラーの文に並ぶ値から、条件を書き直す（`furumo guide e2e`） |
+| `data item "…" is not in any values block`、`… is in more than one values block` | `input` のデータ項目を、`values` の `item` の名前で書く。2つのブロックにあれば `ブロック.項目` と書く（`furumo guide screen`） |
+| `data item "…" is not entered by anyone`、`… is entered by "…", but screen "…" belongs to system "…"` | 欄のデータ項目は、画面の `system` か画面の操作の `by` が入れる値。項目の `by` を直すか、別の項目を欄にする |
+| `data item "…" is inside a list` | 欄には、一覧の外の項目を書く。一覧の要素ごとの値を入れる欄は書けない |
 
 よく出る警告。
 
@@ -58,6 +61,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `… has no outgoing transition from "…" other than leave to. while the screen is shown, … stays …` | その値から出るのは、画面を離れたときの `leave to` だけで、画面を表示しているあいだは変わらない。外側の値だけが `leave to` を持つ中の値にも出る。親の値にこの警告が出るときは、中の値には重ねて出さない |
 | `"…" can stay "…", which is declared transient: …` | `transient` を書いた値のまま止まる経路がある。経路の最後の行の分岐で、値を戻す。止まってよいと人が決めたら、その値の `{ }` に `@note` で理由を書く |
 | `"…" has no incoming transition into "…"` | その値に入る文が無い。`external` の書き忘れか、使わない値 |
+| `no entry that screen "…" calls reads data item "…"` | 画面の操作から呼ぶ `entry` が、欄の値を条件で読まない。欄がテストデータとつながらず、値を入れる手順も出ない。読む条件を `values` に書くか、欄を消す |
 | `value "…" … has no show` | 画面の値で、見えるものが決まっていない。値の中に2つ以上並べた `state` の値には出ない |
 | `this when is unreachable` | 前の文のあとでは、その条件が成り立たない |
 | `… has no describe, so the state's name appears as is` | `case` に出る値に `describe` が無い |

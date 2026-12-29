@@ -1,6 +1,7 @@
 system アプリ as 端末の中 {
   screen カート {
     describe "カートのタブ"
+    input 変更後の数量 "数を変える欄"
     state 読み込み状態: 読み込み前 {
                 describe "アプリがカートをまだ読み込んでいない"
                 show "読み込み中と表示される"
