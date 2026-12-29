@@ -10,6 +10,9 @@ import (
 // 会議室の予約の見本。起動で空きの一覧を開き（手順1）、枠を選んで予約の確認を積む（手順2）。予約の確認から一覧へ戻ると、
 // 一覧は手順1で開いたものに戻る。予約の完了の画面は、予約ボタンの手順で置き換えて開く。
 func TestStepScreens(t *testing.T) {
+	old := allScreens
+	allScreens = true
+	t.Cleanup(func() { allScreens = old })
 	m := loadSample(t, "meeting-room/spec", nil)
 	type row struct {
 		screen string
@@ -71,5 +74,20 @@ func TestStepScreensOf(t *testing.T) {
 	}
 	if got := returns[4].screens; !reflect.DeepEqual(got, []stepScreen{{"タブ", 4}}) {
 		t.Errorf("入れ子の画面: %v", got)
+	}
+}
+
+// 入力欄の無いfurumospecでは、手順ごとの画面の1回を求めない（2026-12-29）。手順の探索の行も、画面のスタックを持たない。
+func TestStepScreensOnlyWithInputs(t *testing.T) {
+	old := allScreens
+	allScreens = false
+	t.Cleanup(func() { allScreens = old })
+	m := loadSample(t, "meeting-room/spec", nil)
+	for _, sq := range m.seqs {
+		for _, p := range m.casePaths(sq) {
+			if _, cells, _, at := m.testCaseRows(sq, p, nil); cells != nil && (at.screens != nil || at.returns != nil) {
+				t.Fatalf("%s: 入力欄が無いのに、画面の1回を求めた", sq.scen.Name)
+			}
+		}
 	}
 }

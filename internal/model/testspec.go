@@ -1669,8 +1669,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	var setupState []string   // 展開した setup の行ごとの事後条件（行の番号ごと）
 	dos := map[int][]string{} // 行の番号ごとの、画面が自分で始めた処理（do）。rowsAt の dos になる
 	var frames []rowFrames    // 行ごとの画面（stepscreen.go）。actions と同じ数だけ足す
+	screensOn := m.wantsScreens()
 	unknownRows := func() {
-		for len(frames) < len(actions) {
+		for screensOn && len(frames) < len(actions) {
 			frames = append(frames, rowFrames{})
 		}
 	}
@@ -1685,7 +1686,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					if s.end != nil {
 						end = s.end.stack
 					}
-					if f := linesFrames(s.steps.lines, end); len(frames)+len(f) == len(actions) {
+					if f := linesFrames(s.steps.lines, end); screensOn && len(frames)+len(f) == len(actions) {
 						frames = append(frames, f...)
 					}
 					unknownRows()
@@ -1741,8 +1742,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
 		}
-		if f := linesFrames(prior, sr.end.stack); len(frames)+len(f) == len(actions) {
-			frames = append(frames, f...)
+		if screensOn {
+			if f := linesFrames(prior, sr.end.stack); len(frames)+len(f) == len(actions) {
+				frames = append(frames, f...)
+			}
 		}
 		unknownRows()
 		// 待つのをやめた呼び出しも、呼び出し先では進んでいる。結果は書かないが、重なりには数える
@@ -1866,7 +1869,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	}
 	// ユースケースのトリガーの行と、そのあとに挟まる操作の行の画面は、経路の記録の画面の遷移から求める。
 	// 起動からの手順を導けなかったテストケースは、トリガーの時点の画面のスタックが分からない
-	if derived {
+	if derived && screensOn {
 		stack := sr.end.stack
 		scr := ""
 		if path := sq.from.Path; len(path) >= 3 {
@@ -1890,7 +1893,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	unknownRows()
-	screens, returns := stepScreensOf(frames[:len(actions)])
+	var screens []stepScreen
+	var returns []stepReturn
+	if screensOn {
+		screens, returns = stepScreensOf(frames[:len(actions)])
+	}
 	for i := range actions {
 		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
 	}

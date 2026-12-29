@@ -43,14 +43,35 @@ func linesFrames(lines []stepLine, end []stepFrame) []rowFrames {
 		after := end
 		for _, n := range lines[i+1:] {
 			if !n.Note && !n.Silent {
-				after = n.stack
+				after = n.at.frames()
 				break
 			}
 		}
-		out = append(out, rowFrames{known: true, scr: l.scr, before: l.stack, after: after})
+		out = append(out, rowFrames{known: true, scr: l.at.screen(), before: l.at.frames(), after: after})
 	}
 	return out
 }
+
+func (a *lineScreen) frames() []stepFrame {
+	if a == nil {
+		return nil
+	}
+	return a.stack
+}
+
+func (a *lineScreen) screen() string {
+	if a == nil {
+		return ""
+	}
+	return a.scr
+}
+
+// 手順ごとの画面の1回を求めるか。入力欄のあるfurumospecだけ（2026-12-29）。入力欄の値が残るかを決めるのにだけ使うので、
+// 入力欄が無ければ求めない。求めると、ネットショップの見本の check の命令数が0.3%増えていた。テストは allScreens で求める
+func (m *Model) wantsScreens() bool { return len(m.inputs) > 0 || allScreens }
+
+// 入力欄が無くても、手順ごとの画面の1回を求める。テストが立てる（e2eAll と同じ形）
+var allScreens bool
 
 // 経路の記録の from から to の前までの、ユースケースのトリガーを受けた system の画面の遷移を、スタック stack に当てる。
 // 新しく開いた画面には、新しい番号を付ける。表示した入れ子の画面も返す。

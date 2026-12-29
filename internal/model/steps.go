@@ -47,8 +47,14 @@ type stepLine struct {
 	// この操作のあと、次の操作までに、画面が自分で始めた処理（do）。始めた順。名前は describe か、無ければ do の名前。
 	// 表示した時点で始まる2つの do は、どちらが先に終わるかで、テストケースが分かれる。その順を事前条件に書くのに使う
 	Dos []string
-	// 操作の行で、操作をする前の画面のスタックと、操作を受けた画面の名前（systemの直下の操作なら""）。手順ごとの画面の1回を
-	// 求めるのに使う（stepScreens）。スタックは書き換えずに写して足すので、共有したまま持つ
+	// 操作の行で、操作をする前の画面のスタックと、操作を受けた画面（stepscreen.go）。入力欄のあるfurumospecでだけ持つ
+	// （wantsScreens）。持たないときは nil。行は探索のたびに写すので、要らないときに行を大きくしない
+	at *lineScreen
+}
+
+// 操作の行の、操作をする前の画面のスタックと、操作を受けた画面の名前（systemの直下の操作なら""）。
+// スタックは書き換えずに写して足すので、共有したまま持つ
+type lineScreen struct {
 	stack []stepFrame
 	scr   string
 }
@@ -476,7 +482,10 @@ type fireKey struct {
 
 // 画面を表示した時点の、stateの値。最初に書いた値が、初期値。
 func (sp *stepper) open(name string) stepFrame {
-	f := stepFrame{scr: name, vals: map[string]string{}, on: map[string]bool{}, own: true, id: frameIDs.Add(1)}
+	f := stepFrame{scr: name, vals: map[string]string{}, on: map[string]bool{}, own: true}
+	if sp.m.wantsScreens() {
+		f.id = frameIDs.Add(1)
+	}
 	sp.enter(&f, name)
 	return f
 }
@@ -1348,7 +1357,9 @@ func (sp *stepper) launches(cur stepState) []stepState {
 		st.exited, st.headless = false, true
 		st.acts++
 		l := sp.act(on, false)
-		l.stack = cur.stack
+		if sp.m.wantsScreens() {
+			l.at = &lineScreen{stack: cur.stack}
+		}
 		st.lines = st.lines.add(l)
 		out = append(out, sp.fire(on.Name, on.Body, st, scope{sys: sp.sys})...)
 	}
@@ -1382,7 +1393,11 @@ func (sp *stepper) terminateApp(cur stepState) stepState {
 		st.races++
 		text = "応答が届く前に、" + text
 	}
-	st.lines = st.lines.add(stepLine{Text: text, Label: text, stack: cur.stack})
+	l := stepLine{Text: text, Label: text}
+	if sp.m.wantsScreens() {
+		l.at = &lineScreen{stack: cur.stack}
+	}
+	st.lines = st.lines.add(l)
 	sp.abandon(&st)
 	st.stack, st.exited, st.headless = nil, true, false
 	sp.closeApp(&st)
@@ -1452,9 +1467,11 @@ func (sp *stepper) actorMoves(cur stepState, trigs []stepTrig) []stepState {
 			st.sys++
 		}
 		l := sp.act(t.on, cur.wait != nil)
-		l.stack = cur.stack
-		if t.sc.screen != nil && t.sc.screen.Def != nil {
-			l.scr = t.sc.screen.Def.Name
+		if sp.m.wantsScreens() {
+			l.at = &lineScreen{stack: cur.stack}
+			if t.sc.screen != nil && t.sc.screen.Def != nil {
+				l.at.scr = t.sc.screen.Def.Name
+			}
 		}
 		st.lines = st.lines.add(l)
 		if t.sc.screen == nil {
@@ -1908,7 +1925,9 @@ func (m *Model) stepsTo(path []string, need map[string][]string, entNeed []entit
 			return nil, "", nil, nil, false, stepState{capped: sp.capped}
 		}
 		l := sp.act(t, st.wait != nil)
-		l.stack, l.scr = st.stack, name
+		if m.wantsScreens() {
+			l.at = &lineScreen{stack: st.stack, scr: name}
+		}
 		return st.lines.add(l).slice(), sp.backText(st.stack), st.passed, st.choices, true, st
 	case *syntax.Do:
 		// 画面が自分で始める処理。条件が成り立つ状態に至った時点で、始まる。最後のアクターの操作が、ユースケースのトリガーになる。
@@ -2305,7 +2324,9 @@ func (m *Model) deriveSteps(sq sequence, e2e *e2eCtx, logs *stepLogs) ([]stepLin
 				return nil, "", nil, nil, false, stepState{capped: sp.capped}
 			}
 			l := sp.act(on, false)
-			l.stack = st.stack
+			if m.wantsScreens() {
+				l.at = &lineScreen{stack: st.stack}
+			}
 			return st.lines.add(l).slice(), backUnknown, st.passed, st.choices, true, st
 		}
 		// setupが終わった状態で、アプリが画面を表示していれば、先に閉じる
