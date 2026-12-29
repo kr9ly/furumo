@@ -135,7 +135,10 @@ usecase カートを見て変える / from アプリ.カート.数を変える
   spec/values-cart.furumospec:21: infeasible by assume, so no test data has it: "明細が0件で対象商品がカート内"
 ```
 
-- `untested` の行は、人が決めたテスト対象外。`infeasible by assume` の行は、`assume` が除いた組み合わせ。起きないことを、人に確認してもらう。`no integer values meet the boundary exactly` は、境界にちょうど当たる整数の組が無く、テストデータがいちばん近い値を使ったこと
+- `untested` の行は、人が決めたテスト対象外。`infeasible by assume` の行は、`assume` が除いた組み合わせ。起きないことを、人に確認してもらう。
+- テストデータの行が無い同値パーティション（テスト設計仕様書のテストデータIDの例が「-」の行）は、理由ごとに出る。`untested` の経路が通る分岐先は、その `untested` の行に並ぶ。`never "理由", so no test data has it` は、`never` を書いた分岐先で、値の条件で起きないと解けたもの。`no test data meets equivalence partition` は、その条件を確かめるテストデータの行が無い。`scenario` を足すか、テストしないかを人に決めてもらう。`no test data sets the value for equivalence partition` は、テストケースが、その分岐で値を決めていない
+- `decision "…" gives the same expected result and postcondition on every result, so no test can tell its results apart` は、その判断のどの結果でも、期待結果と事後条件が同じになること。人に報告し、違いを結果の名前か `after` に書くか、理由をアノテーションに書くかを決めてもらう
+- `no integer values meet the boundary exactly` は、境界にちょうど当たる整数の組が無く、テストデータがいちばん近い値を使ったこと
 - `the search for values stopped at its limit` が出ると、終了コードが1になる。そのテストケースのテストデータの行が欠けている。1つの条件で比べる項目を減らすか、条件を分ける
 - `e2e test data that cannot be made after the steps before the trigger of the usecase` が出ると、終了コードが1になる。E2Eテストで、`setup` で行ったシナリオが `after` で値を変えたあとでは、その値（`no values make`）か、テストケースのどの値（`no values reach the test case`）も作れない。テストデータには、その行が無い。`setup` で指すシナリオか、`assume` と項目の範囲が、要件どおりかを人に確認する
 - `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作をユースケースのトリガーにした `usecase` を書く

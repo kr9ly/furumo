@@ -4,6 +4,9 @@ usecase アプリを起動する / from アプリ.起動する
   0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
 usecase ログインする / from アプリ.ログイン.ログインボタンを押す
   5 branch(es). 5 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "経費サーバー": 3 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers 2, 0 and 0
+  testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
+  testdata/corpus/expense/spec/values.furumospec:20: no test data meets equivalence partition EP3 "サーバーが発行していないトークンか、現在時刻が発行時刻の30分後と同じか後"
   testdata/corpus/expense/spec/usecases-app.furumospec:14: scenario ログインの応答が届かない
     3 path(s) reach it
 usecase ログインし直す / from アプリ.ログインし直す.ログインし直すボタンを押す

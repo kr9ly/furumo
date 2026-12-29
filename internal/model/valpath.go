@@ -582,6 +582,12 @@ func (m *Model) checkNeverValues(k *vChecker, ps *pathSolved, n int, nevers []ne
 	}
 	for _, nv := range order {
 		v := got[nv]
+		if v.sat < 0 && v.unknown < 0 {
+			if m.neverRuledOut == nil {
+				m.neverRuledOut = map[*syntax.Never]bool{}
+			}
+			m.neverRuledOut[nv] = true
+		}
 		switch {
 		case v.sat >= 0:
 			hits := neverPaths[v.sat].hits

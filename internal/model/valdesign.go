@@ -150,8 +150,6 @@ type vPartition struct {
 	reject bool
 	// テストケースが通らない分岐先（表に出すが、境界値分析とデシジョンテーブルは使わない）
 	nocase bool
-	// テストで区別できない分岐点か、テストケースが通らない分岐先の行。coverage は数えない（2026-12-29。表には出す）
-	uncounted bool
 }
 
 // 表の期待結果の列の文。テストしない同値パーティションは「-」（理由は、テスト対象外の理由の列）。
@@ -355,7 +353,6 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 						p.expect = s.cases[succ].expectOf(pi)
 					}
 					p.point, p.dest, p.result, p.reject, p.nocase = pi, r.dest, m.outcomeText(pt, r.dest), reject, nocase
-					p.uncounted = same || nocase
 					add(p)
 				}
 			case fail >= 0:

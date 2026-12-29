@@ -498,7 +498,7 @@ func printValueCoverage(v model.ValueCoverage) bool {
 		return strings.Join(q, ", ")
 	}
 	for _, d := range v.SameResult {
-		fmt.Fprintf(stdout, "    not counted: decision %q gives the same expected result and postcondition on every destination, so its test conditions are not counted\n", d)
+		fmt.Fprintf(stdout, "    decision %q gives the same expected result and postcondition on every result, so no test can tell its results apart\n", d)
 	}
 	failed := false
 	for _, g := range v.Gaps {
@@ -516,6 +516,12 @@ func printValueCoverage(v model.ValueCoverage) bool {
 				kw += " " + g.Aspect
 			}
 			fmt.Fprintf(stdout, "  %s:%d: %s %q. not covered: %s\n", g.File, g.Line, kw, g.Reason, strings.Join(what, ", "))
+		case "never":
+			fmt.Fprintf(stdout, "  %s:%d: never %q, so no test data has it: equivalence partition %s\n", g.File, g.Line, g.Reason, strings.Join(g.Partitions, ", "))
+		case "nodata":
+			fmt.Fprintf(stdout, "  %s:%d: no test data meets equivalence partition %s\n", g.File, g.Line, strings.Join(g.Partitions, ", "))
+		case "unset":
+			fmt.Fprintf(stdout, "  %s:%d: no test data sets the value for equivalence partition %s\n", g.File, g.Line, strings.Join(g.Partitions, ", "))
 		case "infeasible":
 			fmt.Fprintf(stdout, "  %s:%d: infeasible by assume, so no test data has it: %s\n", g.File, g.Line, quote(g.Values))
 		case "unprepared":

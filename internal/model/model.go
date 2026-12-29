@@ -17,10 +17,15 @@ type Model struct {
 	freshSuffixes map[string]string
 	// 判断の結果の when の本体の never に入った経路（walker.neverEnds）。usecase ごとの経路の探索で集める
 	neverEnds []neverEnd
-	Actors    map[string]*syntax.Actor
-	Shapes    map[string]*syntax.Shape
-	Systems   map[string]*System
-	Usecases  []*syntax.Usecase
+	// 値の条件で、どの経路も届かないと解けた never（checkNeverValues）。coverage が、テストデータの無い同値パーティションの理由に使う
+	neverRuledOut map[*syntax.Never]bool
+	// untested に流れ込む経路（keepSequences）。m.seqs と同じ形。検査と仕様書は読まない。coverage が、テストデータの無い同値パーティションに
+	// untested を書いたかを、経路が分岐先を通るかで引くのに使う（2026-12-30）
+	untestedSeqs []sequence
+	Actors       map[string]*syntax.Actor
+	Shapes       map[string]*syntax.Shape
+	Systems      map[string]*System
+	Usecases     []*syntax.Usecase
 	// usecaseのまとまり。最初に現れた順。groupを書いていなければ空
 	Groups []*Group
 

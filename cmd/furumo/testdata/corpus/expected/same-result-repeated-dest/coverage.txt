@@ -5,5 +5,7 @@ usecase 一覧を取得する / from サーバー.一覧を取得する
   testdata/corpus/same-result/repeated-dest/spec.furumospec:20: call サーバー.版を照合する
     reaches a scenario: 変更あり
     neither: 変更なし
+  test conditions for the tests of "サーバー": 3 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers 1, 0 and 0
+  testdata/corpus/same-result/repeated-dest/spec.furumospec:30: no test data meets equivalence partition EP2 "端末の版が前の版", EP3 "端末の版が今の版"
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 1 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
 == stderr

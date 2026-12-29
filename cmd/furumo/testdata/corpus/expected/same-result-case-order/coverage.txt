@@ -2,7 +2,7 @@ exit 0
 == stdout
 usecase 貸出できる本の一覧を取得する / from サーバー.貸出できる本の一覧を取得する
   4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
-  test conditions for the tests of "サーバー": 2 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers all of them
-    not counted: decision "サーバー.一覧に載せるかを判定する" gives the same expected result and postcondition on every destination, so its test conditions are not counted
+  test conditions for the tests of "サーバー": 5 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers all of them
+    decision "サーバー.一覧に載せるかを判定する" gives the same expected result and postcondition on every result, so no test can tell its results apart
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 1 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
 == stderr

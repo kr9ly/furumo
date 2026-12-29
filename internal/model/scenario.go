@@ -2259,7 +2259,11 @@ func (m *Model) keepSequences(u *syntax.Usecase, from *syntax.From, items []synt
 			m.keepSequences(u, from, it.Items, w, system, viewer)
 		case *syntax.Scenario:
 			if it.Untested {
-				continue // シナリオテストにしないと決めた場合。文書には出さない
+				// シナリオテストにしないと決めた場合。文書には出さない。経路は、coverage が untested を引くためにだけ残す
+				if kept, ok := w.scenTrace[it]; ok {
+					m.untestedSeqs = append(m.untestedSeqs, sequence{usecase: u, scen: it, path: kept, all: w.scenPaths[it], from: from})
+				}
+				continue
 			}
 			if kept, ok := w.scenTrace[it]; ok {
 				paths := w.scenPaths[it]

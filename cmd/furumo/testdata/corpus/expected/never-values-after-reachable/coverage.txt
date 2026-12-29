@@ -2,6 +2,7 @@ exit 0
 == stdout
 usecase 代金を支払う / from 店.支払う
   4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
-  test conditions for the tests of "店": 2 equivalence partition(s), 2 boundary value(s), 2 decision table rule(s). the test data covers all of them
+  test conditions for the tests of "店": 4 equivalence partition(s), 2 boundary value(s), 2 decision table rule(s). the test data covers 3, 2 and 2
+  testdata/corpus/never-values/after-reachable/spec.furumospec:40: no test data meets equivalence partition EP3 "購入の回数が1以下"
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 1 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
 == stderr

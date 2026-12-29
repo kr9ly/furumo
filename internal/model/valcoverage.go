@@ -24,7 +24,7 @@ type ValueCoverage struct {
 	// テストデータに行はあるが、カバレッジアイテムが無い節（Gaps だけを報告する）
 	NoItems bool
 	Gaps    []ValueGap
-	// 全部の分岐先で期待結果と事後条件が同じなので、テスト条件を数えなかった判断（2026-12-29）
+	// 全部の分岐先で期待結果と事後条件が同じなので、テストでは結果を区別できない判断（2026-12-29。テスト条件は数える）
 	SameResult []string
 }
 
@@ -102,7 +102,6 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 		var order, skipped []int32
 		if rows {
 			parts, order, skipped = m.equivPartitions(s, calls, near)
-			parts = countedParts(parts)
 		}
 		unprep := m.unprepared(s, near)
 		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 && len(skipped) == 0 {
@@ -159,11 +158,41 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			return first
 		}
 		byID := map[string]*vPartition{}
+		var upm *pathMaps
+		ucache := map[*syntax.Scenario][][]pathHit{}
 		for i := range parts {
 			p := &parts[i]
 			byID[p.id] = p
 			c.Partitions++
 			if p.skip == nil {
+				// 分岐の行は、テストデータIDの例が無ければ、カバーしていない。理由ごとに文を分ける（2026-12-30）
+				if p.point >= 0 {
+					if id, why := m.exampleOf(s, p, ids); id == "-" {
+						pt := vl.points[p.point]
+						dest := pt.dests[p.dest]
+						if upm == nil {
+							upm = m.newPathMaps()
+						}
+						switch uns, nv := m.untestedOf(upm, sq.usecase, s.from, p.point, p.dest, ucache), m.ruledOutNever(s.from, pt.label, dest); {
+						case len(uns) > 0:
+							// untested が2つ以上当たれば、untested ごとの行に、この同値パーティションを書く
+							for _, un := range uns {
+								g := gap(un, "untested", un.Reason)
+								g.Partitions = append(g.Partitions, p.coverName())
+							}
+						case nv != nil:
+							g := gap(nv, "never", nv.Reason)
+							g.Partitions = append(g.Partitions, p.coverName())
+						case why == noDataSets:
+							g := gap(pt.at, "unset", "")
+							g.Partitions = append(g.Partitions, p.coverName())
+						default:
+							g := gap(pt.at, "nodata", "")
+							g.Partitions = append(g.Partitions, p.coverName())
+						}
+						continue
+					}
+				}
 				c.PartitionsCovered++
 				continue
 			}
@@ -178,7 +207,7 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 		var bt [][]string
 		var undecided []vBoundVal
 		if len(parts) > 0 {
-			tbl, und := m.boundaryTable(s, parts, rw, ids)
+			tbl, und := m.boundaryTable(s, partsWithCases(parts), rw, ids)
 			bt, undecided = tbl.Rows, und
 		}
 		for _, r := range bt {
@@ -230,7 +259,7 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 				g.Values = append(g.Values, u.text)
 			}
 		}
-		if dt, _ := m.decisionTable(s, parts, order); len(parts) > 0 && dt != nil && len(dt.Rows) > 0 {
+		if dt, _ := m.decisionTable(s, partsWithCases(parts), order); len(parts) > 0 && dt != nil && len(dt.Rows) > 0 {
 			last := dt.Rows[len(dt.Rows)-1]
 			for _, tc := range last[1:] {
 				c.Rules++

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -113,9 +114,27 @@ func byPoint(list []vPartition, order []int32) {
 // 行は、テストケースがその分岐先を通り、行の値が条件を満たすもの。テストケースがその分岐点で分岐先を1つに決めていなければ、
 // 行の値で条件が成り立つと言えるものだけ（見本のネットショップのカートの中身のように、どの行も値を決めていなければ「-」）。代表値の行を境界値の行より先にし、そのあとはテストデータの並び（テストケースの順、記号の順）。
 func (m *Model) exampleID(s vSectionRows, p *vPartition, ids map[[2]int]string) string {
+	id, _ := m.exampleOf(s, p, ids)
+	return id
+}
+
+// テストデータIDの例が無い理由。
+type noExample uint8
+
+const (
+	exampleFound noExample = iota
+	// テストケースが分岐先を通らないか、通るテストケースの行の値が条件を満たさない
+	noDataMeets
+	// 分岐先を通るテストケースはあるが、どのテストケースも、その分岐で分岐先を1つに決めていない（テストデータが値を決めていない）
+	noDataSets
+)
+
+// exampleID と、例が無いときの理由。
+func (m *Model) exampleOf(s vSectionRows, p *vPartition, ids map[[2]int]string) (string, noExample) {
 	if p.point < 0 || p.nocase {
-		return "-"
+		return "-", noDataMeets
 	}
+	passN, onlyN := 0, 0
 	best, bestG, bestI := "", -1, -1
 	better := func(g, i int) bool {
 		if bestG < 0 {
@@ -137,6 +156,7 @@ func (m *Model) exampleID(s vSectionRows, p *vPartition, ids map[[2]int]string) 
 			if id == "" || r.model == nil || !s.cases[r.tcase].passes(p.point, p.dest) {
 				continue
 			}
+			passN++
 			only := false
 			for _, h := range s.cases[r.tcase].hits {
 				if h.point == p.point && h.dests == 1<<uint(p.dest) {
@@ -145,6 +165,9 @@ func (m *Model) exampleID(s vSectionRows, p *vPartition, ids map[[2]int]string) 
 			}
 			// 行の値（始める前の値）で条件を確かめる。after のあとの値を読む条件（代入した判断）は、行の値では確かめられないので、
 			// テストケースが分岐先を1つに決めていれば満たすとする
+			if only {
+				onlyN++
+			}
 			if s.cases[r.tcase].substAt(p.point) {
 				if !only {
 					continue
@@ -163,9 +186,12 @@ func (m *Model) exampleID(s vSectionRows, p *vPartition, ids map[[2]int]string) 
 		}
 	}
 	if best == "" {
-		return "-"
+		if passN > 0 && onlyN == 0 {
+			return "-", noDataSets
+		}
+		return "-", noDataMeets
 	}
-	return best
+	return best, exampleFound
 }
 
 // テストで区別できない分岐点の、表のすぐ下の文。
@@ -222,12 +248,51 @@ func (m *Model) partitionBlocks(s vSectionRows, parts []vPartition, ids map[[2]i
 	return bs
 }
 
-// coverage が数える同値パーティション。テストで区別できない分岐点の行と、テストケースが通らない分岐先の行は、表に出すが数えない。
-func countedParts(parts []vPartition) []vPartition {
-	var out []vPartition
-	for _, p := range parts {
-		if !p.uncounted {
-			out = append(out, p)
+// 同じ usecase と from の untested に流れ込む経路のうち、分岐点 pi の分岐先 d を通るものの untested の文。書いた順に、重ねずに返す。
+// untested は、操作の結果（entry の結果）で書くことが多く、その中の判断や state の分岐とは名前が違うので、経路で引く（2026-12-30）。
+// hits は untested の文ごとに1回だけ求めて、cache に持つ
+func (m *Model) untestedOf(pm *pathMaps, u *syntax.Usecase, from *syntax.From, pi, d int32, cache map[*syntax.Scenario][][]pathHit) []*syntax.Scenario {
+	var out []*syntax.Scenario
+	for i := range m.untestedSeqs {
+		sq := &m.untestedSeqs[i]
+		if sq.usecase != u || sq.from != from || slices.Contains(out, sq.scen) {
+			continue
+		}
+		hs, ok := cache[sq.scen]
+		if !ok {
+			for k := range sq.all {
+				h, _, _ := m.pathHitsOf(pm, sq, &sq.all[k])
+				hs = append(hs, h)
+			}
+			cache[sq.scen] = hs
+		}
+		found := false
+		for _, h := range hs {
+			for _, x := range h {
+				found = found || x.point == pi && x.dests&(1<<uint(d)) != 0
+			}
+		}
+		if found {
+			out = append(out, sq.scen)
+		}
+	}
+	return out
+}
+
+// 操作 from の、分岐 label の分岐先 dest の when に書いた never のうち、値の条件でどの経路も届かないと解けたもの。
+// 同じ分岐先に never を書いた経路が2つ以上あれば、全部が解けたときだけ返す。無ければ nil。
+func (m *Model) ruledOutNever(from *syntax.From, label, dest string) *syntax.Never {
+	var out *syntax.Never
+	for i := range m.neverEnds {
+		ne := &m.neverEnds[i]
+		if ne.from != from || ne.target != label || ne.result != dest {
+			continue
+		}
+		if !m.neverRuledOut[ne.nv] {
+			return nil
+		}
+		if out == nil {
+			out = ne.nv
 		}
 	}
 	return out

@@ -3,6 +3,7 @@ package model
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,28 +83,79 @@ func TestPartitionByPoint(t *testing.T) {
 	}
 }
 
-// coverage は、表に出しても、テストで区別できない分岐点の行と、テストケースが通らない分岐先の行を数えない
+// coverage は、表に出した行を全部数える（2026-12-30）。区別できない分岐の行と、テストケースが通らない分岐先の行も数える
 func TestPartitionCoverageCounts(t *testing.T) {
 	for _, tc := range []struct {
-		dir  string
-		want int // 数える同値パーティション。-1 は、coverage の行が無い
+		dir           string
+		want, covered int
 	}{
-		{"no-difference", 2},  // 表には5行。区別できない判断の3行を数えない
-		{"repeated-dest", -1}, // 表には3行。区別できない判断の2行と、テストケースが通らない分岐先の1行を数えない
+		{"no-difference", 5, 5},
+		{"repeated-dest", 3, 1}, // 「前の版」と「今の版」は、確かめるテストデータが無い
 	} {
 		src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/" + tc.dir + "/spec.furumospec")
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := -1
+		got, covered := -1, -1
 		for _, c := range buildSrcNotes(t, string(src)).ValueCoverage() {
 			if c.System == "サーバー" && c.Partitions > 0 {
-				got = c.Partitions
+				got, covered = c.Partitions, c.PartitionsCovered
 			}
 		}
-		if got != tc.want {
-			t.Errorf("%s: 数えた同値パーティションが %d（期待は %d）", tc.dir, got, tc.want)
+		if got != tc.want || covered != tc.covered {
+			t.Errorf("%s: 同値パーティションが %d、カバーが %d（期待は %d と %d）", tc.dir, got, covered, tc.want, tc.covered)
 		}
+	}
+}
+
+// テストデータIDの例が「-」の行を、理由ごとに分けて報告する。untested を書いた分岐先は、untested の経路が分岐先を通るかで引く。
+// never を書き、値の条件で起きないと解けた分岐先は never の行。ほかは「no test data meets」
+func TestCoverageNoExampleReasons(t *testing.T) {
+	gapsOf := func(m *Model) map[string][]string {
+		out := map[string][]string{}
+		for _, c := range m.ValueCoverage() {
+			for _, g := range c.Gaps {
+				k := g.Kind + " " + g.Reason
+				out[k] = append(out[k], g.Partitions...)
+			}
+		}
+		return out
+	}
+	has := func(gs map[string][]string, key, part string) bool {
+		return slices.Contains(gs[key], part)
+	}
+	qr := gapsOf(loadDirFiles(t, "../../cmd/furumo/testdata/corpus/qr-payment/spec"))
+	for _, c := range []struct{ key, part string }{
+		{"untested もう1度試すときの、断られた場合と通信できない場合の画面の動きは、金額を入れてチャージするときと同じ", `EP1 "チャージ金額が999以下か、50001以上"`},
+		{"untested もう1度試すときの、断られた場合と通信できない場合の画面の動きは、金額を入れてチャージするときと同じ", `EP3 "残高にチャージ金額を足した数が100000より大きい"`},
+		{"untested 履歴の読み込みの結果ごとの動きは、ホームから履歴を開くときと同じ", `EP1 "履歴の件数が0"`},
+	} {
+		if !has(qr, c.key, c.part) {
+			t.Errorf("qr-payment: %s の %s が無い: %v", c.key, c.part, qr)
+		}
+	}
+	if len(qr["nodata "]) > 0 {
+		t.Errorf("qr-payment に no test data meets が残る: %v", qr["nodata "])
+	}
+	shop := gapsOf(loadSample(t, "shop/spec", nil))
+	for _, key := range []string{
+		"untested 読み込み直しは、どの結果でもカートのタブを開いたときと同じ動きをする。カートのタブで確かめる",
+		"untested 注文の手続きの画面は、カートに商品があるときだけ開く。手続きの途中に、カートは空にならない",
+	} {
+		if !has(shop, key, `EP1 "明細が0件"`) {
+			t.Errorf("見本: %s の EP1 \"明細が0件\" が無い: %v", key, shop)
+		}
+	}
+	if len(shop["nodata "]) > 0 || len(shop["unset "]) > 0 {
+		t.Errorf("見本にテストデータの無い行が残る: %v %v", shop["nodata "], shop["unset "])
+	}
+	nv := gapsOf(loadDirFiles(t, "../../cmd/furumo/testdata/corpus/never-values/after-unreachable"))
+	if !has(nv, "never 足したあとは優待会員", `EP3 "購入の回数が0"`) {
+		t.Errorf("never で解けた行が無い: %v", nv)
+	}
+	nr := gapsOf(loadDirFiles(t, "../../cmd/furumo/testdata/corpus/never-values/after-reachable"))
+	if !has(nr, "nodata ", `EP3 "購入の回数が1以下"`) {
+		t.Errorf("解けていない never の行が no test data meets でない: %v", nr)
 	}
 }
 
