@@ -883,6 +883,9 @@ type rowsAt struct {
 	at    []int
 	trace []traceEvent
 	dos   [][]string // 行ごとの、画面が自分で始めて、その行のうちに終えた処理（do）。始めた順。順を事前条件に書くのに使う（addDoOrders）
+	// 行ごとの、操作を受けた画面の1回と、操作のあとに表示に戻った画面（stepscreen.go）。添字は手順の番号から1を引いたもの
+	screens []stepScreen
+	returns []stepReturn
 }
 
 // testCaseTrigPick と同じ。4つ目は、テストケースの行ごとの、経路の記録（p.trace。続きを選んだあとのもの）の始まりの位置。
@@ -1617,6 +1620,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	final := strings.Join(action, "。")
 	var setupState []string   // 展開した setup の行ごとの事後条件（行の番号ごと）
 	dos := map[int][]string{} // 行の番号ごとの、画面が自分で始めた処理（do）。rowsAt の dos になる
+	var frames []rowFrames    // 行ごとの画面（stepscreen.go）。actions と同じ数だけ足す
+	unknownRows := func() {
+		for len(frames) < len(actions) {
+			frames = append(frames, rowFrames{})
+		}
+	}
 	// setupで指したscenarioは、手順の最初に行う。meanwhileで指したscenarioは、ユースケースのトリガーの直前に行う。
 	perform := func(kind string) {
 		// E2Eテストでsetupを手順の一部として読むときは、このテストケースで行ったsetup（e2e のブロックごとに違う）を並べる。
@@ -1624,9 +1633,18 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			for _, s := range p.setup {
 				if s.expanded {
 					setupState = m.expandedSetupRows(s, &actions, &expects, &pre, setupState, dos)
+					var end []stepFrame
+					if s.end != nil {
+						end = s.end.stack
+					}
+					if f := linesFrames(s.steps.lines, end); len(frames)+len(f) == len(actions) {
+						frames = append(frames, f...)
+					}
+					unknownRows()
 					continue
 				}
 				actions, expects = append(actions, m.priorText(s.pr)), append(expects, numbered(s.shows))
+				unknownRows()
 			}
 			return
 		}
@@ -1635,6 +1653,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				actions, expects = append(actions, m.priorText(pr)), append(expects, "")
 			}
 		}
+		unknownRows()
 	}
 	var rowState []string // E2Eテストの、導いた手順の行ごとの事後条件。行の区切りでつないで、事後条件のセルにする
 	perform("setup")
@@ -1674,6 +1693,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 			actions, expects = append(actions, l.Label), append(expects, numbered(l.Shows))
 		}
+		if f := linesFrames(prior, sr.end.stack); len(frames)+len(f) == len(actions) {
+			frames = append(frames, f...)
+		}
+		unknownRows()
 		// 待つのをやめた呼び出しも、呼び出し先では進んでいる。結果は書かないが、重なりには数える
 		others := notes
 		for _, ch := range m.replayChoices(p, sr) {
@@ -1730,6 +1753,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	} else if m.underived(sq) {
 		// 起動からの手順を導けなかった。黙ってユースケースのトリガーだけを載せると、実施できない行に見えない。
 		actions, expects = append(actions, underivedText), append(expects, "")
+		unknownRows()
 	}
 	perform("meanwhile")
 	if len(valueSteps) > 0 {
@@ -1792,6 +1816,33 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	for j := 0; j+1 < len(ops); j++ {
 		actions, expects = append(actions, ops[j].action), append(expects, numbered(ops[j+1].before))
 	}
+	// ユースケースのトリガーの行と、そのあとに挟まる操作の行の画面は、経路の記録の画面の遷移から求める。
+	// 起動からの手順を導けなかったテストケースは、トリガーの時点の画面のスタックが分からない
+	if derived {
+		stack := sr.end.stack
+		scr := ""
+		if path := sq.from.Path; len(path) >= 3 {
+			scr = path[len(path)-2]
+		}
+		for j := 0; j < len(ops) || j == 0; j++ {
+			from, to := 0, len(trace)
+			if j > 0 {
+				from = ops[j-1].at
+				scr = m.onScreen(sq.system, trace[from].on)
+			}
+			if j < len(ops)-1 {
+				to = ops[j].at
+			}
+			after, nested := m.traceFrames(sq.system, trace, from, to, stack)
+			frames = append(frames, rowFrames{known: true, scr: scr, before: stack, after: after, nested: nested})
+			stack = after
+			if j >= len(ops)-1 {
+				break
+			}
+		}
+	}
+	unknownRows()
+	screens, returns := stepScreensOf(frames[:len(actions)])
 	for i := range actions {
 		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
 	}
@@ -1873,7 +1924,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace, rowDos}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace, rowDos, screens, returns}
 }
 
 // usecaseのトリガーがentryか、systemが起こす on（時計、外部からの通知）のとき、経路の中で、そのトリガーを起こす出来事の

@@ -694,6 +694,8 @@ type traceEvent struct {
 	// "cond"で、条件のstateの持ち主を言う、文の頭。画面のstateなら「（画面の説明）で、」、givenのentityなら「（givenの説明）は、」。
 	// 分からなければ""。シーケンス図の事前条件の注記に添える（2026-12-28）
 	owner string
+	// "note"で、画面を遷移させたgoの文（遷移、戻る、アプリの終了）。テスト仕様書の手順ごとの画面の1回を求めるのに使う（stepScreens）
+	went *syntax.Go
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
@@ -1054,7 +1056,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					}
 				}
 				// 文を書いた場所は、E2Eテストで実行するシナリオの候補を選ぶときに、遷移を1つずつ数えるのに使う。
-				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"}.at(it))
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note", went: it}.at(it))
 				// 遷移した先で、最初に見えるもの。screenの直下のshowと、stateの初期値のshow。
 				for _, x := range initialShows(fc.sc.sys, it.Screen) {
 					st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: x.text, kind: "show", steady: true, state: x.st})
@@ -1064,12 +1066,12 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				if it.Screen != "" {
 					label = screenText(fc.sc.sys, it.Screen) + "へ戻る"
 				}
-				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note"})
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note", went: it})
 				if w.returnCase(st, fc, it, func(s pstate) { w.walk(stmts, i+1, s, fc, fr, k, ret) }) {
 					return
 				}
 			default:
-				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: "アプリを終了する", kind: "note"})
+				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: "アプリを終了する", kind: "note", went: it})
 			}
 		case *syntax.Cancel:
 			// 止めるトリガーの鍵（triggerKey）。cancel all は "*"。
