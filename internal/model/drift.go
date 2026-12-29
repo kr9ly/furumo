@@ -168,13 +168,21 @@ func (d *drifter) system(sys *System) {
 		scr := sys.Screens[sname]
 		sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}}
 		prefix := sys.Name + "." + sname + "."
-		// screenの直下のshowは、その画面を描くコードが実装する。項目の名前は、screenそのもの。
-		// 直下にshowがあるscreenだけが、項目になる。
-		if shows := screenShows(sys, sname); len(shows) > 0 {
-			var lines []string
-			for _, text := range shows {
-				lines = append(lines, fmt.Sprintf("show %q", text))
+		// screenの直下のshowと入力欄（input）は、その画面を描くコードが実装する。項目の名前は、screenそのもの。
+		// 直下にshowか入力欄があるscreenだけが、項目になる。入力欄は、欄を足す、消す、欄の名前を変える、keep を足す、外す、
+		// のどれでも、画面を描くコードを見直すので、ハッシュに入れる（2026-12-29）
+		var lines []string
+		for _, text := range screenShows(sys, sname) {
+			lines = append(lines, fmt.Sprintf("show %q", text))
+		}
+		if scr.Def != nil {
+			for _, it := range scr.Def.Items {
+				if in, ok := it.(*syntax.Input); ok {
+					lines = append(lines, inputLine(in))
+				}
 			}
+		}
+		if len(lines) > 0 {
 			d.add(sys.Name+"."+sname, scr.Def, true, strings.Join(lines, "\n"), lines)
 		}
 		for _, name := range sortedKeys(scr.Triggers) {
@@ -191,6 +199,15 @@ func (d *drifter) system(sys *System) {
 			}
 		}
 	}
+}
+
+// 入力欄の、driftの項目の行。データ項目と欄の名前と keep。
+func inputLine(in *syntax.Input) string {
+	line := fmt.Sprintf("input %s %q", strings.Join(in.Item, "."), in.Label)
+	if in.Keep {
+		line += " keep"
+	}
+	return line
 }
 
 // 画面のstateの値の項目の中身。値の中のstateは、名前と値の名前だけを残す（2026-12-28）。

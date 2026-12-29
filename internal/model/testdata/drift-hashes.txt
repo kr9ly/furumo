@@ -224,6 +224,7 @@ shop/spec	アプリ.お気に入り一覧.読み込み状態.読み込み中	7a8
 shop/spec	アプリ.お気に入り一覧.読み込み状態.読み込み前	980817
 shop/spec	アプリ.お気に入り一覧.読み込み状態.読み込み失敗	8c6fb1
 shop/spec	アプリ.お気に入り一覧.読み込み状態.読み込み済み	b87e35
+shop/spec	アプリ.カート	9becd1
 shop/spec	アプリ.カート.カートを読み込む	c3af69
 shop/spec	アプリ.カート.カートを読み込む > サーバー.カートを取得する	86a5d3
 shop/spec	アプリ.カート.再読み込みボタンを押す	fd5ebf
@@ -1100,6 +1101,7 @@ guide/paths.md#4	サーバー.質問に回答する.回答完了	904af1
 guide/paths.md#4	サーバー.質問に回答する.回答済み	dacbde
 guide/paths.md#4	回答を変更する.回答を変更する	14f817
 guide/paths.md#4	質問に回答する.回答する	fa5b72
+guide/screen.md#1	アプリ.チャージ	d2bcf7
 guide/screen.md#1	アプリ.チャージ.チャージボタンを押す	f81cca
 guide/screen.md#1	アプリ.チャージ.チャージボタンを押す > サーバー.チャージする	d9dc00
 guide/screen.md#1	アプリ.チャージ.状態.入力中	898332
