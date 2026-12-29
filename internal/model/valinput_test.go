@@ -486,3 +486,113 @@ func TestEnteredInputNotDash(t *testing.T) {
 		}
 	}
 }
+
+// 値を入れる手順があるのにテストデータの行が無いテストケース（入れた値を送る呼び出しの応答を待たずに終了する）に、範囲なしの
+// テストデータで、例の値の行を足す。テスト条件の列は空。列の見出しは値を入れる手順の番号。アプリの範囲には足さない（入力欄に
+// 入れる値の表が行を出す）。
+const enteredNoRowSpec = `actor 利用者
+shape 端末 { }
+shape 通信 { fail 未到達 not applied }
+
+system サーバー as 通信 {
+  decision 判定する() {
+    result 有効
+    fail 金額不正
+    fail 期限切れ
+  }
+  entry 申し込む command by アプリ {
+    call 判定する() {
+      when result 有効 { result 受付完了 }
+      when fail 金額不正 { fail 金額不正 }
+      when fail 期限切れ { fail 期限切れ }
+    }
+  }
+}
+
+system アプリ as 端末 {
+  on 起動する by 利用者 { go replace 入力画面 }
+  screen 入力画面 {
+    input 金額 "金額の欄" keep
+    state 送信状態: 入力中 { describe "利用者が入力できる"; show "金額の欄、送信ボタン、閉じるボタンが表示される" }
+                  | 送信中 { describe "アプリが送信している"; show "送信中と表示される"; transient }
+    on 閉じるボタンを押す by 利用者 {
+      when 送信状態 is 入力中 { go exit }
+      when 送信状態 is 送信中 { go exit }
+    }
+    on 送信ボタンを押す by 利用者 {
+      when 送信状態 is 入力中 {
+        move 送信状態: 入力中 to 送信中
+        call サーバー.申し込む() {
+          when result 受付完了 { move 送信状態: 送信中 to 入力中; show "受付完了と表示される" }
+          when fail 金額不正 { move 送信状態: 送信中 to 入力中; show "金額が不正と表示される" }
+          when fail 期限切れ { move 送信状態: 送信中 to 入力中; show "期限切れと表示される" }
+          when fail 未到達 { move 送信状態: 送信中 to 入力中; show "通信できなかったと表示される" }
+        }
+      }
+      when 送信状態 is 送信中 { ignore }
+    }
+  }
+}
+values 申込 {
+  item 金額: int by 利用者 { example 1000 }
+  item 利用日: date of environment { example 2027-01-05 }
+  item 締切日: date of environment { example 2027-01-10 }
+  サーバー.判定する is 有効 when 金額 > 0 and 利用日 <= 締切日
+  サーバー.判定する is 金額不正 when 金額 <= 0
+  サーバー.判定する is 期限切れ when 利用日 > 締切日
+  priority サーバー.判定する: 期限切れ, 金額不正
+}
+usecase 申込をする by 利用者 {
+  from アプリ.入力画面.送信ボタンを押す {
+    case 送信状態 is 入力中 {
+      case サーバー.申し込む is 受付完了 { scenario 成功する { e2e } }
+      case サーバー.申し込む is 金額不正 { scenario 金額が不正 }
+      case サーバー.申し込む is 期限切れ { scenario 期限が切れた { e2e } }
+      case サーバー.申し込む is 未到達 { scenario 通信できない }
+    }
+    case 送信状態 is 送信中 { scenario 二重押下する }
+  }
+}
+
+usecase 終了する by 利用者 {
+  from アプリ.入力画面.閉じるボタンを押す {
+    case 送信状態 is 入力中 { scenario 画面を閉じる }
+    case 送信状態 is 送信中 { scenario 応答を待たず終了する { e2e } }
+  }
+}
+`
+
+func TestEnteredInputWithoutRow(t *testing.T) {
+	m := buildSrc(t, enteredNoRowSpec)
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "## 2. 終了する"
+	if doc := string(data); !strings.Contains(doc, want) || !strings.Contains(doc, "| 番号 | ID | テスト条件 | 手順2: 金額 |\n|---|---|---|---|\n| 2 | 2-a |  | 1000 |\n") {
+		t.Errorf("行の無いテストケースに、例の値の行が無い:\n%s", doc)
+	}
+	if doc := renderScoped(t, enteredNoRowSpec, "アプリ", (*Model).valueTestsDoc); strings.Contains(doc, "手順2: 金額") {
+		t.Errorf("アプリの範囲にも足した:\n%s", doc)
+	}
+}
+
+// 値を入れる手順がユースケースのトリガーの直前にあり、つながない表にその項目の列があれば、行の無いテストケース（通信の失敗で
+// entry が処理を始めない）の行は、つながない表にテストケースの順で入れる。テスト条件は空、入力欄の列は例の値、ほかの列は「-」。
+func TestEnteredInputWithoutRowInPlainTable(t *testing.T) {
+	src := strings.NewReplacer(
+		"shape 端末の中 { }", "shape 端末の中 { }\nshape 通信 { fail 未到達 not applied }",
+		"system サーバー as 端末の中 {", "system サーバー as 通信 {",
+		"          when fail 上限超過 { move 状態: 送信中 to 入力中 }", "          when fail 上限超過 { move 状態: 送信中 to 入力中 }\n          when fail 未到達 { move 状態: 送信中 to 入力中 }",
+		"  case サーバー.確かめる is 超える { scenario 上限で断る { e2e } }", "  case サーバー.確かめる is 超える { scenario 上限で断る { e2e } }\n  case サーバー.チャージする is 未到達 { scenario 届かない { e2e } }",
+	).Replace(inputRowsSpec)
+	m := buildSrc(t, src)
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	if !strings.Contains(doc, "| 3 | 3-a |  | - | 10 |") || strings.Contains(doc, "手順2: チャージ金額") || strings.Contains(doc, "前の手順") {
+		t.Errorf("行の無いテストケースの行が、つながない表に入らない:\n%s", doc)
+	}
+}

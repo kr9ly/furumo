@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -101,6 +102,110 @@ func (m *Model) enteredItems(inputs []inputStep) map[int32]bool {
 		}
 	}
 	return out
+}
+
+// 値を入れる手順があるのに、テストデータに行が無いテストケース（present に番号が無い）の、例の値の行の表（2026-12-29）。
+// 値の条件を読まない経路でも、テストする人は手順で何かの値を入れる（応答を待たずに終了するテストケースは、入れた値を送る
+// 呼び出しの結果を受け取らないので、値の行が作られない）。テスト条件の列は空。列は値を入れる手順ごとで、見出しは値を入れる
+// 手順の番号（「手順2: 金額」。つないだ表と同じ）。見出しの違うテストケースは、表を分ける。2つ目の戻り値は、列の項目。
+// 値を入れる手順が全部ユースケースのトリガーの直前にあり（trig は入れる行を差し込んだあとの番号）、つながない表 plain に入れる項目の列が全部あれば、行は plain に
+// テストケースの順で入れる（トリガーの時点の値なので、つながない表の値と同じ列。ほかの列は「-」）。
+func (m *Model) enteredOnlyTables(s vSectionRows, present map[string]bool, plain *view.Table) ([]vShapedTable, []int32) {
+	if len(m.inputs) == 0 {
+		return nil, nil
+	}
+	vl := m.vals
+	byName := map[string]int32{}
+	for _, i := range m.inputs {
+		byName[vl.items[i].name] = i
+	}
+	var out []vShapedTable
+	var ids []int32
+	at := map[string]int{}
+	for _, tc := range s.cases {
+		if present[tc.num] || len(tc.nums.inputs) == 0 {
+			continue
+		}
+		heads := []string{"番号", "ID", "テスト条件"}
+		row := []string{tc.num, tc.num + "-a", ""}
+		for _, in := range tc.nums.inputs {
+			i, ok := byName[in.item]
+			if !ok {
+				continue
+			}
+			heads = append(heads, fmt.Sprintf("手順%d: %s", tc.nums.enteredAt(in.before, in.item), in.item))
+			row = append(row, exampleText(vl, i))
+			if !containsInt32(ids, i) {
+				ids = append(ids, i)
+			}
+		}
+		if len(heads) == 3 {
+			continue
+		}
+		if m.addToPlain(s, tc, plain) {
+			continue
+		}
+		key := strings.Join(heads, "\x00")
+		k, ok := at[key]
+		if !ok {
+			k = len(out)
+			at[key] = k
+			out = append(out, vShapedTable{table: &view.Table{Columns: heads}})
+		}
+		x := &out[k]
+		if x.nums != "" {
+			x.nums += "・"
+		}
+		x.nums += tc.num
+		x.table.Rows = append(x.table.Rows, row)
+	}
+	return out, ids
+}
+
+// enteredOnlyTables の行を、つながない表 plain に入れる。入れられなければ偽。
+func (m *Model) addToPlain(s vSectionRows, tc vTestCase, plain *view.Table) bool {
+	if plain == nil || len(plain.Rows) == 0 {
+		return false
+	}
+	vl := m.vals
+	col := map[string]int{}
+	for j, h := range plain.Columns {
+		col[h] = j
+	}
+	vals := map[int]string{}
+	for _, in := range tc.nums.inputs {
+		j, ok := col[in.item]
+		if tc.nums.at(in.before) != tc.trig+1 || !ok || j < 3 {
+			return false
+		}
+		for _, i := range m.inputs {
+			if vl.items[i].name == in.item {
+				vals[j] = exampleText(vl, i)
+			}
+		}
+	}
+	row := []string{tc.num, tc.num + "-a", ""}
+	for j := 3; j < len(plain.Columns); j++ {
+		if v, ok := vals[j]; ok {
+			row = append(row, v)
+		} else {
+			row = append(row, "-")
+		}
+	}
+	// テストケースの順に入れる（番号の列から、テストケースの位置を引く）
+	order := map[string]int{}
+	for ci, c := range s.cases {
+		order[c.num] = ci
+	}
+	at := len(plain.Rows)
+	for k, r := range plain.Rows {
+		if order[r[0]] > order[tc.num] {
+			at = k
+			break
+		}
+	}
+	plain.Rows = slices.Insert(plain.Rows, at, row)
+	return true
 }
 
 // テストケースの行の中から、入力欄のデータ項目 c に入れる値を1つ選ぶ。例の値を入れられる（経路の条件と、例の値に固めた項目が

@@ -179,6 +179,27 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 			plainNotes = appendUniqueString(plainNotes, u.text)
 		}
 		unsolved := s.unsolvedNums()
+		// 範囲なしのテストデータで、値を入れる手順があるのに行が無いテストケースに、例の値の行を足す（valinputdata.go）
+		if m.scope == nil {
+			present := map[string]bool{}
+			for _, n := range unsolved {
+				present[n] = true
+			}
+			if tbl != nil {
+				for _, r := range tbl.Rows {
+					present[r[0]] = true
+				}
+			}
+			for _, x := range extra {
+				for _, r := range x.table.Rows {
+					present[r[0]] = true
+				}
+			}
+			if more, ids := m.enteredOnlyTables(s, present, tbl); len(more) > 0 {
+				extra = append(extra, more...)
+				items = m.addItemRows(items, ids)
+			}
+		}
 		// 見る範囲が入力欄を持つ system のとき、入力欄に入れる値の表（valinputdata.go）
 		var inputs *view.Table
 		var inputCases int
