@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 // 入力欄に値を入れる操作の行を、その値を読む呼び出しの手順の前に差し込み、番号を振り直す（2026-12-29）。
@@ -99,5 +101,17 @@ func TestInsertInputRows(t *testing.T) {
 	}
 	if r.state != strings.Join([]string{"", "", "a", "", "b"}, rowSep) {
 		t.Errorf("事後条件: %q", r.state)
+	}
+}
+
+// 画面の仕様書は、画面の行の下に、入力欄を子の項目として、入れ子の画面より先に、書いた順に並べる（2026-12-29）。
+func TestScreensDocInputs(t *testing.T) {
+	m := buildSrc(t, inputRowsSpec)
+	_, data, err := view.Render(m.screensDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "- チャージの画面\n  - 入力欄: チャージする金額の欄（チャージ金額）\n") {
+		t.Errorf("画面の仕様書に入力欄が無い:\n%s", data)
 	}
 }

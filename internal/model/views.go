@@ -259,7 +259,14 @@ func (m *Model) screensDoc() view.Doc {
 			return out
 		}
 		screen = func(scr *Screen) view.Branch {
-			return view.Branch{Label: orName(describeIn(scr.Def.Items), scr.Def.Name), Children: inside(scr.Def.Items)}
+			// 入力欄は、入れ子の画面より先に、書いた順に並べる。括弧の中は、入れる値のデータ項目の名前（2026-12-29）
+			var kids []view.Branch
+			for _, it := range scr.Def.Items {
+				if in, ok := it.(*syntax.Input); ok {
+					kids = append(kids, view.Branch{Label: "入力欄: " + in.Label + "（" + m.inputItemName(in) + "）"})
+				}
+			}
+			return view.Branch{Label: orName(describeIn(scr.Def.Items), scr.Def.Name), Children: append(kids, inside(scr.Def.Items)...)}
 		}
 		var tops []*Screen
 		for _, scr := range sys.Screens {

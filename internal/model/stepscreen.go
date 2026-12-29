@@ -1,6 +1,10 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // テスト仕様書の手順ごとの、操作を受けた画面の1回と、操作のあとに表示に戻った画面（2026-12-29）。
 // 入力欄の値は画面の1回のあいだ残り、開き直すと空になる。値の層が、入れる操作の行をどこに足すか、戻ったときに何が
@@ -77,6 +81,14 @@ func (m *Model) wantsScreens() bool { return len(m.inputs) > 0 || allScreens }
 
 // 入力欄が無くても、手順ごとの画面の1回を求める。テストが立てる（e2eAll と同じ形）
 var allScreens bool
+
+// 入力欄に入れる値のデータ項目の名前。名前を解決できなければ、書いた名前。
+func (m *Model) inputItemName(in *syntax.Input) string {
+	if i, ok := m.inputs[in]; ok {
+		return m.vals.items[i].name
+	}
+	return strings.Join(in.Item, ".")
+}
 
 // 経路の記録の from から to の前までの、ユースケースのトリガーを受けた system の画面の遷移を、スタック stack に当てる。
 // 新しく開いた画面には、新しい番号を付ける。表示した入れ子の画面も返す。
