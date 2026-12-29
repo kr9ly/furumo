@@ -1,0 +1,55 @@
+actor 利用者
+shape 端末 { }
+shape 遠い { fail 通信エラー not applied }
+system サーバー as 遠い {
+  describe "図書館のサーバー"
+  entity 本 { @note "値のデータソース" }
+  decision 載せるかを判定する() { describe "一覧に載せるかを決める"; result 載せる; result 載せない }
+  entry 一覧を取得する query by アプリ {
+    describe "貸出できる本の一覧を求める"
+    given 本: 本 "図書館の本の1冊"
+    call 載せるかを判定する() {
+      when result 載せる { result 取得完了 }
+      when result 載せない { result 取得完了 }
+    }
+  }
+}
+system アプリ as 端末 {
+  on 起動する by 利用者 { describe "アプリを起動する"; go replace 一覧 }
+  screen 一覧 {
+    describe "一覧の画面"
+    state 表示: 未取得 { describe "まだ取得していない"; show "取得ボタンが表示される" } | 取得中 { describe "取得している"; show "取得中と表示される"; transient } | 取得済み { describe "取得した"; show "一覧が表示される" }
+    on 閉じるボタンを押す by 利用者 { describe "閉じるボタンを押す"; go exit }
+    on 取得ボタンを押す by 利用者 {
+      describe "取得ボタンを押す"
+      when 表示 is 未取得 {
+        move 表示: 未取得 to 取得中
+        call サーバー.一覧を取得する() {
+          when result 取得完了 { move 表示: 取得中 to 取得済み }
+          when fail 通信エラー { move 表示: 取得中 to 未取得; show "通信エラーと表示される" }
+        }
+      }
+      when 表示 is 取得中 | 取得済み { ignore }
+    }
+  }
+}
+values 一覧 {
+  describe "本が一覧に載るか"
+  item 状態: 貸出可 | 貸出中 of サーバー.本 { describe "本の状態" }
+  item 載った冊数: int 0..1 of サーバー.一覧を取得する { describe "一覧に載った冊数" }
+  サーバー.載せるかを判定する is 載せる when 状態 is 貸出可
+  サーバー.載せるかを判定する is 載せない when 状態 is 貸出中
+  after サーバー.一覧を取得する is 取得完了 {
+    載った冊数 is 1 when 状態 is 貸出可
+    載った冊数 is 0 when 状態 is 貸出中
+  }
+}
+usecase 一覧を見る by 利用者 {
+  from アプリ.一覧.取得ボタンを押す {
+    case 表示 is 未取得 {
+      case サーバー.載せるかを判定する is 載せる { scenario 本を載せた一覧を見る { e2e } }
+      case サーバー.載せるかを判定する is 載せない { scenario 本を載せない一覧を見る { e2e } }
+    }
+    case 表示 is 取得中 | 取得済み { scenario もう取得した }
+  }
+}

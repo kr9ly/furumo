@@ -107,7 +107,13 @@ func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
 			calls = m.outgoingCalls()
 			near = m.nearItems(calls)
 		}
-		shown := func(item int32) bool { return m.afterShown(item, calls, near) }
+		shown := func(item int32) bool {
+			// 結果に付く値は、テスト対象から外へ呼ぶ呼び出しのものも出す（アプリの範囲で、準備する応答の中身）
+			if it := &vl.items[item]; it.src == srcCall && len(it.srcRefs) > 0 && calls[it.srcRefs[0]] {
+				return true
+			}
+			return m.afterShown(item, calls, near)
+		}
 		for _, t := range a.tos {
 			if !shown(t.item) {
 				continue

@@ -1,0 +1,7 @@
+exit 1
+== stdout
+== stderr
+testdata/corpus/same-result/app-call/spec.furumospec:3: shape "遠い"'s fail "通信エラー" does not take not applied. this shape's system has no entry or operation that changes state
+testdata/corpus/same-result/app-call/spec.furumospec:21: warning: "表示" has no outgoing transition from "取得済み"
+testdata/corpus/same-result/app-call/spec.furumospec:47: warning: usecase "一覧を見る" has a path that ends without reaching a scenario. case so far: "表示" is "未取得"
+1 error(s), 2 warning(s)

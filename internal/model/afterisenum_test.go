@@ -1,8 +1,12 @@
 package model
 
 import (
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 // after の「項目 is 値 when 条件」の値に、列挙の値（順序の無いもの、順序のあるもの）と文字列を書ける。
@@ -126,4 +130,43 @@ func TestResultValueInExpect(t *testing.T) {
 			t.Errorf("%q が無い:\n%s", want, st)
 		}
 	}
+}
+
+// 結果に付く値の置き場は範囲で変える。アプリの範囲は事前条件の呼び出しの結果の文に続け、E2Eテストは結果を受け取った行の
+// 期待結果に括弧で添える。どちらも経路の条件で絞る
+func TestResultValueByScope(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/app-call/spec.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := renderScoped(t, string(src), "アプリ", (*Model).testsDoc)
+	for _, want := range []string{
+		"図書館のサーバーの「貸出できる本の一覧を求める」の呼び出しが「取得完了」を返す。載った冊数は1",
+		"図書館のサーバーの「貸出できる本の一覧を求める」の呼び出しが「取得完了」を返す。載った冊数は0",
+	} {
+		if !strings.Contains(app, want) {
+			t.Errorf("アプリの範囲の事前条件に %q が無い:\n%s", want, app)
+		}
+	}
+	m := buildSrcNotes(t, string(src))
+	_, data, err := view.Render(m.testsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"一覧が表示される（図書館のサーバーの応答: 載った冊数は1）", "一覧が表示される（図書館のサーバーの応答: 載った冊数は0）"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("E2Eテストの期待結果に %q が無い:\n%s", want, data)
+		}
+	}
+}
+
+// 検査のエラーがあっても作る（題材は、閉じる操作と、待つあいだの割り込みを書いていない）
+func buildSrcNotes(t *testing.T, src string) *Model {
+	t.Helper()
+	f, errs := syntax.Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	return m
 }

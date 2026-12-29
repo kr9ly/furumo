@@ -1153,7 +1153,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	type returned struct {
 		call, ret traceEvent
 		row       int
+		at        int // 結果が返った、経路の記録の位置
 	}
+	// E2Eテストで、テスト対象の中の呼び出しが返した結果に付く値の文。行の番号（len(ops)）ごと。行の期待結果に括弧で添える
+	responseAt := map[int][]string{}
 	var outs []returned
 	var decided []traceEvent // decisionの結果。経路の順。テスト条件の文を、事前条件と手順の文の後ろに書く
 	var decidedAt []int      // decisionの結果を出した時点の、挟まる操作の行の数
@@ -1298,7 +1301,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			case c.col:
 				// 待つのをやめたあとにentryが返した結果は、呼び出し元が受け取らない。準備するものではない
 				if ev.label != "" && !ev.cancelled {
-					outs = append(outs, returned{c.ev, ev, len(ops)})
+					outs = append(outs, returned{c.ev, ev, len(ops), i})
 				}
 			case m.inScope(c.ev.to) && !m.inScope(c.ev.from):
 				// テスト対象が、外から呼び出されて、結果を返す。
@@ -1309,6 +1312,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					return nil, nil, -1, rowsAt{}
 				}
 				expect = uniq(expect, returnText(ev, i))
+			case len(resultVals[i]) > 0 && m.inScope(c.ev.from) && m.inScope(c.ev.to):
+				// テスト対象の中の呼び出し（E2Eテストで、画面がサーバーを呼ぶ）の結果に付く値。画面がその値を表示するとは
+				// 書いていないので、画面の表示の文と区別して、括弧で添える（「一覧が表示される（図書館のサーバーの応答: 載った冊数は1）」）
+				responseAt[len(ops)] = append(responseAt[len(ops)], m.partyText(c.ev.to)+"の応答: "+strings.Join(resultVals[i], "。"))
 			case ev.direct || ev.applied:
 				// テスト対象の中の呼び出しが、届かなかったか、呼び出し先が処理をしたあとに失敗を返した。
 				// データでは起こせないので、前提に書く。
@@ -1400,6 +1407,27 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		ops = append(ops, opRow{before: expect})
 		expect = ops[0].before
 	}
+	// E2Eテストの、呼び出しの結果に付く値。その結果を受け取った行の、最後の期待結果に括弧で添える。期待結果が無い行は、括弧を付けずに1行にする
+	for k, rs := range responseAt {
+		attach := func(list []string) []string {
+			t := strings.Join(rs, "。")
+			if len(list) == 0 {
+				return []string{t}
+			}
+			out := append([]string(nil), list...)
+			out[len(out)-1] += "（" + t + "）"
+			return out
+		}
+		switch {
+		case len(ops) == 0:
+			expect = attach(expect)
+		case k < len(ops):
+			ops[k].before = attach(ops[k].before)
+			if k == 0 {
+				expect = ops[0].before
+			}
+		}
+	}
 	// テスト対象外の呼び出しが返す結果は、準備するもの。ユースケースのトリガーの行の、事前条件に書く。
 	// 書くのは、失敗を返す場合と、成功の結果が2つ以上ある呼び出しの場合。手順を導く処理と、同じ規則。
 	// 同じ呼び出しを繰り返したときは、何回目かを書く。
@@ -1472,7 +1500,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 			continue
 		}
-		if !o.ret.fail && o.call.results < 2 {
+		// 結果に付く値があれば、成功の結果が1つでも、準備する応答の中身として書く（「…の呼び出しが「取得完了」を返す。載った冊数は1」）
+		vals := resultVals[o.at]
+		if !o.ret.fail && o.call.results < 2 && len(vals) == 0 {
 			continue
 		}
 		k := 0
@@ -1480,7 +1510,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			k = nth[about]
 		}
 		// 呼び出し先はテスト対象外で、テストでは差し替える。処理をしたかどうかは、差し替えた相手の応答からは区別しない。
-		addPre(about, callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false))
+		text := callText(m.partyText(o.call.to), o.call.label, k, o.ret.label, o.ret.fail, false)
+		if len(vals) > 0 {
+			text += "。" + strings.Join(vals, "。")
+		}
+		addPre(about, text)
 	}
 	// 戻った画面の読み込みの中で選んだ結果（tailpick.go）。トリガーの経路の呼び出しの結果と同じく、トリガーの行に書く
 	originRow = -1
