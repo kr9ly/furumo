@@ -237,25 +237,24 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		}
 		return text
 	}
-	// 分岐先 d を通る成功のテストケースの、期待結果と事後条件の集合（テストケースの順。重ねない）
-	succSets := func(pi, d int32) (exps, posts []string) {
+	// 分岐先 d を通る成功のテストケースの、期待結果の集合と、期待結果と事後条件の組の集合。どちらも並べ替えてつないだ鍵で返す
+	// （集合として比べる。テストケースの順に依らない。2026-12-29）
+	succSets := func(pi, d int32) (exps, pairs string) {
+		es, ps := map[string]bool{}, map[string]bool{}
 		for _, c := range s.cases {
 			if !c.succ {
 				continue
 			}
 			for _, h := range c.hits {
 				if h.point == pi && h.dests&(1<<uint(d)) != 0 {
-					if e := c.expectOf(pi); !containsString(exps, e) {
-						exps = append(exps, e)
-					}
-					if p := c.postOf(pi); !containsString(posts, p) {
-						posts = append(posts, p)
-					}
+					e := c.expectOf(pi)
+					es[e] = true
+					ps[e+"\x01"+c.postOf(pi)] = true
 					break
 				}
 			}
 		}
-		return exps, posts
+		return setKey(es), setKey(ps)
 	}
 	for _, pi := range order {
 		pt := vl.points[pi]
@@ -263,9 +262,9 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		// 期待結果が同じで事後条件だけが違う分岐点は、出す。同値パーティションの期待結果に、事後条件を添えて、違いを読めるようにする
 		// 分岐先ごとに、通るテストケースの期待結果と事後条件の集合で比べる（2026-12-29。前は、分岐先を通る最初の1件だけを比べた）
 		same, byPost := true, false
-		var firstExp, firstPost []string
+		var firstExp, firstPair string
 		seenFirst := false
-		withCases := 0 // テストケースが通る有効の分岐先の数
+		withCases := map[int32]bool{} // テストケースが通る有効の分岐先（条件の行でなく、分岐先で数える）
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
 				continue
@@ -277,20 +276,24 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 				}
 				continue
 			}
+			if withCases[r.dest] {
+				continue
+			}
+			withCases[r.dest] = true
 			es, ps := succSets(pi, r.dest)
-			withCases++
 			switch {
 			case !seenFirst:
-				firstExp, firstPost, seenFirst = es, ps, true
-			case strings.Join(es, "\x00") != strings.Join(firstExp, "\x00"):
+				firstExp, firstPair, seenFirst = es, ps, true
+			case es != firstExp:
 				same = false
-			case strings.Join(ps, "\x00") != strings.Join(firstPost, "\x00"):
+			case ps != firstPair:
+				// 期待結果の集合が同じで、期待結果と事後条件の組が違う
 				same, byPost = false, true
 			}
 		}
 		if same {
 			// 知らせるのは、テストケースが通る分岐先が2つ以上あるときだけ（1つだけなら、違いを比べていない）
-			if pt.state == nil && withCases >= 2 && m.condsInScope(pt, calls, near) {
+			if pt.state == nil && len(withCases) >= 2 && m.condsInScope(pt, calls, near) {
 				skipped = append(skipped, pi)
 			}
 			continue
@@ -434,6 +437,16 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		list[i].id = fmt.Sprintf("EP%d", i+1)
 	}
 	return list, order, skipped
+}
+
+// 文字列の集合の鍵（並べ替えてつなぐ）。
+func setKey(set map[string]bool) string {
+	ks := make([]string, 0, len(set))
+	for k := range set {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return strings.Join(ks, "\x00")
 }
 
 // 分岐点の条件の行が、見ている範囲で準備できる項目を読むか。

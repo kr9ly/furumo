@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -207,5 +208,55 @@ func TestPostAtUnsplit(t *testing.T) {
 		if got := postAt(cells, row); got != cells[2] {
 			t.Errorf("手順%dの事後条件が %q", row+1, got)
 		}
+	}
+}
+
+// 分岐先の期待結果と事後条件は、集合として比べる。case の順を入れ替えても、テスト設計仕様書と coverage は同じ
+func TestSameResultCaseOrder(t *testing.T) {
+	var designs []string
+	var covs []string
+	for _, dir := range []string{"no-difference", "case-order"} {
+		src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/" + dir + "/spec.furumospec")
+		if err != nil {
+			t.Fatal(err)
+		}
+		designs = append(designs, renderScoped(t, string(src), "サーバー", (*Model).testDesignDoc))
+		covs = append(covs, fmt.Sprintf("%+v", buildSrcNotes(t, string(src)).ValueCoverage()))
+	}
+	if designs[0] != designs[1] {
+		t.Errorf("テスト設計仕様書が違う:\n%s\n---\n%s", designs[0], designs[1])
+	}
+	if covs[0] != covs[1] {
+		t.Errorf("coverage が違う:\n%s\n---\n%s", covs[0], covs[1])
+	}
+}
+
+// テストケースが通る分岐先が1つなら、同じ分岐先の条件の行が2つあっても、知らせない（分岐先で数える）
+func TestSameResultRepeatedDest(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/repeated-dest/spec.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range buildSrcNotes(t, string(src)).ValueCoverage() {
+		if len(c.SameResult) > 0 {
+			t.Errorf("知らせた: %v", c.SameResult)
+		}
+	}
+}
+
+// 期待結果の集合が同じでも、期待結果と事後条件の組が違えば、同値分割に出す
+func TestSameResultExpectPostPairs(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/expect-post-pairs/spec.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range buildSrcNotes(t, string(src)).ValueCoverage() {
+		if len(c.SameResult) > 0 {
+			t.Errorf("知らせた: %v", c.SameResult)
+		}
+	}
+	design := renderScoped(t, string(src), "サーバー", (*Model).testDesignDoc)
+	if !strings.Contains(design, "| 状態が貸出可 |") {
+		t.Errorf("載せるかの判断が表に無い:\n%s", design)
 	}
 }

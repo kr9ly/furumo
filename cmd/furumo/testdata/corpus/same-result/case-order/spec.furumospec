@@ -1,0 +1,73 @@
+shape ネットワーク越し {
+  fail 通信エラー
+}
+
+system 端末 as ネットワーク越し {
+  describe "図書館の検索用の端末"
+}
+
+system サーバー as ネットワーク越し {
+  describe "図書館のサーバー"
+
+  entity 本 {
+    @note "値のデータソース。図書館の本の1冊"
+  }
+
+  decision 一覧に載せるかを判定する() {
+    describe "本の1冊について、貸出できる本の一覧に載せるかを決める"
+    result 載せる
+    result 載せない
+  }
+
+  decision 版を照合する() {
+    describe "組み立てた一覧の版を、端末が添えた版と比べる"
+    result 変更あり
+    result 変更なし
+  }
+
+  entry 貸出できる本の一覧を取得する query by 端末 {
+    describe "貸出できる本の一覧を求める"
+    given 本: 本 "図書館の本の1冊"
+
+    call 一覧に載せるかを判定する() {
+      when result 載せる { }
+      when result 載せない { }
+    }
+    call 版を照合する() {
+      when result 変更あり { result 取得完了 }
+      when result 変更なし { result 変更なし }
+    }
+  }
+}
+
+values 版 {
+  item 端末の版: なし | 今の版 | 前の版 by 端末 { describe "端末が添えた、手元の一覧の版" }
+
+  サーバー.版を照合する is 変更あり when 端末の版 is なし | 前の版
+  サーバー.版を照合する is 変更なし when 端末の版 is 今の版
+}
+
+values 一覧 {
+  describe "本の1冊が、貸出できる本の一覧に載るか"
+
+  item 状態: 貸出可 | 貸出中 | 廃棄済み of サーバー.本 { describe "本の状態" }
+  item 展示の終了日の有無: あり | なし of サーバー.本 { describe "本の展示に、終了日があるか" }
+  item 展示の終了日: date of サーバー.本 { describe "本の展示の終了日"; example 2027-03-31 }
+  item 今日: date of environment { describe "取得した時点の日付"; example 2027-02-01 }
+
+  サーバー.一覧に載せるかを判定する is 載せる when 状態 is 貸出可 and (展示の終了日の有無 is なし or 今日 <= 展示の終了日)
+  サーバー.一覧に載せるかを判定する is 載せない when 状態 is 貸出中 | 廃棄済み or (展示の終了日の有無 is あり and 今日 > 展示の終了日)
+}
+
+usecase 貸出できる本の一覧を取得する {
+  from サーバー.貸出できる本の一覧を取得する {
+    case サーバー.一覧に載せるかを判定する is 載せる {
+      case サーバー.版を照合する is 変更あり { scenario 本を載せた一覧を取得する }
+      case サーバー.版を照合する is 変更なし { scenario 本を載せた一覧が変わっていない }
+    }
+    case サーバー.一覧に載せるかを判定する is 載せない {
+      case サーバー.版を照合する is 変更なし { scenario 本を載せない一覧が変わっていない }
+      case サーバー.版を照合する is 変更あり { scenario 本を載せない一覧を取得する }
+    }
+  }
+}

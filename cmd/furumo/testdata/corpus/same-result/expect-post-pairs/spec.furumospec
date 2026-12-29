@@ -1,0 +1,88 @@
+shape ネットワーク越し {
+  fail 通信エラー not applied
+}
+
+system 端末 as ネットワーク越し {
+  describe "図書館の検索用の端末"
+}
+
+system サーバー as ネットワーク越し {
+  describe "図書館のサーバー"
+
+  entity 本 {
+    @note "図書館の本の1冊"
+    state 印: なし { describe "まだ印を付けていない本" }
+            | 赤 { describe "赤の印を付けた本" }
+            | 青 { describe "青の印を付けた本" }
+  }
+
+  decision 一覧に載せるかを判定する() {
+    describe "本の1冊について、貸出できる本の一覧に載せるかを決める"
+    result 載せる
+    result 載せない
+  }
+
+  decision 版を照合する() {
+    describe "組み立てた一覧の版を、端末が添えた版と比べる"
+    result 変更あり
+    result 変更なし
+    result 版が不明
+  }
+
+  entry 貸出できる本の一覧を取得する command(本: 本) by 端末 {
+    describe "貸出できる本の一覧を求めて、本に印を付ける"
+    @note "載せるかと版で、付ける印が決まる。期待結果の集合が同じで、期待結果と事後条件の組が違う題材"
+
+    when 本.印 is なし {
+      call 一覧に載せるかを判定する() {
+        when result 載せる {
+          call 版を照合する() {
+            when result 変更あり { move 本.印: なし to 赤; result 取得完了 }
+            when result 変更なし { move 本.印: なし to 青; result 変更なし }
+            when result 版が不明 { move 本.印: なし to 青; result 版が不明 }
+          }
+        }
+        when result 載せない {
+          call 版を照合する() {
+            when result 変更あり { move 本.印: なし to 赤; result 取得完了 }
+            when result 変更なし { move 本.印: なし to 赤; result 変更なし }
+            when result 版が不明 { move 本.印: なし to 青; result 版が不明 }
+          }
+        }
+      }
+    }
+    when 本.印 is 赤 | 青 { result 印付け済み }
+  }
+}
+
+values 版 {
+  item 端末の版: なし | 今の版 | 前の版 | 壊れた版 by 端末 { describe "端末が添えた、手元の一覧の版" }
+
+  サーバー.版を照合する is 変更あり when 端末の版 is なし | 前の版
+  サーバー.版を照合する is 変更なし when 端末の版 is 今の版
+  サーバー.版を照合する is 版が不明 when 端末の版 is 壊れた版
+}
+
+values 一覧 {
+  describe "本の1冊が、貸出できる本の一覧に載るか"
+
+  item 状態: 貸出可 | 貸出中 of サーバー.本 { describe "本の状態" }
+
+  サーバー.一覧に載せるかを判定する is 載せる when 状態 is 貸出可
+  サーバー.一覧に載せるかを判定する is 載せない when 状態 is 貸出中
+}
+
+usecase 貸出できる本の一覧を取得する {
+  from サーバー.貸出できる本の一覧を取得する {
+    case サーバー.一覧に載せるかを判定する is 載せる {
+      case サーバー.版を照合する is 変更あり { scenario 載せて変更ありで赤の印を付ける }
+      case サーバー.版を照合する is 変更なし { scenario 載せて変更なしで青の印を付ける }
+      case サーバー.版を照合する is 版が不明 { scenario 載せて版が不明で青の印を付ける }
+    }
+    case サーバー.一覧に載せるかを判定する is 載せない {
+      case サーバー.版を照合する is 変更あり { scenario 載せずに変更ありで赤の印を付ける }
+      case サーバー.版を照合する is 変更なし { scenario 載せずに変更なしで赤の印を付ける }
+      case サーバー.版を照合する is 版が不明 { scenario 載せずに版が不明で青の印を付ける }
+    }
+  }
+}

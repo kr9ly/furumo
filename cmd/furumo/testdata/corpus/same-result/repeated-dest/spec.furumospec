@@ -1,0 +1,39 @@
+shape ネットワーク越し {
+  fail 通信エラー
+}
+
+system 端末 as ネットワーク越し {
+  describe "検索用の端末"
+}
+
+system サーバー as ネットワーク越し {
+  describe "図書館のサーバー"
+
+  decision 版を照合する() {
+    describe "一覧の版を、端末が添えた版と比べる"
+    result 変更あり
+    result 変更なし
+  }
+
+  entry 一覧を取得する query by 端末 {
+    describe "一覧を求める"
+    call 版を照合する() {
+      when result 変更あり { result 取得完了 }
+      when result 変更なし { result 取得完了 }
+    }
+  }
+}
+
+values 版 {
+  item 端末の版: なし | 今の版 | 前の版 by 端末 { describe "端末が添えた版" }
+
+  サーバー.版を照合する is 変更あり when 端末の版 is なし
+  サーバー.版を照合する is 変更あり when 端末の版 is 前の版
+  サーバー.版を照合する is 変更なし when 端末の版 is 今の版
+}
+
+usecase 一覧を取得する {
+  from サーバー.一覧を取得する {
+    case サーバー.版を照合する is 変更あり { scenario 一覧を取得する }
+  }
+}
