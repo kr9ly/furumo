@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 const inputSpec = `actor 会員
@@ -202,5 +203,92 @@ func TestInputDataSource(t *testing.T) {
 	plain := renderScoped(t, strings.Replace(inputSpec, "%INPUT%", "", 1), "サーバー", (*Model).valueTestsDoc)
 	if strings.Contains(plain, "の欄）") {
 		t.Errorf("入力欄が無いのに、データソースの列に欄がある:\n%s", plain)
+	}
+}
+
+// 前の手順の値をつなぐテストデータの表で、列の見出しの手順の番号は、テスト仕様書の番号（入れる行を差し込んだあと）にする。
+// 手順の値の列は、その手順の前にその項目を入れる行があれば、入れる行の番号にする。
+const inputChainSpec = `actor 会員
+shape 端末の中 { }
+system アプリ as 端末の中 {
+  on 起動する by 会員 { describe "アプリを起動する"; go replace ホーム }
+  screen ホーム {
+    describe "ホームの画面"
+    on チャージの画面を開く by 会員 { describe "チャージの画面を開くボタンを押す"; go push チャージ }
+  }
+  screen チャージ {
+    describe "チャージの画面"
+    input チャージ金額 "チャージする金額の欄"
+    state 状態: 入力中 { describe "会員が金額を入れている" } | 送信中 { describe "アプリがチャージを送っている"; transient; leave to 入力中 } | 完了 { describe "チャージした" }
+    on チャージボタンを押す by 会員 {
+      when 状態 is 入力中 {
+        move 状態: 入力中 to 送信中
+        call サーバー.チャージする() {
+          when result チャージした { move 状態: 送信中 to 完了 }
+          when fail 上限超過 { move 状態: 送信中 to 入力中 }
+        }
+      }
+      when 状態 is 送信中 | 完了 { never "ボタンが無い" }
+    }
+    on 戻るボタンを押す by 会員 { describe "戻るボタンを押す"; go back }
+  }
+}
+system サーバー as 端末の中 {
+  entity 口座 { @note "残高を持つ" }
+  decision 確かめる() { describe "上限を確かめる"; result よい; fail 超える }
+  entry チャージする command by アプリ {
+    describe "チャージする"
+    call 確かめる() { when result よい { result チャージした } when fail 超える { fail 上限超過 } }
+  }
+}
+usecase チャージ by 会員 {
+  from アプリ.チャージ.チャージボタンを押す
+  case サーバー.確かめる is よい { scenario チャージする { e2e } }
+  case サーバー.確かめる is 超える { scenario 上限で断る { e2e { setup チャージする } } }
+}
+values チャージ {
+  item チャージ金額: int 1..100 by アプリ { describe "チャージする金額"; example 10; untested under "欄が1から入れさせる"; untested over "欄が100までしか入れさせない" }
+  item 残高: int 0..100 of サーバー.口座 { describe "残高"; example 50 }
+  item 上限: int 0..100 of environment { describe "残高の上限"; example 100 }
+  サーバー.確かめる is よい when 残高 + チャージ金額 <= 上限
+  サーバー.確かめる is 超える when 残高 + チャージ金額 > 上限
+  after サーバー.チャージする is チャージした { 残高 to 残高 + チャージ金額 }
+}
+`
+
+func TestInputStepNumsInTestData(t *testing.T) {
+	m, _ := Build([]*syntax.File{mustParse(t, inputChainSpec)})
+	_, data, _ := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	doc := string(data)
+	// テスト仕様書の「上限で断る」は、1「チャージする」を行う、2 戻る、3 開く、4 入れる、5 チャージボタンを押す
+	for _, want := range []string{"番号2: 手順1で「チャージする」を行う", "| 手順1: チャージ金額 | 手順1のあと: 残高 | 手順4: チャージ金額 |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+func TestStepNums(t *testing.T) {
+	// 差し込む前の手順3の前に2行（金額、備考）、手順5の前に1行（金額）
+	sn := stepNums{renum: []int{1, 2, 5, 6, 8}, inputs: []inputStep{{before: 3, item: "金額"}, {before: 3, item: "備考"}, {before: 5, item: "金額"}}}
+	for _, c := range []struct {
+		n, at   int
+		item    string
+		entered int
+	}{{1, 1, "金額", 1}, {3, 5, "金額", 3}, {3, 5, "備考", 4}, {3, 5, "数", 5}, {5, 8, "金額", 7}, {6, 9, "金額", 9}} {
+		if got := sn.at(c.n); got != c.at {
+			t.Errorf("at(%d) = %d, want %d", c.n, got, c.at)
+		}
+		if got := sn.enteredAt(c.n, c.item); got != c.entered {
+			t.Errorf("enteredAt(%d, %s) = %d, want %d", c.n, c.item, got, c.entered)
+		}
+	}
+	for _, c := range [][2]int{{1, 1}, {3, 3}, {4, 3}, {5, 3}, {8, 5}, {9, 6}} {
+		if got := sn.before(c[0]); got != c[1] {
+			t.Errorf("before(%d) = %d, want %d", c[0], got, c[1])
+		}
+	}
+	if (stepNums{}).at(4) != 4 || (stepNums{}).before(4) != 4 || (stepNums{}).enteredAt(4, "金額") != 4 {
+		t.Error("差し込みが無いのに番号が変わる")
 	}
 }

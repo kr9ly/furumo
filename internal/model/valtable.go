@@ -27,6 +27,7 @@ type vTestCase struct {
 	post   string // ユースケースのトリガーの手順の事後条件の文
 	conds  []preCond
 	trig   int
+	nums   stepNums // 手順の番号の読み替え（入力欄に値を入れる行を差し込んだテストケース）
 	// 外からの呼び出しごとに行を分けたテストケースの、分岐点ごとの、その分岐を含む行の番号（hitRows）と、テストケースの欄。
 	// 分岐点の期待結果と事後条件は、その行のもの（expectOf、postOf）
 	rowOf map[int32]int
@@ -126,7 +127,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				if len(rows) > 1 {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
-				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig, rowOf: m.hitRows(pm, &sq, &rows[k]), cells: rows[k].cells})
+				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig, nums: stepNums{renum: rows[k].renum, inputs: rows[k].inputs}, rowOf: m.hitRows(pm, &sq, &rows[k]), cells: rows[k].cells})
 				ci := caseIn{paths: merged[k], sq: &sq}
 				for pi := range merged[k] {
 					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
@@ -137,10 +138,12 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					// 前の手順が値を書くか値の分岐を通るなら、まとまりごとに、その値をつなぐ材料。-system でも同じ
 					var chains []*vChain
 					{
-						cs := m.caseStepsOf(&sq, &merged[k][pi], rows[k].trig+1, rows[k].pick)
+						// caseOf.trig は差し込んだあとの番号。値の層は差し込む前の番号で数える
 						tc := &sec.cases[len(sec.cases)-1]
+						cs := m.caseStepsOf(&sq, &merged[k][pi], tc.nums.before(rows[k].trig+1), rows[k].pick)
+						cs.nums = tc.nums
 						for _, g := range cs.missing {
-							tc.notes = appendUniqueString(tc.notes, g.text())
+							tc.notes = appendUniqueString(tc.notes, g.text(tc.nums))
 						}
 						if len(cs.prior) > 0 {
 							chains = m.chainsOf(pm, cs)

@@ -20,6 +20,50 @@ type caseSteps struct {
 	prior   []stepPath // ユースケースのトリガーより前の経路。実行の順
 	trigger stepPath
 	missing []stepGap // 経路を取れなかった手順
+	// 手順の番号は、入力欄に値を入れる行を差し込む前の番号。文書に書くときに、差し込んだあとの番号にする（stepNums）
+	nums stepNums
+}
+
+// テストケースの手順の番号の読み替え。値の層は、手順の番号を、入力欄に値を入れる行を差し込む前の番号で数える
+// （setup の行と導いた手順の行の数え方が、差し込みを知らない）。文書（テストデータの表、表の前の文、表の下の文、coverage）に
+// 書くときに、テスト仕様書の手順と同じ、差し込んだあとの番号にする。
+type stepNums struct {
+	renum  []int       // caseOf.renum
+	inputs []inputStep // caseOf.inputs
+}
+
+// 差し込む前の手順の番号 n（1から）の、差し込んだあとの番号。
+func (sn stepNums) at(n int) int { return renumRow(n-1, sn.renum) + 1 }
+
+// 差し込んだあとの番号 n の、差し込む前の番号。差し込んだ行そのものなら、そのあとの手順の番号。
+func (sn stepNums) before(n int) int {
+	if sn.renum == nil {
+		return n
+	}
+	for i, v := range sn.renum {
+		if v >= n {
+			return i + 1
+		}
+	}
+	return n - (sn.renum[len(sn.renum)-1] - len(sn.renum))
+}
+
+// 差し込む前の手順 n の前に、データ項目 item の入れる行があれば、その行の差し込んだあとの番号。無ければ、手順 n の番号。
+// 手順の前に入れる行は、inputs の順に並ぶ（insertInputRows）。
+func (sn stepNums) enteredAt(n int, item string) int {
+	var here []string
+	for _, in := range sn.inputs {
+		if in.before == n {
+			here = append(here, in.item)
+		}
+	}
+	at := sn.at(n)
+	for k, it := range here {
+		if it == item {
+			return at - len(here) + k
+		}
+	}
+	return at
 }
 
 // 経路1本。1つの手順の中に、複数あってよい（setup の中の setup、setup のシナリオの導いた手順）。
@@ -186,6 +230,7 @@ type vChain struct {
 	times *vTimes
 	steps []chainStep
 	trig  int // ユースケースのトリガーの手順の番号
+	nums  stepNums
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
@@ -274,7 +319,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			// 時点は int8。これほど長い手順の並びは、つながない
 			continue
 		}
-		ch := &vChain{steps: steps, trig: cs.trigger.num}
+		ch := &vChain{steps: steps, trig: cs.trigger.num, nums: cs.nums}
 		n := len(steps)
 		tm := &vTimes{first: int8(-n), ends: map[int32][]int8{}, stepItems: map[int32]bool{}}
 		first := map[int]int8{}
@@ -314,7 +359,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					}
 					if !t.eqOK || vl.items[t.item].parent >= 0 {
 						ch.broken = true
-						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", st.num, vl.items[item].name))
+						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[item].name))
 						continue
 					}
 					tm.ends[item] = append(tm.ends[item], st.at)
@@ -325,7 +370,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					}
 					if !t.eqOK || t.f == nil || vl.items[t.item].parent >= 0 {
 						ch.broken = true
-						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", st.num, vl.items[t.item].name))
+						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[t.item].name))
 						continue
 					}
 					tm.ends[t.item] = append(tm.ends[t.item], st.at)
@@ -346,7 +391,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			// 呼び出しと返りの記録のあいだに、entry の経路があるもの（判断1つと、外部システムの呼び出しは、state を読まない）。
 			// まとまりが state の値を読まなければ、言わない
 			if sp.state == nil && len(sp.trace) > 2 && groupReadsState(vl, gi) {
-				ch.notes = append(ch.notes, fmt.Sprintf("手順%dの中の、導いた手順で呼んだ entry が読む state の値の条件を、値に入れていない", sp.num))
+				ch.notes = append(ch.notes, fmt.Sprintf("手順%dの中の、導いた手順で呼んだ entry が読む state の値の条件を、値に入れていない", cs.nums.at(sp.num)))
 				break
 			}
 		}
@@ -662,8 +707,8 @@ func (ch *vChain) anyHits() bool {
 }
 
 // 取れなかった手順の文。
-func (g stepGap) text() string {
-	return fmt.Sprintf("手順%dより前の手順で呼ぶ%sが変える値を、この表の値に入れていない", g.num, g.what)
+func (g stepGap) text(sn stepNums) string {
+	return fmt.Sprintf("手順%dより前の手順で呼ぶ%sが変える値を、この表の値に入れていない", sn.at(g.num), g.what)
 }
 
 // つないで解いた結果の値の組を、ユースケースのトリガーの時点の値だけにする（行の導出と表は、トリガーの時点の値を読む）。

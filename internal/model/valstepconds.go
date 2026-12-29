@@ -159,7 +159,7 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 					continue
 				}
 				if t, found := text(r, i, at); found {
-					rows[n] = append(rows[n], fmt.Sprintf("（手順%dのあと）%s", n, t))
+					rows[n] = append(rows[n], fmt.Sprintf("（手順%sのあと）%s", stepRefText(n), t))
 					written[i] = true
 				}
 			}

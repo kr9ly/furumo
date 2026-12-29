@@ -51,6 +51,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 	type shaped struct {
 		cols  []vCol // 表の行の全部の列を合わせたもの
 		text  string
+		nums  stepNums          // 列の見出しの手順の番号の読み替え
 		rows  [][]string        // 番号、ID、テスト条件
 		cells []map[vCol]string // 行ごとの、列の値。無い列は「-」
 		exps  []map[int32]string
@@ -164,10 +165,12 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			}
 		}
 		text := chainStepsText(ch)
-		t := byKey[text]
+		// 手順の番号の読み替えが違うテストケースは、列の見出しの番号が違うので、表を分ける
+		key := text + "\x00" + fmt.Sprint(ch.nums.renum, ch.nums.inputs)
+		t := byKey[key]
 		if t == nil {
-			t = &shaped{text: text}
-			byKey[text] = t
+			t = &shaped{text: text, nums: ch.nums}
+			byKey[key] = t
 			tables = append(tables, t)
 		}
 		num := s.cases[r.tcase].num
@@ -232,7 +235,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			t.notes = appendUniqueString(t.notes, "番号"+num+": "+n)
 		}
 		if r.aim == aimNever && r.never > 0 {
-			t.notes = appendUniqueString(t.notes, fmt.Sprintf("番号%sは、手順%dのあとの値では、このテストケースの分岐に到達しない", num, r.never))
+			t.notes = appendUniqueString(t.notes, fmt.Sprintf("番号%sは、手順%dのあとの値では、このテストケースの分岐に到達しない", num, ch.nums.at(r.never)))
 		}
 	}
 	var out []vShapedTable
@@ -260,7 +263,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		})
 		heads := []string{"番号", "ID", "テスト条件"}
 		for _, c := range t.cols {
-			heads = append(heads, colHead(vl, c))
+			heads = append(heads, colHead(vl, c, t.nums))
 			if !containsInt32(shownItems, c.item) {
 				shownItems = append(shownItems, c.item)
 			}
@@ -331,7 +334,8 @@ func indexCol(cols []vCol, c vCol) int {
 	return -1
 }
 
-func colHead(vl *valueLayer, c vCol) string {
+// 手順の番号は、差し込んだあとの番号。手順の値の列は、その手順の前に、その項目を入力欄に入れる行があれば、入れる行の番号。
+func colHead(vl *valueLayer, c vCol, sn stepNums) string {
 	name := vl.items[c.item].name
 	// 一覧は、中の項目の名前を添える（つながない表と同じ）
 	if ks := listKids(vl, c.item); len(ks) > 0 {
@@ -345,12 +349,13 @@ func colHead(vl *valueLayer, c vCol) string {
 	case colInit:
 		return "最初: " + name
 	case colStep:
+		at := sn.enteredAt(c.num, vl.items[c.item].name)
 		if c.nth > 0 {
-			return fmt.Sprintf("手順%d: %s（%d回目）", c.num, name, c.nth)
+			return fmt.Sprintf("手順%d: %s（%d回目）", at, name, c.nth)
 		}
-		return fmt.Sprintf("手順%d: %s", c.num, name)
+		return fmt.Sprintf("手順%d: %s", at, name)
 	case colAfter:
-		return fmt.Sprintf("手順%dのあと: %s", c.num, name)
+		return fmt.Sprintf("手順%dのあと: %s", sn.at(c.num), name)
 	case colExpect:
 		return "期待値: " + name
 	}
@@ -366,7 +371,7 @@ func chainStepsText(ch *vChain) string {
 			continue
 		}
 		last = st.num
-		parts = append(parts, fmt.Sprintf("手順%dで「%s」を行う", st.num, st.label))
+		parts = append(parts, fmt.Sprintf("手順%dで「%s」を行う", ch.nums.at(st.num), st.label))
 	}
 	return strings.Join(parts, "、")
 }
@@ -587,7 +592,7 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 	for _, s := range secs {
 		gap := func(ci, step int, value string) {
 			tc := s.cases[ci]
-			g := E2EValueGap{System: system, Case: tc.num, Step: step, Value: value}
+			g := E2EValueGap{System: system, Case: tc.num, Step: tc.nums.at(step), Value: value}
 			if tc.scen != nil {
 				g.File, g.Line = tc.scen.Pos()
 				g.Scenario = tc.scen.Name
