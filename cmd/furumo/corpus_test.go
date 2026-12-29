@@ -36,6 +36,10 @@ func TestCorpus(t *testing.T) {
 	for _, m := range muts {
 		targets = append(targets, target{dir: strings.TrimPrefix(m, "testdata/corpus/")})
 	}
+	nevers, _ := filepath.Glob("testdata/corpus/never-values/*")
+	for _, m := range nevers {
+		targets = append(targets, target{dir: strings.TrimPrefix(m, "testdata/corpus/")})
+	}
 	regen := os.Getenv("FURUMO_REGEN_CORPUS") != ""
 	for _, tg := range targets {
 		root := filepath.Join("testdata/corpus", tg.dir)

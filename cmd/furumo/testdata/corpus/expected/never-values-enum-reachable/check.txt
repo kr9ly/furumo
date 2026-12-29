@@ -1,0 +1,9 @@
+exit 1
+== stdout
+== stderr
+testdata/corpus/never-values/enum-reachable/spec.furumospec:5: warning: "状況" has no outgoing transition from "支払い済み"
+testdata/corpus/never-values/enum-reachable/spec.furumospec:5: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<店.注文#1>.状況" is "支払い済み"
+  one path from the initial state (other paths may lead there too):
+    1. "店.支払う" runs and ends with "送料込みで支払った"
+testdata/corpus/never-values/enum-reachable/spec.furumospec:31: a combination written as never has values that reach it: "店.会員の種類を確かめる" returns 優待会員 and "店.送料を確かめる" returns 送料あり, under values "会員". write how the result is handled, or a condition in the values that rules this combination out
+1 error(s), 2 warning(s)

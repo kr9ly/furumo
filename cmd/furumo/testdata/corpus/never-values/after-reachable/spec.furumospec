@@ -1,0 +1,51 @@
+actor 会員
+shape 近い { }
+system 店 as 近い {
+  entity 注文 {
+    state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" }
+  }
+  decision 回数を足す() {
+    describe "購入の回数を足す"
+    result 足した
+    fail 上限
+  }
+  decision 会員の種類を確かめる() {
+    describe "会員の種類を確かめる"
+    result 一般会員
+    result 優待会員
+  }
+  entry 支払う command by 会員 {
+    describe "注文の代金を払う"
+    given 注文: 注文 "払う注文"
+    when 注文.状況 is 支払い済み { fail 支払い済み }
+    when 注文.状況 is 未払い {
+      call 回数を足す() {
+        when result 足した {
+          call 会員の種類を確かめる() {
+            when result 一般会員 { never "足したあとは優待会員" }
+            when result 優待会員 { move 注文.状況: 未払い to 支払い済み; result 支払った }
+          }
+        }
+        when fail 上限 { fail 回数の上限 }
+      }
+    }
+  }
+}
+values 会員 {
+  describe "会員の種類"
+  item 購入の回数: int 0..1000 of 店.注文 { describe "これまでに買った回数"; example 3 }
+  店.回数を足す is 足した when 購入の回数 < 1000
+  店.回数を足す is 上限 when 購入の回数 >= 1000
+  after 店.回数を足す is 足した { 購入の回数 to 購入の回数 + 1 }
+  店.会員の種類を確かめる is 一般会員 when 購入の回数 < 2
+  店.会員の種類を確かめる is 優待会員 when 購入の回数 >= 2
+}
+usecase 代金を支払う by 会員 {
+  from 店.支払う {
+    case 注文.状況 is 支払い済み { scenario 支払い済みなら払えない }
+    case 注文.状況 is 未払い {
+      case 店.回数を足す is 足した { scenario 払う }
+      case 店.回数を足す is 上限 { scenario 上限で断る }
+    }
+  }
+}

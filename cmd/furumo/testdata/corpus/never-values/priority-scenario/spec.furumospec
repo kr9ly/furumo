@@ -1,0 +1,63 @@
+actor 会員
+shape 遠い { fail 通信できない not applied }
+system 店 as 遠い {
+  entity 注文 {
+    state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" }
+  }
+  decision 会員の種類を確かめる() {
+    describe "会員の種類を確かめる"
+    result 一般会員
+    result 優待会員
+  }
+  decision 送料を確かめる() {
+    describe "送料が要るかを確かめる"
+    result 送料あり
+    result 送料なし
+  }
+  entry 支払う command by 会員 {
+    describe "注文の代金を払う"
+    given 注文: 注文 "払う注文"
+    when 注文.状況 is 支払い済み { fail 支払い済み }
+    when 注文.状況 is 未払い {
+      call 会員の種類を確かめる() {
+        when result 一般会員 {
+          call 送料を確かめる() {
+            when result 送料あり { move 注文.状況: 未払い to 支払い済み; result 送料込みで支払った }
+            when result 送料なし { move 注文.状況: 未払い to 支払い済み; result 支払った }
+          }
+        }
+        when result 優待会員 {
+          call 送料を確かめる() {
+            when result 送料あり { move 注文.状況: 未払い to 支払い済み; result 優待で送料込み }
+            when result 送料なし { move 注文.状況: 未払い to 支払い済み; result 支払った }
+          }
+        }
+      }
+    }
+  }
+}
+usecase 代金を支払う by 会員 {
+  from 店.支払う {
+    case 注文.状況 is 支払い済み { scenario 支払い済みなら払えない }
+    case 注文.状況 is 未払い {
+      case 店.会員の種類を確かめる is 一般会員 {
+        case 店.送料を確かめる is 送料あり { scenario 送料込みで払う }
+        case 店.送料を確かめる is 送料なし { untested "一般会員は送料が要る" }
+      }
+      case 店.会員の種類を確かめる is 優待会員 {
+        case 店.送料を確かめる is 送料あり { scenario 優待会員が送料込みで払う }
+        case 店.送料を確かめる is 送料なし { scenario 優待会員が払う }
+      }
+    }
+  }
+}
+values 会員 {
+  describe "会員の種類と送料"
+  item 購入の回数: int 0..1000 of 店.注文 { describe "これまでに買った回数"; example 3 }
+  item 合計: int 0..100000 of 店.注文 { describe "注文の合計"; example 3000 }
+  店.会員の種類を確かめる is 一般会員 when 購入の回数 < 10
+  店.会員の種類を確かめる is 優待会員 when 購入の回数 >= 10
+  店.送料を確かめる is 送料あり when 合計 < 5000
+  店.送料を確かめる is 送料なし when 合計 >= 5000 or 購入の回数 >= 10
+  priority 店.送料を確かめる: 送料なし, 送料あり
+}

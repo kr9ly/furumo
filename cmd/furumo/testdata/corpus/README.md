@@ -19,6 +19,7 @@
 | `bike-rental/mutations/*` | レンタサイクルに誤りを1つずつ入れた版 | `check`、`coverage` |
 | `qr-payment/spec` | コード決済 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `input-field/spec` | 入力欄の手順の再現 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |
 
 期待値は `expected/` にある。`views` は、範囲を付けない仕様書と、`system` ごとの仕様書の両方を置く。
 

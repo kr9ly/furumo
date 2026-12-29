@@ -1,0 +1,64 @@
+actor 会員
+shape 端末 { }
+shape 遠い { }
+system 店 as 遠い {
+  decision 会員の種類を確かめる() {
+    describe "会員の種類を確かめる"
+    result 一般会員
+    result 優待会員
+  }
+  decision 送料を確かめる() {
+    describe "送料が要るかを確かめる"
+    result 送料あり
+    result 送料なし
+  }
+  entry 会員の種類を返す query by アプリ {
+    describe "会員の種類を返す"
+    call 会員の種類を確かめる() { when result 一般会員 { result 一般 } when result 優待会員 { result 優待 } }
+  }
+  entry 送料を返す query by アプリ {
+    describe "送料が要るかを返す"
+    call 送料を確かめる() { when result 送料あり { result 要る } when result 送料なし { result 要らない } }
+  }
+}
+system アプリ as 端末 {
+  on 起動する by 会員 { describe "アプリを起動する"; go replace 注文 }
+  screen 注文 {
+    describe "注文の画面"
+    state 表示: 未確認 { describe "まだ確かめていない"; show "確かめるボタンが表示される" } | 確認中 { describe "確かめている"; show "確かめていると表示される" } | 確認済み { describe "確かめた"; show "確かめた結果が表示される" }
+    on 閉じるボタンを押す by 会員 { describe "閉じるボタンを押す"; go exit }
+    on 確かめるボタンを押す by 会員 {
+      describe "確かめるボタンを押す"
+      when 表示 is 未確認 {
+        move 表示: 未確認 to 確認中
+        call 店.会員の種類を返す() {
+          when result 一般 { move 表示: 確認中 to 確認済み }
+          when result 優待 {
+            call 店.送料を返す() {
+              when result 要る { never "優待会員は送料が要らない" }
+              when result 要らない { move 表示: 確認中 to 確認済み }
+            }
+          }
+        }
+      }
+      when 表示 is 確認中 | 確認済み { ignore }
+    }
+  }
+}
+values 会員 {
+  item 購入の回数: int 0..1000 of environment { describe "これまでの購入の回数"; example 3 }
+  item 注文の合計: int 0..100000 of environment { describe "注文の合計"; example 3000 }
+  店.会員の種類を確かめる is 一般会員 when 購入の回数 < 10
+  店.会員の種類を確かめる is 優待会員 when 購入の回数 >= 10
+  店.送料を確かめる is 送料あり when 注文の合計 < 5000
+  店.送料を確かめる is 送料なし when 注文の合計 >= 5000
+}
+usecase 確かめる by 会員 {
+  from アプリ.注文.確かめるボタンを押す {
+    case 表示 is 未確認 {
+      case 店.会員の種類を返す is 一般 { scenario 一般会員 }
+      case 店.会員の種類を返す is 優待 { scenario 優待会員 }
+    }
+    case 表示 is 確認中 | 確認済み { scenario もう確かめた }
+  }
+}

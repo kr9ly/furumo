@@ -878,6 +878,8 @@ func (k *vChecker) pathFormula(hits []pathHit, conds [][]vDestCond) *fNode {
 	return fAndOf(parts...)
 }
 
+// 分岐1つの、経路の式の条件。分岐先が1つなら、priority で前に並ぶ分岐先の条件の否定を足す（2026-12-29。テストデータの行の
+// hitCond と同じ読み方。相手が順を決める priority … external は足さない）。分岐先の条件の重なりの検査は、conds をそのまま読む。
 func (k *vChecker) hitFormula(h pathHit, conds [][]vDestCond) *fNode {
 	cs := conds[h.point]
 	var ors []*fNode
@@ -892,6 +894,18 @@ func (k *vChecker) hitFormula(h pathHit, conds [][]vDestCond) *fNode {
 	}
 	if len(ors) == 0 || len(ors) == len(cs) {
 		return nil
+	}
+	if len(ors) == 1 {
+		if pt := k.vl.points[h.point]; pt.prioX == "" {
+			for _, p := range pt.prio {
+				if h.dests&(1<<uint(p)) != 0 {
+					break
+				}
+				if cs[p].f != nil {
+					ors[0] = fAndOf(ors[0], negNode(cs[p].f, k.b))
+				}
+			}
+		}
 	}
 	return k.substHit(h, fOrOf(ors...), false)
 }
