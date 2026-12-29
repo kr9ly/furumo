@@ -1,0 +1,142 @@
+actor 利用者
+
+shape ネットワーク越し {
+  fail 届かない not applied
+  fail 成否が分からない maybe applied
+}
+shape 端末の中 { }
+
+system 検査サービス as ネットワーク越し {
+  describe "外部のウイルス検査のサービス"
+  operation 検査する command {
+    describe "写真のウイルス検査を頼む"
+    result 通った
+    fail 止められた
+  }
+  operation 検査の結果を調べる query {
+    describe "前に頼んだ検査の結果を調べる"
+    result 通っていた
+    result 止められていた
+    fail 検査の記録が無い
+  }
+}
+
+system 保管庫 as 端末の中 { operation 写真を書き込む command { result 書き込んだ; fail 書き込めない } }
+system 定期実行 as 端末の中 { describe "サーバーの定期実行" }
+
+system サーバー as ネットワーク越し {
+  describe "写真を保存するサーバー"
+
+  entity 利用者の記録 { }
+
+  entity 写真 {
+    state 状況: 未受付 { describe "写真をまだ受け付けていない" }
+              | 検査中 { describe "写真を検査している"; transient }
+              | 確認待ち { describe "検査の結果が分からず、写真が確認待ちになっている" }
+              | 保存済み { describe "写真を保存した" }
+              | 拒否済み { describe "写真が検査で止められた" }
+    state 一覧への掲載: まだ { describe "写真が利用者の一覧に載っていない" }
+                      | 掲載済み { describe "写真が利用者の一覧に載っている" }
+  }
+
+  decision 受け付けられるかを確かめる() {
+    describe "写真の大きさと、今日送った枚数から、受け付けられるかを確かめる"
+    result 受け付けられる
+    fail 大きすぎる
+    fail 枚数の上限に達している
+  }
+
+  policy 問い合わせの失敗 {
+    when fail 届かない { fail まだ分からない }
+    when fail 成否が分からない { fail まだ分からない }
+  }
+
+  process 保存する(写真: 写真) {
+    tx {
+      move 写真.状況: 検査中 | 確認待ち | 保存済み to 保存済み
+      move 写真.一覧への掲載: まだ | 掲載済み to 掲載済み
+      call 保管庫.写真を書き込む() {
+        when result 書き込んだ { }
+        when fail 書き込めない { fail 保存できない }
+      }
+    }
+    result 保存した
+  }
+
+  entry 写真を送る command(写真: 写真) by アプリ idempotent {
+    describe "写真を送る"
+    when 写真.状況 is 保存済み { result 保存済みだった }
+    when 写真.状況 is 検査中 | 確認待ち { result 確認中 }
+    when 写真.状況 is 拒否済み { fail 検査で止められた }
+    when 写真.状況 is 未受付 {
+      call 受け付けられるかを確かめる() {
+        when result 受け付けられる { }
+        when fail 大きすぎる { fail 大きすぎる }
+        when fail 枚数の上限に達している { fail 枚数の上限に達している }
+      }
+      move 写真.状況: 未受付 to 検査中
+      call 検査サービス.検査する() {
+        when result 通った { }
+        when fail 止められた {
+          move 写真.状況: 検査中 to 拒否済み
+          fail 検査で止められた
+        }
+        when fail 届かない {
+          move 写真.状況: 検査中 to 未受付
+          fail 一時的に使えない
+        }
+        when fail 成否が分からない {
+          move 写真.状況: 検査中 to 確認待ち
+          send サーバー.検査の結果を確かめる(写真)
+          result 確認中
+        }
+      }
+      call 保存する(写真) { when result 保存した { result 保存した }; when fail 保存できない { fail 一時的に使えない } }
+    }
+  }
+
+  process 結果を問い合わせる(写真: 写真) {
+    when 写真.状況 is 未受付 | 検査中 | 保存済み | 拒否済み { result 確認は要らなかった }
+    when 写真.状況 is 確認待ち {
+      call 検査サービス.検査の結果を調べる() {
+        policy 問い合わせの失敗
+        when result 通っていた { }
+        when result 止められていた {
+          when 写真.状況 is 確認待ち | 拒否済み { move 写真.状況: 確認待ち | 拒否済み to 拒否済み }
+          when 写真.状況 is 未受付 | 検査中 | 保存済み { }
+          result 拒否にした
+        }
+        when fail 検査の記録が無い {
+          when 写真.状況 is 確認待ち { move 写真.状況: 確認待ち to 未受付 }
+          when 写真.状況 is 未受付 | 検査中 | 保存済み | 拒否済み { }
+          result 受付前に戻した
+        }
+      }
+      when 写真.状況 is 確認待ち | 保存済み { call 保存する(写真) { when result 保存した { result 保存した }; when fail 保存できない { fail まだ分からない } } }
+      when 写真.状況 is 未受付 | 検査中 | 拒否済み { result 確認は要らなかった }
+    }
+  }
+
+  entry 検査の結果を確かめる command(写真: 写真) by サーバー {
+    describe "検査の結果を確かめる"
+    call 結果を問い合わせる(写真) {
+      when result 確認は要らなかった { result 確認は要らなかった }
+      when result 保存した { result 保存した }
+      when result 拒否にした { result 拒否にした }
+      when result 受付前に戻した { result 受付前に戻した }
+      when fail まだ分からない { fail まだ分からない }
+    }
+  }
+
+  entry 確認待ちを確かめ直す command by 定期実行 {
+    describe "確認待ちの写真の、検査の結果を確かめ直す"
+    given 写真: 写真 "確かめ直す写真"
+    call 結果を問い合わせる(写真) {
+      when result 確認は要らなかった { result 確認は要らなかった }
+      when result 保存した { result 保存した }
+      when result 拒否にした { result 拒否にした }
+      when result 受付前に戻した { result 受付前に戻した }
+      when fail まだ分からない { fail まだ分からない }
+    }
+  }
+}

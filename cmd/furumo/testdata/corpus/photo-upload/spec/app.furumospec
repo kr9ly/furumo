@@ -1,0 +1,61 @@
+system アプリ as 端末の中 {
+  describe "写真のアプリ"
+  on 起動する by 利用者 { describe "アプリを起動する"; go replace 送信画面 }
+
+  screen 送信画面 {
+    describe "写真を送る画面"
+    given 写真: サーバー.写真 "送る写真"
+    state 表示: 未選択 { describe "写真を選んでいない"; show "写真を選ぶボタンが表示される" }
+              | 選択済み { describe "写真を選んだ"; show "選んだ写真と、送るボタンが表示される" }
+              | 送信中 { describe "写真を送っている"; show "アップロード中の表示と、やめるボタンが表示される"; transient; leave to 中断 }
+              | 完了 { describe "写真を保存できた"; show "保存したと表示される" }
+              | 確認中 { describe "写真を確認している"; show "写真を確認していると表示される" }
+              | 中断 { describe "アップロードをやめた"; show "アップロードをやめたことと、送るボタンが表示される" }
+              | 失敗 {
+                  describe "写真を送れなかった"
+                  show "送れなかったことと、送るボタンが表示される"
+                }
+              | 受付不可 { describe "写真が受け付けられなかった"; show "この写真は送れないと表示される" }
+
+    on 写真を選ぶ by 利用者 {
+      describe "写真を選ぶ"
+      when 表示 is 未選択 { move 表示: 未選択 to 選択済み }
+      when 表示 is 選択済み | 送信中 | 完了 | 確認中 | 中断 | 失敗 | 受付不可 { never "写真を選ぶボタンは、写真を選ぶ前だけ表示される" }
+    }
+
+    on 送る by 利用者 {
+      describe "送るボタンを押す"
+      when 表示 is 選択済み | 中断 | 失敗 {
+        move 表示: 選択済み | 中断 | 失敗 to 送信中
+        call サーバー.写真を送る(写真) {
+          when result 保存した { move 表示: 送信中 to 完了 }
+          when result 保存済みだった { move 表示: 送信中 to 完了 }
+          when result 確認中 { move 表示: 送信中 to 確認中 }
+          when fail 大きすぎる { move 表示: 送信中 to 受付不可 }
+          when fail 枚数の上限に達している { move 表示: 送信中 to 受付不可 }
+          when fail 検査で止められた { move 表示: 送信中 to 受付不可 }
+          when fail 一時的に使えない { move 表示: 送信中 to 失敗 }
+          when fail 届かない { move 表示: 送信中 to 失敗 }
+          when fail 成否が分からない { move 表示: 送信中 to 失敗 }
+          when cancel { move 表示: 送信中 to 中断 }
+        }
+      }
+      when 表示 is 未選択 | 送信中 | 完了 | 確認中 | 受付不可 { never "送るボタンは、送れるときだけ表示される" }
+    }
+
+    on やめる by 利用者 {
+      describe "やめるボタンを押す"
+      when 表示 is 送信中 { cancel 送る }
+      when 表示 is 未選択 | 選択済み | 完了 | 確認中 | 中断 | 失敗 | 受付不可 { never "やめるボタンは、送っている間だけ表示される" }
+    }
+
+    on 使い方を開く by 利用者 { describe "使い方のボタンを押す"; go push 使い方 }
+    on 閉じる by 利用者 { describe "閉じるボタンを押す"; go exit }
+  }
+
+  screen 使い方 {
+    describe "使い方の画面"
+    show "使い方が表示される"
+    on 戻る by 利用者 { describe "戻るボタンを押す"; go back }
+  }
+}

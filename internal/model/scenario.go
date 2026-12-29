@@ -3380,20 +3380,26 @@ const txShift = 1000
 
 // 状態のグラフで、tx が始まる時点の値を写すキーの名前の始まり。tx の位置で決める。
 // 同じ行に入れ子の tx があるときは、外の tx がもう使っている名前を避ける。
+// 空いているかは、その場所のキーを get で読んで決める。状態のグラフの覚え書きは、get で読んだキーだけを結果を決めるものとして
+// 覚える。前は、入っている名前の一覧（keys）から探していて、読んだことにならなかった。別の tx が場所を使っている組み合わせと、
+// 使っていない組み合わせで、覚え書きが同じ結果を当て、使う場所が実行と食い違った
 func txTag(it *syntax.Tx, set envSet) string {
 	path, line := it.Pos()
-	var keys []string
-	for _, e := range set {
-		keys = e.keys()
+	var e env
+	for _, x := range set {
+		e = x
 		break
 	}
 	for n := 0; ; n++ {
 		tag := fmt.Sprintf("%s%s:%d:%d\x00", txPrefix, path, line, n)
 		used := false
-		for _, k := range keys {
-			if strings.HasPrefix(k, tag) {
-				used = true
-				break
+		if e != nil {
+			for _, name := range e.tab.names {
+				if strings.HasPrefix(name, tag) {
+					if _, ok := e.get(name); ok {
+						used = true
+					}
+				}
 			}
 		}
 		if !used {

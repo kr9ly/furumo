@@ -1,0 +1,54 @@
+exit 1
+== stdout
+usecase 写真を選ぶ / from アプリ.送信画面.写真を選ぶ
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 写真を送る / from アプリ.送信画面.送る
+  13 branch(es). 13 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 6 equivalence partition(s), 6 boundary value(s), 3 decision table rule(s). the test data covers 5, 5 and 3
+  testdata/corpus/photo-upload/spec/values.furumospec:7: untested under "大きさが0の写真は、端末の写真の一覧に無い". not covered: equivalence partition EP6 "写真の大きさが0以下", boundary value(s) "写真の大きさが0"
+  testdata/corpus/photo-upload/spec/usecases.furumospec:11: scenario 送って確認中になる
+    2 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:12: scenario 送っても受け付けられない
+    4 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:13: scenario 送れない
+    14 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:14: scenario 途中でやめる
+    10 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:17: scenario やめたあとにもう1度送る
+    2 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:22: scenario 送れなかったあとにもう1度送る
+    2 path(s) reach it
+usecase やめる / from アプリ.送信画面.やめる
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 使い方を見る / from アプリ.送信画面.使い方を開く
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 使い方を見る / from アプリ.使い方.戻る
+  1 branch(es). 1 reach a scenario, 0 marked untested, 0 neither
+usecase 閉じる / from アプリ.送信画面.閉じる
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 写真を受け付ける / from サーバー.写真を送る
+  11 branch(es). 11 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "サーバー": 6 equivalence partition(s), 6 boundary value(s), 3 decision table rule(s). the test data covers 5, 5 and 3
+  testdata/corpus/photo-upload/spec/values.furumospec:7: untested under "大きさが0の写真は、端末の写真の一覧に無い". not covered: equivalence partition EP6 "写真の大きさが0以下", boundary value(s) "写真の大きさが0"
+  testdata/corpus/photo-upload/spec/usecases.furumospec:56: scenario 検査に通った写真を保存する
+    2 path(s) reach it
+usecase 検査の結果を確かめる / from サーバー.検査の結果を確かめる
+  7 branch(es). 7 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/photo-upload/spec/usecases.furumospec:69: scenario 通っていた写真を保存する
+    2 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:72: scenario 結果がまだ分からない
+    2 path(s) reach it
+usecase 定期的に確かめ直す / from サーバー.確認待ちを確かめ直す
+  7 branch(es). 7 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/photo-upload/spec/usecases.furumospec:81: scenario 定期実行で保存する
+    2 path(s) reach it
+  testdata/corpus/photo-upload/spec/usecases.furumospec:84: scenario 定期実行でもまだ分からない
+    2 path(s) reach it
+e2e: 5 scenario(s) marked e2e. they do not cover 2 of the 5 call(s) and entry(s). not an error
+  testdata/corpus/photo-upload/spec/server.furumospec:101: call 検査サービス.検査の結果を調べる
+    covered by the trigger of the usecase in: 定期的に確かめ直す.定期実行で保存する, 定期的に確かめ直す.定期実行で拒否する, 定期的に確かめ直す.定期実行で受付前に戻す and 1 more
+  testdata/corpus/photo-upload/spec/server.furumospec:131: entry サーバー.確認待ちを確かめ直す, called from 定期実行
+    covered by the trigger of the usecase in: 定期的に確かめ直す.定期実行で確認が要らない写真, 定期的に確かめ直す.定期実行で保存する, 定期的に確かめ直す.定期実行で拒否する and 2 more
+e2e test data that cannot be made after the steps before the trigger of the usecase: 1
+  testdata/corpus/photo-upload/spec/usecases.furumospec:17: scenario "やめたあとにもう1度送る", test case 4-4: after step 3, no values reach the test case
+== stderr

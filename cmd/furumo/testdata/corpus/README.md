@@ -6,7 +6,7 @@
 
 題材のfurumospecは、furumoを試した利用者とエージェントが書いたものを、そのまま置いている。整った書き方とは限らない。`mutations/` には、わざと誤りを入れたfurumospecもある。
 
-見本に無い書き方を含む題材を選んだ。`fresh`、`rule`、文字列の項目、`range`、時刻の項目、入力欄、いくつもの `decision` が、その例である。
+見本に無い書き方を含む題材を選んだ。`fresh`、`rule`、文字列の項目、`range`、時刻の項目、入力欄、いくつもの `decision`、`tx` が、その例である。
 
 ## 題材
 
@@ -19,6 +19,7 @@
 | `bike-rental/mutations/*` | レンタサイクルに誤りを1つずつ入れた版 | `check`、`coverage` |
 | `qr-payment/spec` | コード決済 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `input-field/spec` | 入力欄の手順の再現 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `photo-upload/spec` | 写真の保存（`tx` を使う） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-enum` | `entry` の結果に付く値を、`after` の `項目 is 値 when 条件` に列挙の値で書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-int` | `entry` の結果に付く値を、`after` の `項目 is 値 when 条件` に整数で書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/app-call` | アプリの画面が、結果に付く値のある `entry` を呼ぶ（範囲ごとの置き場） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
@@ -32,7 +33,7 @@
 
 ## 期待値の出し直し
 
-テストは `cmd/furumo/corpus_test.go` の `TestCorpus` にある。furumoを変えると、出力が期待値と違うことがある。意図した変更なら、`cmd/furumo` で次のコマンドを実行して期待値を出し直す。
+テストは `cmd/furumo/corpus_test.go` の `TestCorpus` にある。`internal/model` の `TestCorpusVerified` は、題材を検証のモード（使い回した結果を求め直して比べる）で組み立てる。furumoを変えると、出力が期待値と違うことがある。意図した変更なら、`cmd/furumo` で次のコマンドを実行して期待値を出し直す。
 
 ```sh
 FURUMO_REGEN_CORPUS=1 go test -run TestCorpus .

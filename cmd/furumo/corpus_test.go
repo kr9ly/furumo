@@ -31,6 +31,7 @@ func TestCorpus(t *testing.T) {
 		{"bike-rental/repro-exit-data", true, []string{"アプリ", "サーバー"}, nil},
 		{"qr-payment/spec", true, []string{"アプリ", "サーバー"}, nil},
 		{"input-field/spec", true, []string{"アプリ", "サーバー"}, nil},
+		{"photo-upload/spec", true, []string{"アプリ", "サーバー"}, nil},
 		{"same-result/after-enum", true, []string{"サーバー"}, nil},
 		{"same-result/after-int", true, []string{"サーバー"}, nil},
 		{"same-result/app-call", true, []string{"アプリ", "サーバー"}, nil},
