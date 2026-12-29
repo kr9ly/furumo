@@ -622,7 +622,7 @@ func (w *condWriter) phrase(x *vExpr, step bool) condPhrase {
 		subj := w.operand(x.l, nil, x.quant != "")
 		name := ""
 		if x.rng >= 0 && int(x.rng) < len(w.vl.ranges) {
-			name = w.vl.ranges[x.rng].decl.Name
+			name = w.rangeName(x.l, x.rng)
 		}
 		if x.not {
 			return condPhrase{join(subj, name+"に入らない", step && w.isBy(x.l), false), endZu}
@@ -680,9 +680,32 @@ func (w *condWriter) notInAll(x *vExpr, step bool) (string, bool) {
 			return "", false
 		}
 		subj = s
-		names = append(names, w.vl.ranges[c.rng].decl.Name+"にも")
+		names = append(names, w.rangeName(c.l, c.rng)+"にも")
 	}
 	return join(subj, strings.Join(names, "")+"入らない", step && w.isBy(cs[0].l), true), true
+}
+
+// 範囲の名前と、括弧で添える定義（「夜間（00:00以降06:00より前）」「少人数（1以上5未満）」）。端を含むかが決まる語で書く
+// （2026-12-29）。日付と時刻は「以降」「以前」「より前」、ほかは「以上」「以下」「未満」。上の端を含まない範囲（..<）は「より前」「未満」。
+// 範囲の名前だけでは、テスト設計仕様書を読む人に、範囲の中身も端を含むかも分からない。
+func (w *condWriter) rangeName(l vOperand, ri int32) string {
+	rg := w.vl.ranges[ri]
+	of := w.item(l)
+	if l.item >= 0 && !l.count && w.vl.items[l.item].parent >= 0 {
+		of = &w.vl.items[l.item]
+	}
+	lo, hi := w.operand(rg.low, of, false), w.operand(rg.high, of, false)
+	from, to := "以上", "以下"
+	if rg.decl.Exclusive {
+		to = "未満"
+	}
+	if of != nil && (of.kind == vMonth || of.kind == vDate || of.kind == vTime || of.kind == vDatetime) {
+		from, to = "以降", "以前"
+		if rg.decl.Exclusive {
+			to = "より前"
+		}
+	}
+	return rg.decl.Name + "（" + lo + from + hi + to + "）"
 }
 
 // and の文。前の条件の終わりの形で、つなぐ形を決める（「金額が上限以下で種類が学生」「金額が上限より大きく、種類が学生」

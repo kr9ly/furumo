@@ -529,7 +529,7 @@ func (m *Model) sourceText(it *vItem) string {
 	return strings.Join(ns, "と")
 }
 
-// 範囲の文。「0以上」「1から99」「0からカートの上限」。列挙は値を並べる。
+// 範囲の文。「0以上」「1以上99以下」「0以上カートの上限以下」「1文字以上500文字以下」。列挙は値を並べる。
 func rangeText(vl *valueLayer, it *vItem) string {
 	if it.kind == vEnum {
 		sep := " | "
@@ -563,7 +563,8 @@ func rangeText(vl *valueLayer, it *vItem) string {
 	}
 	switch {
 	case lo != "" && hi != "":
-		return lo + "から" + hi + unit
+		// 端を含むことが決まる語で書く（2026-12-29。「から」は端を含むかが決まらない）
+		return lo + unit + "以上" + hi + unit + "以下"
 	case lo != "":
 		return lo + unit + "以上"
 	case hi != "":
