@@ -198,3 +198,14 @@ func TestSameResultDecisionReported(t *testing.T) {
 		t.Errorf("テストデータの境界値の行が無い:\n%s", data)
 	}
 }
+
+// 行ごとに分けていない事後条件は、テストケースの事後条件で、どの行から読んでも同じ（ユースケースのトリガーの前に手順の行が
+// あるテストケースで、テスト設計仕様書の事後条件が空になっていた）
+func TestPostAtUnsplit(t *testing.T) {
+	cells := []string{"1. 起動する" + rowSep + "2. 押す", "表示される" + rowSep + "送ったと表示される", "- 送った注文\n- 決済のサービスの「払う」を呼び出してある"}
+	for _, row := range []int{0, 1} {
+		if got := postAt(cells, row); got != cells[2] {
+			t.Errorf("手順%dの事後条件が %q", row+1, got)
+		}
+	}
+}

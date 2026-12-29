@@ -17,9 +17,8 @@ usecase 申請を開く / from アプリ.一覧.申請を開く
   test conditions for the tests of "アプリ": 2 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers all of them
 usecase 申請する / from アプリ.入力.申請ボタンを押す
   62 branch(es). 62 reach a scenario, 0 marked untested, 0 neither
-  test conditions for the tests of "アプリ": 6 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers 5, 0 and 0
-    not counted: decision "アプリ.入力欄を比べる" gives the same expected result and postcondition on every destination, so its test conditions are not counted
-  testdata/corpus/expense/spec/values.furumospec:114: untested over "20文字までで、整数でない文字を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP6 "金額の欄の文字数が21以上"
+  test conditions for the tests of "アプリ": 8 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers 7, 0 and 0
+  testdata/corpus/expense/spec/values.furumospec:114: untested over "20文字までで、整数でない文字を確かめる。21文字以上も同じ分岐". not covered: equivalence partition EP8 "金額の欄の文字数が21以上"
   test conditions for the tests of "経費サーバー": 31 equivalence partition(s), 16 boundary value(s), 15 decision table rule(s). the test data covers 29, 15 and 15
   testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
   testdata/corpus/expense/spec/values.furumospec:70: untested over "201文字で、200文字を超える説明を確かめる。202文字以上も同じ分岐". not covered: equivalence partition EP29 "説明の文字数が202以上", boundary value(s) "説明の文字数が202"

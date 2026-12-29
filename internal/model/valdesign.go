@@ -1318,6 +1318,11 @@ func postAt(cells []string, row int) string {
 		return ""
 	}
 	rows := strings.Split(cells[2], rowSep)
+	// 行ごとに分けていない事後条件（区切りが無い）は、テストケースの事後条件で、どの行から読んでも同じ（2026-12-29。前は1行目の
+	// ものとして読み、ユースケースのトリガーの前に手順の行があるテストケースで、事後条件が空になった）
+	if len(rows) == 1 {
+		return rows[0]
+	}
 	if row < 0 || row >= len(rows) {
 		return ""
 	}
