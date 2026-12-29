@@ -194,16 +194,3 @@ func TestAfterOutsideTextWithTerms(t *testing.T) {
 	}
 	t.Fatalf("%q を含む文が無い: %q", want, got)
 }
-
-// 否定の文は、読点でつながない。名詞で終わる文は「ではない」、動詞か形容詞で終わる文は「ということはない」。
-func TestNotText(t *testing.T) {
-	for in, want := range map[string]string{
-		"在庫数が0":           "在庫数が0ではない",
-		"カートの数が上限と同じ":     "カートの数が上限と同じではない",
-		"数が在庫数より大きい明細がある": "数が在庫数より大きい明細があるということはない",
-	} {
-		if got := notText(in); got != want {
-			t.Errorf("%s: got %q, want %q", in, got, want)
-		}
-	}
-}

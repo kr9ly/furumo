@@ -218,7 +218,7 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 		}
 		it := &vl.items[ref.item]
 		if ref.count {
-			return rw.quantify(a, vl.items[ref.item].name+"が"+fmt.Sprintf("%d件", v))
+			return rw.quantify(a, vl.items[ref.item].name+"が"+fmt.Sprintf("%d件", v), true)
 		}
 		subj := rw.w.name(vOperand{item: ref.item}, inList)
 		for _, s := range rw.srcs[itemPair(ref.item, -1)] {
@@ -235,7 +235,7 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 				break
 			}
 		}
-		return rw.quantify(a, subj+"が"+formatValue(it, v))
+		return rw.quantify(a, subj+"が"+formatValue(it, v), true)
 	}
 	// 項目どうし。書いた式の左右で書く
 	l, r := vOperand{item: x.item, count: x.count}, vOperand{item: y.item, count: y.count}
@@ -279,6 +279,8 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	ls := rw.w.operand(l, of, inList)
 	rs := rw.w.operand(r, of, inList)
 	var pred string
+	// 名詞で終わる述語か（「…の1日後」）。「と同じ」と「より…大きい」は、名詞で終わらない
+	noun := false
 	mag := func(n int64) string {
 		if of == nil {
 			return fmt.Sprint(n)
@@ -300,9 +302,9 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	case delta == 0:
 		pred = rs + "と同じ"
 	case timeKind && delta > 0:
-		pred = rs + "の" + mag(delta) + "後"
+		pred, noun = rs+"の"+mag(delta)+"後", true
 	case timeKind:
-		pred = rs + "の" + mag(-delta) + "前"
+		pred, noun = rs+"の"+mag(-delta)+"前", true
 	case delta > 0:
 		pred = rs + "より" + mag(delta) + "大きい"
 	default:
@@ -312,7 +314,7 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	if inList {
 		sep = "が"
 	}
-	return rw.quantify(a, ls+sep+pred)
+	return rw.quantify(a, ls+sep+pred, noun)
 }
 
 // 定数との比較の、等号の点でない水準。項目 ref（書いた式の足し引きを含む主語 subj）が、v より小さい（op が "<"）か大きい（">"）。
@@ -530,13 +532,14 @@ func termsValue(ts []syntaxTerm, it *vItem) (int64, bool) {
 	return n, true
 }
 
-// 一覧の中の式は「…の明細がある」にする。
-func (rw *rowWriter) quantify(a vAtom, s string) string {
+// 一覧の中の式は「…の明細がある」にする。noun は、文が名詞で終わるか（「数が3」「期限の1日後」）。
+// 形容詞（「より1大きい」）と「と同じ」で終わる文には「の」を付けない。
+func (rw *rowWriter) quantify(a vAtom, s string, noun bool) string {
 	if a.quant < 0 {
 		return s
 	}
 	list := rw.vl.items[a.quant].name
-	if strings.HasSuffix(s, "い") || strings.HasSuffix(s, "じ") {
+	if !noun {
 		return s + list + "がある"
 	}
 	return s + "の" + list + "がある"
@@ -630,8 +633,9 @@ func (rw *rowWriter) textSentence(r *vValRow, c vCite) string {
 				return rw.w.rule(e)
 			}
 		}
+		// rule が見つからないことは無い（行は rule の名前から作る）
 		if not {
-			return notText(name)
+			return "「" + name + "」を満たさない"
 		}
 		return name
 	}

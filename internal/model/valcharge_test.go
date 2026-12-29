@@ -233,7 +233,7 @@ func TestComboInsideOrOtherSideFalse(t *testing.T) {
 // 値の条件の or は「か、」でつなぐ。or の中の and は読点なしの「で」、or の中は手順の文の形にしない。
 func TestOrSentenceWithKa(t *testing.T) {
 	data := renderTestDataScope(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
-	if want := "支払い金額が500001以上か、本人確認が未確認で支払い金額が50001以上。支払い金額が残高より大きい"; !strings.Contains(data, want) {
+	if want := "支払い金額が500001以上か、「本人確認が未確認」で支払い金額が50001以上。支払い金額が残高より大きい"; !strings.Contains(data, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 	if strings.Contains(data, "。または、") {

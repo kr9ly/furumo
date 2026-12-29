@@ -515,31 +515,105 @@ func comparePred(op, rhs string, timeKind bool, item bool) string {
 	return rhs
 }
 
+// comparePred の述語の終わりの形。
+func compareEnd(op string, timeKind, item bool) endKind {
+	if timeKind && (op == "<" || op == "<=" || op == ">" || op == ">=") {
+		return endNoun
+	}
+	switch op {
+	case "<", ">":
+		return endAdj
+	case "is not":
+		return endNai
+	case "<=", ">=":
+		return endNoun
+	}
+	if item {
+		return endSame
+	}
+	return endNoun
+}
+
+// 条件の文の終わりの形。and で後ろの条件に続けるときの形と、一覧の中の条件で「…明細がある」の前に置く形を決める。
+// 文の最後の文字では決めない。式の種類と、組み立てた述語から決める。
+type endKind uint8
+
+const (
+	endNoun   endKind = iota // 名詞で終わる（「上限以下」「3件」「期限より後」）。「で」でつなぐ。一覧の中は「の」を付ける
+	endSame                  // 「と同じ」。「で」でつなぐ。一覧の中は「の」を付けない
+	endAdj                   // 形容詞（「より大きい」）。「大きく、」でつなぐ
+	endNai                   // 「ではない」。「ではなく、」でつなぐ
+	endZu                    // 「入らない」「当てはまらない」「満たさない」。「入らず、」でつなぐ
+	endRu                    // 「入る」「当てはまる」「ある」。「入り、」でつなぐ
+	endSu                    // 「満たす」。「満たし、」でつなぐ
+	endAuthor                // 書く側の語（列挙の値の名前、値の describe）。「」で囲み「で」でつなぐ。一覧の中は「」で囲み「の」を付ける
+)
+
+// 条件の文と、その終わりの形。
+type condPhrase struct {
+	text string
+	end  endKind
+}
+
+// and で後ろの条件に続けるときの形（つなぐ語まで）。終わりの語は、end が決めた述語なので、その語を活用させる。
+func (p condPhrase) link() string {
+	t := p.text
+	switch p.end {
+	case endAdj:
+		return strings.TrimSuffix(t, "い") + "く、"
+	case endNai:
+		return strings.TrimSuffix(t, "ない") + "なく、"
+	case endZu:
+		return strings.TrimSuffix(t, "ない") + "ず、"
+	case endRu:
+		return strings.TrimSuffix(t, "る") + "り、"
+	case endSu:
+		return strings.TrimSuffix(t, "す") + "し、"
+	case endAuthor:
+		return "「" + t + "」で"
+	}
+	return t + "で"
+}
+
+// 一覧の中の条件で、「…明細がある」の前に置く形。
+func (p condPhrase) attr() string {
+	switch p.end {
+	case endNoun:
+		return p.text + "の"
+	case endAuthor:
+		return "「" + p.text + "」の"
+	}
+	return p.text
+}
+
 var flipOp = map[string]string{"<": ">", "<=": ">=", ">": "<", ">=": "<=", "is": "is", "is not": "is not"}
 
 // 式1つの文。step なら、入れる値の項目を主語にした、手順の文の後ろに足す形。
 func (w *condWriter) sentence(x *vExpr, step bool) string {
+	return w.phrase(x, step).text
+}
+
+// 式1つの文と、その終わりの形。
+func (w *condWriter) phrase(x *vExpr, step bool) condPhrase {
 	switch x.kind {
 	case exOr:
-		// or は「か、」でつなぎ、1つの文に収める。「。または、」でつなぐと、and を句点で切る文の中で、どこまでが or の片側か読めない
+		// or は「か、」でつなぎ、1つの文に収める。「。または」でつなぐと、and を句点で切る文の中で、どこまでが or の片側か読めない
 		ds := disjuncts(x)
 		// 同じ主語の、定数との比べ方どうしは、主語を1つにする（「チャージ金額が999以下か、50001以上」）
-		if s, ok := w.sameSubjectOr(ds); ok {
-			return s
+		if p, ok := w.sameSubjectOr(ds); ok {
+			return p
 		}
 		var parts []string
+		var last condPhrase
 		for _, d := range ds {
-			parts = append(parts, w.orPart(d))
+			last = w.orPart(d)
+			parts = append(parts, last.text)
 		}
-		return strings.Join(parts, "か、")
+		return condPhrase{strings.Join(parts, "か、"), last.end}
 	case exAnd:
-		return w.andText(x, step, "で")
+		return w.andPhrase(x, step)
 	case exNot:
-		if x.a.kind == exRule {
-			s, p, _ := w.ruleParts(x)
-			return s + p
-		}
-		return notText(w.sentence(x.a, step))
+		return w.notPhrase(x, step)
 	case exCompare:
 		return w.compare(x, step)
 	case exEnum:
@@ -550,17 +624,46 @@ func (w *condWriter) sentence(x *vExpr, step bool) string {
 		if x.rng >= 0 && int(x.rng) < len(w.vl.ranges) {
 			name = w.vl.ranges[x.rng].decl.Name
 		}
-		pred := name + "に入る"
 		if x.not {
-			pred = name + "に入らない"
+			return condPhrase{join(subj, name+"に入らない", step && w.isBy(x.l), false), endZu}
 		}
-		return join(subj, pred, step && w.isBy(x.l), false)
+		return condPhrase{join(subj, name+"に入る", step && w.isBy(x.l), false), endRu}
 	case exMatches:
-		return join(w.operand(x.l, nil, false), "正規表現 `"+x.pattern+"` に当てはまる", step && w.isBy(x.l), false)
+		return condPhrase{join(w.operand(x.l, nil, false), "正規表現 `"+x.pattern+"` に当てはまる", step && w.isBy(x.l), false), endRu}
 	case exRule:
-		return w.rule(x)
+		return condPhrase{w.rule(x), endSu}
 	}
-	return ""
+	return condPhrase{}
+}
+
+// 書いた not の文。否定の形は、式の種類から決める。rule は「満たさない」、matches は「当てはまらない」、
+// 値が3つ以上の列挙は「〜ではない」。ほかは、文にする前に negExpr で中に入れる（and と or は、ド・モルガンの法則で）。
+func (w *condWriter) notPhrase(x *vExpr, step bool) condPhrase {
+	a := x.a
+	switch a.kind {
+	case exRule:
+		s, p, _ := w.ruleParts(x)
+		return condPhrase{s + p, endZu}
+	case exMatches:
+		return condPhrase{join(w.operand(a.l, nil, false), "正規表現 `"+a.pattern+"` に当てはまらない", step && w.isBy(a.l), false), endZu}
+	case exEnum:
+		if a.l.item >= 0 && a.quant == "" && len(w.vl.items[a.l.item].enum) >= 3 {
+			// 値の名前を名詞として使う（値の describe は文なので、否定の形に使わない）
+			it := &w.vl.items[a.l.item]
+			var vals []string
+			for i, v := range it.enum {
+				if a.set&(1<<uint(i)) != 0 {
+					vals = append(vals, v)
+				}
+			}
+			return condPhrase{join(w.name(a.l, false), strings.Join(vals, "か")+"ではない", step && w.isBy(a.l), false), endNai}
+		}
+	}
+	if y := w.vl.negExpr(a); y.kind != exNot {
+		return w.phrase(y, step)
+	}
+	// 否定の形を持たない式（項目の無い列挙。check がエラーにするので、出力には出ない）
+	return condPhrase{"「" + w.phrase(a, step).text + "」は成り立たない", endZu}
 }
 
 // and でつないだ式が、全部、同じ主語の「範囲に入らない」なら、主語を1つにした文。
@@ -582,55 +685,63 @@ func (w *condWriter) notInAll(x *vExpr, step bool) (string, bool) {
 	return join(subj, strings.Join(names, "")+"入らない", step && w.isBy(cs[0].l), true), true
 }
 
-// and の文。sep は、つなぎの語（ふつうは「で、」。or の中は「で」）。
-func (w *condWriter) andText(x *vExpr, step bool, sep string) string {
+// and の文。前の条件の終わりの形で、つなぐ形を決める（「金額が上限以下で種類が学生」「金額が上限より大きく、種類が学生」
+// 「「予約が無い」で種類が学生」）。
+func (w *condWriter) andPhrase(x *vExpr, step bool) condPhrase {
 	// 同じ主語の、範囲に入らない条件どうしは、主語を1つにする（「通る時刻が、夜の前半にも夜の後半にも入らない」）
 	if s, ok := w.notInAll(x, step); ok {
-		return s
+		return condPhrase{s, endZu}
 	}
 	// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし「…」を満たさない」）
 	if sa, pa, ok := w.ruleParts(x.a); ok {
 		if sb, pb, ok := w.ruleParts(x.b); ok && sa == sb {
-			return sa + renyou(pa) + pb
+			end := endSu
+			if x.b.kind == exNot {
+				end = endZu
+			}
+			return condPhrase{sa + renyou(pa) + pb, end}
 		}
 	}
-	part := func(y *vExpr) string {
+	part := func(y *vExpr) condPhrase {
 		if y.kind == exAnd {
-			return w.andText(y, step, sep)
+			return w.andPhrase(y, step)
 		}
-		return w.sentence(y, step)
+		return w.phrase(y, step)
 	}
-	return part(x.a) + sep + part(x.b)
+	a, b := part(x.a), part(x.b)
+	return condPhrase{a.link() + b.text, b.end}
 }
 
-// or の子の文。中の and は、読点を付けずにつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。
+// or の子の文。中の and は、前の条件の終わりの形でつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。
 // 手順の文の形（「支払い金額は、50000以下」）にしない。「か、」のあとに「は、」が続くと、区切りが読めない。
-func (w *condWriter) orPart(x *vExpr) string {
+func (w *condWriter) orPart(x *vExpr) condPhrase {
 	if x.kind == exAnd {
-		return w.andText(x, false, "で")
+		return w.andPhrase(x, false)
 	}
-	return w.sentence(x, false)
+	return w.phrase(x, false)
 }
 
 // or の子が全部、同じ主語（一覧の外の項目そのもの）と定数の比べ方なら、主語を1つにした文（「チャージ金額が999以下か、50001以上」）。
 // 主語に読点が付く形（項目どうしの比べ方、計算の式）と、件数や一覧の中の比べ方は、まとめない。
-func (w *condWriter) sameSubjectOr(ds []*vExpr) (string, bool) {
+func (w *condWriter) sameSubjectOr(ds []*vExpr) (condPhrase, bool) {
 	subj := ""
 	var preds []string
+	var last condPhrase
 	for i, d := range ds {
 		if d.kind != exCompare || d.quant != "" || d.l.item < 0 || d.l.count || len(d.l.terms) > 0 || d.l.arith != nil ||
 			d.r.item >= 0 || d.r.arith != nil || len(d.r.terms) > 0 {
-			return "", false
+			return condPhrase{}, false
 		}
-		t := w.compare(d, false)
+		last = w.compare(d, false)
+		t := last.text
 		s := w.operand(d.l, w.item(d.l), false) + "が"
 		if !strings.HasPrefix(t, s) || strings.HasPrefix(t, s+"、") || i > 0 && s != subj {
-			return "", false
+			return condPhrase{}, false
 		}
 		subj = s
 		preds = append(preds, strings.TrimPrefix(t, s))
 	}
-	return subj + strings.Join(preds, "か、"), true
+	return condPhrase{subj + strings.Join(preds, "か、"), last.end}, true
 }
 
 func (w *condWriter) isBy(o vOperand) bool {
@@ -638,7 +749,7 @@ func (w *condWriter) isBy(o vOperand) bool {
 	return it != nil && it.src == srcBy
 }
 
-func (w *condWriter) compare(x *vExpr, step bool) string {
+func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 	l, r, op := x.l, x.r, x.op
 	// 入れる値の項目を主語にする
 	if step && !w.isBy(l) && w.isBy(r) {
@@ -652,7 +763,8 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 		subj := w.vl.items[l.item].name
 		n := r.lit
 		pred := map[string]string{"is": n + "件", "is not": n + "件ではない", "<": n + "件より少ない", "<=": n + "件以下", ">": n + "件より多い", ">=": n + "件以上"}[op]
-		return join(subj, pred, step && w.isBy(l), false)
+		end := map[string]endKind{"is": endNoun, "is not": endNai, "<": endAdj, "<=": endNoun, ">": endAdj, ">=": endNoun}[op]
+		return condPhrase{join(subj, pred, step && w.isBy(l), false), end}
 	}
 	// 範囲の端と同じでない、は不等式で書く（範囲が 0..使える回数 の「使える回数と同じではない」は「使える回数より小さい」）
 	if op == "is not" && !inList {
@@ -662,7 +774,7 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	subj := w.operand(l, of, inList)
 	// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く（範囲が0以上の項目の「1より小さい」は「0」）
 	if v, ok := w.pinned(l, r, op); ok && !inList {
-		return join(subj, v, step && w.isBy(l), false)
+		return condPhrase{join(subj, v, step && w.isBy(l), false), endNoun}
 	}
 	rhs := w.operand(r, of, inList)
 	// 一覧の中の項目は、その項目の型で書く（日付なら「今日と同じか後」）
@@ -674,7 +786,7 @@ func (w *condWriter) compare(x *vExpr, step bool) string {
 	isItem := r.item >= 0 || r.arith != nil
 	// 一覧の中の比べ方は、あとに「明細がある」が続くので、読点を打たない
 	s := join(subj, comparePred(op, rhs, timeKind, isItem), step && !inList && w.isBy(l), !inList && (isItem || len(l.terms) > 0 || l.arith != nil))
-	return w.quantify(x, s)
+	return w.quantify(x, condPhrase{s, compareEnd(op, timeKind, isItem)})
 }
 
 // is not の相手が、左の整数の項目の範囲の端と同じなら、不等式の向き。違えば "is not" のまま。
@@ -732,27 +844,24 @@ func (w *condWriter) pinned(l, r vOperand, op string) (string, bool) {
 	return "", false
 }
 
-// any と all の文。「数が在庫数より大きい明細がある」「全部の明細で、数が在庫数以下」。
-func (w *condWriter) quantify(x *vExpr, s string) string {
+// any と all の文。「数が在庫数より大きい明細がある」「全部の明細で数が在庫数以下」。
+// any は、比べた文の終わりの形で「の」を付けるかを決める（「今日より前の明細がある」「数が3より大きい明細がある」）。
+func (w *condWriter) quantify(x *vExpr, p condPhrase) condPhrase {
 	if x.quant == "" || x.l.item < 0 {
-		return s
+		return p
 	}
 	it := &w.vl.items[x.l.item]
 	if it.parent < 0 {
-		return s
+		return p
 	}
 	list := w.vl.items[it.parent].name
 	if x.quant == "any" {
-		// 名詞で終わる文（「今日より前」）は「の」でつなぐ
-		if strings.HasSuffix(s, "い") || strings.HasSuffix(s, "じ") {
-			return s + list + "がある"
-		}
-		return s + "の" + list + "がある"
+		return condPhrase{p.attr() + list + "がある", endRu}
 	}
-	return "全部の" + list + "で" + s
+	return condPhrase{"全部の" + list + "で" + p.text, p.end}
 }
 
-func (w *condWriter) enum(x *vExpr, step bool) string {
+func (w *condWriter) enum(x *vExpr, step bool) condPhrase {
 	it := &w.vl.items[x.l.item]
 	var vals []string
 	var descs []string
@@ -764,10 +873,10 @@ func (w *condWriter) enum(x *vExpr, step bool) string {
 	}
 	// 値の describe があれば、それで書く
 	if len(vals) == 1 && descs[0] != "" {
-		return w.quantify(x, descs[0])
+		return w.quantify(x, condPhrase{descs[0], endAuthor})
 	}
 	subj := w.name(x.l, x.quant != "")
-	return w.quantify(x, join(subj, strings.Join(vals, "か"), step && x.quant == "" && w.isBy(x.l), false))
+	return w.quantify(x, condPhrase{join(subj, strings.Join(vals, "か"), step && x.quant == "" && w.isBy(x.l), false), endAuthor})
 }
 
 // 列挙の値 i の describe。無ければ ""。
@@ -970,15 +1079,4 @@ func constPred(of *vItem, l, r vOperand, op string) (string, vOperand) {
 		}
 	}
 	return op, r
-}
-
-// 文 s の否定。名詞で終わる文は「ではない」（「在庫数が0ではない」）、動詞か形容詞で終わる文は「ということはない」
-// （「明細があるということはない」）を付ける。読点ではつながない。
-func notText(s string) string {
-	for _, end := range []string{"る", "い", "た", "う", "す", "く", "ぬ", "む", "ぶ", "つ", "ぐ"} {
-		if strings.HasSuffix(s, end) {
-			return s + "ということはない"
-		}
-	}
-	return s + "ではない"
 }
