@@ -10,10 +10,10 @@ import (
 func TestPriorityNegationDropsConflicting(t *testing.T) {
 	doc := renderScoped(t, prioNegSpec, "サーバー", (*Model).testsDoc)
 	if strings.Contains(doc, "クーポンが無し。または") {
-		t.Errorf("行の式と両立しない部分が、事前条件に残っている:\n%s", doc)
+		t.Errorf("行の式と両立しない部分が事前条件に残っている:\n%s", doc)
 	}
-	if !strings.Contains(doc, "- 経過が、残り日数以下 |") {
-		t.Errorf("否定の残りの部分が、事前条件に無い:\n%s", doc)
+	if !strings.Contains(doc, "- 経過が残り日数以下 |") {
+		t.Errorf("否定の残りの部分が事前条件に無い:\n%s", doc)
 	}
 }
 

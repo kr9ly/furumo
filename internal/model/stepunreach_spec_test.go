@@ -55,7 +55,7 @@ usecase 期限を調べる { from サーバー.期限を調べる {
 // 前は、テストデータと coverage だけが実行不可能と言い、テスト仕様書には何も書かれなかった。
 func TestStepUnreachablePrecondition(t *testing.T) {
 	doc := renderDoc(buildSrc(t, stepUnreachSrc), "scenario-tests")
-	want := "| 2 | 取り消す | 用意を待っている | 1. 「用意する」を行う |  |  |\n|  |  | - （手順1のあと）今日が、期限の日より後<br>- 実行不可能（手順1のあとの値では、「今日が、期限の日より後」は成り立たない） | 2. 窓口が期限を過ぎた予約を取り消す |"
+	want := "| 2 | 取り消す | 用意を待っている | 1. 「用意する」を行う |  |  |\n|  |  | - （手順1のあと）今日が期限の日より後<br>- 実行不可能（手順1のあとの値では、「今日が期限の日より後」は成り立たない） | 2. 窓口が期限を過ぎた予約を取り消す |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

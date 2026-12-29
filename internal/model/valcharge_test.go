@@ -49,7 +49,7 @@ values チャージ {
 // 範囲の1つ外の値で、経路の条件と後ろの条件を両方満たす。計算のつながりの中の値も、範囲の1つ外の値で計算する。
 func TestPrioRowOutsideRange(t *testing.T) {
 	data := renderTestDataScope(t, buildSrc(t, chargeLimitSpec), []string{"サーバー"})
-	want := "| 2 | 2-a | チャージ金額が999以下か、50001以上。残高にチャージ金額を足した数が、100000より大きい | 99002 | 999 | - |"
+	want := "| 2 | 2-a | チャージ金額が999以下か、50001以上。残高にチャージ金額を足した数が100000より大きい | 99002 | 999 | - |"
 	if !strings.Contains(data, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
@@ -225,7 +225,7 @@ func TestUndecidedEnumCellIsDash(t *testing.T) {
 // 組み合わせの行の等号の水準も、or の中の点は、ほかの側が成り立たない組を先に試す（支払い金額50000で、本人確認が未確認）。
 func TestComboInsideOrOtherSideFalse(t *testing.T) {
 	data := renderTestDataScope(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
-	if want := "| 1 | 1-f | 支払い金額が、残高より小さい。支払い金額が50000 | 50001 | 未確認 | 50000 |"; !strings.Contains(data, want) {
+	if want := "| 1 | 1-f | 支払い金額が残高より小さい。支払い金額が50000 | 50001 | 未確認 | 50000 |"; !strings.Contains(data, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 }
@@ -233,7 +233,7 @@ func TestComboInsideOrOtherSideFalse(t *testing.T) {
 // 値の条件の or は「か、」でつなぐ。or の中の and は読点なしの「で」、or の中は手順の文の形にしない。
 func TestOrSentenceWithKa(t *testing.T) {
 	data := renderTestDataScope(t, buildSrc(t, payLimitSpec), []string{"サーバー"})
-	if want := "支払い金額が500001以上か、本人確認が未確認で支払い金額が50001以上。支払い金額が、残高より大きい"; !strings.Contains(data, want) {
+	if want := "支払い金額が500001以上か、本人確認が未確認で支払い金額が50001以上。支払い金額が残高より大きい"; !strings.Contains(data, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, data)
 	}
 	if strings.Contains(data, "。または、") {

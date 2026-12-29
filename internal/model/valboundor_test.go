@@ -29,7 +29,7 @@ func TestBoundaryInsideOr(t *testing.T) {
 // 誤りの条件が「列挙 and 比べる式」（クーポンが有りで、経過が残り日数より大きい）でも、成功の側の比べる式との境界を出す。
 func TestBoundaryAgainstAndCondition(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, couponAndSpec), []string{"サーバー"})
-	if !strings.Contains(doc, "| 経過と残り日数 | 経過が、残り日数と同じ | 有効: 経過と残り日数 | 経過が、残り日数より1大きい | 無効: クーポンと経過と残り日数 |") {
+	if !strings.Contains(doc, "| 経過と残り日数 | 経過が残り日数と同じ | 有効: 経過と残り日数 | 経過が残り日数より1大きい | 無効: クーポンと経過と残り日数 |") {
 		t.Errorf("境界値分析の行が無い:\n%s", doc)
 	}
 }

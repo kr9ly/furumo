@@ -13,7 +13,7 @@ func TestListDateWording(t *testing.T) {
 		t.Errorf("一覧の中の日付の境界値の文が違う:\n%s", data)
 	}
 	doc := renderTestDesign(t, m, []string{"サーバー"})
-	for _, want := range []string{"全部の用意できた予約で、最後の日が今日と同じか後", "最後の日が今日より前の用意できた予約がある"} {
+	for _, want := range []string{"全部の用意できた予約で最後の日が今日と同じか後", "最後の日が今日より前の用意できた予約がある"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
 		}

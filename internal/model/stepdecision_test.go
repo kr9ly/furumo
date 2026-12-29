@@ -79,7 +79,7 @@ usecase サーバーで保存する {
 func TestStepDecisionCondition(t *testing.T) {
 	m := buildE2E(t, stepDecisionSrc)
 	doc := testsText(t, m)
-	if !strings.Contains(doc, "| 2. 保存を押す。読んだ版は、サーバーの版より小さい | 1. 保存中と表示される<br>2. 画面「競合」へ遷移する<br>3. どちらを残すかを聞かれる | 変わらない |") {
+	if !strings.Contains(doc, "| 2. 保存を押す。読んだ版はサーバーの版より小さい | 1. 保存中と表示される<br>2. 画面「競合」へ遷移する<br>3. どちらを残すかを聞かれる | 変わらない |") {
 		t.Errorf("競合の画面へ行く保存の行に、判断のテスト条件が無い:\n%s", doc)
 	}
 	if err := m.SetScope([]string{"アプリ"}); err != nil {

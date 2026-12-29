@@ -308,7 +308,7 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	default:
 		pred = rs + "より" + mag(-delta) + "小さい"
 	}
-	sep := "が、"
+	sep := "が"
 	if inList {
 		sep = "が"
 	}
@@ -494,7 +494,7 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 			pred = rs + "の" + strings.TrimPrefix(pred, rs+"より")
 		}
 	}
-	return ls + "が、" + pred
+	return ls + "が" + pred
 }
 
 // 事後条件の値が、範囲の端に着く文（「事後条件の使った回数が0」「事後条件の使った回数が、使える回数と同じ」）。
@@ -509,7 +509,7 @@ func (rw *rowWriter) afterEndSentence(c vCite) string {
 	}
 	subj := "期待値の" + it.name
 	if end.item >= 0 {
-		return subj + "が、" + rw.w.operand(*end, it, false) + "と同じ"
+		return subj + "が" + rw.w.operand(*end, it, false) + "と同じ"
 	}
 	return subj + "が" + rw.w.operand(*end, it, false)
 }
@@ -577,9 +577,9 @@ func (rw *rowWriter) outsideSentence(r *vValRow, c vCite) string {
 	}
 	if end != nil && end.item >= 0 && len(end.terms) == 0 {
 		if c.end == "over" {
-			return it.name + "が、" + vl.items[end.item].name + "より1大きい"
+			return it.name + "が" + vl.items[end.item].name + "より1大きい"
 		}
-		return it.name + "が、" + vl.items[end.item].name + "より1小さい"
+		return it.name + "が" + vl.items[end.item].name + "より1小さい"
 	}
 	if v, ok := modelInt(r.model, vref{item: c.item}); ok {
 		return it.name + "が" + formatValue(it, v)
@@ -618,16 +618,22 @@ func (rw *rowWriter) textSentence(r *vValRow, c vCite) string {
 		return fmt.Sprintf("%sが正規表現 `%s` に当てはまらない", it.name, re)
 	case strings.HasPrefix(c.end, "example "):
 		name := strings.TrimPrefix(strings.TrimPrefix(c.end, "example "), "not ")
-		text := name
+		not := strings.HasPrefix(c.end, "example not ")
 		for _, rl := range vl.rules {
 			if rl.decl.Name == name {
-				text = rw.w.rule(&vExpr{kind: exRule, rule: ruleIndex(vl, rl), args: []vOperand{{item: c.item}}})
+				e := &vExpr{kind: exRule, rule: ruleIndex(vl, rl), args: []vOperand{{item: c.item}}}
+				if not {
+					// 「ナンバーが「…」を満たさない」
+					s, p, _ := rw.w.ruleParts(&vExpr{kind: exNot, a: e})
+					return s + p
+				}
+				return rw.w.rule(e)
 			}
 		}
-		if strings.HasPrefix(c.end, "example not ") {
-			return text + "、ではない"
+		if not {
+			return notText(name)
 		}
-		return text
+		return name
 	}
 	return ""
 }

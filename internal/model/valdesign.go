@@ -905,9 +905,9 @@ func outsideText(vl *valueLayer, it *vItem, out string) string {
 	}
 	if end.item >= 0 && len(end.terms) == 0 {
 		if out == "over" {
-			return it.name + "が、" + vl.items[end.item].name + "より1大きい"
+			return it.name + "が" + vl.items[end.item].name + "より1大きい"
 		}
-		return it.name + "が、" + vl.items[end.item].name + "より1小さい"
+		return it.name + "が" + vl.items[end.item].name + "より1小さい"
 	}
 	if it.kind == vText {
 		if v, err := strconv.ParseInt(end.lit, 10, 64); err == nil {
@@ -1141,7 +1141,7 @@ func (m *Model) externalNotes(s vSectionRows, order []int32, parts []vPartition)
 			}
 			text := "値によらない結果: " + m.callName(pt) + "は、値によらず「" + pt.dests[r.dest] + "」を返すことがある（" + r.external + "）"
 			if exp != "" {
-				text += "。期待結果は、" + exp
+				text += "。期待結果は" + exp
 			}
 			out = append(out, text)
 		}
@@ -1207,7 +1207,8 @@ func (m *Model) infeasibleCombos(s vSectionRows, parts []vPartition) []infeasibl
 				continue
 			}
 			if ok {
-				text = left + "、かつ、" + w.sentence(vl.negExpr(a.b), false)
+				// 読点でつなぐと「…無い、かつ、…以上」になり、外すと文にならない。条件ごとに「」で囲み、「と」でつなぐ
+				text = "「" + left + "」と「" + w.sentence(vl.negExpr(a.b), false) + "」"
 			} else {
 				text = w.sentence(&vExpr{kind: exAnd, a: a.a, b: vl.negExpr(a.b)}, false)
 			}

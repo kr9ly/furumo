@@ -40,7 +40,7 @@ system サーバー as ネットワーク越し {
   }
 
   decision 返金を確かめる() {
-    describe "返金する額が、まだ返金していない額に収まるかを確かめる"
+    describe "返金する額がまだ返金していない額に収まるかを確かめる"
     result 返金できる
     fail 支払った額を超えている
   }
@@ -365,8 +365,8 @@ func TestValueTablesAcrossSteps(t *testing.T) {
 	for _, want := range []string{
 		"番号1、3: 手順1で「ポイントで払う」を行う",
 		"| 番号 | ID | テスト条件 | 最初: 残高 | 最初: 返金した額 | 手順1: 注文の金額 | 手順1のあと: 支払った額 | 手順2: 返金する額 | 期待値: 残高 | 期待値: 返金した額 |",
-		"| 1 | 1-a | 返金した額に返金する額を足した数が、支払った額と同じ。返金した額が0 | 8000 | 0 | 5000 | 5000 | 5000 | 8000 | 5000 |",
-		"| 3 | 3-a | 返金した額に返金する額を足した数が、支払った額より1大きい | 8000 | 0 | 5000 | 5000 | 5001 | - | - |",
+		"| 1 | 1-a | 返金した額に返金する額を足した数が支払った額と同じ。返金した額が0 | 8000 | 0 | 5000 | 5000 | 5000 | 8000 | 5000 |",
+		"| 3 | 3-a | 返金した額に返金する額を足した数が支払った額より1大きい | 8000 | 0 | 5000 | 5000 | 5001 | - | - |",
 		"番号2: 手順1で「払った代金を返金する」を行う",
 		"| 2 | 2-a |  | 8000 | 0 | 5000 | 2000 | 5000 | 2000 | 2000 | 7000 | 4000 |",
 	} {
@@ -493,7 +493,7 @@ func TestValueTablesDerivedSameOperation(t *testing.T) {
 		"case レジ.確かめる is 足りる { scenario 確定する { e2e } }", "case レジ.確かめる is 足りる { case レジ.数える is 多い { scenario 確定する { e2e } } case レジ.数える is 少ない { scenario 少ない } }",
 	).Replace(posDecisionSpec)
 	if doc := renderTestData(t, loadRefundWith(t, two)); strings.Contains(doc, "回目") || !strings.Contains(doc, "| 最初: 合計 | 手順1: 預かり |") {
-		t.Errorf("同じ操作の入れる値が、別の列になる:\n%s", doc)
+		t.Errorf("同じ操作の入れる値が別の列になる:\n%s", doc)
 	}
 }
 
@@ -678,7 +678,7 @@ values 日計 {
 func TestRangePartitionExpect(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, posDecisionSpec), []string{"レジ"})
 	if !strings.Contains(doc, "| 有効: 預かり | 預かりが0から2000まで | 値の範囲だけでは決まらない。ほかのテスト条件による |") {
-		t.Errorf("範囲の行の期待結果が、1つのテストケースの期待結果になる:\n%s", doc)
+		t.Errorf("範囲の行の期待結果が1つのテストケースの期待結果になる:\n%s", doc)
 	}
 }
 
@@ -688,7 +688,7 @@ func TestNarrowedByAssume(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, narrowedSpec))
 	for _, want := range []string{
 		"| 2 | 2-a |  | 5000 | 100 | 600 | - |",
-		"| 3 | 3-a | 預かりが、金額より1小さい | - | 100 | 99 | - |",
+		"| 3 | 3-a | 預かりが金額より1小さい | - | 100 | 99 | - |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)

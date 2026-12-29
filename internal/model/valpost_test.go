@@ -38,7 +38,7 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 	posts := postTexts(m)
 	for _, want := range [][2]string{
 		{"カートに商品が入っている", "カート内の数量が1増える"},
-		{"カート内の数量が、変更後の数量になる", "データベースの「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
+		{"カート内の数量が変更後の数量になる", "データベースの「カートの商品の数を、新しい数に書き換える」を呼び出してある"},
 	} {
 		if !hasPostPair(posts, want[0], want[1]) {
 			t.Errorf("%q のあとに %q が続く事後条件が無い:\n%s", want[0], want[1], strings.Join(posts, "\n"))
@@ -55,7 +55,7 @@ func TestAfterTextsInTestSpec(t *testing.T) {
 // 同じ項目の「is 値 when 条件」は、1つの文にする。列挙で分ける行は、2つ目から主語を省く。テスト対象のsystemが返す値も出す。
 func TestAfterTextsIs(t *testing.T) {
 	m := loadGuideLibrary(t)
-	if posts := postTexts(m); !hasPostPair(posts, "貸出中の冊数が、今回の貸出冊数だけ増える", "貸出期間が、会員の種類が学生なら21、一般なら14") {
+	if posts := postTexts(m); !hasPostPair(posts, "貸出中の冊数が今回の貸出冊数だけ増える", "貸出期間が、会員の種類が学生なら21、一般なら14") {
 		t.Errorf("結果のあとの値の文が無い:\n%s", strings.Join(posts, "\n"))
 	}
 }
@@ -70,7 +70,7 @@ func TestValueTestsAfterReturned(t *testing.T) {
 	doc := string(data)
 	for _, want := range []string{
 		"| 延滞中の冊数 | 会員の種類 | 今回の貸出冊数 | 期待値: 貸出中の冊数 | 期待値: 貸出期間 |",
-		"| 1 | 1-a | 貸出中の冊数に今回の貸出冊数を足した数が、貸出冊数の上限と同じ。延滞中の冊数が0。今回の貸出冊数が5 | 10 | 5 | 0 | 学生 | 5 | 10 | 21 |",
+		"| 1 | 1-a | 貸出中の冊数に今回の貸出冊数を足した数が貸出冊数の上限と同じ。延滞中の冊数が0。今回の貸出冊数が5 | 10 | 5 | 0 | 学生 | 5 | 10 | 21 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
@@ -160,7 +160,7 @@ values 返金 {
 	doc := string(data)
 	for _, want := range []string{
 		"| 番号 | ID | テスト条件 | 残高 | 支払った額 | 返金する額 | 期待値: 残高 |",
-		"| 1 | 1-a | 返金する額が、支払った額と同じ | 8000 | 5000 | 5000 | 13000 |",
+		"| 1 | 1-a | 返金する額が支払った額と同じ | 8000 | 5000 | 5000 | 13000 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)

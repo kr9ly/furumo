@@ -447,7 +447,7 @@ func (w *condWriter) arith(o vOperand, inList bool) string {
 		if a.l.arith == nil && len(a.l.terms) == 0 {
 			return many + "の" + inner + "の合計"
 		}
-		return many + "ごとの、" + inner + "の合計"
+		return many + "ごとの" + inner + "の合計"
 	case '%':
 		return sub(a.l) + "を" + sub(a.r) + "で割った余り"
 	case '/':
@@ -473,9 +473,9 @@ func (w *condWriter) arith(o vOperand, inList bool) string {
 func join(subj, pred string, step, comma bool) string {
 	switch {
 	case step:
-		return subj + "は、" + pred
+		return subj + "は" + pred
 	case comma:
-		return subj + "が、" + pred
+		return subj + "が" + pred
 	}
 	return subj + "が" + pred
 }
@@ -533,13 +533,13 @@ func (w *condWriter) sentence(x *vExpr, step bool) string {
 		}
 		return strings.Join(parts, "か、")
 	case exAnd:
-		return w.andText(x, step, "で、")
+		return w.andText(x, step, "で")
 	case exNot:
 		if x.a.kind == exRule {
 			s, p, _ := w.ruleParts(x)
 			return s + p
 		}
-		return w.sentence(x.a, step) + "、ではない"
+		return notText(w.sentence(x.a, step))
 	case exCompare:
 		return w.compare(x, step)
 	case exEnum:
@@ -588,10 +588,10 @@ func (w *condWriter) andText(x *vExpr, step bool, sep string) string {
 	if s, ok := w.notInAll(x, step); ok {
 		return s
 	}
-	// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし、「…」を満たさない」）
+	// 同じ主語の名前を付けた条件どうしは、主語を1つにする（「ナンバーが「…」を満たし「…」を満たさない」）
 	if sa, pa, ok := w.ruleParts(x.a); ok {
 		if sb, pb, ok := w.ruleParts(x.b); ok && sa == sb {
-			return sa + renyou(pa) + "、" + pb
+			return sa + renyou(pa) + pb
 		}
 	}
 	part := func(y *vExpr) string {
@@ -749,7 +749,7 @@ func (w *condWriter) quantify(x *vExpr, s string) string {
 		}
 		return s + "の" + list + "がある"
 	}
-	return "全部の" + list + "で、" + s
+	return "全部の" + list + "で" + s
 }
 
 func (w *condWriter) enum(x *vExpr, step bool) string {
@@ -970,4 +970,15 @@ func constPred(of *vItem, l, r vOperand, op string) (string, vOperand) {
 		}
 	}
 	return op, r
+}
+
+// 文 s の否定。名詞で終わる文は「ではない」（「在庫数が0ではない」）、動詞か形容詞で終わる文は「ということはない」
+// （「明細があるということはない」）を付ける。読点ではつながない。
+func notText(s string) string {
+	for _, end := range []string{"る", "い", "た", "う", "す", "く", "ぬ", "む", "ぶ", "つ", "ぐ"} {
+		if strings.HasSuffix(s, end) {
+			return s + "ということはない"
+		}
+	}
+	return s + "ではない"
 }

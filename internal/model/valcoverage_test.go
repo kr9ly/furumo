@@ -40,7 +40,7 @@ func TestValueCoverageShop(t *testing.T) {
 	want := []string{
 		"13 untested under [無効: 新しい数（テスト対象外）] [新しい数が0]",
 		"13 untested over [] [新しい数が100]",
-		"17 infeasible  [] [明細が0件で、変える商品がカートに有る]",
+		"17 infeasible  [] [明細が0件で変える商品がカートに有る]",
 	}
 	if strings.Join(gaps, "\n") != strings.Join(want, "\n") {
 		t.Errorf("カバーしていないもの:\n%s", strings.Join(gaps, "\n"))
@@ -63,7 +63,7 @@ func TestValueCoverageNoExact(t *testing.T) {
 	found := false
 	for _, g := range c.Gaps {
 		if g.Kind == "no-exact" {
-			found = strings.Join(g.Values, "") == "単価に数を掛けた数が、上限額より1小さい" && g.Line > 0
+			found = strings.Join(g.Values, "") == "単価に数を掛けた数が上限額より1小さい" && g.Line > 0
 		}
 	}
 	if !found {

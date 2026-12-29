@@ -147,17 +147,17 @@ func (w *condWriter) afterTo(t vAfterTo) string {
 		}
 		return it.name + "が" + fmt.Sprint(n) + "増える"
 	}
-	// 自分に項目を足し引きする式は、「借りている冊数が、借りる冊数だけ増える」
+	// 自分に項目を足し引きする式は、「借りている冊数が借りる冊数だけ増える」
 	if a := v.arith; a != nil && len(v.terms) == 0 && (a.op == '+' || a.op == '-') && a.l.item == t.item && a.l.arith == nil && len(a.l.terms) == 0 && !a.l.count {
 		dir := "増える"
 		if a.op == '-' {
 			dir = "減る"
 		}
-		return it.name + "が、" + w.operand(a.r, it, false) + "だけ" + dir
+		return it.name + "が" + w.operand(a.r, it, false) + "だけ" + dir
 	}
 	val := w.operand(v, it, false)
 	if v.item >= 0 || len(v.terms) > 0 || v.arith != nil {
-		return it.name + "が、" + val + "になる"
+		return it.name + "が" + val + "になる"
 	}
 	return it.name + "が" + val + "になる"
 }
@@ -188,6 +188,7 @@ func (w *condWriter) afterIs(rows []vAfterIs) string {
 		subj = s
 		parts = append(parts, cond+"なら"+val)
 	}
+	// 主語のあとの読点は残す。主語と述語の組が2つある文（「返却までの日数が、会員の種類が学生なら21、一般なら14」）
 	return it.name + "が、" + strings.Join(parts, "、")
 }
 

@@ -502,7 +502,7 @@ func (c *compiler) divEnds(kind uint8, x vref, ts []linTerm, k int64, q vref) {
 			if !ok {
 				return
 			}
-			add(x, s, -1, fmt.Sprintf("%sを%sで割った余りが、%sより1小さい", xn, yn, yn))
+			add(x, s, -1, fmt.Sprintf("%sを%sで割った余りが%sより1小さい", xn, yn, yn))
 		} else {
 			// x - y·q = 1 - y。(x + y) - y·q = 1
 			s, ok := c.auxOf(linkSum, []linTerm{{ref: x, k: 1}, {ref: y, k: 1}}, 0)
@@ -722,7 +722,7 @@ func (s *vShared) sumName(many int32, ts []linTerm, k int64) string {
 	if len(ts) == 1 && ts[0].k == 1 && k == 0 {
 		inner = strings.ReplaceAll(s.items[ts[0].ref.item].name, m+".", "")
 	}
-	return m + "ごとの、" + inner + "の合計"
+	return m + "ごとの" + inner + "の合計"
 }
 
 // 補助の項目の名前。式の文にする（「xにyを足した数」）。テストデータの境界の文が、そのまま使う。
