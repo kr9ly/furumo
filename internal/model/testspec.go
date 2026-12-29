@@ -886,6 +886,10 @@ type rowsAt struct {
 	// 行ごとの、操作を受けた画面の1回と、操作のあとに表示に戻った画面（stepscreen.go）。添字は手順の番号から1を引いたもの
 	screens []stepScreen
 	returns []stepReturn
+	// 行ごとの、操作のあとに表示している画面の1回（スタックのいちばん上）と、導いた手順の行で呼んだ呼び出し先（system と名前）。
+	// 導いた手順と setup を展開した行は経路の記録の位置（at）を持たないので、呼び出し先はこちらで読む。どちらも入力欄があるときだけ
+	afters []stepScreen
+	calls  [][][2]string
 }
 
 // testCaseTrigPick と同じ。4つ目は、テストケースの行ごとの、経路の記録（p.trace。続きを選んだあとのもの）の始まりの位置。
@@ -1893,10 +1897,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	unknownRows()
-	var screens []stepScreen
+	var screens, afters []stepScreen
 	var returns []stepReturn
+	var calls [][][2]string
 	if screensOn {
-		screens, returns = stepScreensOf(frames[:len(actions)])
+		screens, returns, afters = stepScreensOf(frames[:len(actions)])
+		calls = make([][][2]string, len(actions))
+		for i, f := range frames[:len(actions)] {
+			calls[i] = f.calls
+		}
 	}
 	for i := range actions {
 		actions[i] = fmt.Sprintf("%d. %s", i+1, actions[i])
@@ -1992,7 +2001,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, rowsAt{rowAt, trace, rowDos, screens, returns}
+	ra := rowsAt{rowAt, trace, rowDos, screens, returns, afters, calls}
+	// 入力欄に値を入れる操作の行を差し込む（2026-12-29。inputrows.go）。入力欄が無ければ、何もしない
+	if screensOn {
+		if steps, kept := m.stepInputs(ra); len(steps) > 0 || len(kept) > 0 {
+			r := insertInputRows(inputRows{actions: actions, expects: expects, pre: pre, state: stateCell, trig: trig, ra: ra}, steps, kept)
+			actions, expects, pre, stateCell, trig, ra = r.actions, r.expects, r.pre, r.state, r.trig, r.ra
+		}
+	}
+	return pre, []string{strings.Join(actions, rowSep), strings.Join(expects, rowSep), stateCell}, trig, ra
 }
 
 // usecaseのトリガーがentryか、systemが起こす on（時計、外部からの通知）のとき、経路の中で、そのトリガーを起こす出来事の

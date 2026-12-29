@@ -64,7 +64,7 @@ func TestStepScreensOf(t *testing.T) {
 		{known: true, scr: "一覧", before: []stepFrame{a1}, after: []stepFrame{a1, b2}},
 		{known: true, scr: "詳細", before: []stepFrame{a1, b2}, after: []stepFrame{a1, b2}, nested: []string{"タブ"}},
 	}
-	screens, returns := stepScreensOf(rows)
+	screens, returns, afters := stepScreensOf(rows)
 	wantScreens := []stepScreen{{"", 0}, {"一覧", 1}, {"詳細", 2}, {"一覧", 1}, {"詳細", 4}}
 	if !reflect.DeepEqual(screens, wantScreens) {
 		t.Errorf("画面の1回:\n got %v\nwant %v", screens, wantScreens)
@@ -74,6 +74,10 @@ func TestStepScreensOf(t *testing.T) {
 	}
 	if got := returns[4].screens; !reflect.DeepEqual(got, []stepScreen{{"タブ", 4}}) {
 		t.Errorf("入れ子の画面: %v", got)
+	}
+	wantAfters := []stepScreen{{"一覧", 1}, {"詳細", 2}, {"一覧", 1}, {"詳細", 4}, {"詳細", 4}}
+	if !reflect.DeepEqual(afters, wantAfters) {
+		t.Errorf("操作のあとに表示している画面:\n got %v\nwant %v", afters, wantAfters)
 	}
 }
 

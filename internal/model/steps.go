@@ -57,6 +57,9 @@ type stepLine struct {
 type lineScreen struct {
 	stack []stepFrame
 	scr   string
+	// この操作の中で呼んだ呼び出し先（ほかのsystemの entry か operation と、自分の判断）。system と名前。呼んだ順。
+	// 値の層が、導いた手順の行で、入力欄の値を読む呼び出しを探すのに使う（stepInputs）
+	calls [][2]string
 }
 
 // 重なりの中の画面1つと、そのstateの値。
@@ -398,6 +401,28 @@ func (s *stepState) showOf(items ...shownText) {
 	}
 	l := at.l
 	l.Shows, l.showSt = shows, sts
+	p := &lineList{l: l, prev: at.prev, n: at.n}
+	for i := len(after) - 1; i >= 0; i-- {
+		p = &lineList{l: after[i].l, prev: p, n: after[i].n}
+	}
+	s.lines = p
+}
+
+// 呼び出し先を、最後の操作の行に記録する（入力欄のあるfurumospecだけ。行が画面のスタックを持つときだけ）。markDo と同じく写し直して書く。
+func (s *stepState) markCall(sys, name string) {
+	var after []*lineList
+	at := s.lines
+	for at != nil && at.l.Note {
+		after = append(after, at)
+		at = at.prev
+	}
+	if at == nil || at.l.at == nil {
+		return
+	}
+	l := at.l
+	ls := *l.at
+	ls.calls = append(ls.calls[:len(ls.calls):len(ls.calls)], [2]string{sys, name})
+	l.at = &ls
 	p := &lineList{l: l, prev: at.prev, n: at.n}
 	for i := len(after) - 1; i >= 0; i-- {
 		p = &lineList{l: after[i].l, prev: p, n: after[i].n}
@@ -1059,6 +1084,9 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 			next(st)
 			return
 		}
+		if sp.m.wantsScreens() {
+			st.markCall(sc.sys.Name, c.Target[0])
+		}
 		for _, wn := range whens {
 			s := st.clone()
 			s.decided = append(s.decided[:len(s.decided):len(s.decided)], stepChoice{call: c, when: wn, row: st.acts, at: st.lines.len()})
@@ -1084,6 +1112,9 @@ func (sp *stepper) call(c *syntax.Call, st stepState, sc scope, depth int, next 
 			return // 応答を待つ呼び出しが2つ重なる場合は、たどらない
 		}
 		st.pass(callKey(c))
+		if sp.m.wantsScreens() {
+			st.markCall(c.Target[0], c.Target[1])
+		}
 		if len(whens) == 0 {
 			if st.wait != nil {
 				next(st) // 応答を待つ呼び出しが2つ重なる場合は、待たずに進む

@@ -1,0 +1,103 @@
+package model
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// 入力欄に値を入れる操作の行を、その値を読む呼び出しの手順の前に差し込み、番号を振り直す（2026-12-29）。
+const inputRowsSpec = `actor 会員
+shape 端末の中 { }
+system アプリ as 端末の中 {
+  on 起動する by 会員 { describe "アプリを起動する"; go replace チャージ }
+  screen チャージ {
+    describe "チャージの画面"
+    input チャージ金額 "チャージする金額の欄"
+    state 状態: 入力中 { describe "会員が金額を入れている" } | 送信中 { describe "アプリがチャージを送っている" } | 完了 { describe "チャージした" }
+    on チャージボタンを押す by 会員 {
+      when 状態 is 入力中 {
+        move 状態: 入力中 to 送信中
+        call サーバー.チャージする() {
+          when result チャージした { move 状態: 送信中 to 完了 }
+          when fail 上限超過 { move 状態: 送信中 to 入力中 }
+        }
+      }
+      when 状態 is 送信中 | 完了 { never "ボタンが無い" }
+    }
+  }
+}
+system サーバー as 端末の中 {
+  decision 確かめる() { describe "上限を確かめる"; result よい; fail 超える }
+  entry チャージする command by アプリ {
+    describe "チャージする"
+    call 確かめる() { when result よい { result チャージした } when fail 超える { fail 上限超過 } }
+  }
+}
+usecase チャージ by 会員 {
+  from アプリ.チャージ.チャージボタンを押す
+  case サーバー.確かめる is よい { scenario チャージする { e2e } }
+  case サーバー.確かめる is 超える { scenario 上限で断る { e2e } }
+}
+values チャージ {
+  item チャージ金額: int 1..100 by アプリ { describe "チャージする金額"; example 10; untested under "欄が1から入れさせる"; untested over "欄が100までしか入れさせない" }
+  item 上限: int 0..100 of environment { describe "上限"; example 50 }
+  サーバー.確かめる is よい when チャージ金額 <= 上限
+  サーバー.確かめる is 超える when チャージ金額 > 上限
+}
+`
+
+func TestInputRowsInE2E(t *testing.T) {
+	m := buildSrc(t, inputRowsSpec)
+	var doc string
+	for _, sq := range m.seqs {
+		for _, p := range m.casePaths(sq) {
+			_, cells, trig, _ := m.testCaseRows(sq, p, nil)
+			if cells == nil {
+				continue
+			}
+			doc += sq.scen.Name + "\n" + cells[0] + "\n" + cells[1] + "\n"
+			if trig != 2 {
+				t.Errorf("%s: トリガーの行が %d（3行目のはず）", sq.scen.Name, trig)
+			}
+		}
+	}
+	want := "1. アプリを起動する" + rowSep + "2. チャージする金額の欄にチャージ金額を入れる" + rowSep + "3. チャージボタンを押す"
+	if !strings.Contains(doc, want) {
+		t.Errorf("入れる行が、チャージボタンの前に無い:\n%s", doc)
+	}
+	if !strings.Contains(doc, "チャージする金額の欄に入れた値が表示される") {
+		t.Errorf("入れた直後の期待結果が無い:\n%s", doc)
+	}
+}
+
+// 番号の振り直しと、戻ったときの文。
+func TestInsertInputRows(t *testing.T) {
+	in := inputRows{
+		actions: []string{"1. 起動する", "2. 押す", "3. 進む", "4. 戻る"},
+		expects: []string{"", "手順2で始めた送信", "", ""},
+		pre:     []preCond{{text: "手順2で始めた呼び出しの結果", row: 3}},
+		state:   strings.Join([]string{"", "a", "", "b"}, rowSep),
+		trig:    3,
+		ra:      rowsAt{at: []int{-1, -1, -1, 0}},
+	}
+	steps := []inputStep{{before: 2, field: "金額の欄", item: "金額", text: "金額の欄に金額を入れる", shown: "金額の欄に入れた値が表示される"}}
+	kept := []inputKept{{at: 4, field: "金額の欄", item: "金額", from: 2}}
+	r := insertInputRows(in, steps, kept)
+	wantActions := []string{"1. 起動する", "2. 金額の欄に金額を入れる", "3. 押す", "4. 進む", "5. 戻る"}
+	if !reflect.DeepEqual(r.actions, wantActions) {
+		t.Errorf("手順:\n got %v\nwant %v", r.actions, wantActions)
+	}
+	if r.expects[2] != "手順3で始めた送信" || r.expects[4] != "金額の欄に手順2で入れた金額が表示されている" {
+		t.Errorf("期待結果: %q", r.expects)
+	}
+	if r.pre[0].row != 4 || r.pre[0].text != "手順3で始めた呼び出しの結果" {
+		t.Errorf("事前条件: %+v", r.pre[0])
+	}
+	if r.trig != 4 || !reflect.DeepEqual(r.ra.at, []int{-1, -1, -1, -1, 0}) {
+		t.Errorf("トリガーの行 %d、位置 %v", r.trig, r.ra.at)
+	}
+	if r.state != strings.Join([]string{"", "", "a", "", "b"}, rowSep) {
+		t.Errorf("事後条件: %q", r.state)
+	}
+}

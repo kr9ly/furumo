@@ -30,7 +30,8 @@ type rowFrames struct {
 	known         bool
 	scr           string
 	before, after []stepFrame
-	nested        []string // 操作のあとに表示した入れ子の画面（経路の記録から求めた行だけ。導いた手順の行は on から求める）
+	nested        []string    // 操作のあとに表示した入れ子の画面（経路の記録から求めた行だけ。導いた手順の行は on から求める）
+	calls         [][2]string // 導いた手順の行で、その操作の中で呼んだ呼び出し先（lineScreen.calls）。経路の記録から求めた行は nil
 }
 
 // 導いた手順の行（l の操作の行）を、行ごとの画面にする。after は、次の操作の行の操作の前のスタック。最後の行は end のスタック。
@@ -47,7 +48,11 @@ func linesFrames(lines []stepLine, end []stepFrame) []rowFrames {
 				break
 			}
 		}
-		out = append(out, rowFrames{known: true, scr: l.at.screen(), before: l.at.frames(), after: after})
+		var calls [][2]string
+		if l.at != nil {
+			calls = l.at.calls
+		}
+		out = append(out, rowFrames{known: true, scr: l.at.screen(), before: l.at.frames(), after: after, calls: calls})
 	}
 	return out
 }
@@ -125,8 +130,9 @@ func (m *Model) traceFrames(sys string, trace []traceEvent, from, to int, stack 
 	return stack, nested
 }
 
-// 行ごとの画面から、手順ごとの画面の1回と、表示に戻った画面を作る。添字は手順の番号から1を引いたもの。
-func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn) {
+// 行ごとの画面から、手順ごとの画面の1回と、表示に戻った画面と、操作のあとに表示している画面の1回を作る。
+// 添字は手順の番号から1を引いたもの。
+func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn, []stepScreen) {
 	opened := map[int64]int{} // 画面の1回の番号から、開いた手順の番号
 	for i, r := range rows {
 		if !r.known {
@@ -145,6 +151,7 @@ func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn) {
 	}
 	screens := make([]stepScreen, len(rows))
 	returns := make([]stepReturn, len(rows))
+	afters := make([]stepScreen, len(rows))
 	for i, r := range rows {
 		if !r.known {
 			continue
@@ -156,6 +163,7 @@ func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn) {
 			continue
 		}
 		top := r.after[len(r.after)-1]
+		afters[i] = stepScreen{screen: top.scr, opened: opened[top.id]}
 		var back []stepScreen
 		var was *stepFrame
 		for j := range r.before {
@@ -181,7 +189,7 @@ func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn) {
 		sortStepScreens(back)
 		returns[i] = stepReturn{screens: back}
 	}
-	return screens, returns
+	return screens, returns, afters
 }
 
 func sortStepScreens(list []stepScreen) {
