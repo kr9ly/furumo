@@ -126,3 +126,22 @@ func TestFinishKeepsMemoScratch(t *testing.T) {
 		t.Errorf("作業用の領域を使うと、グラフか報告が変わる:\n%s\n---\n%s", a, b)
 	}
 }
+
+// 待つのをやめたあとの処理を読んでいるあいだに、遷移元の食い違いを見つけたとき。経路の最後の行は、待つのをやめたエッジの行と
+// 同じ文にする。確定中に移さずにデータベースを呼ぶので、応答の届かなかった前の確定が、待つあいだに確定済みにする。
+func TestFinishTrailLastStep(t *testing.T) {
+	src := strings.ReplaceAll(finishSrc, "TRANSIENT", "transient")
+	src = strings.Replace(src, "shape 遠い { fail 通信できない not applied }", "shape 遠い {\n  fail 通信できない not applied\n  fail 応答不明 maybe applied\n}", 1)
+	src = strings.Replace(src, "      move 注文.状況: 無い to 確定中\n", "", 1)
+	src = strings.Replace(src, "move 注文.状況: 確定中 to 確定済み", "move 注文.状況: 無い to 確定済み", 1)
+	src = strings.Replace(src, "          when fail 通信できない { move 表示: 送信中 to まだ }", "          when fail 通信できない { move 表示: 送信中 to まだ }\n          when fail 応答不明 { move 表示: 送信中 to まだ }", 1)
+	got := diagLines(t, src)
+	want := `"注文.状況" may be "確定済み" at this point`
+	if !strings.Contains(got, want) {
+		t.Fatalf("%q を含む報告が無い:\n%s", want, got)
+	}
+	last := `"アプリ.確認.詳しくを押す" runs, so "アプリ.確認.確定を押す" stops waiting, and "サーバー.確定する" finishes its processing anyway`
+	if !strings.Contains(got, last) {
+		t.Errorf("経路の最後の行に %q が無い:\n%s", last, got)
+	}
+}

@@ -65,12 +65,13 @@ type finished struct {
 	pend  []int32
 }
 
-func (g *graph) finishInner(e env, keys []int32, busy int) []finished {
+// base は、待つのをやめたエッジの、もとのラベル。
+func (g *graph) finishInner(e env, keys []int32, busy int, base string) []finished {
 	out := []finished{{env: e}}
 	for _, key := range keys {
 		var next []finished
 		for _, f := range out {
-			res := g.finishOne(key, f.env, busy)
+			res := g.finishOne(key, f.env, busy, base, f.label)
 			for _, r := range res {
 				lab := f.label + finishSep + g.names[key]
 				if r.got.name != "" {
@@ -84,7 +85,7 @@ func (g *graph) finishInner(e env, keys []int32, busy int) []finished {
 	return out
 }
 
-func (g *graph) finishOne(key int32, e env, busy int) []gresult {
+func (g *graph) finishOne(key int32, e env, busy int, base, prior string) []gresult {
 	if g.finishes == nil {
 		g.finishes = map[int32]func(env){}
 	}
@@ -98,18 +99,27 @@ func (g *graph) finishOne(key int32, e env, busy int) []gresult {
 			g.detaching, g.w.remote = saved, savedR
 		}
 	}
-	cur, resumed, b, step := g.cur, g.resumed, g.busy, g.step
-	g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, busy, labelFinish+g.names[key]
+	cur, resumed, b := g.cur, g.resumed, g.busy
+	on, sb, sp, sk := g.finOn, g.finBase, g.finPrior, g.finKey
+	g.cur, g.resumed, g.busy = g.rootOf(key), true, busy
+	g.finOn, g.finBase, g.finPrior, g.finKey = true, base, prior, key
 	// settle は、覚え書きの結果を1つずつ読んでいるあいだに呼ばれる。その結果は作業用の領域（applyLeaf の scratch）にあり、
 	// 次に覚え書きに当たると上書きされる。ここで読み直すあいだは、もう1組の領域を使う
 	g.swapScratch()
 	res := g.memoKey('F', fkey, e, g.finishes)
 	g.swapScratch()
-	g.cur, g.resumed, g.busy, g.step = cur, resumed, b, step
+	g.cur, g.resumed, g.busy = cur, resumed, b
+	g.finOn, g.finBase, g.finPrior, g.finKey = on, sb, sp, sk
 	return res
 }
 
-const labelFinish = "呼び出し元が待つのをやめたあと、処理を終える: "
+// エラーの経路の最後の行にする、いま読んでいる経路のラベル。
+func (g *graph) stepLabel() string {
+	if g.finOn {
+		return g.finBase + g.finPrior + finishSep + g.names[g.finKey]
+	}
+	return g.step
+}
 
 // 経路の文。もとのラベルの文のあとに、処理を終えた呼び出しを足す。
 func (g *graph) finishText(label string) (string, string) {

@@ -217,6 +217,12 @@ type graph struct {
 	badAt    map[syntax.Item]map[string]trailAt
 	// いま読んでいる経路のラベル（トリガーか、結果を受け取るか、あとで処理を実行するか）。エラーの経路の最後の行になる
 	step string
+	// 呼び出し元が待つのをやめた呼び出しの、entryの残りを読んでいるあいだ（finishOne）は立てる。経路の最後の行は、
+	// エッジのラベルと同じ形（もとのラベル、それまでに処理を終えた呼び出し、いま処理を終える呼び出し）になる。
+	// 文字列は、エラーを記録するときにだけつなぐ（stepLabel）
+	finOn             bool
+	finBase, finPrior string
+	finKey            int32
 	// ノードごとの、作ったときに代表にするために使った入れ替え。無ければnil。初めて着いたエッジ（inEdge）は、
 	// 入れ替える前の件の名前で書いてあるので、経路を文にするときに、入れ替えて揃える
 	made []*perm
@@ -387,7 +393,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 			if g.neverAt[wn] == nil {
 				g.neverAt[wn] = map[string]trailAt{}
 			}
-			g.neverAt[wn][label] = trailAt{node: g.expanding, step: g.step, got: st.got}
+			g.neverAt[wn][label] = trailAt{node: g.expanding, step: g.stepLabel(), got: st.got}
 			for _, k := range sortedKeys(st.env) {
 				g.quietRead(func() { g.nevers[wn][label] = g.f.describe(st.env[k]) })
 				break
@@ -1475,7 +1481,7 @@ func (g *graph) finish(st pstate, u *unit) {
 			if g.brokenAt[inv] == nil {
 				g.brokenAt[inv] = map[string]trailAt{}
 			}
-			g.brokenAt[inv][label] = trailAt{node: g.expanding, step: g.step, name: st.name, got: st.got}
+			g.brokenAt[inv][label] = trailAt{node: g.expanding, step: g.stepLabel(), name: st.name, got: st.got}
 			for _, k := range sortedKeys(st.env) {
 				g.quietRead(func() { g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc) })
 				break
@@ -1581,7 +1587,7 @@ func (g *graph) noteBad(c badCall) {
 		}
 		// 添えるトリガーを見つけたノード（見つからなければ、初めてのノード）の経路を添える
 		if _, had := g.badAt[c.site][c.msg]; !had || g.bads[c.site][c.msg] != "" {
-			g.badAt[c.site][c.msg] = trailAt{node: g.expanding, step: g.step, got: c.got}
+			g.badAt[c.site][c.msg] = trailAt{node: g.expanding, step: g.stepLabel(), got: c.got}
 		}
 	}
 }
@@ -1860,7 +1866,7 @@ func (g *graph) settle(from int, n gnode, stay *Screen, cancelled []int32, label
 	if len(inner) == 0 {
 		g.link(from, n, label, name)
 	} else {
-		for _, f := range g.finishInner(n.env, inner, len(keep)) {
+		for _, f := range g.finishInner(n.env, inner, len(keep), g.names[label]) {
 			for _, p := range f.pend {
 				g.addLate(p)
 			}
