@@ -684,13 +684,15 @@ type traceEvent struct {
 	cancelled bool
 	results   int           // "call"で、呼び出し先が返しうるresultの数。2つ以上なら、どのresultを返すかを事前条件に書く
 	steady    bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
-	inits     []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）
+	inits     []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）。画面のstateの move も持つ
 	always    bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
 	on        *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
-	state     *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る
-	gvals     []string      // "given"で、1つのstateについての、2つ以上の値を書いた条件の値（driftの文を、経路が通った値に絞る）
-	gstate    *syntax.State
-	gsubject  string
+	state     *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る。
+	// "move"で、画面のstateを変えたなら、そのstate（key は "" のまま。moved と inits も持つ）。テスト仕様書の手順ごとの画面の値を、
+	// 経路の記録から当てるのに使う（stepscreen.go の traceFrames）
+	gvals    []string // "given"で、1つのstateについての、2つ以上の値を書いた条件の値（driftの文を、経路が通った値に絞る）
+	gstate   *syntax.State
+	gsubject string
 	// "cond"で、条件のstateの持ち主を言う、文の頭。画面のstateなら「（画面の説明）で、」、givenのentityなら「（givenの説明）は、」。
 	// 分からなければ""。シーケンス図の事前条件の注記に添える（2026-12-28）
 	owner string
@@ -2336,6 +2338,11 @@ func (w *walker) operationMoves(c *syntax.Call, name string, fc fctx) []traceEve
 func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 	ev := traceEvent{from: fc.sc.sys.Name, kind: "move"}
 	key, v := w.f.key(mv.Target, fc)
+	if v != nil && v.prefix == "" && !v.many {
+		// 画面のstate。組み合わせのキーは持たせない（事前条件と事後条件に出ない）
+		ev.state, ev.moved, ev.inits = v.st, mv.To, mv.Inits
+		return ev
+	}
 	if v == nil || v.prefix == "" {
 		return ev
 	}

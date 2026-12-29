@@ -892,6 +892,11 @@ type rowsAt struct {
 	// 導いた手順と setup を展開した行は経路の記録の位置（at）を持たないので、呼び出し先はこちらで読む。どちらも入力欄があるときだけ
 	afters []stepScreen
 	calls  [][][2]string
+	// 行ごとの、操作のあとに表示している画面の全部（先頭はいちばん上の画面で afters と同じ。そのあとに、その中に表示している
+	// 入れ子の画面を名前の順）と、操作の前とあとの、いちばん上の画面の state の値（キーは valKey。入れ子の画面の state と、
+	// 値の中の state も入る。screenVals で画面ごとに引く）。入力欄があるときだけ。画面が分からない行は nil。値のマップは書き換えない
+	shown                 [][]stepScreen
+	valsBefore, valsAfter []map[string]string
 	// 入力欄に値を入れる行を差し込む前の手順の番号から、あとの番号への対応（inputrows.go）。添字は前の番号から1を引いたもの。
 	// 差し込みが無ければnil。testCaseRows の外で手順の番号を書く文（テストデータの文書、実行不可能の事前条件）が、これで読み替える
 	renum []int
@@ -1365,10 +1370,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// 期待結果を、手順の探索で実行し直した結果に置き換えたら、トリガーの行の do の順は、経路の記録の順と合わないことがある
 	replaced := false
 	var tailPicks []tailPick
+	var reshown []stepFrame // 期待結果を実行し直した結果に置き換えたときの、終わりの画面のスタック
 	if len(ops) == 0 {
 		before := dropSiblings(expect)
 		expect = m.siblingExpect(sq, p, sr, expect)
-		expect, tailPicks = m.reshowExpect(sq, p, sr, expect)
+		expect, tailPicks, reshown = m.reshowExpect(sq, p, sr, expect)
 		expect = m.cancelExpect(sq, p, sr, expect)
 		replaced = strings.Join(before, "\x00") != strings.Join(expect, "\x00")
 	}
@@ -1894,6 +1900,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				to = ops[j].at
 			}
 			after, nested := m.traceFrames(sq.system, trace, from, to, stack)
+			// 期待結果を、手順の探索でトリガーを実行し直した結果に置き換えた行は、操作のあとの画面も、その終わりの画面にする。
+			// 期待結果と同じ時点（戻った画面が自分で始める読み込み直しが止まったあと）の値になる。経路の記録は、そこまでを持たない
+			if reshown != nil && len(ops) == 0 {
+				after = reshown
+			}
 			frames = append(frames, rowFrames{known: true, scr: scr, before: stack, after: after, nested: nested})
 			stack = after
 			if j >= len(ops)-1 {
@@ -1904,9 +1915,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	unknownRows()
 	var screens, afters []stepScreen
 	var returns []stepReturn
+	var shown [][]stepScreen
+	var valsBefore, valsAfter []map[string]string
 	var calls [][][2]string
 	if screensOn {
 		screens, returns, afters = stepScreensOf(frames[:len(actions)])
+		shown, valsBefore, valsAfter = stepShownOf(frames[:len(actions)])
 		calls = make([][][2]string, len(actions))
 		for i, f := range frames[:len(actions)] {
 			calls[i] = f.calls
@@ -2006,7 +2020,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	ra := rowsAt{at: rowAt, trace: trace, dos: rowDos, screens: screens, returns: returns, afters: afters, calls: calls}
+	ra := rowsAt{at: rowAt, trace: trace, dos: rowDos, screens: screens, returns: returns, afters: afters, calls: calls,
+		shown: shown, valsBefore: valsBefore, valsAfter: valsAfter}
 	// 入力欄に値を入れる操作の行を差し込む（2026-12-29。inputrows.go）。入力欄が無ければ、何もしない
 	if screensOn {
 		if steps, kept := m.stepInputs(ra); len(steps) > 0 || len(kept) > 0 {

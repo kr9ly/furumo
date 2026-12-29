@@ -106,10 +106,11 @@ func (sp *stepper) runOut(cur stepState, got map[string][]string, strict bool, b
 // 手順の終わりの状態からトリガーを実行し直した結果で置き換える。経路の検査は、表示し直した画面のstateの値を知らない
 // （タブを戻すと初期値の show を書き、戻った画面のほかのstateを、どの値でもよいものとして読む）。手順の探索は、その値を持っている。
 // 経路の分岐と事前条件は、経路のまま。実行し直した結果が、表示し直すところまで経路と同じ文でなければ、置き換えない。
-func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []string) ([]string, []tailPick) {
+// 3つ目は、置き換えたときの、実行し直した終わりの画面のスタック（トリガーの行の、操作のあとの画面。stepscreen.go）。置き換えなければ nil。
+func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []string) ([]string, []tailPick, []stepFrame) {
 	sys := m.Systems[sq.from.Path[0]]
 	if sys == nil {
-		return expect, nil
+		return expect, nil, nil
 	}
 	at := -1 // 表示し直す文の、expectの中の位置
 	for i, text := range expect {
@@ -119,11 +120,11 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 		}
 	}
 	if at < 0 {
-		return expect, nil
+		return expect, nil, nil
 	}
 	cur, shows, picks, ok := m.replayTrigger(sq, p, sr)
 	if !ok {
-		return expect, nil
+		return expect, nil, nil
 	}
 	sp := &stepper{m: m, sys: sys}
 	// 表示し直す文までは、経路と同じであること
@@ -135,11 +136,11 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 		}
 	}
 	if j < 0 || j != at {
-		return expect, nil
+		return expect, nil, nil
 	}
 	for i := 0; i < at; i++ {
 		if shows[i] != expect[i] {
-			return expect, nil
+			return expect, nil, nil
 		}
 	}
 	// 経路が、表示し直した画面の値として書いた文（別の画面から戻る経路の、caseのstateの値）は、実行し直した結果か、
@@ -171,7 +172,7 @@ func (m *Model) reshowExpect(sq sequence, p keptPath, sr stepResult, expect []st
 	if !added {
 		picks = nil
 	}
-	return out, picks
+	return out, picks, cur.stack
 }
 
 // 手順の終わりの状態から、ユースケースのトリガー（画面の on）を実行し直す。応答には経路が受け取った結果を順に返し、

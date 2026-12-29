@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -90,13 +91,73 @@ func (m *Model) inputItemName(in *syntax.Input) string {
 	return strings.Join(in.Item, ".")
 }
 
-// 経路の記録の from から to の前までの、ユースケースのトリガーを受けた system の画面の遷移を、スタック stack に当てる。
-// 新しく開いた画面には、新しい番号を付ける。表示した入れ子の画面も返す。
+// 経路の記録の from から to の前までの、ユースケースのトリガーを受けた system の画面の遷移と、画面の state の変更を、
+// スタック stack に当てる。手順の探索と同じ処理（stepper の open、leaveTop、nested）で当てるので、新しく開いた画面は
+// 初期値と新しい番号を持ち、離れた画面には leave to が当たる。表示した入れ子の画面も返す。stack は書き換えない。
 func (m *Model) traceFrames(sys string, trace []traceEvent, from, to int, stack []stepFrame) ([]stepFrame, []string) {
 	s := m.Systems[sys]
+	if s == nil {
+		return stack, nil
+	}
+	sp := &stepper{m: m, sys: s}
+	// 写した先で書く。表は、書く前に mut で写す
+	stack = append([]stepFrame(nil), stack...)
+	for i := range stack {
+		stack[i].own = false
+	}
+	top := func() *stepFrame {
+		if len(stack) == 0 {
+			return nil
+		}
+		return &stack[len(stack)-1]
+	}
+	// 入れ子の画面を表示する。親の画面の値を、その画面を含む値にする（stepper の go と同じ）
+	showNested := func(target *Screen) {
+		f := top()
+		if f == nil {
+			return
+		}
+		for sl := target.In; sl.State != nil; sl = m.nest[sl.State] {
+			key := valKey(sp.screenOfState(sl.State), sl.State.Name)
+			if f.vals[key] == sl.Value {
+				continue
+			}
+			sp.nested(f, sl.State, f.vals[key], false)
+			f.mut()
+			f.vals[key] = sl.Value
+			sp.nested(f, sl.State, sl.Value, true)
+		}
+	}
 	var nested []string
 	for _, ev := range trace[from:to] {
-		if ev.inner || ev.kind != "note" || ev.went == nil || ev.from != sys || s == nil {
+		if ev.inner || ev.from != sys {
+			continue
+		}
+		if ev.kind == "move" && ev.state != nil {
+			f := top()
+			owner := m.screenOfState(s, ev.state)
+			if f == nil || owner == nil || owner.Def == nil {
+				continue
+			}
+			key := valKey(owner.Def.Name, ev.state.Name)
+			cur, ok := f.vals[key]
+			if !ok {
+				continue // 表示していない画面の state
+			}
+			if cur != ev.moved {
+				sp.nested(f, ev.state, cur, false)
+			}
+			f.mut()
+			f.vals[key] = ev.moved
+			if idx := valueIndex(ev.state, ev.moved); idx != absent {
+				if cur != ev.moved {
+					sp.nested(f, ev.state, ev.moved, true)
+				}
+				sp.inits(f, ev.state, idx, ev.inits)
+			}
+			continue
+		}
+		if ev.kind != "note" || ev.went == nil {
 			continue
 		}
 		g := ev.went
@@ -105,6 +166,7 @@ func (m *Model) traceFrames(sys string, trace []traceEvent, from, to int, stack 
 			target := s.Screens[g.Screen]
 			if g.Mode == "" && target != nil && target.Def != nil && s.topOf(target) != target {
 				nested = append(nested, g.Screen)
+				showNested(target)
 				continue
 			}
 			switch g.Mode {
@@ -114,20 +176,23 @@ func (m *Model) traceFrames(sys string, trace []traceEvent, from, to int, stack 
 				}
 			case "reset":
 				stack = nil
+			case "push":
+				sp.leaveTop(top())
 			}
-			stack = append(stack[:len(stack):len(stack)], stepFrame{scr: g.Screen, id: frameIDs.Add(1)})
+			stack = append(stack[:len(stack):len(stack)], sp.open(g.Screen))
 		case "back":
 			if g.Screen != "" {
 				if target := s.Screens[g.Screen]; target != nil {
-					top := s.topOf(target).Def.Name
+					topName := s.topOf(target).Def.Name
 					for j := len(stack) - 2; j >= 0; j-- {
-						if stack[j].scr == top {
+						if stack[j].scr == topName {
 							stack = stack[:j+1]
 							break
 						}
 					}
-					if top != g.Screen {
+					if topName != g.Screen {
 						nested = append(nested, g.Screen)
+						showNested(target)
 					}
 				}
 				continue
@@ -145,22 +210,7 @@ func (m *Model) traceFrames(sys string, trace []traceEvent, from, to int, stack 
 // 行ごとの画面から、手順ごとの画面の1回と、表示に戻った画面と、操作のあとに表示している画面の1回を作る。
 // 添字は手順の番号から1を引いたもの。
 func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn, []stepScreen) {
-	opened := map[int64]int{} // 画面の1回の番号から、開いた手順の番号
-	for i, r := range rows {
-		if !r.known {
-			continue
-		}
-		for _, f := range r.before {
-			if _, ok := opened[f.id]; !ok {
-				opened[f.id] = i // 操作の前からあった。前の行の操作が開いた（最初の行なら0）
-			}
-		}
-		for _, f := range r.after {
-			if _, ok := opened[f.id]; !ok {
-				opened[f.id] = i + 1
-			}
-		}
-	}
+	opened := framesOpened(rows)
 	screens := make([]stepScreen, len(rows))
 	returns := make([]stepReturn, len(rows))
 	afters := make([]stepScreen, len(rows))
@@ -189,19 +239,91 @@ func stepScreensOf(rows []rowFrames) ([]stepScreen, []stepReturn, []stepScreen) 
 		}
 		// 入れ子の画面。操作の前から開いていた画面の中で、操作のあとに表示している入れ子の画面のうち、前は表示していなかったもの
 		if was != nil {
+			add := func(name string) {
+				ss := stepScreen{screen: name, opened: opened[top.id]}
+				for _, b := range back {
+					if b == ss {
+						return
+					}
+				}
+				back = append(back, ss)
+			}
 			for name := range top.on {
 				if !was.on[name] {
-					back = append(back, stepScreen{screen: name, opened: opened[top.id]})
+					add(name)
 				}
 			}
 			for _, name := range r.nested {
-				back = append(back, stepScreen{screen: name, opened: opened[top.id]})
+				add(name)
 			}
 		}
 		sortStepScreens(back)
 		returns[i] = stepReturn{screens: back}
 	}
 	return screens, returns, afters
+}
+
+// 行ごとの画面から、手順ごとの、操作のあとに表示している画面の全部（rowsAt の shown）と、操作の前とあとの、
+// いちばん上の画面の state の値（rowsAt の valsBefore と valsAfter）を作る。添字は手順の番号から1を引いたもの。
+// 値のマップは写して持つ（手順の探索の画面の表は、写した元と共有していることがある）。
+func stepShownOf(rows []rowFrames) (shown [][]stepScreen, before, after []map[string]string) {
+	opened := framesOpened(rows)
+	shown = make([][]stepScreen, len(rows))
+	before = make([]map[string]string, len(rows))
+	after = make([]map[string]string, len(rows))
+	for i, r := range rows {
+		if !r.known {
+			continue
+		}
+		if len(r.before) > 0 {
+			before[i] = maps.Clone(r.before[len(r.before)-1].vals)
+		}
+		if len(r.after) == 0 {
+			continue
+		}
+		top := r.after[len(r.after)-1]
+		after[i] = maps.Clone(top.vals)
+		list := []stepScreen{{screen: top.scr, opened: opened[top.id]}}
+		var inner []stepScreen
+		for name := range top.on {
+			inner = append(inner, stepScreen{screen: name, opened: opened[top.id]})
+		}
+		sortStepScreens(inner)
+		shown[i] = append(list, inner...)
+	}
+	return shown, before, after
+}
+
+// vals（rowsAt の valsBefore か valsAfter の1つ）のうち、画面 screen の state の値。state の名前から値の名前。
+func screenVals(vals map[string]string, screen string) map[string]string {
+	out := map[string]string{}
+	for k, v := range vals {
+		if scr, state, ok := strings.Cut(k, "\x00"); ok && scr == screen {
+			out[state] = v
+		}
+	}
+	return out
+}
+
+// 画面の1回の番号から、開いた手順の番号（1から。最初の手順より前から開いていた画面は0）。
+func framesOpened(rows []rowFrames) map[int64]int {
+	opened := map[int64]int{}
+	for i, r := range rows {
+		if !r.known {
+			continue
+		}
+		for _, f := range r.before {
+			if _, ok := opened[f.id]; !ok {
+				opened[f.id] = i // 操作の前からあった。前の行の操作が開いた（最初の行なら0）
+			}
+		}
+		for _, f := range r.after {
+			if _, ok := opened[f.id]; !ok {
+				opened[f.id] = i + 1
+			}
+		}
+	}
+	return opened
 }
 
 func sortStepScreens(list []stepScreen) {

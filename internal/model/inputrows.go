@@ -56,7 +56,25 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 	for i, k := range newAt {
 		nra.renum[i] = k + 1
 	}
-	put := func(action, expect, state string, at int, dos []string, scr stepScreen, ret stepReturn, after stepScreen, calls [][2]string) {
+	// 行ごとの画面の値（rowsAt の shown、valsBefore、valsAfter）
+	type rowVals struct {
+		shown         []stepScreen
+		before, after map[string]string
+	}
+	valsAt := func(i int) rowVals {
+		var v rowVals
+		if i < len(ra.shown) {
+			v.shown = ra.shown[i]
+		}
+		if i < len(ra.valsBefore) {
+			v.before = ra.valsBefore[i]
+		}
+		if i < len(ra.valsAfter) {
+			v.after = ra.valsAfter[i]
+		}
+		return v
+	}
+	put := func(action, expect, state string, at int, dos []string, scr stepScreen, ret stepReturn, after stepScreen, calls [][2]string, vals rowVals) {
 		out.actions = append(out.actions, action)
 		out.expects = append(out.expects, expect)
 		states = append(states, state)
@@ -73,6 +91,11 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 		}
 		if ra.calls != nil {
 			nra.calls = append(nra.calls, calls)
+		}
+		if ra.shown != nil {
+			nra.shown = append(nra.shown, vals.shown)
+			nra.valsBefore = append(nra.valsBefore, vals.before)
+			nra.valsAfter = append(nra.valsAfter, vals.after)
 		}
 	}
 	at := func(i int, list []int) int {
@@ -98,8 +121,15 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 				continue
 			}
 			entered[key(s.before, s.field)] = len(out.actions) + 1
-			// 入れる操作の前後で、表示している画面は変わらない。操作を受けた画面の1回が、そのまま表示されている
-			put(s.text, s.shown, "", -1, nil, scr, stepReturn{}, scr, nil)
+			// 入れる操作の前後で、表示している画面と画面の値は変わらない。操作を受けた画面の1回が、そのまま表示されている。
+			// 表示している画面の全部は、前の行の操作のあとのもの。値は、この手順の操作の前のもの
+			iv := rowVals{}
+			if i > 0 {
+				iv.shown = valsAt(i - 1).shown
+			}
+			iv.before = valsAt(i).before
+			iv.after = iv.before
+			put(s.text, s.shown, "", -1, nil, scr, stepReturn{}, scr, nil, iv)
 		}
 		exp := in.expects[i]
 		for _, k := range kept {
@@ -125,7 +155,7 @@ func insertInputRows(in inputRows, steps []inputStep, kept []inputKept) inputRow
 		if i < len(ra.calls) {
 			calls = ra.calls[i]
 		}
-		put(in.actions[i], exp, state, at(i, ra.at), dos, scr, ret, after, calls)
+		put(in.actions[i], exp, state, at(i, ra.at), dos, scr, ret, after, calls, valsAt(i))
 	}
 	for i, a := range out.actions {
 		if j := strings.Index(a, ". "); j > 0 && strings.Trim(a[:j], "0123456789") == "" {
