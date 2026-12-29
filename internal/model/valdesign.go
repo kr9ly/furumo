@@ -24,7 +24,7 @@ import (
 //
 // -system を付けたときだけ出す（同値分割は、操作を受ける system の側で決まる）。
 
-const designIntro = "操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。境界値分析の「テストデータID」の列は、境界値を持つテストデータのID。境界値分析の「同値パーティション」の列は、同じ節の同値分割の表のID"
+const designIntro = "操作ごとに、テスト条件を、同値分割、境界値分析、デシジョンテーブルで示す。テストケースはシナリオテスト仕様書に、具体的な値はテストデータにある。期待結果の列には、その条件で分かれる結果を書く。ほかの条件で決まる結果は書かない。境界値分析の「テストデータID」の列は、境界値を持つテストデータのID。境界値分析の「同値パーティション」の列は、同じ節の同値分割の表のID"
 
 func (m *Model) testDesignDoc() view.Doc {
 	d, _ := m.testDesignDocOf(nil)
@@ -231,30 +231,59 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		}
 		return text
 	}
+	// 分岐先 d を通る成功のテストケースの、期待結果と事後条件の集合（テストケースの順。重ねない）
+	succSets := func(pi, d int32) (exps, posts []string) {
+		for _, c := range s.cases {
+			if !c.succ {
+				continue
+			}
+			for _, h := range c.hits {
+				if h.point == pi && h.dests&(1<<uint(d)) != 0 {
+					if e := c.expectOf(pi); !containsString(exps, e) {
+						exps = append(exps, e)
+					}
+					if p := c.postOf(pi); !containsString(posts, p) {
+						posts = append(posts, p)
+					}
+					break
+				}
+			}
+		}
+		return exps, posts
+	}
 	for _, pi := range order {
 		pt := vl.points[pi]
 		// 全部の分岐先が有効で、期待結果も同じ分岐点は、値で振る舞いが分かれない（どの値でも同じ結果）。表に出さない
 		// 期待結果が同じで事後条件だけが違う分岐点は、出す。同値パーティションの期待結果に、事後条件を添えて、違いを読めるようにする
-		same, exp, post, byPost := true, "\x00", "", false
+		// 分岐先ごとに、通るテストケースの期待結果と事後条件の集合で比べる（2026-12-29。前は、分岐先を通る最初の1件だけを比べた）
+		same, byPost := true, false
+		var firstExp, firstPost []string
+		seenFirst := false
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
 				continue
 			}
 			succ, fail := through(pi, r.dest)
+			if succ < 0 {
+				if fail >= 0 {
+					same = false
+				}
+				continue
+			}
+			es, ps := succSets(pi, r.dest)
 			switch {
-			case succ < 0 && fail >= 0:
+			case !seenFirst:
+				firstExp, firstPost, seenFirst = es, ps, true
+			case strings.Join(es, "\x00") != strings.Join(firstExp, "\x00"):
 				same = false
-			case succ >= 0 && exp == "\x00":
-				exp, post = s.cases[succ].expectOf(pi), s.cases[succ].postOf(pi)
-			case succ >= 0 && exp != s.cases[succ].expectOf(pi):
-				same = false
-			case succ >= 0 && post != s.cases[succ].postOf(pi):
+			case strings.Join(ps, "\x00") != strings.Join(firstPost, "\x00"):
 				same, byPost = false, true
 			}
 		}
 		if same {
 			continue
 		}
+		validExp := m.destExpects(s, pi, pt)
 		for _, r := range pt.rows {
 			if r.expr == nil || r.bad {
 				continue
@@ -285,7 +314,7 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 					}
 					p := m.partitionOf(w, x)
 					p.text = afterText(pi, succ, x, p.text)
-					p.valid, p.expect = true, s.cases[succ].expectOf(pi)
+					p.valid, p.expect = true, validExp[r.dest]
 					if byPost {
 						p.post = s.cases[succ].postOf(pi)
 					}
@@ -393,6 +422,127 @@ func (m *Model) equivPartitions(s vSectionRows, calls map[[2]string]bool, near m
 		list[i].id = fmt.Sprintf("EP%d", i+1)
 	}
 	return list, order
+}
+
+// 分岐点 pi の、有効の分岐先ごとの期待結果の列の文（2026-12-29）。その判断の分岐先のあいだで違うものだけを書く。
+// 分岐先ごとに、通るテストケースの期待結果の集合を作る（成功で終わるものが無い分岐先は、誤りで終わるものの集合。比べる相手に入れる）。
+// 全部の分岐先の集合に共通する期待結果を外し、そのあと、残った期待結果の項目のうち、全部の分岐先に出る項目を外す。
+// 外すと何も残らない分岐先は、その分岐先の期待結果をそのまま書く。残った期待結果が2つ以上なら、どれも1項目なら「か」で
+// つなぎ、2項目以上のものがあれば欄の中の箇条書きにする。
+func (m *Model) destExpects(s vSectionRows, pi int32, pt *vPoint) map[int32]string {
+	sets := map[int32][][]string{}
+	var dests []int32
+	add := func(d int32, succ bool) {
+		for _, c := range s.cases {
+			if c.succ != succ {
+				continue
+			}
+			for _, h := range c.hits {
+				if h.point != pi || h.dests&(1<<uint(d)) == 0 {
+					continue
+				}
+				it := c.expectItemsOf(pi)
+				key := strings.Join(it, "\x00")
+				dup := false
+				for _, x := range sets[d] {
+					dup = dup || strings.Join(x, "\x00") == key
+				}
+				if !dup {
+					sets[d] = append(sets[d], it)
+				}
+				break
+			}
+		}
+	}
+	for _, r := range pt.rows {
+		if r.expr == nil || r.bad || containsInt32(dests, r.dest) {
+			continue
+		}
+		add(r.dest, true)
+		if len(sets[r.dest]) == 0 {
+			add(r.dest, false)
+		}
+		if len(sets[r.dest]) > 0 {
+			dests = append(dests, r.dest)
+		}
+	}
+	key := func(it []string) string { return strings.Join(it, "\x00") }
+	inAll := func(it []string) bool {
+		if len(dests) < 2 {
+			return false
+		}
+		for _, d := range dests {
+			found := false
+			for _, x := range sets[d] {
+				found = found || key(x) == key(it)
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	}
+	rest := map[int32][][]string{}
+	for _, d := range dests {
+		for _, it := range sets[d] {
+			if !inAll(it) {
+				rest[d] = append(rest[d], it)
+			}
+		}
+		if len(rest[d]) == 0 {
+			rest[d] = sets[d]
+		}
+	}
+	// 項目の単位: 全部の分岐先に出る項目を外す
+	count := map[string]int{}
+	for _, d := range dests {
+		seen := map[string]bool{}
+		for _, it := range rest[d] {
+			for _, x := range it {
+				if !seen[x] {
+					seen[x] = true
+					count[x]++
+				}
+			}
+		}
+	}
+	out := map[int32]string{}
+	for _, d := range dests {
+		var alts [][]string
+		for _, it := range rest[d] {
+			var keep []string
+			for _, x := range it {
+				if len(dests) < 2 || count[x] < len(dests) {
+					keep = append(keep, x)
+				}
+			}
+			if len(keep) == 0 {
+				keep = it
+			}
+			alts = append(alts, keep)
+		}
+		multi := false
+		for _, a := range alts {
+			multi = multi || len(a) > 1
+		}
+		switch {
+		case len(alts) == 1:
+			out[d] = strings.Join(alts[0], "。")
+		case !multi:
+			var ss []string
+			for _, a := range alts {
+				ss = append(ss, a[0])
+			}
+			out[d] = strings.Join(ss, "か、")
+		default:
+			lines := []string{"次のどれか"}
+			for _, a := range alts {
+				lines = append(lines, "- "+strings.Join(a, "。"))
+			}
+			out[d] = strings.Join(lines, "\n")
+		}
+	}
+	return out
 }
 
 // 期待結果の文の、結果の名前（「エラー「車が見つからない」を返す」の「車が見つからない」）。
@@ -1153,21 +1303,38 @@ func (c *vTestCase) postOf(pi int32) string {
 	return c.post
 }
 
-// テストケースの手順 row（0から）の期待結果の文。期待結果が複数なら最初のもの（番号を除く）。
+// テストケースの手順 row（0から）の期待結果の文。期待結果が複数なら、全部を「。」でつなぐ（番号を除く。2026-12-29。
+// 前は最初のものだけで、応答を待つ表示で始まる画面の判断が、どの分岐先でも同じ期待結果と読まれた）。
 func expectAt(cells []string, row int) string {
+	return strings.Join(expectItemsAt(cells, row), "。")
+}
+
+// テストケースの手順 row の期待結果の項目（番号を除く）。
+func expectItemsAt(cells []string, row int) []string {
 	if len(cells) < 2 {
-		return ""
+		return nil
 	}
 	rows := strings.Split(cells[1], rowSep)
-	if row < 0 || row >= len(rows) {
-		return ""
+	if row < 0 || row >= len(rows) || rows[row] == "" {
+		return nil
 	}
-	e := rows[row]
-	e = strings.Split(e, "\n")[0]
-	if i := strings.Index(e, ". "); i > 0 && strings.Trim(e[:i], "0123456789") == "" {
-		e = e[i+2:]
+	var out []string
+	for _, e := range strings.Split(rows[row], "\n") {
+		if i := strings.Index(e, ". "); i > 0 && strings.Trim(e[:i], "0123456789") == "" {
+			e = e[i+2:]
+		}
+		out = append(out, e)
 	}
-	return e
+	return out
+}
+
+// テストケースの、分岐点 pi を含む行の期待結果の項目。
+func (c *vTestCase) expectItemsOf(pi int32) []string {
+	r := c.trig
+	if x, ok := c.rowOf[pi]; ok && x != c.trig {
+		r = x
+	}
+	return expectItemsAt(c.cells, r)
 }
 
 // デシジョンテーブル。条件は、無効同値パーティション（テスト対象外を除く）を、操作が確かめる順に並べたもの。
