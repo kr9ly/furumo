@@ -1151,7 +1151,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// テスト対象外の相手を呼び出したこと、送ったこと。事後条件に、記録の変化のあとに、経路の順で並べる。
 	var outward []string
 	lastShown := map[*syntax.State]string{} // stateごとに、期待結果でいちばん最後に見えた文（addShown）
-	cancelReturned := false                 // 待つのをやめた呼び出しの結果（cancelled のreturn）を読んだ。キャンセルする操作の行で戻す
+	sameMoved := sameStateGivensMoved(p, trace)
+	cancelReturned := false // 待つのをやめた呼び出しの結果（cancelled のreturn）を読んだ。キャンセルする操作の行で戻す
 	for i, ev := range trace {
 		if ev.inner {
 			continue
@@ -1298,9 +1299,17 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 						}
 					}
 				}
-				if !contains(state, ev.label) {
+				label := ev.label
+				// 同じstateを持つgivenが2つ以上あれば、どのgivenの値かを書く。事前条件の文と同じ規則（2026-12-29）。
+				// 前は、既定の届け先を替えるテストケースの事後条件に「既定の届け先ではない届け先」「既定の届け先」と、どちらの届け先かを
+				// 書かずに並び、前の既定の届け先が既定でなくなったことが読めなかった
+				if v := p.vars[ev.key]; v != nil && !v.many && v.prefix != "" && sameMoved[v.st] {
+					name := strings.TrimSuffix(v.prefix, ".")
+					label = "「" + orName(p.givens[name], name) + "」: " + label
+				}
+				if !contains(state, label) {
 					last[ev.key] = len(state)
-					state = append(state, ev.label)
+					state = append(state, label)
 				}
 				moved[ev.key] = true
 			}
@@ -2217,6 +2226,37 @@ func sameStateGivens(p keptPath) map[*syntax.State]bool {
 			prefixes[v.st] = map[string]bool{}
 		}
 		prefixes[v.st][v.prefix] = true
+	}
+	out := map[*syntax.State]bool{}
+	for st, set := range prefixes {
+		if len(set) > 1 {
+			out[st] = true
+		}
+	}
+	return out
+}
+
+// 事後条件に書くstateの変化で、どのgivenの値かを書くstate。事前条件の条件と、経路の変化を合わせて、同じstateを持つgivenが
+// 2つ以上あるstate（sameStateGivens と同じ数え方に、経路が変えたキーを足す）。
+func sameStateGivensMoved(p keptPath, trace []traceEvent) map[*syntax.State]bool {
+	prefixes := map[*syntax.State]map[string]bool{}
+	add := func(key string) {
+		v := p.vars[key]
+		if v == nil || v.many || v.prefix == "" {
+			return
+		}
+		if prefixes[v.st] == nil {
+			prefixes[v.st] = map[string]bool{}
+		}
+		prefixes[v.st][v.prefix] = true
+	}
+	for key := range p.origin {
+		add(key)
+	}
+	for _, ev := range trace {
+		if ev.kind == "move" && ev.key != "" {
+			add(ev.key)
+		}
 	}
 	out := map[*syntax.State]bool{}
 	for st, set := range prefixes {
