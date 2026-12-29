@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 func loadDirFiles(t *testing.T, dir string) *Model {
@@ -101,5 +102,27 @@ func TestPartitionCoverageCounts(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: 数えた同値パーティションが %d（期待は %d）", tc.dir, got, tc.want)
 		}
+	}
+}
+
+// 範囲のあるテストケースのテストデータは、テストケースを作った続き（戻った画面の読み込み直し）の経路の値で作る。
+// 空のカートに商品を入れたあとの読み込み直しは、事前条件が「カートに商品が入っている」なので、明細が1件以上の行になる
+func TestPickedTailTestData(t *testing.T) {
+	m := loadSample(t, "shop/spec", nil)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	for _, want := range []string{"| 4 | 4-a | 明細が1件 | (3, 10) |", "| 1 | 1-a | 明細が1件 | (3, 10) |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い", want)
+		}
+	}
+	if strings.Contains(doc, "| 4 | 4-a | 明細が0件 |") {
+		t.Errorf("読み込み直しの前の値で行を作った")
 	}
 }

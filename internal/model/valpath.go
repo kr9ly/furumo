@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -1105,4 +1106,48 @@ func (k *vChecker) conflictText(ch []pathHit) string {
 		return fmt.Sprintf("%s cannot happen under the ranges and assume of %s, with the state values on the path", k.hitsText(ch), k.blocksText(ch))
 	}
 	return fmt.Sprintf("%s cannot happen together under %s", k.hitsText(ch), k.blocksText(ch))
+}
+
+// テストケースを作った続き（scenarioに到達したあとの読み込み直し）を、値の層が読む経路にも選ぶ（2026-12-30）。
+// テストケースは、続きの候補（alts）から1つを選び直して作る（testCaseRows の pickTailWith）。値の層は、選び直す前の経路の記録から、
+// 通った分岐（hits）と state の値を読んでいたので、テストケースの事前条件と、テストデータの値が食い違った（空のカートの読み込み直しの
+// 経路から値を取り、事前条件の「カートに商品が入っている」に、テストデータが「明細が0件」になった）。
+// テストケースを作った記録（rowTrace）と、続きの部分が同じ候補を選ぶ。合う候補が無い経路は、そのまま。
+func pickedTails(paths []keptPath, rowTrace []traceEvent) []keptPath {
+	var tail []traceEvent
+	for _, p := range paths {
+		if p.tailAt <= 0 || len(p.alts) < 2 {
+			continue
+		}
+		for _, a := range p.alts {
+			if len(a.trace) == len(rowTrace) && reflect.DeepEqual(a.trace, rowTrace) && p.tailAt <= len(a.trace) {
+				tail = a.trace[p.tailAt:]
+				break
+			}
+		}
+		if tail != nil {
+			break
+		}
+	}
+	if tail == nil {
+		return paths
+	}
+	out := make([]keptPath, len(paths))
+	for i, p := range paths {
+		out[i] = p
+		if p.tailAt <= 0 || len(p.alts) < 2 {
+			continue
+		}
+		for _, a := range p.alts {
+			if p.tailAt <= len(a.trace) && len(a.trace)-p.tailAt == len(tail) && reflect.DeepEqual(a.trace[p.tailAt:], tail) {
+				if a.vars == nil {
+					a.vars = p.vars
+				}
+				a.alts, a.setup, a.tailAt, a.prefix, a.contAt, a.givens = p.alts, p.setup, p.tailAt, p.prefix, p.contAt, p.givens
+				out[i] = a
+				break
+			}
+		}
+	}
+	return out
 }

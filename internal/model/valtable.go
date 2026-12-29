@@ -139,9 +139,14 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
 				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig, nums: stepNums{renum: rows[k].renum, inputs: rows[k].inputs}, rowOf: m.hitRows(pm, &sq, &rows[k]), cells: rows[k].cells})
-				ci := caseIn{paths: merged[k], sq: &sq}
-				for pi := range merged[k] {
-					hits, reached, succ := m.pathHitsOf(pm, &sq, &merged[k][pi])
+				// 範囲のあるテストケースは、テストケースを作った続きの経路を読む。merged は持っておいた結果なので、書き換えない
+				paths := merged[k]
+				if m.scope != nil {
+					paths = pickedTails(paths, rows[k].rowTrace)
+				}
+				ci := caseIn{paths: paths, sq: &sq}
+				for pi := range paths {
+					hits, reached, succ := m.pathHitsOf(pm, &sq, &paths[pi])
 					// 入力欄に入れる値は、範囲の外の system の分岐（サーバーの decision）が決めることがある
 					if pi == 0 && m.scope != nil && len(rows[k].inputs) > 0 {
 						ci.allHits, ci.inputs = append([]pathHit(nil), hits...), true
@@ -150,18 +155,18 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					}
 					hits = m.hitsInScope(hits)
 					ci.hits = append(ci.hits, hits)
-					ci.pins = append(ci.pins, m.statePins(&merged[k][pi]))
+					ci.pins = append(ci.pins, m.statePins(&paths[pi]))
 					ci.afters = append(ci.afters, reached)
 					// 前の手順が値を書くか値の分岐を通るなら、まとまりごとに、その値をつなぐ材料。-system でも同じ
 					var chains []*vChain
 					{
 						// caseOf.trig は差し込んだあとの番号。値の層は差し込む前の番号で数える
 						tc := &sec.cases[len(sec.cases)-1]
-						cs := m.caseStepsOf(&sq, &merged[k][pi], tc.nums.before(rows[k].trig+1), rows[k].pick)
+						cs := m.caseStepsOf(&sq, &paths[pi], tc.nums.before(rows[k].trig+1), rows[k].pick)
 						cs.nums = tc.nums
 						if pi == 0 && ci.inputs {
-							_, sr, _ := m.casePath(sq, merged[k][pi])
-							tc.inputResult = m.inputResultText(merged[k][pi].trace, rows[k].inputs, sr, tc.nums)
+							_, sr, _ := m.casePath(sq, paths[pi])
+							tc.inputResult = m.inputResultText(paths[pi].trace, rows[k].inputs, sr, tc.nums)
 						}
 						for _, g := range cs.missing {
 							tc.notes = appendUniqueString(tc.notes, g.text(tc.nums))
@@ -174,7 +179,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					if pi == 0 {
 						ci.succ = succ
 					}
-					all = append(all, sectionPath{tcase: len(ins), trace: merged[k][pi].trace, hits: hits, success: succ})
+					all = append(all, sectionPath{tcase: len(ins), trace: paths[pi].trace, hits: hits, success: succ})
 				}
 				ins = append(ins, ci)
 				tc := &sec.cases[len(sec.cases)-1]
