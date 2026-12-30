@@ -1,0 +1,93 @@
+actor 担当者
+shape サーバーの中 { }
+shape ネットワーク越し { }
+
+system データベース as サーバーの中 {
+  operation 在庫を引き当てる command { describe "在庫を引き当てる"; result 引当完了; fail 在庫不足 }
+  operation 与信を確保する command { describe "与信を確保する"; result 確保; fail 超過 }
+}
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    state 状況: 未注文 { describe "注文していない" } | 注文済み { describe "注文した" } | 取消済み { describe "取り消した" }
+  }
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  entry 追加する command by 担当者 {
+    describe "カートに入れる"
+    given カート: カート "会員のカート"
+    given 商品: 商品 "商品"
+    create 追加: 明細 "明細" { カート = カート; 商品 = 商品 }
+    result 追加
+  }
+  entry 取り消す command by 担当者 {
+    describe "注文を取り消す"
+    given 注文: 注文 "注文"
+    when 注文.状況 is 注文済み { move 注文.状況: 注文済み to 取消済み; result 取消 }
+    when 注文.状況 is 未注文 | 取消済み { fail 取り消せない }
+  }
+  entry 注文する command by 担当者 {
+    describe "カートを注文する"
+    given 注文: 注文 "注文"
+    given カート: カート "会員のカート"
+    given 中身: 明細 [*] { カート is カート }
+    when 注文.状況 is 注文済み | 取消済み { result 済み }
+    when 注文.状況 is 未注文 {
+    call データベース.在庫を引き当てる() {
+      when result 引当完了 { }
+      when fail 在庫不足 { fail 在庫不足 }
+    }
+    call データベース.与信を確保する() {
+      when result 確保 { }
+      when fail 超過 { fail 超過 }
+    }
+    delete all 中身
+    move 注文.状況: 未注文 | 注文済み | 取消済み to 注文済み
+    result 完了
+    }
+  }
+}
+
+values 注文 {
+  describe "注文の値"
+
+  item 数量: int 1..9 of サーバー.明細 { describe "数量"; example 1 }
+  item 在庫数: int 0.. of サーバー.商品 { describe "在庫数"; example 10 }
+  item 価格: int 0.. of サーバー.商品 { describe "価格"; example 100 }
+  item 利用可能額: int 0.. of データベース.与信を確保する { describe "使える額"; example 10000 }
+
+  データベース.在庫を引き当てる is 引当完了 when all 中身.数量 <= 中身.商品.在庫数
+  データベース.在庫を引き当てる is 在庫不足 when any 中身.数量 > 中身.商品.在庫数
+  データベース.与信を確保する is 確保 when sum 中身.数量 * 中身.商品.価格 <= 利用可能額
+  データベース.与信を確保する is 超過 when sum 中身.数量 * 中身.商品.価格 > 利用可能額
+}
+
+usecase 注文 by 担当者 {
+  from サーバー.注文する {
+    case 注文.状況 is 注文済み | 取消済み { scenario 注文済み }
+    case 注文.状況 is 未注文 {
+      case データベース.在庫を引き当てる is 引当完了 {
+        case データベース.与信を確保する is 確保 { scenario 注文できる }
+        case データベース.与信を確保する is 超過 { scenario 使える額を超える }
+      }
+      case データベース.在庫を引き当てる is 在庫不足 { scenario 在庫が足りない }
+    }
+  }
+}
+usecase 追加 by 担当者 {
+  from サーバー.追加する { scenario 追加 }
+}
+usecase 取消 by 担当者 {
+  from サーバー.取り消す {
+    case 注文.状況 is 注文済み { scenario 取り消せる { setup 注文.注文できる } }
+    case 注文.状況 is 未注文 | 取消済み { scenario 取り消せない }
+  }
+}

@@ -231,3 +231,13 @@ func TestSameSetNameSubjects(t *testing.T) {
 		}
 	}
 }
+
+// setup の手順が読む集合の合計は、その時点の値で解く。展開した合計が時点を落とすと、仕様書の生成が落ちる。
+func TestSetSumInSetupStep(t *testing.T) {
+	for _, kind := range []string{"scenario-tests", "test-data", "test-design"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{"views", kind, "-system", "サーバー", "testdata/sum-after-setup"}, &out, &errOut); code != 0 {
+			t.Fatalf("%s: code %d: %s", kind, code, errOut.String())
+		}
+	}
+}

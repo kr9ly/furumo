@@ -1421,10 +1421,10 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 			anys = append(anys, q.q)
 		}
 	}
-	var sums []*vLink
+	var sums []actLink
 	for _, al := range st.links {
 		if ln := s.linkOf(al); al.dyn == nil && ln.kind == linkListSum && ln.many == many {
-			sums = append(sums, ln)
+			sums = append(sums, al)
 		}
 	}
 	cnt := vref{item: many, count: true}
@@ -1461,16 +1461,21 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 				ag = append(ag, instNode(anys[i], many, copies[bi], s.b))
 			}
 		}
-		for _, ln := range sums {
+		for _, al := range sums {
+			ln := s.linkOf(al)
 			dyn := &vLink{kind: linkSum, res: ln.res, c: ln.c * n, many: -1}
 			for _, cp := range copies {
 				for _, t := range ln.ts {
 					dyn.ts = append(dyn.ts, linTerm{ref: inst(t.ref, cp), k: t.k})
 				}
 			}
-			next.links = append(next.links, actLink{dyn: dyn})
+			// 時点と組は、もとのつながりのものを引き継ぐ
+			dl := al
+			dl.dyn = dyn
+			next.links = append(next.links, dl)
+			parent := s.b.items[ln.res].parent
 			for _, t := range dyn.ts {
-				if _, ok := s.varIdx(next, t.ref); !ok {
+				if _, ok := s.varIdx(next, s.linkRef(t.ref, al.copy, al.at, parent)); !ok {
 					return false
 				}
 			}
@@ -1519,14 +1524,15 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 	{
 		next := st.clone()
 		var ag []*fNode
-		for _, ln := range sums {
+		for _, al := range sums {
+			ln := s.linkOf(al)
 			nonneg := ln.c >= 0
 			for _, t := range ln.ts {
 				it := s.b.items[t.ref.item]
 				nonneg = nonneg && t.k > 0 && it.low != nil && it.low.item < 0 && !strings.HasPrefix(it.low.lit, "-")
 			}
 			if nonneg {
-				ag = append(ag, leaf(lit{kind: lDiff, x: zeroRef, y: vref{item: ln.res}, c: 0}))
+				ag = append(ag, leaf(lit{kind: lDiff, x: zeroRef, y: vref{item: ln.res, at: al.at}, c: 0}))
 			}
 		}
 		if len(ag) > 0 && !s.run(next, ag, nil) && s.why == whyNone {
