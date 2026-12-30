@@ -42,6 +42,11 @@ func TestCorpus(t *testing.T) {
 		{"same-result/expect-post-pairs", true, []string{"サーバー"}, nil},
 		{"same-result/after-state", true, []string{"サーバー"}, nil},
 		{"same-result/after-state-cond", true, []string{"サーバー"}, nil},
+		{"relations/merge", true, []string{"会員サーバー"}, nil},
+		{"relations/merge-twice", true, []string{"会員サーバー"}, nil},
+		{"relations/key", true, []string{"サーバー"}, nil},
+		{"relations/group", true, []string{"グループサーバー"}, nil},
+		{"relations/membership", true, []string{"所属サーバー"}, nil},
 	}
 	muts, _ := filepath.Glob("testdata/corpus/bike-rental/mutations/*")
 	for _, m := range muts {

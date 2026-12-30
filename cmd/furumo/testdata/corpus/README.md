@@ -28,6 +28,11 @@
 | `same-result/case-order` | `no-difference` の `case` の順を入れ替えたもの（分岐先の期待結果は、集合として比べる） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/repeated-dest` | 同じ分岐先の条件の行が2つあり、テストケースが通る分岐先は1つの判断（知らせない） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/expect-post-pairs` | 期待結果の集合が同じで、期待結果と事後条件の組が違う判断（同値分割に出す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/merge` | 会員の統合（`references` と `inverse`、関係で決まる `given`、`setup` で準備する関連端） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/merge-twice` | 会員の統合を2回 `setup` する（`as` と結ぶ行と `new`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/key` | 店の端末と認証キー（関連端を付け替える操作） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/group` | 会員とグループ（多重度 `*` の `add` と `remove`、右側を書かない `none` と `any`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/membership` | 会員とグループを結ぶだけの所属（作ったかを `state` で書く） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state` | 結果に付く値が `state` で決まる（休館中は空の一覧）。`state` をデータ項目に対応づけて、`after` の条件に書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state-cond` | 結果に付く値が `state` で決まる。`after` の条件に `state` の値を直接書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |

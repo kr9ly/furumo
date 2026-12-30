@@ -1,0 +1,13 @@
+exit 0
+== stdout
+no errors. 4 warning(s). 1 file(s), 1 system(s), 0 screen(s), 3 usecase(s)
+== stderr
+testdata/corpus/relations/merge/merge.furumospec:9: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<会員サーバー.会員#2>.状態" is "統合済み", "<会員サーバー.会員#2>.統合先" is "<会員サーバー.会員#1>"
+  one path from the initial state (other paths may lead there too):
+    1. "会員サーバー.統合する [統合元=<会員サーバー.会員#2>, 統合先=<会員サーバー.会員#1>]" runs and ends with "統合完了"
+testdata/corpus/relations/merge/merge.furumospec:10: warning: "状態" has no outgoing transition from "統合済み"
+  @note: 統合元は、統合したあとは使わない
+testdata/corpus/relations/merge/merge.furumospec:11: warning: "状態" has no incoming transition into "退会済み", and no external either
+  @note: 退会したあとは使わない
+testdata/corpus/relations/merge/merge.furumospec:11: warning: "状態" has no outgoing transition from "退会済み"
+  @note: 退会したあとは使わない
