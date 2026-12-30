@@ -100,6 +100,46 @@ when result ある {
 g.furumospec:44: "グループサーバー.追加前" reads the records of a reference with any or all before an add on the same path. the records before an add cannot be read, only their count. read them after the change, or use count
 ```
 
+### 条件に合うレコードの集合は、`given` の名前で読む
+
+`given 名前: 種類 [*] { 条件 }` で受け取った集合は、多重度 `*` の関連端の先と同じに、`count`、`sum`、`any`、`all` で読む。テストデータの列は、条件から作った名前になる。条件が `出荷 is 未出荷` の注文なら、次の列になる。
+
+```
+| 番号 | ID | テスト条件 | 出荷が「未出荷」の注文（合計） |
+```
+
+```furumospec
+actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 注文 {
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+  decision 金額を判定する() { result 多い; result 少ない }
+  entry 未出荷の注文をまとめる command by 担当者 {
+    describe "未出荷の注文をまとめる"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "注文の合計"; example 500 }
+  サーバー.金額を判定する is 多い when sum 対象.合計 > 1000
+  サーバー.金額を判定する is 少ない when sum 対象.合計 <= 1000
+}
+```
+
+まだできないことは次のとおり。どれも `check` がエラーにする。
+
+- 集合と同じ種類の1件の `given` がある操作で、集合を値の条件で読む。
+- 同じ種類の2つの集合を読む。`state` の条件で分かれる集合なら、重ならない条件の集合に分けて、足し算で書く。
+- 同じ名前の集合を、2つの操作で使って読む。操作ごとに別の名前を付ける。
+- `delete all` のあとに、消した集合を読む。消す前に読む。
+
 ### 別のレコードの値が必ず違う項目には、`unique` を付ける
 
 `unique` を付けた項目は、同じ経路に出るどの2件も別の値になる。付けないと、番号を入れ替える操作で2件が同じ値になり、テストで入れ替わりを確かめられない。重複したときのエラーは生まないので、操作の側に `fail` で書く。
