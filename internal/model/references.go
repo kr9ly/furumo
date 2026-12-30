@@ -211,12 +211,27 @@ func (m *Model) givenEntity(g *syntax.Given, sc scope) (*syntax.Entity, error) {
 	return m.entityQuiet(g.Type, sc)
 }
 
-// 関連端の条件の値（is null、is 統合先）を確かめる。値は null か、指す先と同じ entity の given か引数。
-func (m *Model) checkRefValues(at syntax.Item, path []string, r *refEnd, values []string, sc scope) {
+// null を書く所。多重度 1 の関連端は、読む時点では必ず指している。null は、最初に1回結ぶ move の遷移元にだけ書ける
+const (
+	nullInCond = iota
+	nullInFrom
+	nullInTo
+)
+
+// 関連端の条件の値（is null、is 統合先）と、move の遷移元と遷移先を確かめる。値は null か、指す先と同じ entity の given か引数。
+func (m *Model) checkRefValues(at syntax.Item, path []string, r *refEnd, values []string, sc scope, where int) {
 	for _, v := range values {
 		if v == syntax.Null {
-			if r.decl.Mult != "0..1" {
-				m.errf(at, "\"%s\" has multiplicity %s. null can be written only for a reference of multiplicity 0..1", strings.Join(path, "."), r.decl.Mult)
+			name := strings.Join(path, ".")
+			switch {
+			case r.decl.Mult == "0..1":
+			case r.decl.Mult == "1" && where == nullInFrom:
+			case r.decl.Mult == "1" && where == nullInCond:
+				m.errf(at, "\"%s\" has multiplicity 1: it always points at a record where it is read. null cannot be compared with it", name)
+			case r.decl.Mult == "1":
+				m.errf(at, "\"%s\" has multiplicity 1: it always points at a record once linked. null can be written only as a source value of move", name)
+			default:
+				m.errf(at, "\"%s\" has multiplicity %s. null can be written only for a reference of multiplicity 0..1 or 1", name, r.decl.Mult)
 			}
 			continue
 		}
@@ -250,8 +265,8 @@ func (m *Model) resolveRefMove(mv *syntax.Move, w walked, sc scope) {
 	if len(mv.FromConds) > 0 || len(mv.Inits) > 0 {
 		m.errf(mv, "\"%s\" is a reference. conditions or values in { } cannot be written for it", name)
 	}
-	m.checkRefValues(mv, mv.Target, r, mv.From, sc)
-	m.checkRefValues(mv, mv.Target, r, []string{mv.To}, sc)
+	m.checkRefValues(mv, mv.Target, r, mv.From, sc, nullInFrom)
+	m.checkRefValues(mv, mv.Target, r, []string{mv.To}, sc, nullInTo)
 }
 
 // 関連端についての条件（when 統合元.統合先 is null、case any 会員.統合元 is 統合元）を確かめる。
@@ -263,5 +278,97 @@ func (m *Model) resolveRefCond(at syntax.Item, a *syntax.Atom, w walked, sc scop
 	if !w.multi && a.Quant != "" {
 		m.errf(at, "\"%s\" points at one record. %s cannot be written", name, a.Quant)
 	}
-	m.checkRefValues(at, a.Path, w.ref, a.Values, sc)
+	m.checkRefValues(at, a.Path, w.ref, a.Values, sc, nullInCond)
+}
+
+// 名前の解決のあとに、given を sc に足す（フロー解析、経路の探索、状態のグラフが、文を読む順に足す）。
+// 関係で決める given は、たどった関係も sc.rels に足す。
+func (m *Model) putGiven(sc scope, g *syntax.Given) {
+	if sc.givens[g.Name] != nil {
+		return
+	}
+	if e, _ := m.givenEntity(g, sc); e != nil {
+		sc.givens[g.Name] = e
+	}
+	if rel := m.relGivens[g]; rel != nil && sc.rels != nil {
+		sc.rels[g.Name] = rel
+	}
+}
+
+// 名前の並びの途中の関係のたどりを、そこで決めた given の名前に置き換える（キー.端末.状態 は 端末.状態）。
+// 置き換えるのは、たどった先をさらに読む所だけ。関連端そのもの（キー.端末）は置き換えない。置き換えなければ path を返す。
+func canonPath(path []string, sc scope) []string {
+	if len(path) < 3 || len(sc.rels) == 0 {
+		return path
+	}
+	for changed := true; changed && len(path) >= 3; {
+		changed = false
+		best, bestLen := "", 0
+		for name, rel := range sc.rels {
+			n := len(rel.ends)
+			if rel.base != path[0] || n+1 >= len(path) {
+				continue
+			}
+			match := true
+			for i, r := range rel.ends {
+				match = match && path[1+i] == r.decl.Name
+			}
+			if match && (n > bestLen || n == bestLen && name < best) {
+				best, bestLen = name, n
+			}
+		}
+		if best != "" {
+			path = append([]string{best}, path[1+bestLen:]...)
+			changed = true
+		}
+	}
+	return path
+}
+
+// 分岐の検査（checkFork）で、関連端が取りうる値。null（多重度 0..1 のとき）、指す先と同じ entity の given、どの given でもないレコード。
+// 多重度 1 の関連端は、読む時点では必ず指しているので、null を取らない。
+func refAxisValues(r *refEnd, sc scope) []string {
+	var out []string
+	if r.decl.Mult == "0..1" {
+		out = append(out, syntax.Null)
+	}
+	for _, name := range sortedKeys(sc.givens) {
+		if sc.givens[name] == r.target {
+			out = append(out, name)
+		}
+	}
+	return append(out, otherRecord)
+}
+
+// 分岐の when と、囲む when の条件の、関係をたどる名前を、関係で決めた given の名前に置き換えたものを返す。
+// 置き換えるものが無ければ、そのまま返す。
+func canonFork(fork []*syntax.When, outer []syntax.Expr, sc scope) ([]*syntax.When, []syntax.Expr) {
+	if len(sc.rels) == 0 {
+		return fork, outer
+	}
+	nf := make([]*syntax.When, len(fork))
+	for i, w := range fork {
+		c := *w
+		c.Cond = canonExpr(w.Cond, sc)
+		nf[i] = &c
+	}
+	no := make([]syntax.Expr, len(outer))
+	for i, o := range outer {
+		no[i] = canonExpr(o, sc)
+	}
+	return nf, no
+}
+
+func canonExpr(e syntax.Expr, sc scope) syntax.Expr {
+	switch e := e.(type) {
+	case *syntax.Atom:
+		c := *e
+		c.Path = canonPath(e.Path, sc)
+		return &c
+	case *syntax.Binary:
+		c := *e
+		c.Left, c.Right = canonExpr(e.Left, sc), canonExpr(e.Right, sc)
+		return &c
+	}
+	return e
 }

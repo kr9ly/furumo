@@ -108,7 +108,7 @@ func (m *Model) collectGivens(items []syntax.Item, sc scope, seen map[*syntax.Pr
 				if sys == nil || sys.Operations[it.Target[1]] == nil {
 					continue
 				}
-				osc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
+				osc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 				for _, o := range sys.Operations[it.Target[1]].Items {
 					if o, ok := o.(*syntax.Outcome); ok {
 						m.collectGivens(o.Body, osc, seen, out)

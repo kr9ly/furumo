@@ -226,6 +226,8 @@ type fvar struct {
 	prefix    string // entityのstateなら「givenの名前.」。screenのstateなら""
 	parent    string // 入れ子のstateなら、親のstateのキー
 	parentIdx int    // 親のstateが、どの値のときに存在するか
+	// 関連端なら、その関連端。st は、指す先を値に持つ、作ったstate（flowref.go の refState）
+	ref *refEnd
 }
 
 // フロー解析で分かったことを、furumospecの全部について集めたもの。
@@ -601,17 +603,25 @@ func (f *flow) stateKey(st *syntax.State) string {
 }
 
 // stateを参照するパスを、組み合わせのキーにする。解決できないパスは、名前の解決が報告している。
+// 関係をたどる名前（キー.端末.状態）は、そこで決めた given があればその名前に置き換える。無ければ、たどった関連端の名前を
+// キーに残す（指す先を、ほかの given と別のレコードとして読む）。名前の最後が関連端なら、指す先を値に持つキー。
 func (f *flow) key(path []string, fc fctx) (string, *fvar) {
-	st, many, _ := f.m.stateQuiet(path, fc.sc)
-	if st == nil {
-		return "", nil
-	}
+	path = canonPath(path, fc.sc)
 	prefix := ""
 	if len(path) > 1 {
 		prefix = fc.inst(path[0]) + "."
-		if len(path) == 3 {
-			prefix += path[1] + "."
+		for _, seg := range path[1 : len(path)-1] {
+			prefix += seg + "."
 		}
+		if fc.sc.givens[path[0]] != nil {
+			if w, err := f.m.walkPath(&syntax.Node{}, path, fc.sc); err == nil && w.ref != nil {
+				return f.refVar(prefix, w, fc)
+			}
+		}
+	}
+	st, many, _ := f.m.stateQuiet(path, fc.sc)
+	if st == nil {
+		return "", nil
 	}
 	return f.register(prefix, st, many)
 }
@@ -645,6 +655,14 @@ func (f *flow) split(e env, key string) []env {
 			return []env{pe.with(key, absent)}
 		}
 		return []env{pe.with(key, 0)}
+	}
+	if v.ref != nil && v.ref.decl.Mult == "1" {
+		// 多重度 1 の関連端は、読む時点では必ず指している（null の値を取らない）
+		out := make([]env, 0, len(v.st.Values)-1)
+		for i := 1; i < len(v.st.Values); i++ {
+			out = append(out, e.with(key, i))
+		}
+		return out
 	}
 	if v.parent != "" {
 		var out []env
@@ -726,6 +744,9 @@ func (f *flow) holds(e env, cond syntax.Expr, fc fctx) bool {
 			return true
 		}
 		cur := e.val(key)
+		if v.ref != nil {
+			return f.refHolds(v, cur, c, fc)
+		}
 		if !v.many {
 			return cur != absent && contains(c.Values, v.st.Values[cur].Name)
 		}
@@ -798,9 +819,13 @@ func (f *flow) bad(at syntax.Item, fc fctx, format string, args ...any) {
 // 遷移を、組み合わせの全部に適用する。遷移元はアサーションなので、合わない組み合わせがあれば報告する。
 func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 	key, v := f.key(mv.Target, fc)
+	if v != nil && v.ref != nil {
+		return f.refMove(set, mv, key, v, fc)
+	}
 	if v == nil || valueIndex(v.st, mv.To) == absent {
 		return set
 	}
+	set = f.guardNull(set, mv, mv.Target, fc)
 	facts := f.facts
 	if f.written == nil {
 		f.written = map[*syntax.State]bool{}
@@ -1064,16 +1089,15 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 	for i := 0; i < len(stmts) && !f.aborted; i++ {
 		switch it := stmts[i].(type) {
 		case *syntax.Given:
-			if fc.sc.givens[it.Name] == nil {
-				if e, _ := f.m.givenEntity(it, fc.sc); e != nil {
-					fc.sc.givens[it.Name] = e
-				}
+			f.m.putGiven(fc.sc, it)
+			if rel := f.m.relGivens[it]; rel != nil {
+				cur = f.bindRelation(cur, it.Name, rel, fc)
 			}
 		case *syntax.When:
 			if it.Cond == nil {
 				continue
 			}
-			fork := forkAt(stmts, i)
+			fork := forkAt(stmts, i, fc.sc)
 			next := envSet{}
 			waited, anyWaited := f.waited, false
 			for _, w := range fork {
@@ -1083,7 +1107,13 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 						f.noteAfterWait(w, a.Path, fc)
 					}
 				}
-				branch := f.filter(cur, w.Cond, fc)
+				in := cur
+				for _, a := range atoms(w.Cond) {
+					if !identity(a, fc.sc) {
+						in = f.guardNull(in, w, a.Path, fc)
+					}
+				}
+				branch := f.filter(in, w.Cond, fc)
 				if len(cur) > 0 && f.quiet == 0 {
 					f.facts.whenVisited[w] = true
 					if len(branch) > 0 {
@@ -1429,7 +1459,7 @@ func (f *flow) operation(sys *System, op *syntax.Operation, c *syntax.Call, cur 
 // operationを呼び出す場所について、結果のブロックを読むための文脈、結果の一覧、resultの一覧、
 // maybe appliedのfailの名前を返す。
 func (f *flow) opInfo(sys *System, op *syntax.Operation, c *syntax.Call, fc fctx) (fctx, map[string]*syntax.Outcome, []*syntax.Outcome, map[string]bool) {
-	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}}, alias: map[string]string{}, site: c, same: fc.same}
+	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}, alias: map[string]string{}, site: c, same: fc.same}
 	for i, p := range op.Params {
 		if e, _ := f.m.entityQuiet(p.Type, octx.sc); e != nil {
 			octx.sc.givens[p.Name] = e
@@ -1533,7 +1563,7 @@ func (f *flow) process(p *syntax.Process, def *Screen, args []string, cur envSet
 
 // processの中を読むための文脈を作る。引数の名前は、呼び出し元での名前に関連づける。
 func (f *flow) processCtx(p *syntax.Process, def *Screen, args []string, fc fctx) fctx {
-	psc := scope{sys: fc.sc.sys, givens: map[string]*syntax.Entity{}, inProcess: true}
+	psc := scope{sys: fc.sc.sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, inProcess: true}
 	if def != nil {
 		psc, _ = f.m.screenScopeQuiet(fc.sc.sys, def)
 		psc.inProcess = true

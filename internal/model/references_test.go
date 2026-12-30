@@ -56,12 +56,21 @@ func TestReferencesResolve(t *testing.T) {
     when キー.端末.状態 is 失効済み { fail 認証エラー }
     when 端末.状態 is 登録済み { result 取得完了 }
   }
+  entry 発行する command by 管理者 {
+    given 端末: 端末 "発行する端末"
+    given キー: 認証キー "新しいキー"
+    move キー.端末: null to 端末
+    result 発行完了
+  }
   entry 再発行する command by 管理者 {
     given 端末: 端末 "再発行する端末"
     given 前のキー: 端末.いまの認証キー
     given 新しいキー: 認証キー "新しいキー"
-    move 端末.いまの認証キー: 前のキー to 新しいキー
-    result 再発行完了
+    when 端末.いまの認証キー is null { fail 無い }
+    when 端末.いまの認証キー is not null {
+      move 端末.いまの認証キー: 前のキー to 新しいキー
+      result 再発行完了
+    }
   }
   entry 一覧を取得する query by 管理者 {
     given 会員: 会員 "一覧の会員"
@@ -114,7 +123,12 @@ func TestReferencesResolveErrors(t *testing.T) {
 		{"多重度1にnull", ``, `entry e command by 管理者 {
     given キー: 認証キー "説明"
     when キー.端末 is null { result 無い }
-    result 済み }`, `null can be written only for a reference of multiplicity 0..1`},
+    result 済み }`, `null cannot be compared with it`},
+		{"多重度1の遷移先にnull", ``, `entry e command by 管理者 {
+    given キー: 認証キー "説明"
+    given 端: 端末 "説明"
+    move キー.端末: 端 to null
+    result 済み }`, `null can be written only as a source value of move`},
 		{"種類の違うgivenと比べる", ``, `entry e query by 管理者 {
     given 会員: 会員 "説明"
     given キー: 認証キー "説明"
@@ -150,6 +164,87 @@ func TestReferencesResolveErrors(t *testing.T) {
 				}
 			}
 			t.Errorf("%q を含む報告が無い。報告: %q", c.want, got)
+		})
+	}
+}
+
+// フロー解析と分岐の検査が、関連端を読む。
+func TestReferencesFlow(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string // 空なら、このエラーが出ないこと（notWant）
+		not  string
+	}{
+		{"nullの分岐が無い", `entry e command by 管理者 {
+    given 元: 会員 "説明"
+    given 先: 会員 "説明"
+    when 元.統合先 is null { result 無い }
+  }`, `no when matches this combination: "元.統合先" is`, ``},
+		{"nullと、nullでない分岐", `entry e command by 管理者 {
+    given 元: 会員 "説明"
+    when 元.統合先 is null { result 無い }
+    when 元.統合先 is not null { result ある }
+  }`, ``, `no when matches`},
+		{"関係で決めたgivenの名前にそろえる", `entry e query by 管理者 {
+    given キー: 認証キー "説明"
+    given 端末: キー.端末
+    when キー.端末.状態 is 失効済み { fail 失効 }
+    when 端末.状態 is 登録済み { result 取得完了 }
+  }`, ``, `no when matches`},
+		{"指す先が無いかもしれないレコードを読む", `entry e command by 管理者 {
+    given 端末: 端末 "説明"
+    given キー: 端末.いまの認証キー
+    when キー.状態 is 有効 { result 有効 }
+    when キー.状態 is 無効 { result 無効 }
+  }`, `"端末.いまの認証キー" may point at no record at this point, and "キー.状態" reads that record`, ``},
+		{"nullの分岐のあとで読む", `entry e command by 管理者 {
+    given 端末: 端末 "説明"
+    given キー: 端末.いまの認証キー
+    when 端末.いまの認証キー is null { result 無い }
+    when 端末.いまの認証キー is not null {
+      when キー.状態 is 有効 { result 有効 }
+      when キー.状態 is 無効 { result 無効 }
+    }
+  }`, ``, `may point at no record`},
+		{"遷移元が合わない", `entry e command by 管理者 {
+    given 元: 会員 "説明"
+    given 先: 会員 "説明"
+    move 元.統合先: null to 先
+    result 済み
+  }`, `"元.統合先" may be`, ``},
+		{"遷移元を分岐で確かめたmove", `entry e command by 管理者 {
+    given 元: 会員 "説明"
+    given 先: 会員 "説明"
+    when 元.統合先 is null { move 元.統合先: null to 先; result 済み }
+    when 元.統合先 is not null { result 済み }
+  }`, ``, `may be`},
+		{"関係で決めたgivenを指すmove", `entry e command by 管理者 {
+    given 端末: 端末 "説明"
+    given 前: 端末.いまの認証キー
+    given 新: 認証キー "説明"
+    when 端末.いまの認証キー is null { result 無い }
+    when 端末.いまの認証キー is not null { move 端末.いまの認証キー: 前 to 新; result 済み }
+  }`, ``, `may be`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			for _, d := range build(t, refSys+c.body+"\n}\n") {
+				got = append(got, d.Msg)
+			}
+			found := false
+			for _, g := range got {
+				if c.want != "" && strings.Contains(g, c.want) {
+					found = true
+				}
+				if c.not != "" && strings.Contains(g, c.not) {
+					t.Errorf("%q を含む報告が出た: %s", c.not, g)
+				}
+			}
+			if c.want != "" && !found {
+				t.Errorf("%q を含む報告が無い。報告: %q", c.want, got)
+			}
 		})
 	}
 }

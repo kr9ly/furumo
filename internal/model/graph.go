@@ -2577,11 +2577,7 @@ func (m *Model) fillGivens(items []syntax.Item, sc scope) {
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.Given:
-			if sc.givens[it.Name] == nil {
-				if e, _ := m.givenEntity(it, sc); e != nil {
-					sc.givens[it.Name] = e
-				}
-			}
+			m.putGiven(sc, it)
 		case *syntax.When:
 			m.fillGivens(it.Body, sc)
 		case *syntax.Tx:

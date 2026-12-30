@@ -112,7 +112,7 @@ func (m *Model) checkBlock(items []syntax.Item, sc scope, kind unitKind, inCall 
 		}
 	}
 	outer = keepOuter(outer, stmts, sc)
-	for _, fork := range forks(stmts) {
+	for _, fork := range forks(stmts, sc) {
 		m.checkFork(fork, sc, outer)
 	}
 }
@@ -187,7 +187,7 @@ func (m *Model) terminates(items []syntax.Item, sc scope) bool {
 			}
 		}
 	}
-	for _, fork := range forks(stmts) {
+	for _, fork := range forks(stmts, sc) {
 		all := true
 		for _, w := range fork {
 			all = all && m.terminates(w.Body, sc)
@@ -386,7 +386,8 @@ func (m *Model) checkCall(c *syntax.Call, sc scope, kind unitKind) {
 // stmts[i]から始まる分岐を返す。stmts[i]がstateについてのwhenでなければnil。
 // 分岐は、stateについてのwhenの並び。前のwhenまでに現れたstateを、1つも使わないwhenが来たら、
 // そこから次の分岐が始まる。
-func forkAt(stmts []syntax.Item, i int) []*syntax.When {
+// 関係をたどる名前は、関係で決めた given の名前に置き換えて比べる（canonPath）。
+func forkAt(stmts []syntax.Item, i int, sc scope) []*syntax.When {
 	var fork []*syntax.When
 	used := map[string]bool{}
 	for ; i < len(stmts); i++ {
@@ -394,7 +395,7 @@ func forkAt(stmts []syntax.Item, i int) []*syntax.When {
 		if !ok || w.Cond == nil {
 			break
 		}
-		paths := atomPaths(w.Cond)
+		paths := atomPaths(w.Cond, sc)
 		shared := len(fork) == 0
 		for _, p := range paths {
 			shared = shared || used[p]
@@ -411,10 +412,10 @@ func forkAt(stmts []syntax.Item, i int) []*syntax.When {
 }
 
 // 文の並びから、分岐を全部取り出す。
-func forks(stmts []syntax.Item) [][]*syntax.When {
+func forks(stmts []syntax.Item, sc scope) [][]*syntax.When {
 	var out [][]*syntax.When
 	for i := 0; i < len(stmts); i++ {
-		if fork := forkAt(stmts, i); fork != nil {
+		if fork := forkAt(stmts, i, sc); fork != nil {
 			out = append(out, fork)
 			i += len(fork) - 1
 		}
@@ -433,10 +434,10 @@ func atoms(e syntax.Expr) []*syntax.Atom {
 }
 
 // 条件に現れるstateを、重複を除いて、名前の順に返す。
-func atomPaths(e syntax.Expr) []string {
+func atomPaths(e syntax.Expr, sc scope) []string {
 	seen := map[string]bool{}
 	for _, a := range atoms(e) {
-		seen[strings.Join(a.Path, ".")] = true
+		seen[strings.Join(canonPath(a.Path, sc), ".")] = true
 		// givenどうしの比較は、どちらの名前を左に書いても、同じ分岐になる。
 		if a.Quant == "" && len(a.Path) == 1 && len(a.Values) == 1 {
 			seen[pairKey(a)] = true
@@ -461,6 +462,8 @@ type axis struct {
 	outerValue int
 	// givenどうしの比較なら、比べる2つの名前。valuesは、同じレコードと、別のレコード。
 	pair []string
+	// 関連端なら true。values は、null（多重度 0..1 のとき）、指す先と同じ entity の given、どの given でもないレコード
+	ref bool
 }
 
 func (ax axis) absent(point int) bool { return ax.outer >= 0 && point == len(ax.values) }
@@ -469,6 +472,7 @@ const maxCombos = 1 << 16
 
 // 分岐のwhenが、重複せず、すべての組み合わせに一致するかを検査する。
 func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
+	fork, outer = canonFork(fork, outer, sc)
 	var axes []axis
 	total := 1
 	var all []*syntax.Atom
@@ -492,6 +496,20 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 			total *= 2
 			axes = append(axes, axis{path: path, values: []string{"same instance", "different instance"}, points: 2, outer: -1, pair: strings.Split(path, "=")})
 			continue
+		}
+		if len(a.Path) > 1 && sc.givens[a.Path[0]] != nil {
+			if w, err := m.walkPath(&syntax.Node{}, a.Path, sc); err == nil && w.ref != nil {
+				if w.multi {
+					return // 多重度 * の関連端の組み合わせは、まだ数えない
+				}
+				ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), ref: true, outer: -1, values: refAxisValues(w.ref, sc)}
+				ax.points = len(ax.values)
+				if total *= ax.points; total > maxCombos {
+					return
+				}
+				axes = append(axes, ax)
+				continue
+			}
 		}
 		st, many, _ := m.stateQuiet(a.Path, sc)
 		if st == nil {
@@ -734,6 +752,9 @@ func eval(e syntax.Expr, axes []axis, point []int) bool {
 			if ax.absent(point[i]) {
 				return false
 			}
+			if ax.ref {
+				return in(ax.values[point[i]]) != e.Not
+			}
 			if !ax.many {
 				return in(ax.values[point[i]])
 			}
@@ -858,7 +879,7 @@ func (m *Model) checkCancelWhen(w *syntax.When, sc scope, kind unitKind, inCall 
 				m.errf(it, "%s cannot be written in when cancel. write only move, show, when, and never", kindOf(it))
 			}
 		}
-		for _, fork := range forks(stmts) {
+		for _, fork := range forks(stmts, sc) {
 			m.checkFork(fork, sc, nil)
 		}
 	}

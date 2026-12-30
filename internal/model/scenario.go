@@ -984,11 +984,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				}
 				w.givenText[fc.norm(it.Name)] = it.Text
 			}
-			if fc.sc.givens[it.Name] == nil {
-				if e, _ := f.m.givenEntity(it, fc.sc); e != nil {
-					fc.sc.givens[it.Name] = e
-				}
-			}
+			f.m.putGiven(fc.sc, it)
 		case *syntax.Move:
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
@@ -1115,7 +1111,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if it.Cond == nil {
 				continue
 			}
-			fork := forkAt(stmts, i)
+			fork := forkAt(stmts, i, fc.sc)
 			after := i + len(fork)
 			for _, wn := range fork {
 				branch := f.filter(st.env, wn.Cond, fc)
@@ -1673,7 +1669,7 @@ func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, s
 		return nil, nil, sc, false
 	}
 	last := path[len(path)-1]
-	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}}
+	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 	var t syntax.Item
 	if len(path) == 2 {
 		if e := sys.Entries[last]; e != nil {
@@ -3219,7 +3215,7 @@ func (w *walker) cancelOp(c *syntax.Call, cw *syntax.When, on *syntax.On, t *can
 	label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
 	opAt := len(s.trace)
 	s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
-	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}}
+	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 	if t.screen != nil {
 		tsc, _ = m.screenScopeQuiet(sys, t.screen)
 	}

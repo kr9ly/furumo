@@ -126,7 +126,7 @@ func digest(content string) string {
 }
 
 func (d *drifter) system(sys *System) {
-	base := scope{sys: sys, givens: map[string]*syntax.Entity{}}
+	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 	for _, name := range sortedKeys(sys.Entries) {
 		e := sys.Entries[name]
 		full := sys.Name + "." + name
@@ -166,7 +166,7 @@ func (d *drifter) system(sys *System) {
 	}
 	for _, sname := range sortedKeys(sys.Screens) {
 		scr := sys.Screens[sname]
-		sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}}
+		sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 		prefix := sys.Name + "." + sname + "."
 		// screenの直下のshowと入力欄（input）は、その画面を描くコードが実装する。項目の名前は、screenそのもの。
 		// 直下にshowか入力欄があるscreenだけが、項目になる。入力欄は、欄を足す、消す、欄の名前を変える、keep を足す、外す、

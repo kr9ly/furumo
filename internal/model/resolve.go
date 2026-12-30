@@ -9,9 +9,11 @@ import (
 
 // 処理の中から参照できる名前。
 type scope struct {
-	sys       *System
-	screen    *Screen
-	givens    map[string]*syntax.Entity
+	sys    *System
+	screen *Screen
+	givens map[string]*syntax.Entity
+	// 関係で決めた given（given 端末: キー.端末）。名前から、たどった関係へ。nil の scope もある（関係を読まない所）
+	rels      map[string]*relGiven
 	inProcess bool
 }
 
@@ -21,11 +23,16 @@ func (s scope) child() scope {
 		g[k] = v
 	}
 	s.givens = g
+	r := make(map[string]*relGiven, len(s.rels))
+	for k, v := range s.rels {
+		r[k] = v
+	}
+	s.rels = r
 	return s
 }
 
 func (m *Model) resolveSystem(sys *System) {
-	base := scope{sys: sys, givens: map[string]*syntax.Entity{}}
+	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 	for _, name := range sortedKeys(sys.Entries) {
 		e := sys.Entries[name]
 		m.checkBy(e, e.By)
@@ -83,7 +90,7 @@ func (m *Model) screenScope(sys *System, scr *Screen) scope {
 
 // screenScopeと同じ名前を作る。エラーは報告せずに返す。並行に動く処理からも呼べる。
 func (m *Model) screenScopeQuiet(sys *System, scr *Screen) (scope, []error) {
-	sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}}
+	sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 	var errs []error
 	chain := sys.chain(scr)
 	for i := len(chain) - 1; i >= 0; i-- {
@@ -318,6 +325,9 @@ func (m *Model) givenRel(g *syntax.Given, sc scope) (*relGiven, error) {
 		rel, err := m.relationOf(g, sc)
 		if rel != nil {
 			sc.givens[g.Name] = rel.entity
+			if sc.rels != nil {
+				sc.rels[g.Name] = rel
+			}
 		}
 		return rel, err
 	}
