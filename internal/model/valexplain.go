@@ -248,6 +248,8 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 					case r.item < 0:
 					case r.count:
 						item = r.item
+					case vl.countedColl(r) >= 0:
+						item = vl.countedColl(r)
 					default:
 						// 要素の合計の項目は、その集合
 						if aux := vl.items[r.item].aux; aux > 0 && vl.links[aux-1].kind == linkListSum {

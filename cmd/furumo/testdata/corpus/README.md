@@ -42,6 +42,7 @@
 | `relation-values/nested` | 入れ子の `setup` で、前の手順の値をつなぐ | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/remove` | `remove` の前と後の両方で、件数と `any` を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/add` | `add` の前と後の両方で、件数と `any` を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relation-values/count-calc` | `add` の前と後の両方で、件数を足した数を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/sum` | `add` の前と後の両方で、要素の合計を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/sum-remove` | `remove` の前と後の両方で、要素の合計を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state` | 結果に付く値が `state` で決まる（休館中は空の一覧）。`state` をデータ項目に対応づけて、`after` の条件に書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |

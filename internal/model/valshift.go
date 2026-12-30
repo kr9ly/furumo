@@ -176,10 +176,67 @@ func (vl *valueLayer) plainReads(e *vExpr) bool {
 			return false
 		}
 	}
+	// 件数は、足し引きと定数倍の計算に使ってもよい（ずらす分が定数になる。shiftCounts）。合計は、そのまま比べるだけ
+	var linear func(o vOperand) bool
+	linear = func(o vOperand) bool {
+		a := o.arith
+		if a == nil {
+			return true
+		}
+		constant := func(o vOperand) bool { return o.arith == nil && o.item == -1 && !o.count }
+		switch a.op {
+		case '+', '-':
+			return linear(a.l) && linear(a.r)
+		case '*':
+			return constant(a.l) && linear(a.r) || constant(a.r) && linear(a.l)
+		}
+		return false
+	}
 	bare := func(o vOperand) bool {
-		return o.arith == nil || o.arith.op == 's' && o.arith.l.arith == nil
+		return o.arith != nil && o.arith.op == 's' && o.arith.l.arith == nil || linear(o)
+	}
+	// 1つの計算に使う件数は、1つの集合まで（文に付ける、読む時点の語が1つに決まる）
+	counted := int32(-1)
+	var one func(o vOperand) bool
+	one = func(o vOperand) bool {
+		if a := o.arith; a != nil {
+			return one(a.l) && one(a.r)
+		}
+		if !o.count {
+			return true
+		}
+		if counted >= 0 && counted != o.item {
+			return false
+		}
+		counted = o.item
+		return true
+	}
+	if (e.l.arith != nil || e.r.arith != nil) && !(one(e.l) && one(e.r)) {
+		return false
 	}
 	return bare(e.l) && bare(e.r)
+}
+
+// 項目 r の値が、集合 coll の件数を何倍して足したものか。足し引きの補助の項目は、項をたどる。
+func (vl *valueLayer) countCoef(r vref, coll int32) int64 {
+	if r.item < 0 {
+		return 0
+	}
+	if r.count {
+		if r.item == coll {
+			return 1
+		}
+		return 0
+	}
+	aux := vl.items[r.item].aux
+	if aux == 0 || vl.links[aux-1].kind != linkSum {
+		return 0
+	}
+	n := int64(0)
+	for _, t := range vl.links[aux-1].ts {
+		n += t.k * vl.countCoef(t.ref, coll)
+	}
+	return n
 }
 
 // 式が、要素の合計を読むか。
@@ -298,11 +355,11 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 	c, words, by := l.c, "", int8(0)
 	x, y := l.x, l.y
 	for _, s := range ss {
-		if l.x.count && l.x.item == s.item {
-			c, words, by = c+int64(s.k), s.words, s.k
+		if n := k.vl.countCoef(l.x, s.item); n != 0 {
+			c, words, by = c+n*int64(s.k), s.words, s.k
 		}
-		if l.y.count && l.y.item == s.item {
-			c, words, by = c-int64(s.k), s.words, s.k
+		if n := k.vl.countCoef(l.y, s.item); n != 0 {
+			c, words, by = c-n*int64(s.k), s.words, s.k
 		}
 		// 合計は、足すレコードの値を足した合計の項目にする
 		for _, r := range []*vref{&x, &y} {

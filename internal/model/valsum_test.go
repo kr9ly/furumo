@@ -107,3 +107,25 @@ func TestSumInCalculationAroundChanges(t *testing.T) {
 		}
 	}
 }
+
+// 変化の前と後で読める件数の計算は、足し引きと定数倍。
+func TestCountInCalculationAroundChanges(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/relation-values/add/add.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for expr, readable := range map[string]bool{"count 元.会員 * 2 + 1": true, "count 元.会員 * count 元.会員": false, "floor(count 元.会員 / 2)": false} {
+		f, errs := syntax.Parse("add.furumospec", strings.ReplaceAll(string(src), "count 元.会員 >= 3", expr+" >= 3"))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		failed := false
+		for _, d := range diags {
+			failed = failed || strings.Contains(d.Msg, "this is not supported") || strings.Contains(d.Msg, "in a calculation")
+		}
+		if failed == readable {
+			t.Errorf("%s: エラー %v", expr, diags)
+		}
+	}
+}

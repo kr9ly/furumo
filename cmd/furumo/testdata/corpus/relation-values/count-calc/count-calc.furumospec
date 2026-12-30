@@ -1,0 +1,60 @@
+actor 管理者
+shape ネットワーク越し { }
+
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    references グループ: グループ * "会員を追加したグループ"
+  }
+  entity グループ {
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
+  }
+  decision 追加前() {
+    describe "追加の前に、上級の会員がいるかを判定する"
+    result いる
+    result いない
+  }
+  decision 追加後() {
+    describe "追加の後に、上級の会員がいるかを判定する"
+    result 残る
+    result 残らない
+  }
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 元: グループ "追加先のグループ"
+    when any 会員.グループ is 元 { fail 追加済み }
+    when none 会員.グループ is 元 {
+      call 追加前() {
+        when result いない { fail 上級の会員がいない }
+        when result いる {
+          add 元 to 会員.グループ
+          call 追加後() {
+            when result 残る { result 追加した }
+            when result 残らない { result 上級の会員がいなくなった }
+          }
+        }
+      }
+    }
+  }
+}
+values 等級 {
+  item ポイント: int 0..1000 of グループサーバー.会員 { describe "会員のポイント"; example 100 }
+  item 手持ち: int 0..10 of グループサーバー.会員 { example 1 }
+  グループサーバー.追加前 is いる when any 元.会員.ポイント >= 500 and count 元.会員 + 手持ち >= 3
+  グループサーバー.追加前 is いない when not (any 元.会員.ポイント >= 500 and count 元.会員 + 手持ち >= 3)
+  グループサーバー.追加後 is 残る when any 元.会員.ポイント >= 500 and count 元.会員 + 手持ち <= 5
+  グループサーバー.追加後 is 残らない when not (any 元.会員.ポイント >= 500 and count 元.会員 + 手持ち <= 5)
+}
+usecase グループに追加する by 管理者 {
+  from グループサーバー.グループに追加する {
+    case any 会員.グループ is 元 { scenario 追加済みのグループには追加できない }
+    case none 会員.グループ is 元 {
+      case グループサーバー.追加前 is いない { scenario 上級の会員がいないグループ }
+      case グループサーバー.追加前 is いる {
+        case グループサーバー.追加後 is 残る { scenario 上級の会員が残る }
+        case グループサーバー.追加後 is 残らない { scenario 上級の会員がいなくなる }
+      }
+    }
+  }
+}

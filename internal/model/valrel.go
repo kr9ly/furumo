@@ -720,6 +720,9 @@ func (vl *valueLayer) writerFor(items []int32) (*valueLayer, string) {
 		if aux := vl.items[i].aux; aux > 0 && vl.links[aux-1].kind == linkListSum {
 			p = vl.links[aux-1].many
 		}
+		if c := vl.countedColl(vref{item: i}); c >= 0 {
+			p = c
+		}
 		if p >= 0 && vl.leads[p] != "" {
 			return vl.unrenamed, vl.leads[p]
 		}
@@ -1011,4 +1014,22 @@ func (vl *valueLayer) listSum(r vref) bool {
 	}
 	aux := vl.items[r.item].aux
 	return aux > 0 && vl.links[aux-1].kind == linkListSum
+}
+
+// r が足し引きの補助の項目で、集合の件数を足しているなら、その集合。無ければ -1。
+func (vl *valueLayer) countedColl(r vref) int32 {
+	if r.item < 0 || r.count {
+		return -1
+	}
+	if aux := vl.items[r.item].aux; aux > 0 && vl.links[aux-1].kind == linkSum {
+		for _, t := range vl.links[aux-1].ts {
+			if t.ref.count {
+				return t.ref.item
+			}
+			if c := vl.countedColl(t.ref); c >= 0 {
+				return c
+			}
+		}
+	}
+	return -1
 }
