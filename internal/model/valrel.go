@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -274,6 +275,58 @@ func (r *vResolver) collChild(path string, base int32) (int32, bool) {
 	return r.m.vals.addCollChild(path, parent, base), true
 }
 
+// 集合のレコードから関連端をたどった先の項目（「対象.商品.在庫数」の path は ["対象", "商品"]）を、集合の一覧の中の項目にする。
+// できなければ、理由を返す。
+func (r *vResolver) hopChild(path []string, base int32) (int32, string) {
+	n := len(path) - 1
+	var ref [2]string
+	var text string
+	for ; n > 0; n-- {
+		var ok bool
+		if ref, text, ok = r.m.relCollectionOf(strings.Join(path[:n], ".")); ok {
+			break
+		}
+	}
+	if n == 0 {
+		return 0, "the path does not name a set followed by references"
+	}
+	coll, hop := strings.Join(path[:n], "."), strings.Join(path[n:], ".")
+	sys := r.m.Systems[ref[0]]
+	ent := sys.Entities[ref[1]]
+	for _, s := range path[n:] {
+		e := r.m.refs[ent][s]
+		if e == nil || e.target == nil {
+			return 0, fmt.Sprintf("%q is not a reference of %q", s, ent.Name)
+		}
+		if e.decl.Mult != "1" {
+			return 0, fmt.Sprintf("the reference %q has multiplicity %s. only references of multiplicity 1 can be followed", s, e.decl.Mult)
+		}
+		ent = e.target
+	}
+	sh := r.b.vShared
+	it := sh.items[base]
+	if it.parent >= 0 || it.src != srcEntity || it.bound || it.kind == vMany || it.kind == vText || !slices.Contains(it.srcRefs, [2]string{r.m.owner[ent], ent.Name}) {
+		return 0, fmt.Sprintf("the item is not a single value of %q, or is a text item", ent.Name)
+	}
+	parent := r.collItem(coll, ref, text)
+	key := qualKey{base, coll + "\x00" + hop}
+	if id, ok := sh.collChildOf[key]; ok {
+		return id, ""
+	}
+	c := it
+	c.name = sh.items[parent].name + "." + strings.Join(path[n:], "の") + "の" + it.name
+	c.written = coll + "." + hop + "." + it.name
+	c.parent, c.base, c.coll, c.hop, c.unique = parent, base, coll, hop, nil
+	c.src, c.srcRefs = srcParent, nil
+	id := int32(len(sh.items))
+	sh.items = append(sh.items, c)
+	if sh.collChildOf == nil {
+		sh.collChildOf = map[qualKey]int32{}
+	}
+	sh.collChildOf[key] = id
+	return id, ""
+}
+
 // path の集合（一覧の項目 parent）の中に、名前を付けない項目 base の複製を足す。
 func (vl *valueLayer) addCollChild(path string, parent, base int32) int32 {
 	sh := vl.vShared
@@ -380,7 +433,7 @@ func (m *Model) labelColls() {
 		sh.items[id].name = label
 		for i := range sh.items {
 			if it := &sh.items[i]; it.parent == id {
-				it.name = label + "." + sh.items[it.base].name
+				it.name = label + "." + sh.hopPrefix(it.hop) + sh.items[it.base].name
 			}
 		}
 	}
@@ -470,6 +523,13 @@ func (m *Model) memberNodes() {
 					parts = append(parts, f)
 				}
 			}
+			// たどった先の項目は、given のレコードからも同じ関連端をたどった項目と等しい（値が読むときだけ）
+			hops := vl.hopItems(path, name)
+			for _, h := range hops {
+				if f := vl.itemEq(h.child, h.other, 0); f != nil {
+					parts = append(parts, f)
+				}
+			}
 			if len(parts) == 0 {
 				continue
 			}
@@ -491,6 +551,12 @@ func (m *Model) memberNodes() {
 						}
 						if f := vl.itemEqAt(child, other, cp, 0); f != nil {
 							// 件数を読む葉を同じ式に入れて、要素の葉が、件数の条件と別々に解かれないようにする
+							short := leaf(lit{kind: lDiff, x: vref{item: parent, count: true}, y: zeroRef, c: int64(cp) - 1})
+							at = append(at, fOrOf(short, f))
+						}
+					}
+					for _, h := range hops {
+						if f := vl.itemEqAt(h.child, h.other, cp, 0); f != nil {
 							short := leaf(lit{kind: lDiff, x: vref{item: parent, count: true}, y: zeroRef, c: int64(cp) - 1})
 							at = append(at, fOrOf(short, f))
 						}
@@ -901,7 +967,7 @@ func (m *Model) renamedFor(sq *sequence, p *keptPath, changes []collChange, befo
 		cs = append(cs, modelChange{collChange: c, prefix: prefix, lead: lead})
 		for i := range sh.items {
 			if it := &sh.items[i]; it.parent == c.item {
-				it.name = labels[c.item] + "." + sh.items[it.base].name
+				it.name = labels[c.item] + "." + sh.hopPrefix(it.hop) + sh.items[it.base].name
 			}
 		}
 		sh.items[c.item].name = labels[c.item]
@@ -1247,4 +1313,30 @@ func (vl *valueLayer) ofRecord(n *fNode, parent int32, name string) *fNode {
 		}
 	}
 	return &fNode{op: n.op, kids: kids}
+}
+
+// 集合のレコードからたどった先の項目の名前の前に付ける語（「商品の」）。たどっていなければ空。
+func (sh *vShared) hopPrefix(hop string) string {
+	if hop == "" {
+		return ""
+	}
+	return strings.ReplaceAll(hop, ".", "の") + "の"
+}
+
+// path の集合の、たどった先の項目と、given の名前 name のレコードから同じ関連端をたどった項目の組。
+func (vl *valueLayer) hopItems(path, name string) (out []struct{ child, other int32 }) {
+	for i := range vl.items {
+		it := &vl.items[i]
+		if it.coll != path || it.hop == "" || it.kind == vText {
+			continue
+		}
+		if q, ok := vl.qualOf[qualKey{it.base, name + "." + it.hop}]; ok {
+			// その entity の given が1つなら、名前を付けない項目にまとめてある
+			if vl.aliased[q] {
+				q = it.base
+			}
+			out = append(out, struct{ child, other int32 }{int32(i), q})
+		}
+	}
+	return out
 }

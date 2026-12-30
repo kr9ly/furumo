@@ -815,7 +815,7 @@ usecase 未出荷の注文をまとめる by 担当者 {
 	}
 }
 
-// 集合のレコードごとに先の関連端をたどる読みは、エラー。1件の値にすると、全部のレコードが同じ値になる。
+// 集合のレコードごとに、多重度 1 の関連端をたどった先の項目を読む。レコードごとの値を、集合の列に並べる。
 func TestReadReferenceFromEachRecord(t *testing.T) {
 	for _, src := range []string{`actor 購入者
 shape 内部 { fail 失敗 not applied }
@@ -899,10 +899,22 @@ usecase 在庫を確かめる by 購入者 {
 		if len(errs) > 0 {
 			t.Fatalf("構文のエラー: %v", errs[0])
 		}
-		_, diags := Build([]*syntax.File{f})
-		if !slices.ContainsFunc(diags, func(d *syntax.Error) bool {
-			return strings.Contains(d.Msg, "follows a reference from each record of the set")
-		}) {
+		m, diags := Build([]*syntax.File{f})
+		for _, d := range diags {
+			if !d.Note && strings.Contains(d.Msg, "商品") {
+				t.Errorf("エラーが出る: %v", d)
+			}
+		}
+		if doc := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(doc, "（数量, 商品の在庫数）") {
+			t.Errorf("先の項目が、集合の列に並ばない:\n%s", doc)
+		}
+		// 0..1 の関連端は、指していないレコードの扱いが要るので、エラー
+		f, errs = syntax.Parse("g.furumospec", strings.Replace(src, `references 商品: 商品 [1]`, `references 商品: 商品 [0..1]`, 1))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags = Build([]*syntax.File{f})
+		if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, "has multiplicity 0..1") }) {
 			t.Errorf("エラーが出ない: %v", diags)
 		}
 	}
@@ -971,5 +983,150 @@ usecase 商品を追加する by 購入者 {
 		if strings.Contains(d.Msg, "is not a given of") {
 			t.Errorf("エラーが出る: %v", d)
 		}
+	}
+}
+
+// たどる先の項目は、集合の条件か経路が「同じレコード」と言うときは同じ値。言わないレコードどうしは、値が違ってよい。
+func TestReadReferenceFromEachRecordSameRecord(t *testing.T) {
+	render := func(src string) string {
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		m, _ := Build([]*syntax.File{f})
+		return renderTestDataScope(t, m, []string{"サーバー"})
+	}
+	// ネットショップの形。同じ商品の明細は1件（unique カート, 商品）
+	if doc := render(`actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    unique カート, 商品
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  decision 在庫を引き当てる() { result 引当完了; result 在庫不足 }
+  entry 在庫を確かめる command by 購入者 {
+    describe "カートの在庫を確かめる"
+    given カート: カート "購入者のカート"
+    call 在庫を引き当てる() {
+      when result 引当完了 { result 引当完了 }
+      when result 在庫不足 { result 在庫不足 }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0..1000 of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  サーバー.在庫を引き当てる is 引当完了 when all カート.明細.数量 <= カート.明細.商品.在庫数
+  サーバー.在庫を引き当てる is 在庫不足 when any カート.明細.数量 > カート.明細.商品.在庫数
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を引き当てる is 引当完了 { scenario 引当完了 }
+    case サーバー.在庫を引き当てる is 在庫不足 { scenario 在庫不足 }
+  }
+}
+`); !strings.Contains(doc, "（数量, 商品の在庫数）") {
+		t.Errorf("列が出ない:\n%s", doc)
+	}
+	// 集合の条件が「商品 is 商品」なら、どのレコードの在庫数も、given の商品の在庫数
+	doc := render(`actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  decision 在庫を引き当てる() { result 引当完了; result 在庫不足 }
+  entry 在庫を確かめる command by 購入者 {
+    describe "カートの在庫を確かめる"
+    given カート: カート "購入者のカート"
+    given 商品: 商品 "調べる商品"
+    given 対象: 明細 [*] { カート is カート and 商品 is 商品 }
+    call 在庫を引き当てる() {
+      when result 引当完了 { result 引当完了 }
+      when result 在庫不足 { result 在庫不足 }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0..1000 of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  サーバー.在庫を引き当てる is 引当完了 when all 対象.数量 <= 対象.商品.在庫数
+  サーバー.在庫を引き当てる is 在庫不足 when any 対象.数量 > 対象.商品.在庫数 and 商品.在庫数 >= 5
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を引き当てる is 引当完了 { scenario 引当完了 }
+    case サーバー.在庫を引き当てる is 在庫不足 { scenario 在庫不足 }
+  }
+}
+`)
+	if !strings.Contains(doc, "| 5 | (6, 5) |") || strings.Contains(doc, "| 10 | (3, 2)") {
+		t.Errorf("在庫数が given の商品と違う:\n%s", doc)
+	}
+	// 1件の given が集合にあるなら、そのレコードの要素の在庫数は、given のレコードの商品の在庫数
+	doc = render(`actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  decision 在庫を引き当てる() { result 引当完了; result 在庫不足 }
+  entry 在庫を確かめる command by 購入者 {
+    describe "カートの在庫を確かめる"
+    given カート: カート "購入者のカート"
+    given 一件: 明細 "確かめる明細"
+    given 対象: 明細 [*] { 注文 is 未注文 }
+    call 在庫を引き当てる() {
+      when result 引当完了 { result 引当完了 }
+      when result 在庫不足 { result 在庫不足 }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0..1000 of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  サーバー.在庫を引き当てる is 引当完了 when all 対象.数量 <= 対象.商品.在庫数
+  サーバー.在庫を引き当てる is 在庫不足 when any 対象.数量 > 対象.商品.在庫数 and 一件.商品.在庫数 >= 50 and 一件.数量 >= 1
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を引き当てる is 引当完了 { scenario 引当完了 }
+    case サーバー.在庫を引き当てる is 在庫不足 { scenario 在庫不足 }
+  }
+}
+`)
+	if !strings.Contains(doc, "(3, 50)") {
+		t.Errorf("given のレコードの要素の在庫数が違う:\n%s", doc)
 	}
 }

@@ -180,6 +180,8 @@ type vItem struct {
 	// given の名前を付けた項目の、furumospec に書いた名前（「統合先.会員番号」）。name は、文書に出す名前（「「統合先の会員」の会員番号」。
 	// given の説明が決まらなければ、書いた名前のまま）。検査の文は written を使う
 	written string
+	// 集合の一覧の中の項目で、集合のレコードから多重度 1 の関連端をたどった先の項目なら、たどる関連端の名前（"." でつなぐ）
+	hop string
 }
 
 // 集合を受け取る given（[*]）の一覧か。名前は、関係の名前の並びでない。
@@ -809,9 +811,14 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 					continue
 				}
 				// 集合のレコードごとに、先の関連端をたどる形（「対象.商品.在庫数」）。1件の値にすると、全部のレコードが同じ値になる
-				if set, ok := r.m.setPrefix(o.Path[:k]); ok {
-					r.errf(at, "%q follows a reference from each record of the set %q. values cannot read this yet. put the value on the records of the set, or read it from a given of one record", name, set)
-					return out
+				if set, each := r.m.setPrefix(o.Path[:k]); each {
+					q, why := r.hopChild(o.Path[:k], base)
+					if why != "" {
+						r.errf(at, "%q follows a reference from each record of the set %q. values cannot read this yet: %s. put the value on the records of the set, or read it from a given of one record", name, set, why)
+						return out
+					}
+					id, ok = q, true
+					continue
 				}
 				qual := strings.Join(o.Path[:k], ".")
 				if _, moved := r.m.movedRefs()[qual]; moved && len(r.m.relGivenNames(qual)) > 0 {

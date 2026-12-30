@@ -135,7 +135,7 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
 		r := ev.rel()
 		return r.cleared != "" || r.bulkDelete || len(r.members) > 0
-	}) {
+	}) && !slices.ContainsFunc(m.vals.items, func(it vItem) bool { return it.hop != "" }) {
 		return nil
 	}
 	sh := m.vals.vShared
@@ -165,6 +165,11 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			}
 			trace := p.trace[:before]
 			switch {
+			// 足す、外すレコードの、たどった先の値は、まだ解けない
+			case it.hop != "" && slices.ContainsFunc(m.collReads(sq, p).changes, func(c collChange) bool { return c.item == parent }):
+				hit.why = fmt.Sprintf("reads %q from each record of a set on a path that adds or removes its records. values cannot yet read it from the added or removed record", it.written)
+			case it.hop != "" && m.writtenBefore(sq, p, before, it.base):
+				hit.why = fmt.Sprintf("reads %q from each record of a set, and an \"after\" earlier on the path changes that item. values cannot yet read it from each record after the change", it.written)
 			// 分岐点は、集合を空にして解く（shiftHits）。計算に使う式と、after の条件は、まだ置き換えない
 			case (ar != nil || !m.plainPoint(point)) && m.clearedRead(trace, it.coll, sh.collEnd[parent]):
 				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records, in a calculation or in the condition of an \"after\". furumo does not yet count the set as empty there. compare the count or the sum alone", it.coll)
@@ -345,4 +350,19 @@ func removedFrom(trace []traceEvent, set string) bool {
 // 分岐点 point の行の全部が、件数と合計を計算に使わないか。
 func (m *Model) plainPoint(point int32) bool {
 	return !slices.ContainsFunc(m.vals.points[point].rows, func(r vRow) bool { return !emptiable(r.expr) })
+}
+
+// 経路の記録の添字 before より前の after が、項目 base（given の名前を付けたものも）を書くか。
+func (m *Model) writtenBefore(sq *sequence, p *keptPath, before int, base int32) bool {
+	items := m.vals.items
+	writes := func(id int32) bool { return id == base || items[id].qual != "" && items[id].base == base }
+	for _, x := range m.assignedAfters(sq, p) {
+		if x.at >= before {
+			continue
+		}
+		if slices.ContainsFunc(x.a.tos, func(t vAfterTo) bool { return writes(t.item) }) || slices.ContainsFunc(x.a.iss, func(t vAfterIs) bool { return writes(t.item) }) {
+			return true
+		}
+	}
+	return false
 }

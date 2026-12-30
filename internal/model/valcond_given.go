@@ -433,6 +433,7 @@ func (m *Model) resolveGivenCondItems(resolvers []*vResolver) {
 // （使う項目を作る）。state と関連端の比較は、状態のグラフが読むので飛ばす。
 func (m *Model) resolveSetConds(resolvers []*vResolver) {
 	defer m.qualifySetCondItems()
+	defer m.qualifyHopItems()
 	for _, tr := range m.allTriggers() {
 		body, _, sc, ok := m.trigger(tr)
 		if !ok || len(resolvers) == 0 {
@@ -525,6 +526,20 @@ func (m *Model) qualifySetCondItems() {
 // resolveSetConds の式を、集合の全部の件が満たす葉の木にする。式の全体を1件ごとの条件にするので、or も書ける。
 func (m *Model) compileSetConds() {
 	vl := m.vals
+	// 集合の条件で、たどる先が1件の given に決まる項目は、全部のレコードでその given の値と同じ
+	for _, f := range m.hopFixes() {
+		g, many := f.set, vl.collOf[f.set.Name]
+		other := f.base
+		if q, ok := vl.qualOf[qualKey{f.base, f.given}]; ok && !vl.aliased[q] {
+			other = q
+		}
+		if eq := vl.itemEq(f.child, other, 0); eq != nil {
+			if vl.givenConds == nil {
+				vl.givenConds = map[*syntax.Given][]*fNode{}
+			}
+			vl.givenConds[g] = append(vl.givenConds[g], leaf(lit{kind: lQuant, all: true, q: eq, many: many}))
+		}
+	}
 	for g, x := range vl.setConds {
 		many, ok := vl.collOf[g.Name]
 		if !ok {
@@ -567,4 +582,65 @@ func emptySet(p *keptPath, g *syntax.Given) bool {
 		a := ev.rel().set
 		return a != nil && a.Quant == "none" && a.Path[0] == g.Name
 	})
+}
+
+// 集合のレコードからたどった先の項目 child が、集合の条件（「商品 is 商品」）で、1件の given のレコードの値に決まるもの。
+type hopFix struct {
+	set         *syntax.Given
+	child, base int32
+	given       string // child と同じ値の given の名前。たどる先が given より先なら、続きを付けた名前
+}
+
+func (m *Model) hopFixes() (out []hopFix) {
+	vl := m.vals
+	for _, tr := range m.allTriggers() {
+		body, _, _, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		var givens []*syntax.Given
+		walkLowerItems(body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				givens = append(givens, g)
+			}
+		})
+		for _, set := range givens {
+			if set.Mult != "*" || set.Set == nil {
+				continue
+			}
+			var walk func(x syntax.Expr)
+			walk = func(x syntax.Expr) {
+				if b, ok := x.(*syntax.Binary); ok && b.Kind == "and" {
+					walk(b.Left)
+					walk(b.Right)
+					return
+				}
+				c, ok := x.(*syntax.Compare)
+				if !ok || c.Op != "is" || c.Left == nil || c.Right == nil || len(c.Left.Path) == 0 || len(c.Right.Path) != 1 {
+					return
+				}
+				name := c.Right.Path[0]
+				if !slices.ContainsFunc(givens, func(g *syntax.Given) bool { return g.Name == name && g.Mult != "*" }) {
+					return
+				}
+				path := strings.Join(c.Left.Path, ".")
+				for i := range vl.items {
+					child := &vl.items[i]
+					if child.coll != set.Name || child.hop != path && !strings.HasPrefix(child.hop, path+".") {
+						continue
+					}
+					out = append(out, hopFix{set, int32(i), child.base, name + strings.TrimPrefix(child.hop, path)})
+				}
+			}
+			walk(set.Set)
+		}
+	}
+	return out
+}
+
+// 集合の条件で値が決まる項目は、given の名前を付けた項目を、値が読まなくても足す（テストする人が準備する列）。
+func (m *Model) qualifyHopItems() {
+	for _, f := range m.hopFixes() {
+		m.vals.addQual(f.base, f.given)
+	}
 }
