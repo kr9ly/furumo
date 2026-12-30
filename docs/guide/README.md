@@ -2,9 +2,7 @@
 
 furumospecは、拡張子 `.furumospec` のファイル。利用者の操作とサーバーの処理について、どの状態のときに何が起きて、どの結果になるかを、起こりうる場合の全部について書く。画面、サーバー、外部のサービスは、それぞれ `system` として書く。
 
-furumoは、furumospecを検査し、人が読む仕様書（シーケンス図、画面遷移図、テスト仕様書など）を生成する。コードのコメントに置いたマーカーとfurumospecの乖離も報告する。
-
-furumospecはAIが書き、人は生成した仕様書を読む。識別子は、仕様書を読む人の言葉（日本語なら日本語）で書く。
+furumoは、furumospecを検査し、人が読む仕様書（シーケンス図、画面遷移図、テスト仕様書など）を生成する。コードのコメントに置いたマーカーとfurumospecの乖離も報告する。furumospecはAIが書き、人は生成した仕様書を読む。識別子は、仕様書を読む人の言葉（日本語なら日本語）で書く。
 
 ## 作業の順番
 
@@ -32,6 +30,7 @@ furumospecはAIが書き、人は生成した仕様書を読む。識別子は�
 - `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この規則で書いてある
 - `system`: `system`、`shape`、`actor`、`entry`、`operation`、`decision`。ほかの全部を、この骨組みの中に書く
 - `state`: `entity`、`state`、値の入れ子、`many`、`given`、`external`、`invariant`。`system` の中に置き、`when` と `move` が使う
+- `relations`: レコードのあいだの関係（`references`、多重度、`inverse`、関係で決める `given`、`null`、`add` と `remove`、結ぶだけのレコード）。`state` で書いた `entity` に、ほかのレコードを指す関連端を足す
 - `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`。遷移元の値の中の条件、中の中の値を入れ子で決める書き方を含む）。`state` を使い、`call` の結果の受け取りも同じ形で書く
 - `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`cancel` と `when cancel`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面の `on`、`do` の中身になる
 - `screen`: 画面（`screen`、`on`、`do`、`show`、値の中の `state` に入ったときに見えるもの、`ignore`、入れ子の画面）。`state`、`when`、`call` を使う

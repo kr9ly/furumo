@@ -44,7 +44,7 @@ state 状況: 受付 { describe "注文を受け付けた" }
 
 ### 生成と削除は、値で書く
 
-`entity` に生成と削除は無い。「未登録」のような値を持たせて、`move` で出入りすることで表す。
+`entity` に生成と削除は無い。「未登録」のような値を持たせて、`move` で出入りすることで表す。ほかのレコードを指す関係は `references` で書く（`furumo guide relations`）。
 
 ```furumospec excerpt
 move 鍵.登録: 未登録 to 登録済み
