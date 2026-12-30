@@ -784,12 +784,15 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					continue
 				}
 				seen[k] = true
-				text := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
 				// 組のほかの条件（「会員の種類が一般で予約の件数が3以上」の「会員の種類が一般」）を、境界値の文の前に置く
 				others, gk := m.boundOthers(p, r.model, ca, ev)
-				if others != nil {
-					text = rw.w.phrase(others, false).link() + text
-				}
+				text := rw.atRow(r.model, []int32{c.atom.l.x.item, c.atom.l.y.item}, func() string {
+					t := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
+					if others != nil {
+						t = rw.w.phrase(others, false).link() + t
+					}
+					return t
+				})
 				if c.shift != 0 {
 					text += "（ちょうど同じになる組は無い）"
 				}
@@ -818,10 +821,12 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					}
 				}
 				if c.kind == citeEnd && c.item == item && c.end == end {
-					text := rw.atomSentence(c.atom, c.atom.l.c)
-					if end == "under" || end == "over" {
-						text = rw.outsideSentence(r, c)
-					}
+					text := rw.atRow(r.model, []int32{c.atom.l.x.item, c.atom.l.y.item}, func() string {
+						if end == "under" || end == "over" {
+							return rw.outsideSentence(r, c)
+						}
+						return rw.atomSentence(c.atom, c.atom.l.c)
+					})
 					return vBoundVal{text: text, id: ids[[2]int{rf.g, rf.i}]}, true
 				}
 			}
@@ -840,7 +845,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					continue
 				}
 				if h, ok := m.simpleHolds(q.expr, r.model); ok && h {
-					return vBoundVal{text: rw.outsideSentence(r, c), id: ids[[2]int{rf.g, rf.i}]}, true
+					return vBoundVal{text: rw.atRow(r.model, []int32{c.atom.l.x.item, c.atom.l.y.item}, func() string { return rw.outsideSentence(r, c) }), id: ids[[2]int{rf.g, rf.i}]}, true
 				}
 			}
 		}
@@ -863,7 +868,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 						continue
 					}
 					if h, ok := m.simpleHolds(q.expr, r.model); ok && h {
-						return vBoundVal{text: rw.outsideSentence(r, c), id: ids[[2]int{rf.g, rf.i}]}, q, true
+						return vBoundVal{text: rw.atRow(r.model, []int32{c.atom.l.x.item, c.atom.l.y.item}, func() string { return rw.outsideSentence(r, c) }), id: ids[[2]int{rf.g, rf.i}]}, q, true
 					}
 				}
 			}
@@ -892,7 +897,7 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 					k := atomKey(a, false)
 					for _, v := range vs {
 						if v.key.x == k.x && v.key.y == k.y && v.key.quant == k.quant && v.key.subAt == k.subAt && absI(v.key.c-k.c) == 1 {
-							return v, vBoundVal{text: rw.outsideSentence(r, c), id: ids[[2]int{rf.g, rf.i}]}, true
+							return v, vBoundVal{text: rw.atRow(r.model, []int32{c.atom.l.x.item, c.atom.l.y.item}, func() string { return rw.outsideSentence(r, c) }), id: ids[[2]int{rf.g, rf.i}]}, true
 						}
 					}
 				}

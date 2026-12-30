@@ -207,3 +207,15 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 	l.c = c
 	return leaf(l)
 }
+
+// テストデータの行 md の値を言う文を、行の集合の変化を言う語（「「X」の追加後の」）を付けた名前で書く。items は文が読む項目。
+func (rw *rowWriter) atRow(md *vModel, items []int32, write func() string) string {
+	if md == nil || len(md.changes) == 0 {
+		return write()
+	}
+	old := rw.vl
+	by, lead := old.renamed(md.changes).writerFor(items)
+	rw.vl, rw.w.vl = by, by
+	defer func() { rw.vl, rw.w.vl = old, old }()
+	return lead + write()
+}
