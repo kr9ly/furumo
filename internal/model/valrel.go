@@ -450,17 +450,20 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 			if it.parent >= 0 {
 				parent = it.parent
 			}
-			base, _, _ := strings.Cut(it.coll, ".")
+			base := it.coll[:strings.LastIndexByte(it.coll, '.')]
 			end := sh.collEnd[parent]
 			cs := []collChange{}
-			ok := true
+			// 名前が3つ以上の集合は、途中の関連端が指すレコードが変わると、別のレコードの集合になる。それは読めない
+			ok := end == nil || !slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {
+				return ev.changed != nil && m.onCollPath(it.coll, ev.changed)
+			})
 			for _, ev := range p.trace[:before] {
 				c := ev.changed
 				if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
 					continue
 				}
 				subs, known := changedMembers(ev, end)
-				if !known || strings.Count(it.coll, ".") != 1 {
+				if !known {
 					ok = false
 					continue
 				}
@@ -734,11 +737,45 @@ func sameGiven(trace []traceEvent, a, b string) (same, decided bool) {
 	if a == b {
 		return true, true
 	}
+	// a は given、b は given か、関係をたどった名前（社員.本人）
 	key := "same\x00" + min(a, b) + "=" + max(a, b)
 	for _, ev := range trace {
-		if ev.to == key {
+		switch {
+		case ev.to == key:
 			return ev.same[0] != "", true
+		case ev.same == [2]string{b, a}:
+			return true, true
+		case ev.differ == [2]string{b, a}:
+			return false, true
 		}
 	}
 	return false, false
+}
+
+// end が、集合の名前の途中の関連端（名前が3つ以上のときの、最後を除く関連端）か。
+func (m *Model) onCollPath(path string, end *refEnd) bool {
+	segs := strings.Split(path, ".")
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			for _, it := range sys.Entries[ename].Body {
+				g, ok := it.(*syntax.Given)
+				if !ok || g.Name != segs[0] {
+					continue
+				}
+				ent, _ := m.givenEntity(g, scope{sys: sys})
+				for _, s := range segs[1 : len(segs)-1] {
+					r := m.refs[ent][s]
+					if r == nil {
+						break
+					}
+					if r == end {
+						return true
+					}
+					ent = r.target
+				}
+			}
+		}
+	}
+	return false
 }

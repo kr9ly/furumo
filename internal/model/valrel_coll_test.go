@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 const collSpec = `actor 管理者
@@ -437,6 +439,155 @@ func TestRelationCollectionAfterMove(t *testing.T) {
 		doc := renderTestDataScope(t, loadRefundWith(t, strings.ReplaceAll(moveSpec, "count 先.会員 <= 3", "count "+c.read+".会員 <= 3")), []string{"S"})
 		if !strings.Contains(doc, c.want) {
 			t.Errorf("行が無い: %s\n%s", c.want, doc)
+		}
+	}
+}
+
+// 名前が3つ以上の集合は、途中の関連端の先が、変化させた given と同じレコードかを、条件で決める。
+const deepSpec = `actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 社員 {
+    references 本人: 会員 1 "本人の会員"
+  }
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  decision 上限() {
+    describe "所属の上限を超えたか"
+    result 内
+    result 超え
+  }
+  decision 判定する() {
+    describe "表彰するかを決める"
+    result 表彰する
+    result しない
+  }
+  entry 表彰する command by 管理者 {
+    describe "ポイントの多い会員がいるグループを表彰する"
+    given 対象: グループ "表彰するグループ"
+    call 判定する() {
+      when result 表彰する { result 表彰した }
+      when result しない { fail 対象でない }
+    }
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    given 社員: 社員 "担当の社員"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      when any 会員.グループ is 先 { fail 入っている }
+      when none 会員.グループ is 先 {
+        when 社員.本人 is not 会員 { fail 本人でない }
+        when 社員.本人 is 会員 { add 先 to 会員.グループ; call 上限() { when result 内 { result 入れた } when result 超え { fail 超えた } } }
+      }
+    }
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+      when none 消す.会員 { move 消す.状態: 有効 to 削除済み; result 消した }
+    }
+  }
+}
+usecase グループに入れる by 管理者 {
+  from グループサーバー.グループに入れる {
+    case 先.状態 is 削除済み { scenario 削除済みのグループには入れられない }
+    case 先.状態 is 有効 {
+      case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+      case none 会員.グループ is 先 {
+          case 社員.本人 is not 会員 { scenario 本人でなければ入れられない }
+          case 社員.本人 is 会員 { scenario 会員をグループに入れる }
+        }
+    }
+  }
+}
+usecase グループから外す by 管理者 {
+  from グループサーバー.グループから外す {
+    case none 会員.グループ is 元 { scenario 入っていないグループからは外せない }
+    case any 会員.グループ is 元 { scenario 会員をグループから外す }
+  }
+}
+usecase 会員がいないグループを消す by 管理者 {
+  from グループサーバー.会員がいないグループを消す {
+    case 消す.状態 is 削除済み { scenario 削除済みのグループは消せない }
+    case 消す.状態 is 有効 {
+      case any 消す.会員 { scenario 会員がいるグループは消せない }
+      case none 消す.会員 { scenario 会員のいないグループを消す }
+    }
+  }
+}
+
+values 表彰 {
+  item ポイント: int 0..1000 of グループサーバー.会員 { describe "会員のポイント"; example 50 }
+  グループサーバー.判定する is 表彰する when any 対象.会員.ポイント >= 100
+  グループサーバー.判定する is しない when not (any 対象.会員.ポイント >= 100)
+}
+usecase 表彰する by 管理者 {
+  from グループサーバー.表彰する { scenario 表彰する }
+}
+values 上限値 {
+  グループサーバー.上限 is 内 when count 社員.本人.グループ <= 3
+  グループサーバー.上限 is 超え when not (count 社員.本人.グループ <= 3)
+}
+`
+
+func TestRelationCollectionDeepAfterChange(t *testing.T) {
+	want := "「入れる先のグループ」を入れたあとの「担当の社員」の本人のグループが3件 | 2件 |"
+	doc := collDoc(t, deepSpec)
+	if !strings.Contains(doc, want) {
+		t.Errorf("行が無い: %s\n%s", want, doc)
+	}
+	// 本人でない経路では、足しても件数は変わらない
+	other := strings.NewReplacer("社員.本人 is not 会員", "社員.本人 is 会員", "社員.本人 is 会員", "社員.本人 is not 会員").Replace(deepSpec)
+	doc = collDoc(t, other)
+	if !strings.Contains(doc, "「担当の社員」の本人のグループが3件 | 3件 |") || strings.Contains(doc, want) {
+		t.Errorf("本人でない経路の行:\n%s", doc)
+	}
+}
+
+func TestRelationCollectionDeepUnsupported(t *testing.T) {
+	body := "add 先 to 会員.グループ; call 上限()"
+	i := strings.Index(deepSpec, "        when 社員.本人 is not 会員 {")
+	j := strings.Index(deepSpec, "  entry グループから外す")
+	noCond := deepSpec[:i] + "        " + body + " { when result 内 { result 入れた } when result 超え { fail 超えた } }\n      }\n    }\n  }\n" + deepSpec[j:]
+	// 条件を外したので、usecase の case も外す
+	i = strings.Index(noCond, "          case 社員.本人 is not 会員 {")
+	j = i + strings.Index(noCond[i:], "\n        }\n")
+	k := strings.LastIndex(noCond[:i], "{\n")
+	noCond = noCond[:k] + "{ scenario 会員をグループに入れる }" + noCond[j+len("\n        }"):]
+	moved := strings.Replace(deepSpec, body, "move 社員.本人: 会員 to 会員\n          "+body, 1)
+	for name, src := range map[string]string{"条件が無い": noCond, "途中の関連端の move": moved} {
+		f, errs := syntax.Parse("refund.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("%s: 構文のエラー: %v", name, errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		found := false
+		for _, d := range diags {
+			found = found || strings.Contains(d.Msg, "reads the records of a reference")
+		}
+		if !found {
+			t.Errorf("%s: エラーが無い: %v", name, diags)
 		}
 	}
 }

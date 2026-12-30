@@ -679,6 +679,8 @@ type traceEvent struct {
 	key      string // "move"と"given"で、対象のstate。1つに決まらなければ""
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
+	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
+	differ [2]string
 	// "given"で、関連端がレコードを指しているという条件（「会員.統合先 is not null」）のとき、その名前の並び
 	linked string
 	// "given"で、多重度 * の関連端が空か（none）空でないか（any）の条件のとき、その名前の並びと、空でないか
@@ -2562,6 +2564,9 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 				name = names[0]
 			}
 			ev.same = [2]string{name, a.Values[0]}
+		}
+		if len(a.Path) > 1 && a.Not && a.Quant == "" && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
+			ev.differ = [2]string{strings.Join(a.Path, "."), a.Values[0]}
 		}
 		if len(a.Path) > 1 && a.Not && a.Quant == "" && len(a.Values) == 1 && a.Values[0] == syntax.Null {
 			ev.linked = strings.Join(a.Path, ".")
