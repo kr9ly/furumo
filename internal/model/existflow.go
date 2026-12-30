@@ -23,7 +23,7 @@ func (f *flow) exists(set envSet, it *syntax.Exists, fc fctx) envSet {
 		}
 	}
 	if !it.Yes {
-		return f.reset(out, f.recordKeys(it.Given, fc))
+		return f.markCreated(f.reset(out, f.recordKeys(it.Given, fc)), it, it.Given, fc)
 	}
 	return out
 }
@@ -151,4 +151,61 @@ func (f *flow) guardExist(set envSet, at syntax.Item, path []string, fc fctx) en
 		}
 	}
 	return out
+}
+
+// 作ったレコードの印の始まり。名前は state のキーではない。
+const createdKey = "created\x00"
+
+// このトリガーで作ったレコード。
+type createdRecord struct {
+	at   syntax.Item // create の文
+	name string
+	fc   fctx
+}
+
+// 作ったレコードの組み合わせに、印を付ける。多重度 1 の関連端が決まっているかを、待つ所とトリガーの終わりで調べる。
+// 状態のグラフは、組み合わせに持ち続けないので、付けない（1つのトリガーの解析で調べる）。
+func (f *flow) markCreated(set envSet, at syntax.Item, name string, fc fctx) envSet {
+	if f.graph != nil || len(f.m.refs) == 0 {
+		return set
+	}
+	marker := createdKey + fc.inst(name)
+	if f.created == nil {
+		f.created = map[string]createdRecord{}
+	}
+	f.created[marker] = createdRecord{at, name, fc}
+	out := envSet{}
+	for _, e := range set {
+		out.add(e.with(marker, 1))
+	}
+	return out
+}
+
+// 作ったレコードの多重度 1 の関連端が、指していない組み合わせを報告する。when は、調べる所（待つ呼び出しか、トリガーの終わり）。
+func (f *flow) checkCreated(set envSet, when string) {
+	for _, marker := range sortedKeys(f.created) {
+		c := f.created[marker]
+		var refs []recordKey
+		for _, k := range f.recordKeys(c.name, c.fc) {
+			if k.v.ref != nil && k.v.member == "" && k.v.ref.decl.Mult == "1" {
+				refs = append(refs, k)
+			}
+		}
+		existKey, v := f.key([]string{c.name, syntax.ExistState}, c.fc)
+		if v == nil {
+			continue
+		}
+		for _, k := range sortedKeys(set) {
+			e := set[k]
+			if _, ok := e.get(marker); !ok || e.val(existKey) != valueIndex(v.st, syntax.ExistYes) {
+				continue
+			}
+			for _, r := range refs {
+				if e.val(r.key) == 0 {
+					f.badEnv, f.badKey = e, r.key
+					f.bad(c.at, c.fc, "%q has multiplicity 1, but the created record %q does not point at a record %s. set it in create { } or with move before that", c.name+"."+r.v.ref.decl.Name, c.name, when)
+				}
+			}
+		}
+	}
 }

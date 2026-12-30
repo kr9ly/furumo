@@ -95,3 +95,37 @@ system サーバー as ネットワーク越し {
 		}
 	}
 }
+
+// 作ったレコードの多重度 1 の関連端は、トリガーが終わるまでに決める。あとから move で決めてもよい。
+func TestCreatedRecordLinksRequiredReference(t *testing.T) {
+	const head = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 端末 { references 鍵: 鍵 0..1 "いまの鍵" }
+  entity 鍵 {
+    state 状態: 有効 { describe "使える鍵" }
+    references 端末: 端末 1 "鍵を発行した端末"
+  }
+  entry 登録する command by 利用者 {
+    describe "端末を登録する"
+    create 端末: 端末 "登録する端末"
+    create 鍵: 鍵 "発行する鍵"
+`
+	const want = `"鍵.端末" has multiplicity 1, but the created record "鍵" does not point at a record when the trigger ends`
+	for body, bad := range map[string]bool{
+		"    result 登録完了\n":                            true,
+		"    move 鍵.端末: null to 端末\n    result 登録完了\n": false,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(head+body+"  }\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var o, e bytes.Buffer
+		run([]string{"check", dir}, &o, &e)
+		if out := o.String() + e.String(); strings.Contains(out, want) != bad {
+			t.Errorf("%q: エラーの有無が違う:\n%s", body, out)
+		}
+	}
+}

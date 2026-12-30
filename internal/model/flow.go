@@ -436,6 +436,7 @@ type flow struct {
 	// given の名前から、仕様書の文の主語（「givenの説明」、関係で決めた given は「元の説明」の関連端）。経路の探索だけが持つ
 	subject func(name string) string
 	written map[*syntax.State]bool
+	created map[string]createdRecord // このトリガーで作ったレコード（印の名前から）
 	called  map[*syntax.Entry]bool
 	top     *Screen // 読んでいるトリガーがあるscreenを含む、トップレベルのscreen
 	// グラフを作るときの設定。
@@ -557,7 +558,13 @@ func (m *Model) flowOne(u *unit) *flowFacts {
 	for _, same := range parts {
 		f := &flow{m: m, vars: map[string]*fvar{}, ctx: describeSame(same), top: u.top, facts: &facts, label: u.label}
 		fc := fctx{sc: sc, alias: map[string]string{}, same: same}
-		f.run(body, f.start(sc, u.while, fc), fc)
+		end, rets := f.run(body, f.start(sc, u.while, fc), fc)
+		if f.created != nil {
+			f.checkCreated(end, "when the trigger ends")
+			for _, name := range sortedKeys(rets) {
+				f.checkCreated(rets[name], "when the trigger ends")
+			}
+		}
 		u.absorb(f)
 		if f.aborted && len(body) > 0 {
 			facts.skipped[body[0]] = true
@@ -1248,6 +1255,9 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 	whens, rest := f.m.splitCall(c, fc.sc)
 	if len(f.m.refs) > 0 && len(c.Target) == 2 && !c.Inline {
 		fc.sc = fc.sc.waited()
+	}
+	if f.created != nil && len(c.Target) == 2 && !c.Inline {
+		f.checkCreated(cur, "before the trigger waits for another system")
 	}
 	plain := cur
 	branch := func(string) envSet { return cur }
