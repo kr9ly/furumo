@@ -985,7 +985,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				w.givenText[fc.norm(it.Name)] = it.Text
 			}
 			if fc.sc.givens[it.Name] == nil {
-				if e, _ := f.m.entityQuiet(it.Type, fc.sc); e != nil {
+				if e, _ := f.m.givenEntity(it, fc.sc); e != nil {
 					fc.sc.givens[it.Name] = e
 				}
 			}

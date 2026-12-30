@@ -2763,7 +2763,7 @@ func (sp *stepper) freshEntity(sc scope, name string) *syntax.Entity {
 	for _, scr := range sc.sys.chain(sc.screen) {
 		for _, gv := range scr.Givens {
 			if gv.Name == name {
-				e, _ := sp.m.entityQuiet(gv.Type, sc)
+				e, _ := sp.m.givenEntity(gv, sc)
 				return e
 			}
 		}

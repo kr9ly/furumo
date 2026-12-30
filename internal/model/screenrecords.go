@@ -21,8 +21,7 @@ func (m *Model) checkScreenRecords() {
 			sc, _ := m.screenScopeQuiet(sys, scr)
 			count := map[*syntax.Entity]int{}
 			var order []*syntax.Entity
-			add := func(typ []string) {
-				e, _ := m.entityQuiet(typ, sc)
+			add := func(e *syntax.Entity) {
 				if e == nil || !own[e] {
 					return
 				}
@@ -33,11 +32,13 @@ func (m *Model) checkScreenRecords() {
 			}
 			if scr.Def != nil {
 				for _, p := range scr.Def.Params {
-					add(p.Type)
+					e, _ := m.entityQuiet(p.Type, sc)
+					add(e)
 				}
 			}
 			for _, g := range scr.Givens {
-				add(g.Type)
+				e, _ := m.givenEntity(g, sc)
+				add(e)
 			}
 			for _, e := range order {
 				if count[e] >= 2 && scr.Def != nil {

@@ -1266,7 +1266,8 @@ func (p *parser) atom() (*Atom, error) {
 	p.pos++
 	if p.atKw("not") {
 		p.pos++
-		v, err := p.name("the given's name")
+		// 関連端は、null とも比べる（is not null）
+		v, err := p.valueName("the given's name")
 		a.Not, a.Values = true, []string{v}
 		return a, err
 	}

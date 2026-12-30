@@ -2578,7 +2578,7 @@ func (m *Model) fillGivens(items []syntax.Item, sc scope) {
 		switch it := it.(type) {
 		case *syntax.Given:
 			if sc.givens[it.Name] == nil {
-				if e, _ := m.entityQuiet(it.Type, sc); e != nil {
+				if e, _ := m.givenEntity(it, sc); e != nil {
 					sc.givens[it.Name] = e
 				}
 			}

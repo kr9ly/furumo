@@ -68,6 +68,16 @@ func (m *Model) resolveSystem(sys *System) {
 func (m *Model) screenScope(sys *System, scr *Screen) scope {
 	sc, errs := m.screenScopeQuiet(sys, scr)
 	m.report(errs...)
+	// 関係で決める given を表に入れる。たどる元の given は、できあがった sc にある
+	for _, s := range sys.chain(scr) {
+		for _, g := range s.Givens {
+			if isRelation(g, sc) {
+				if rel, err := m.relationOf(g, sc); err == nil {
+					m.relGivens[g] = rel
+				}
+			}
+		}
+	}
 	return sc
 }
 
@@ -285,20 +295,40 @@ func (m *Model) paramsQuiet(at syntax.Item, params []syntax.Param, sc scope) []e
 }
 
 func (m *Model) addGiven(g *syntax.Given, sc scope) {
-	if err := m.givenQuiet(g, sc); err != nil {
+	rel, err := m.givenRel(g, sc)
+	if err != nil {
 		m.report(err)
+	}
+	if rel != nil {
+		m.relGivens[g] = rel
 	}
 }
 
 func (m *Model) givenQuiet(g *syntax.Given, sc scope) error {
+	_, err := m.givenRel(g, sc)
+	return err
+}
+
+// given を sc に足す。関係で決める given なら、たどった関係も返す。並行に動く処理からも呼べる（m を変えない）。
+func (m *Model) givenRel(g *syntax.Given, sc scope) (*relGiven, error) {
 	if sc.givens[g.Name] != nil {
-		return resolveErrf(g, "\"%s\" is duplicate. give given and parameter names different names", g.Name)
+		return nil, resolveErrf(g, "\"%s\" is duplicate. give given and parameter names different names", g.Name)
+	}
+	if isRelation(g, sc) {
+		rel, err := m.relationOf(g, sc)
+		if rel != nil {
+			sc.givens[g.Name] = rel.entity
+		}
+		return rel, err
+	}
+	if g.Text == "" {
+		return nil, resolveErrf(g, "given needs a description, in quotes, of which one it refers to")
 	}
 	e, err := m.entityAt(g, g.Type, sc)
 	if e != nil {
 		sc.givens[g.Name] = e
 	}
-	return err
+	return nil, err
 }
 
 // 「entity」か「system.entity」を解決する。
@@ -603,6 +633,12 @@ func (m *Model) resolveExpr(at syntax.Item, e syntax.Expr, sc scope) {
 			}
 			return
 		}
+		if len(e.Path) > 1 && sc.givens[e.Path[0]] != nil {
+			if w, err := m.walkPath(at, e.Path, sc); err == nil && w.ref != nil {
+				m.resolveRefCond(at, e, w, sc)
+				return
+			}
+		}
 		if e.Not {
 			m.errf(at, "\"is not\" can only be written between givens. both \"%s\" and \"%s\" must be a given or a parameter", strings.Join(e.Path, "."), e.Values[0])
 			return
@@ -622,6 +658,12 @@ func (m *Model) resolveExpr(at syntax.Item, e syntax.Expr, sc scope) {
 }
 
 func (m *Model) resolveMove(mv *syntax.Move, sc scope) {
+	if len(mv.Target) > 1 && sc.givens[mv.Target[0]] != nil {
+		if w, err := m.walkPath(mv, mv.Target, sc); err == nil && w.ref != nil {
+			m.resolveRefMove(mv, w, sc)
+			return
+		}
+	}
 	st, many := m.state(mv, mv.Target, sc)
 	if st == nil {
 		return
@@ -737,7 +779,8 @@ func (m *Model) checkValueNames(at syntax.Item, st *syntax.State, names []string
 
 // stateを参照するパスを解決する。screenのstateは名前だけで参照し、そのscreenと親のscreenから探す。
 // 親から、入れ子のscreenのstateは参照できない。entityのstateは
-// 「given.state」か「given.many.state」で参照する。2つ目の戻り値は、manyのstateかどうか。
+// 「given.state」か「given.many.state」で参照する。関連端をたどって「given.関連端.state」とも書ける。
+// 2つ目の戻り値は、manyのstateか、多重度が * の関連端を通ったか（どちらも、any、none、all を書く）。
 func (m *Model) state(at syntax.Item, path []string, sc scope) (*syntax.State, bool) {
 	st, many, err := m.stateAt(at, path, sc)
 	if err != nil {
@@ -764,29 +807,14 @@ func (m *Model) stateAt(at syntax.Item, path []string, sc scope) (*syntax.State,
 		}
 		return nil, false, resolveErrf(at, "state \"%s\" does not exist in screen \"%s\" or any parent screen", path[0], sc.screen.Def.Name)
 	}
-	e := sc.givens[path[0]]
-	if e == nil {
-		return nil, false, resolveErrf(at, "\"%s\" is not a given or a parameter", path[0])
+	w, err := m.walkPath(at, path, sc)
+	if err != nil {
+		return nil, false, err
 	}
-	items, many := e.Items, false
-	if len(path) == 3 {
-		items = nil
-		for _, it := range e.Items {
-			if c, ok := it.(*syntax.Many); ok && c.Name == path[1] {
-				items, many = c.Items, true
-			}
-		}
-		if !many {
-			return nil, false, resolveErrf(at, "many \"%s\" does not exist in entity \"%s\"", path[1], e.Name)
-		}
-	} else if len(path) > 3 {
-		return nil, false, resolveErrf(at, "a state is referred to as \"given.state\" or \"given.many.state\". \"%s\" is too long", strings.Join(path, "."))
+	if w.ref != nil {
+		return nil, false, resolveErrf(at, "\"%s\" is a reference, not a state", strings.Join(path, "."))
 	}
-	name := path[len(path)-1]
-	if st := findState(items, name); st != nil {
-		return st, many, nil
-	}
-	return nil, false, resolveErrf(at, "state \"%s\" does not exist in \"%s\"", name, strings.Join(path[:len(path)-1], "."))
+	return w.state, w.many || w.multi, nil
 }
 
 // fromが参照するトリガーを検査する。caseの条件は、経路を探索する検査で検査する。

@@ -41,8 +41,11 @@ type Model struct {
 	// cancelの文が止めるトリガーの鍵（triggerKey）。名前の解決で決める。決められなければ""
 	cancelTo map[*syntax.Cancel]string
 
-	owner map[*syntax.Entity]string // entityを定義しているsystem
-	nest  map[*syntax.State]slot    // 入れ子のstateが、どのstateのどの値の中にあるか
+	owner map[*syntax.Entity]string             // entityを定義しているsystem
+	refs  map[*syntax.Entity]map[string]*refEnd // entityごとの関連端（references.go）
+	// 関係で決めた given（given 端末: キー.端末）。名前の解決で決める
+	relGivens map[*syntax.Given]*relGiven
+	nest      map[*syntax.State]slot // 入れ子のstateが、どのstateのどの値の中にあるか
 	// 入れ子のscreenへのgoが、親のstateを移すmove。外側の親から順。名前の解決のときに作る。
 	// フロー解析は、goのところで、これをmoveとして読む。furumospecに書いたmoveではないので、遷移元の警告には数えない。
 	goMoves     map[*syntax.Go][]*syntax.Move
@@ -193,6 +196,7 @@ func newModel() *Model {
 		Shapes:      map[string]*syntax.Shape{},
 		Systems:     map[string]*System{},
 		owner:       map[*syntax.Entity]string{},
+		relGivens:   map[*syntax.Given]*relGiven{},
 		nest:        map[*syntax.State]slot{},
 		flow:        newFlowFacts(),
 		undescribed: map[*syntax.Value]bool{},
@@ -232,6 +236,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	}
 	m.checkGroups()
 	m.placeScreens(refs)
+	m.resolveRefs()
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		m.checkShadowing(sys)
@@ -404,6 +409,7 @@ func (m *Model) addSystem(decl *syntax.System) []screenRef {
 				sys.Entities[it.Name] = it
 				m.owner[it] = sys.Name
 				m.checkEntity(it.Items, map[string]*syntax.State{})
+				m.addRefs(it)
 			}
 		case *syntax.Entry:
 			if first := sys.callable(it.Name); first != nil {

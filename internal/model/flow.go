@@ -1065,7 +1065,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		switch it := stmts[i].(type) {
 		case *syntax.Given:
 			if fc.sc.givens[it.Name] == nil {
-				if e, _ := f.m.entityQuiet(it.Type, fc.sc); e != nil {
+				if e, _ := f.m.givenEntity(it, fc.sc); e != nil {
 					fc.sc.givens[it.Name] = e
 				}
 			}

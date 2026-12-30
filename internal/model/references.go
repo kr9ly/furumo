@@ -1,0 +1,267 @@
+package model
+
+import (
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// レコードのあいだの関係。entity の中の「references 名前: 種類 多重度 [inverse もとの名前] "説明"」が、関連端を1つ宣言する。
+// 関連端は、ほかのレコード（同じ種類を含む）を指す。逆方向（inverse）は、もとの方向から導く。値を変えられるのは、もとの方向だけ。
+
+// 関連端。
+type refEnd struct {
+	decl   *syntax.Reference
+	from   *syntax.Entity // 関連端を宣言した entity
+	target *syntax.Entity // 指す先の entity。解決できなければ nil
+	// 逆方向なら、もとの方向の関連端。もとの方向なら nil
+	inverseOf *refEnd
+	// もとの方向なら、逆方向として宣言した関連端。無ければ nil
+	inverse *refEnd
+}
+
+// 多重度が * か（いくつものレコードを指す）。
+func (r *refEnd) multi() bool { return r.decl.Mult == "*" }
+
+// 関係で決めた given（given 端末: キー.端末）。base の given から、関連端を順にたどった先のレコード。
+type relGiven struct {
+	base   string
+	ends   []*refEnd
+	entity *syntax.Entity
+}
+
+// entity の関連端を表に入れる。名前が state、many、ほかの関連端と重なれば、エラーにする。
+func (m *Model) addRefs(e *syntax.Entity) {
+	names := map[string]syntax.Item{}
+	for _, it := range e.Items {
+		switch it := it.(type) {
+		case *syntax.State:
+			names[it.Name] = it
+		case *syntax.Many:
+			names[it.Name] = it
+			for _, x := range it.Items {
+				if r, ok := x.(*syntax.Reference); ok {
+					m.errf(r, "references cannot be written inside many \"%s\". write it directly in entity \"%s\"", it.Name, e.Name)
+				}
+			}
+		}
+	}
+	for _, it := range e.Items {
+		r, ok := it.(*syntax.Reference)
+		if !ok {
+			continue
+		}
+		if first := names[r.Name]; first != nil {
+			m.dup(r, "state, many, or reference", r.Name, first)
+			continue
+		}
+		names[r.Name] = r
+		if m.refs == nil {
+			m.refs = map[*syntax.Entity]map[string]*refEnd{}
+		}
+		if m.refs[e] == nil {
+			m.refs[e] = map[string]*refEnd{}
+		}
+		m.refs[e][r.Name] = &refEnd{decl: r, from: e}
+	}
+}
+
+// 関連端の指す先の種類と、逆方向の相手を解決する。全部の system の entity を表に入れたあとに呼ぶ。
+func (m *Model) resolveRefs() {
+	var ents []*syntax.Entity
+	for _, name := range sortedKeys(m.Systems) {
+		sys := m.Systems[name]
+		for _, en := range sortedKeys(sys.Entities) {
+			ents = append(ents, sys.Entities[en])
+		}
+	}
+	for _, e := range ents {
+		sys := m.Systems[m.owner[e]]
+		for _, name := range sortedKeys(m.refs[e]) {
+			r := m.refs[e][name]
+			t, err := m.entityAt(r.decl, r.decl.Type, scope{sys: sys})
+			if err != nil {
+				m.report(err)
+			}
+			r.target = t
+		}
+	}
+	for _, e := range ents {
+		for _, name := range sortedKeys(m.refs[e]) {
+			r := m.refs[e][name]
+			if r.decl.Inverse == "" || r.target == nil {
+				continue
+			}
+			orig := m.refs[r.target][r.decl.Inverse]
+			switch {
+			case orig == nil:
+				m.errf(r.decl, "reference \"%s\" does not exist in entity \"%s\". inverse names the reference this one is the inverse of", r.decl.Inverse, r.target.Name)
+			case orig.decl.Inverse != "":
+				m.errf(r.decl, "\"%s\" is itself an inverse of \"%s\". inverse names a reference that is not an inverse", r.decl.Inverse, orig.decl.Inverse)
+			case orig.target != nil && orig.target != e:
+				m.errf(r.decl, "\"%s.%s\" points at entity \"%s\", not \"%s\". the inverse of a reference is declared in the entity it points at", r.target.Name, orig.decl.Name, orig.target.Name, e.Name)
+			case orig.inverse != nil:
+				m.errf(r.decl, "\"%s.%s\" already has an inverse \"%s\". declare one inverse for a reference", r.target.Name, orig.decl.Name, orig.inverse.decl.Name)
+			default:
+				r.inverseOf = orig
+				orig.inverse = r
+			}
+		}
+	}
+}
+
+// 名前の並び（given.関連端.….state など）をたどった結果。
+type walked struct {
+	entity *syntax.Entity // 最後の名前の手前の entity（最後が関連端なら、その関連端を持つ entity）
+	state  *syntax.State  // 最後の名前が state なら、その state
+	ref    *refEnd        // 最後の名前が関連端なら、その関連端
+	many   bool           // 途中に many を通ったか
+	// 多重度が * の関連端を通ったか（最後の関連端を含む）。many と同じく、any、none、all を書く
+	multi bool
+}
+
+// given から始まる名前の並びをたどる。途中の名前は、関連端か many（many は最後の名前の1つ手前だけ）。
+// 最後の名前は、state か関連端。エラーは、at の位置のものとして返す。並行に動く処理からも呼べる。
+func (m *Model) walkPath(at syntax.Item, path []string, sc scope) (walked, error) {
+	var w walked
+	e := sc.givens[path[0]]
+	if e == nil {
+		return w, resolveErrf(at, "\"%s\" is not a given or a parameter", path[0])
+	}
+	items := e.Items
+	for i := 1; i < len(path)-1; i++ {
+		seg := path[i]
+		if r := m.refs[e][seg]; r != nil && !w.many {
+			if r.target == nil {
+				return w, resolveErrf(at, "the entity of reference \"%s\" is not resolved", seg)
+			}
+			w.multi = w.multi || r.multi()
+			e, items = r.target, r.target.Items
+			continue
+		}
+		var mn *syntax.Many
+		for _, it := range items {
+			if c, ok := it.(*syntax.Many); ok && c.Name == seg {
+				mn = c
+			}
+		}
+		if mn == nil || i != len(path)-2 {
+			if w.many {
+				return w, resolveErrf(at, "a many state is referred to as \"….many.state\". \"%s\" is too long", strings.Join(path, "."))
+			}
+			return w, resolveErrf(at, "many or reference \"%s\" does not exist in entity \"%s\"", seg, e.Name)
+		}
+		items, w.many = mn.Items, true
+	}
+	w.entity = e
+	name := path[len(path)-1]
+	if !w.many {
+		if r := m.refs[e][name]; r != nil {
+			if r.target == nil {
+				return w, resolveErrf(at, "the entity of reference \"%s\" is not resolved", name)
+			}
+			w.ref = r
+			w.multi = w.multi || r.multi()
+			return w, nil
+		}
+	}
+	if st := findState(items, name); st != nil {
+		w.state = st
+		return w, nil
+	}
+	return w, resolveErrf(at, "state \"%s\" does not exist in \"%s\"", name, strings.Join(path[:len(path)-1], "."))
+}
+
+// 型が「given の名前.関連端…」の given か。先頭が、この位置で見える given か引数の名前なら、関係で決める given として読む。
+func isRelation(g *syntax.Given, sc scope) bool {
+	return len(g.Type) >= 2 && sc.givens[g.Type[0]] != nil
+}
+
+// 関係で決める given を解決する。たどる関連端は、多重度が 1 か 0..1。説明の文字列は書かない。
+func (m *Model) relationOf(g *syntax.Given, sc scope) (*relGiven, error) {
+	if g.Text != "" {
+		return nil, resolveErrf(g, "given \"%s\" is decided by the relation \"%s\". remove the description: the relation says which one it is", g.Name, strings.Join(g.Type, "."))
+	}
+	rel := &relGiven{base: g.Type[0]}
+	e := sc.givens[g.Type[0]]
+	for _, seg := range g.Type[1:] {
+		r := m.refs[e][seg]
+		if r == nil {
+			return nil, resolveErrf(g, "reference \"%s\" does not exist in entity \"%s\"", seg, e.Name)
+		}
+		if r.target == nil {
+			return nil, resolveErrf(g, "the entity of reference \"%s\" is not resolved", seg)
+		}
+		if r.multi() {
+			return nil, resolveErrf(g, "\"%s\" points at any number of records (multiplicity *). a given is decided only through references of multiplicity 1 or 0..1", seg)
+		}
+		rel.ends = append(rel.ends, r)
+		e = r.target
+	}
+	rel.entity = e
+	return rel, nil
+}
+
+// given の entity。関係で決める given は、名前の解決で決めた entity。ほかは、型の名前から解決する。
+// 名前の解決が終わったあとに呼ぶ。並行に動く処理からも呼べる。
+func (m *Model) givenEntity(g *syntax.Given, sc scope) (*syntax.Entity, error) {
+	if rel := m.relGivens[g]; rel != nil {
+		return rel.entity, nil
+	}
+	return m.entityQuiet(g.Type, sc)
+}
+
+// 関連端の条件の値（is null、is 統合先）を確かめる。値は null か、指す先と同じ entity の given か引数。
+func (m *Model) checkRefValues(at syntax.Item, path []string, r *refEnd, values []string, sc scope) {
+	for _, v := range values {
+		if v == syntax.Null {
+			if r.decl.Mult != "0..1" {
+				m.errf(at, "\"%s\" has multiplicity %s. null can be written only for a reference of multiplicity 0..1", strings.Join(path, "."), r.decl.Mult)
+			}
+			continue
+		}
+		g := sc.givens[v]
+		switch {
+		case g == nil:
+			m.errf(at, "\"%s\" is a reference. compare it with null or with a given of entity \"%s\". \"%s\" is not a given or a parameter", strings.Join(path, "."), r.target.Name, v)
+		case g != r.target:
+			m.errf(at, "\"%s\" points at entity \"%s\". \"%s\" is a given of entity \"%s\"", strings.Join(path, "."), r.target.Name, v, g.Name)
+		}
+	}
+}
+
+// 関連端を変える move（move 統合元.統合先: null to 統合先）を確かめる。
+func (m *Model) resolveRefMove(mv *syntax.Move, w walked, sc scope) {
+	r, name := w.ref, strings.Join(mv.Target, ".")
+	if r.inverseOf != nil {
+		m.errf(mv, "\"%s\" is the inverse of \"%s.%s\". an inverse cannot be changed. change \"%[2]s.%[3]s\"", name, r.target.Name, r.inverseOf.decl.Name)
+		return
+	}
+	if w.multi {
+		m.errf(mv, "\"%s\" goes through a reference of multiplicity *. move changes a reference that points at one record", name)
+		return
+	}
+	if mv.All {
+		m.errf(mv, "\"%s\" is not a many state. all cannot be written", name)
+	}
+	if owner := m.owner[w.entity]; owner != sc.sys.Name {
+		m.errf(mv, "\"%s\" is a reference of an entity owned by system \"%s\". it cannot be changed from system \"%s\". to change it, call an entry or operation of system \"%[2]s\"", name, owner, sc.sys.Name)
+	}
+	if len(mv.FromConds) > 0 || len(mv.Inits) > 0 {
+		m.errf(mv, "\"%s\" is a reference. conditions or values in { } cannot be written for it", name)
+	}
+	m.checkRefValues(mv, mv.Target, r, mv.From, sc)
+	m.checkRefValues(mv, mv.Target, r, []string{mv.To}, sc)
+}
+
+// 関連端についての条件（when 統合元.統合先 is null、case any 会員.統合元 is 統合元）を確かめる。
+func (m *Model) resolveRefCond(at syntax.Item, a *syntax.Atom, w walked, sc scope) {
+	name := strings.Join(a.Path, ".")
+	if w.multi && a.Quant == "" {
+		m.errf(at, "\"%s\" points at any number of records (multiplicity *). write none, any, or all at the start of the condition", name)
+	}
+	if !w.multi && a.Quant != "" {
+		m.errf(at, "\"%s\" points at one record. %s cannot be written", name, a.Quant)
+	}
+	m.checkRefValues(at, a.Path, w.ref, a.Values, sc)
+}
