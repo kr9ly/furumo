@@ -281,7 +281,7 @@ func TestRelationCollectionAfterChange(t *testing.T) {
 	}
 }
 
-// 「all 端 is」と決めた経路で足したあとに読む形は、まだ読めないので、エラーにする。
+// 「all 端 is given」の経路で足したあとの集合は、given と足したレコードだけ。変える前の件数は1以下。
 func TestRelationCollectionAllThenAdd(t *testing.T) {
 	src := strings.Replace(collSpec, "when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }", `when all 会員.グループ is 元 {
         add 先 to 会員.グループ
@@ -298,15 +298,12 @@ func TestRelationCollectionAllThenAdd(t *testing.T) {
     result 超え
   }
   decision 判定する() {`, 1)
-	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 3\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 3)\n}\n"
-	var got []string
-	for _, d := range build(t, src) {
-		if !d.Note {
-			got = append(got, d.Msg)
+	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 2\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 2)\n}\n"
+	doc := collDoc(t, src)
+	for _, want := range []string{"を入れたあとの「グループに入れる会員」のグループが2件 | 1件 |", "実行不可能"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
-	}
-	if !strings.Contains(strings.Join(got, "\n"), "changes it before the call") {
-		t.Errorf("got %v", got)
 	}
 }
 

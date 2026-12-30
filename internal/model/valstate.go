@@ -39,6 +39,8 @@ type vPin struct {
 	change int8
 	// size のピンの件数のずれ（変化の分）
 	delta int8
+	// memberAll のピンで、呼び出しより前に集合に足したレコードの given の名前（\x00 でつなぐ）
+	added string
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -208,6 +210,12 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 				if n := k.vl.sizeNode[sizeKey{p.item, 1, 0}]; n != nil {
 					parts = append(parts, n)
 				}
+			}
+			continue
+		}
+		if p.added != "" {
+			if n := k.vl.allOrAdded(p); n != nil {
+				parts = append(parts, n)
 			}
 			continue
 		}
@@ -425,6 +433,12 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			}
 			continue
 		}
+		if p.added != "" {
+			if n := vl.allOrAdded(p); n != nil {
+				parts = append(parts, n)
+			}
+			continue
+		}
 		if p.member != "" {
 			if n := vl.memberNode[memberKey{p.item, p.member, p.memberAll}]; n != nil {
 				parts = append(parts, n)
@@ -515,8 +529,24 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		case 1+delta[id] >= 1:
 			add(vPin{item: id, size: 1, delta: delta[id]})
 		}
+		if ev.memberAll {
+			// 集合の全部が1つのレコードなら、変える前の件数は1以下
+			if n := 1 + delta[id]; n >= 0 {
+				add(vPin{item: id, size: -1, delta: n})
+			}
+		}
 		if ev.member != "" && !removed {
-			add(vPin{item: id, member: ev.member, memberAll: ev.memberAll})
+			pin := vPin{item: id, member: ev.member, memberAll: ev.memberAll}
+			if ev.memberAll {
+				var names []string
+				for _, c := range changes {
+					if c.item == id && c.add {
+						names = append(names, c.member)
+					}
+				}
+				pin.added, pin.delta = strings.Join(names, "\x00"), delta[id]
+			}
+			add(pin)
 		}
 	}
 	return out

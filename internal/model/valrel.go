@@ -498,14 +498,11 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 		read(hit, items, before)
 	}
 	m.pathHitsOf(pm, sq, p)
-	// 件数の条件は maxChanges 件までの変化で作る（values.go の sizeNode）。「all 端 is」の条件は、足したあとの集合には当てられない
+	// 件数の条件は maxChanges 件までの変化で作る（values.go の sizeNode）
 	for parent, cs := range seen {
-		path := sh.items[parent].coll
-		added := slices.ContainsFunc(cs, func(c collChange) bool { return c.add })
-		all := slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.memberAll && sh.collOf[ev.sized] == parent && ev.sized == path })
-		if len(cs) > maxChanges || added && all {
+		if len(cs) > maxChanges {
 			for _, c := range firstRead[parent] {
-				c.path = path
+				c.path = sh.items[parent].coll
 				bad = append(bad, c)
 			}
 		}
@@ -675,4 +672,25 @@ func (vl *valueLayer) changedRecord(k int32, member string) int32 {
 		return q
 	}
 	return base
+}
+
+// 「all 端 is given」の条件のあとに足した集合: 全部が given かまたは足したレコードで、足したほかにレコードがあれば、
+// その中に given のレコードがある。
+func (vl *valueLayer) allOrAdded(p vPin) *fNode {
+	var alts []*fNode
+	for _, name := range append([]string{p.member}, strings.Split(p.added, "\x00")...) {
+		if n := vl.memberNode[memberKey{p.item, name, false}]; n != nil {
+			alts = append(alts, n.lit.q)
+		}
+	}
+	own := vl.memberNode[memberKey{p.item, p.member, false}]
+	if own == nil || len(alts) == 0 {
+		return nil
+	}
+	all := leaf(lit{kind: lQuant, all: true, q: &fNode{op: fOr, kids: alts}, many: p.item})
+	rest := vl.sizeNode[sizeKey{p.item, -1, p.delta}]
+	if rest == nil {
+		return all
+	}
+	return fAndOf(all, &fNode{op: fOr, kids: []*fNode{rest, own}})
 }
