@@ -660,6 +660,10 @@ func rangeText(vl *valueLayer, it *vItem) string {
 	case hi != "":
 		return hi + unit + "以下"
 	}
+	// 集合の一覧は宣言が無いので、件数の範囲は0件以上。例は、書いた項目にだけ出す
+	if it.coll != "" && it.kind == vMany {
+		return "0件以上"
+	}
 	return ""
 }
 
