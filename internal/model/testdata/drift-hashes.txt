@@ -1115,6 +1115,15 @@ guide/paths.md#4	サーバー.質問に回答する.回答完了	904af1
 guide/paths.md#4	サーバー.質問に回答する.回答済み	dacbde
 guide/paths.md#4	回答を変更する.回答を変更する	14f817
 guide/paths.md#4	質問に回答する.回答する	fa5b72
+guide/records.md#1	サーバー.会員を登録する	ba8b97
+guide/records.md#1	サーバー.会員を登録する.登録完了	99b30d
+guide/records.md#1	サーバー.会員を登録する.登録済み	d8e7c0
+guide/records.md#1	サーバー.商品をカートに追加する	b0bd53
+guide/records.md#1	サーバー.商品をカートに追加する.会員なし	d1847f
+guide/records.md#1	サーバー.商品をカートに追加する.追加完了	6a649a
+guide/records.md#1	サーバー.退会する	3ebf97
+guide/records.md#1	サーバー.退会する.会員なし	d1847f
+guide/records.md#1	サーバー.退会する.退会完了	449bd6
 guide/relations.md#1	会員を統合する.会員を統合する	773509
 guide/relations.md#1	会員を統合する.同じ会員は統合できない	1b4f94
 guide/relations.md#1	会員を統合する.統合済みの会員は統合できない	4351d4

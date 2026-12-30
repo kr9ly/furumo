@@ -24,13 +24,13 @@ furumoは、furumospecを検査し、人が読む仕様書（シーケンス図�
 - テストが通る
 
 ## 話題
-
 エージェントは、要る話題のページを `furumo guide <話題>` で読む。最初から書くときは、どの話題も要るので、上から順に全部読む。順番は、あとの話題が、前の話題で書いたものを使う順にしてある。サーバーだけを書くときは、`screen` と `go` と、`paths` の別の画面から戻る経路の節は読まなくてよい。
 
 - `files`: ファイルの置き方、文の区切り、コメント、アノテーション、`describe`、名前の付け方。どの話題の例も、この規則で書いてある
 - `system`: `system`、`shape`、`actor`、`entry`、`operation`、`decision`。ほかの全部を、この骨組みの中に書く
 - `state`: `entity`、`state`、値の入れ子、`many`、`given`、`external`、`invariant`。`system` の中に置き、`when` と `move` が使う
 - `relations`: レコードのあいだの関係（`references`、多重度、`inverse`、関係で決める `given`、`null`、`add` と `remove`、結ぶだけのレコード）。`state` で書いた `entity` に、ほかのレコードを指す関連端を足す
+- `records`: レコードの生成と削除（`create`、`delete`、無いかもしれない `given`、`external` の `entity`）。`relations` のあとに読む
 - `when`: 条件の分岐（`when`、`never`）と、`state` の遷移（`move`。遷移元の値の中の条件、中の中の値を入れ子で決める書き方を含む）。`state` を使い、`call` の結果の受け取りも同じ形で書く
 - `call`: 呼び出し（`call`）と結果の受け取り、`result` と `fail`、`cancel` と `when cancel`、`policy`、`send`、`process`、`tx`、`idempotent`。`entry` と画面の `on`、`do` の中身になる
 - `screen`: 画面（`screen`、`on`、`do`、`show`、値の中の `state` に入ったときに見えるもの、`ignore`、入れ子の画面）。`state`、`when`、`call` を使う
