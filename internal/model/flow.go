@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -977,7 +978,14 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 			seen(name)
 		} else {
 			f.badEnv, f.badKey = e, key
-			f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, name)
+			switch {
+			case v.st.Name != syntax.ExistState:
+				f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, name)
+			case name == syntax.ExistNo:
+				f.bad(mv, fc, "%q may be missing at this point, and this statement deletes it", strings.Join(mv.Target[:len(mv.Target)-1], "."))
+			default:
+				f.bad(mv, fc, "%q may already exist at this point, and this statement creates it", strings.Join(mv.Target[:len(mv.Target)-1], "."))
+			}
 		}
 		edge(v.st, name, mv.To)
 		if cur != to && f.quiet == 0 {
@@ -1699,8 +1707,21 @@ func findCycle(edges map[string][]string) string {
 
 func (f *flow) describe(e env) string {
 	var parts []string
+	// 存在しないレコードは、値を並べない
+	var missing []string
+	if f.m.existStates != nil {
+		for _, k := range e.sortedKeys() {
+			if v := f.vars[k]; v != nil && v.st.Name == syntax.ExistState && v.st.Values[e.val(k)].Name == syntax.ExistNo {
+				missing = append(missing, strings.TrimSuffix(k, syntax.ExistState))
+			}
+		}
+	}
 	for _, k := range e.sortedKeys() {
-		if text := describeValue(k, f.vars[k], e.val(k)); text != "" {
+		v := f.vars[k]
+		if slices.ContainsFunc(missing, func(p string) bool { return strings.HasPrefix(k, p) && (v == nil || v.st.Name != syntax.ExistState) }) {
+			continue
+		}
+		if text := describeValue(k, v, e.val(k)); text != "" {
 			parts = append(parts, text)
 		}
 	}
@@ -1723,6 +1744,13 @@ func describeValue(name string, v *fvar, cur int) string {
 			return "\"" + owner + "\" contains \"" + member + "\""
 		}
 		return "\"" + owner + "\" does not contain \"" + member + "\""
+	}
+	if v.st.Name == syntax.ExistState {
+		record := "\"" + strings.TrimSuffix(name, "."+syntax.ExistState) + "\""
+		if v.st.Values[cur].Name == syntax.ExistNo {
+			return record + " does not exist"
+		}
+		return record + " exists"
 	}
 	if !v.many {
 		return "\"" + name + "\" is \"" + v.st.Values[cur].Name + "\""
@@ -1825,6 +1853,9 @@ func (m *Model) reportFlow() {
 	}
 	for mv := range m.flow.moveVisited {
 		if m.goMove[mv] != nil || m.changedWhileWaiting(mv) {
+			continue
+		}
+		if len(mv.Target) > 0 && mv.Target[len(mv.Target)-1] == syntax.ExistState {
 			continue
 		}
 		for _, from := range mv.From {

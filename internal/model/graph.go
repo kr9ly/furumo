@@ -2433,7 +2433,9 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 			}
 		}
 		for _, st := range sl.ordered {
-			s.States = append(s.States, labels[st])
+			if st.Name != syntax.ExistState {
+				s.States = append(s.States, labels[st])
+			}
 		}
 		reached := map[*syntax.State]int{}
 		// アクティブな画面ごとに、stateのキーの番号を1回だけ引く（ノードごとに名前で引かない）。番号の無いキーは-1
@@ -2478,6 +2480,9 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 		}
 		s.reached = reached
 		for _, st := range sl.ordered {
+			if st.Name == syntax.ExistState {
+				continue
+			}
 			for i, v := range st.Values {
 				if reached[st]&(1<<i) == 0 {
 					s.Unreached = append(s.Unreached, labels[st]+": "+v.Name)
@@ -2724,7 +2729,7 @@ func (m *Model) reportGraphs() {
 	// 到達できない値。入る遷移の無い値は、フロー解析がすでに警告している。
 	// 親の値に到達できないstateの値も、重ねて警告しない。
 	for _, st := range m.states {
-		if unknown[st] {
+		if unknown[st] || st.Name == syntax.ExistState {
 			continue
 		}
 		if sl, ok := m.nest[st]; ok && infos[st].many == "" && reached[sl.State]&(1<<valueIndex(sl.State, sl.Value)) == 0 {

@@ -573,7 +573,9 @@ func (m *Model) Slices() []Slice {
 	for _, sl := range m.slices() {
 		s := Slice{}
 		for _, st := range sl.ordered {
-			s.States = append(s.States, labels[st])
+			if st.Name != syntax.ExistState {
+				s.States = append(s.States, labels[st])
+			}
 		}
 		sort.Strings(s.States)
 		used := map[*unit]bool{}
