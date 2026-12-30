@@ -209,3 +209,12 @@ func TestExistAcrossFiles(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out.String())
 	}
 }
+
+// 変える関連端を持つレコードの given がほかに無くても、move all のトリガーをグラフに入れる
+func TestMoveAllReferenceInGraph(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/move-all-ref-never"}, &out, &out)
+	if !strings.Contains(out.String(), "a combination written as never is entered") {
+		t.Fatalf("missing never error\n%s", out.String())
+	}
+}

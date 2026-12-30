@@ -1,0 +1,21 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 届け先 { }
+  entity 注文 { external "外で作る"; references 届け先: 届け先 [0..1] "届け先"; state 状況: 新規 { describe "新規" } }
+  entry 付ける command by 利用者 {
+    describe "付ける"
+    given 届け先: 届け先 "届け先"
+    given 対象: 注文 [*] { 状況 is 新規 }
+    move all 対象.届け先: null | others to 届け先
+    result 付けた
+  }
+  entry 取得する command by 利用者 {
+    describe "取得する"
+    given 注文: 注文 "注文"
+    move 注文.状況: 新規 to 新規
+    when 注文.届け先 is null { result 無し }
+    when 注文.届け先 is not null { never "付かない" }
+  }
+}

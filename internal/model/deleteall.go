@@ -352,6 +352,14 @@ func (m *Model) resolveSetDelete(it *syntax.Delete, set setOfRecords, sc scope) 
 
 // 集合の件の関連端を付け替える。遷移元に合わない件は、state の move all と同じで、変えない。
 func (f *flow) moveSetRef(envs envSet, mv *syntax.Move, set setOfRecords, fc fctx) envSet {
+	// 1つのトリガーの解析は、名前の付いていないレコードを持たない。変える関連端は、件が無くても記録する
+	// （状態のグラフは、変える関連端で、トリガーを選ぶ）
+	if st := f.m.refs[set.entity][mv.Target[1]].anchor(); st != nil {
+		if f.written == nil {
+			f.written = map[*syntax.State]bool{}
+		}
+		f.written[st] = true
+	}
 	records := f.recordsOf(set.entity, fc)
 	if f.quiet == 0 && len(records) > 0 {
 		f.facts.moveVisited[mv] = true
@@ -369,12 +377,6 @@ func (f *flow) moveSetRef(envs envSet, mv *syntax.Move, set setOfRecords, fc fct
 		to := f.refIndex(v, refValue(mv.To, ic), ic)
 		if to == absent {
 			return envs
-		}
-		if a := v.ref.anchor(); a != nil {
-			if f.written == nil {
-				f.written = map[*syntax.State]bool{}
-			}
-			f.written[a] = true
 		}
 		for _, e := range f.expand(in, k) {
 			name := v.st.Values[e.val(k)].Name
