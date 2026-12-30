@@ -122,6 +122,7 @@ func (m *Model) resolveRefs() {
 				m.errf(r.decl, "\"%s.%s\" already has an inverse \"%s\". declare one inverse for a reference", r.target.Name, orig.decl.Name, orig.inverse.decl.Name)
 			default:
 				r.inverseOf = orig
+				r.slot = orig.slot
 				orig.inverse = r
 			}
 		}
@@ -429,12 +430,7 @@ func (m *Model) canonExpr(e syntax.Expr, sc scope) syntax.Expr {
 // state（refVar）なので、スライスの元になる state の一覧に無い。関連端ごとに1つ持つ。同じ entity の state とまとめると、
 // その state を読むだけの画面のスライスに、関係の無い関連端を書くトリガーが入り、グラフが何倍にもなる。
 // 値は持たない。逆方向の関連端は、もとの方向の代わりの state を使う。
-func (r *refEnd) anchor() *syntax.State {
-	if r.inverseOf != nil {
-		return r.inverseOf.anchor()
-	}
-	return r.slot
-}
+func (r *refEnd) anchor() *syntax.State { return r.slot }
 
 // もとの方向の関連端を、system、entity、関連端の名前の順で返す。
 func (m *Model) directRefs() []*refEnd {
