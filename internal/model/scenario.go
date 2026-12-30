@@ -1173,7 +1173,12 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					c.names = append(c.names, fc.norm(cond.Name))
 					text := ""
 					if f.m.refs[fc.sc.givens[it.Name]][cond.Field] == nil {
-						text = "「" + f.m.itemLabel(cond.Name) + "」"
+						ent := fc.sc.givens[it.Name]
+						if constant, ok := f.m.conditionConstText(f.m.owner[ent], ent, cond.Field, cond.Name); ok {
+							text = constant
+						} else {
+							text = "「" + f.m.itemLabel(cond.Name) + "」"
+						}
 					}
 					c.texts = append(c.texts, text)
 				}

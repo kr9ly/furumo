@@ -1,0 +1,26 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別の画面で登録する"
+    state 状態: 有効 { describe "有効な会員" }
+    unique 番号, 種別
+  }
+  entry 代表を確かめる command by 利用者 {
+    describe "代表を確かめる"
+    given 代表: 会員 [0..1] { 番号 is 1 and 種別 is 一般 }
+    when 代表 is null { fail 代表無し }
+    when 代表 is not null { result 代表あり }
+  }
+}
+
+item 番号: int 1.. of サーバー.会員 { describe "会員番号"; example 1 }
+item 種別: 一般 | 特別 of サーバー.会員 { describe "会員の種別" }
+
+usecase 代表を確かめる by 利用者 {
+  from サーバー.代表を確かめる
+  case 代表 is not null { scenario 代表がいる { e2e } }
+  case 代表 is null { scenario 代表がいない { e2e } }
+}

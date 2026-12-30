@@ -1524,8 +1524,11 @@ func (p *parser) givenConds() ([]GivenCond, error) {
 		if err := p.kw("is"); err != nil {
 			return nil, err
 		}
-		name, err := p.name("the name to compare with")
-		if err != nil {
+		var name string
+		if t := p.peek(); t.Kind == TokIdent && !t.Quoted && isLiteral(t.Text) {
+			p.pos++
+			name = p.clock(t.Text)
+		} else if name, err = p.name("the name or the constant to compare with"); err != nil {
 			return nil, err
 		}
 		out = append(out, GivenCond{field, name})

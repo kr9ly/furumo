@@ -9,8 +9,9 @@ import (
 // 条件で選ぶ given の仕様書の主語は、条件の関連端や項目の名前を言う。主語に含まれる関連端は、事前条件と事後条件の行にしない。
 func TestConditionGivenSubject(t *testing.T) {
 	for dir, want := range map[string]string{
-		"pair": "| 会員が「ログインしている会員」で商品が「お気に入りに入れる商品」のお気に入りが作成される |",
-		"item": "番号が「入力した会員番号」の会員が作成される",
+		"pair":  "| 会員が「ログインしている会員」で商品が「お気に入りに入れる商品」のお気に入りが作成される |",
+		"item":  "番号が「入力した会員番号」の会員が作成される",
+		"const": "番号が1で種別が一般の会員が存在しない",
 	} {
 		var out bytes.Buffer
 		run([]string{"views", "scenario-tests", "testdata/unique-subject/" + dir}, &out, &out)
