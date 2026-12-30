@@ -85,6 +85,8 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 	// 決まらなければ残った行で「AならX、BならY」と書く。どの行とも両立しなければ（起きない組）、全部の行で書く
 	var pathF *fNode
 	pathDone := false
+	start := 0 // いま読んでいる after の呼び出しが始まった、trace の添字
+	pinAt := map[int]*fNode{}
 	k := &vChecker{vl: vl, b: vl.all}
 	fits := func(f *fNode) bool {
 		if !pathDone {
@@ -98,18 +100,24 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 				}
 			}
 			pathF = k.pathFormula(hits, conds)
-			// after の条件に書いた state は、経路が読んだ state の値で決める（2026-12-30）
-			if pn := vl.allPins(m.statePins(sq, &p)); pn != nil {
-				pathF = fAndOf(nonNil(pathF), pn)
-			}
 		}
-		if pathF == nil || f == nil {
+		// after の条件に書いた state は、呼び出しの前の値で決める。経路の始まりの値に、呼び出しより前の move を当てる（2026-12-30）
+		pn, ok := pinAt[start]
+		if !ok {
+			pn = vl.allPins(m.statePins(sq, &keptPath{trace: trace, origin: movedOrigin(p, start), vars: p.vars}))
+			pinAt[start] = pn
+		}
+		g := pathF
+		if pn != nil {
+			g = fAndOf(nonNil(g), pn)
+		}
+		if g == nil || f == nil {
 			return true
 		}
-		return k.solve(k.withAssumes(fAndOf(pathF, f))).status != solveUnsat
+		return k.solve(k.withAssumes(fAndOf(g, f))).status != solveUnsat
 	}
-	m.walkAftersAt(sq, trace, func(a *vAfter, ei int) {
-		at = ei
+	m.walkAftersSpan(sq, trace, func(a *vAfter, from, ei int) {
+		at, start = ei, from
 		if near == nil {
 			calls = m.outgoingCalls()
 			near = m.nearItems(calls)
@@ -179,8 +187,16 @@ func (m *Model) walkAfters(sq *sequence, trace []traceEvent, f func(a *vAfter)) 
 
 // walkAfters と同じ。after と一緒に、その結果が返った記録の、trace の添字を渡す。
 func (m *Model) walkAftersAt(sq *sequence, trace []traceEvent, f func(a *vAfter, ei int)) {
+	m.walkAftersSpan(sq, trace, func(a *vAfter, _, ei int) { f(a, ei) })
+}
+
+// walkAftersAt と同じ。呼び出しが始まった記録の添字（from）も渡す。
+func (m *Model) walkAftersSpan(sq *sequence, trace []traceEvent, f func(a *vAfter, from, ei int)) {
 	vl := m.vals
-	type open struct{ sys, callee string }
+	type open struct {
+		sys, callee string
+		at          int
+	}
 	var stack []open
 	fromEntry := sq != nil && sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
 	for ei, e := range trace {
@@ -191,11 +207,11 @@ func (m *Model) walkAftersAt(sq *sequence, trace []traceEvent, f func(a *vAfter,
 				callee = sq.from.Path[1]
 			}
 			if callee != "" {
-				stack = append(stack, open{e.to, callee})
+				stack = append(stack, open{e.to, callee, ei})
 			}
 		case "decision":
 			// 自分の system の中の判断は、呼び出しと結果が1つの記録にある。積んで、すぐ結果として読む
-			stack = append(stack, open{e.from, e.callee})
+			stack = append(stack, open{e.from, e.callee, ei})
 			fallthrough
 		case "return":
 			for j := len(stack) - 1; j >= 0; j-- {
@@ -207,7 +223,7 @@ func (m *Model) walkAftersAt(sq *sequence, trace []traceEvent, f func(a *vAfter,
 				for _, b := range vl.blocks {
 					for _, a := range b.afters {
 						if a.call[0] == top.sys && a.call[1] == top.callee && a.result == e.label {
-							f(a, ei)
+							f(a, top.at, ei)
 						}
 					}
 				}
@@ -215,6 +231,39 @@ func (m *Model) walkAftersAt(sq *sequence, trace []traceEvent, f func(a *vAfter,
 			}
 		}
 	}
+}
+
+// 経路の始まりの state の値に、trace の添字 end より前の move を当てたもの。move が無ければ p.origin をそのまま返す。
+func movedOrigin(p keptPath, end int) map[string]map[int]bool {
+	out := p.origin
+	copied := false
+	for _, ev := range p.trace[:min(end, len(p.trace))] {
+		if ev.kind != "move" || ev.key == "" || ev.moved == "" || ev.many {
+			continue
+		}
+		fv := p.vars[ev.key]
+		if fv == nil {
+			continue
+		}
+		idx := -1
+		for i, v := range fv.st.Values {
+			if v.Name == ev.moved {
+				idx = i
+			}
+		}
+		if idx < 0 {
+			continue
+		}
+		if !copied {
+			out = make(map[string]map[int]bool, len(p.origin))
+			for k, v := range p.origin {
+				out[k] = v
+			}
+			copied = true
+		}
+		out[ev.key] = map[int]bool{idx: true}
+	}
+	return out
 }
 
 // 経路 trace が着いた after が書く項目（一覧の中の項目は、一覧の番号）。値の層が無ければ nil。

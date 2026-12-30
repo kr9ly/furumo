@@ -256,3 +256,68 @@ values ポイント {
 }
 usecase ポイントを消す by 会員 { from 会員サーバー.ポイントを消す { scenario ポイントを消す } }
 `
+
+// after の「項目 is 値 when 条件」の条件の state は、呼び出しの前の値で読む。同じ経路で、呼び出しより前の move が変えた
+// 値を読む（休館中にしてから一覧を作るので、一覧の本は「載っていない」）。前は、経路の始まりの値（開館中）で読んだ。
+func TestAfterIsStateBeforeCall(t *testing.T) {
+	m := loadRefundWith(t, closeSpec)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := renderDoc(m, "scenario-tests")
+	want := "「作成完了」を返す。一覧の本は「載っていない」"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
+
+const closeSpec = `
+actor 司書
+shape ネットワーク越し { fail 届かない not applied }
+
+system 検索 as ネットワーク越し {
+  describe "本の検索の仕組み"
+  operation 一覧を作る query {
+    describe "貸出できる本の一覧を作る"
+    result 作成完了
+  }
+}
+
+system サーバー as ネットワーク越し {
+  describe "図書館のサーバー"
+  entity 図書館 {
+    state 休館: 開館中 { describe "開館している図書館" } | 休館中 { describe "休館している図書館"; external "休館日になる" }
+  }
+  entity 本 { @note "値のデータソース" }
+  entry 臨時休館にする command by 司書 {
+    describe "図書館を臨時休館にして、貸出できる本の一覧を返す"
+    given 図書館: 図書館 "休館にする図書館"
+    given 本: 本 "図書館の本の1冊"
+    when 図書館.休館 is 開館中 {
+      move 図書館.休館: 開館中 to 休館中
+      call 検索.一覧を作る() {
+        when result 作成完了 { result 休館完了 }
+        when fail 届かない { fail 検索に届かない }
+      }
+    }
+    when 図書館.休館 is 休館中 { result 休館済み }
+  }
+}
+
+values 一覧 {
+  item 状態: 貸出可 | 貸出中 of サーバー.本 { describe "本の状態" }
+  item 一覧の本: 載っている | 載っていない of 検索.一覧を作る { describe "作った一覧に本が載っているか" }
+  after 検索.一覧を作る is 作成完了 {
+    一覧の本 is 載っていない when 図書館.休館 is 休館中
+    一覧の本 is 載っている when 図書館.休館 is 開館中 and 状態 is 貸出可
+    一覧の本 is 載っていない when 図書館.休館 is 開館中 and 状態 is 貸出中
+  }
+}
+
+usecase 臨時休館にする by 司書 {
+  from サーバー.臨時休館にする {
+    case 図書館.休館 is 開館中 { scenario 臨時休館にする }
+    case 図書館.休館 is 休館中 { scenario もう休館している }
+  }
+}
+`
