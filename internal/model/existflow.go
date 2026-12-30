@@ -134,6 +134,11 @@ func (f *flow) guardExist(set envSet, at syntax.Item, path []string, fc fctx) en
 	if st == nil || f.graph != nil && !f.m.existTracked[st] {
 		return set
 	}
+	// 削除の無い entity では、0..1 と書いていない given のレコードは存在する（関連端をたどって決めたものは、指されている。
+	// 指していないことは、別に報告する）
+	if !f.m.existTracked[st] && !f.optional[fc.inst(path[0])] {
+		return set
+	}
 	key, v := f.key([]string{path[0], syntax.ExistState}, fc)
 	if v == nil {
 		return set

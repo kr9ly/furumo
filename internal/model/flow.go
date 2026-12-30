@@ -447,8 +447,10 @@ type flow struct {
 	written map[*syntax.State]bool
 	created map[string]createdRecord // このトリガーで作ったレコード（印の名前から）
 	deleted map[string]bool          // このトリガーで削除したレコード（印の名前）
-	called  map[*syntax.Entry]bool
-	top     *Screen // 読んでいるトリガーがあるscreenを含む、トップレベルのscreen
+	// 0..1 と書いた given のレコード。存在しないかもしれない
+	optional map[string]bool
+	called   map[*syntax.Entry]bool
+	top      *Screen // 読んでいるトリガーがあるscreenを含む、トップレベルのscreen
 	// グラフを作るときの設定。
 	initial bool                     // 組み合わせに無いstateを、初期値として読む
 	qualify map[*syntax.State]string // screenのstateのキー。screenをまたいで一意にする
@@ -1195,6 +1197,12 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		switch it := stmts[i].(type) {
 		case *syntax.Given:
 			f.m.putGiven(fc.sc, it)
+			if it.Mult == "0..1" {
+				if f.optional == nil {
+					f.optional = map[string]bool{}
+				}
+				f.optional[fc.inst(it.Name)] = true
+			}
 			if it.Mult == "*" {
 				cur = f.bindSet(cur, it.Name, fc)
 			} else if len(f.m.starSets) > 0 {

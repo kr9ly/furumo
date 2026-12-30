@@ -1,0 +1,19 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート { external "会員と一緒に作る"; state 中身: 空 { describe "空" } | 有 { describe "有" } }
+  entity 会員 { references カート: カート [1] "カート" }
+  entity セッション { references 会員: 会員 [0..1] "会員" }
+  entry 取得する query by 利用者 {
+    describe "取得する"
+    given セッション: セッション "端末"
+    given 会員: セッション.会員
+    given カート: 会員.カート
+    when セッション.会員 is null { fail 未ログイン }
+    when セッション.会員 is not null {
+      when カート.中身 is 空 { result 空 }
+      when カート.中身 is 有 { result 有 }
+    }
+  }
+}

@@ -185,3 +185,11 @@ func TestDeleteUnreadReference(t *testing.T) {
 		t.Errorf("no %q\n%s", want, out.String())
 	}
 }
+
+// 関連端をたどって決めた given は、指されているレコードなので、削除の無い entity では、無いことを報告しない
+func TestRelationGivenExists(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"check", "testdata/relation-given-exists"}, &out, &out); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out.String())
+	}
+}
