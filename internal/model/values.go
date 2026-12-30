@@ -74,6 +74,11 @@ type vShared struct {
 	aliased map[int32]bool
 	// 置き換えなかった、given の名前を付けた項目が、名前を付けない項目と等しいことの葉（eqNodes）。経路のピン（vPin.eq）が読む
 	eqNode map[int32]*fNode
+	// given の名前を付けた2件の項目が、同じレコードの値であることの葉（samePins）。鍵は項目の番号の小さい順
+	samePair map[[2]int32]*fNode
+	// unique の行の式と、葉の木に直したもの。値は、2件の項目
+	uniqueExpr map[*vExpr][2]int32
+	uniqueNode map[*fNode][2]int32
 }
 
 type qualKey struct {
@@ -975,6 +980,10 @@ func (m *Model) uniqueAssumes() {
 						}
 						done[[2]int32{a, b}] = true
 						c := &vExpr{kind: exCompare, op: "is not", l: vOperand{item: a}, r: vOperand{item: b}}
+						if sh.uniqueExpr == nil {
+							sh.uniqueExpr = map[*vExpr][2]int32{}
+						}
+						sh.uniqueExpr[c] = [2]int32{min(a, b), max(a, b)}
 						vl.top.assumes = append(vl.top.assumes, c)
 						if sh.assumeAt == nil {
 							sh.assumeAt = map[*vExpr]syntax.Item{}
@@ -1124,6 +1133,23 @@ func qualIDs(sh *vShared, items []int32) []int32 {
 // （一覧の中の項目は any と all でしか比べられない）。並行でない処理から、compileValues の最後に呼ぶ。
 func (vl *valueLayer) eqNodes() {
 	sh := vl.vShared
+	// 同じレコードと読む経路で使う、given の名前を付けた2件の項目が等しいことの葉。目印の葉を足し、withAssumes が、
+	// その2件の unique の行を当てないようにする
+	for k, a := range sh.qualOf {
+		for l, b := range sh.qualOf {
+			if k.base != l.base || a >= b || sh.aliased[a] || sh.aliased[b] || sh.items[a].parent >= 0 || sh.items[a].kind == vMany {
+				continue
+			}
+			f := vl.itemEq(a, b, 0)
+			if f == nil {
+				continue
+			}
+			if sh.samePair == nil {
+				sh.samePair = map[[2]int32]*fNode{}
+			}
+			sh.samePair[[2]int32{a, b}] = fAndOf(leaf(lit{kind: lOpaque, key: opaqueKey{kind: opaqueSame, a: a, b: b}, pos: true}), f)
+		}
+	}
 	for k, id := range sh.qualOf {
 		it := &sh.items[id]
 		if sh.aliased[id] || it.parent >= 0 {

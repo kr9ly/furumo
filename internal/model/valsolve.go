@@ -69,7 +69,9 @@ type lit struct {
 	subAt int32
 }
 
-// 中身の分からない条件の鍵。kind: 0=rule、1=正規表現、2=文字列の等しさ、3=文字列と定数の等しさ。
+// 中身の分からない条件の鍵。kind: 0=rule、1=正規表現、2=文字列の等しさ、3=文字列と定数の等しさ、4=2件が同じレコードだという目印（samePair）。
+const opaqueSame = 4
+
 type opaqueKey struct {
 	kind uint8
 	a    int32

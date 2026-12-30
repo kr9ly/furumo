@@ -1,6 +1,7 @@
 package model
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -64,12 +65,11 @@ func uniqueDiags(t *testing.T, src string) []string {
 func TestUniqueValues(t *testing.T) {
 	src := strings.ReplaceAll(uniqueSpec, "元.番号 < 先.番号", "元.番号 >= 先.番号")
 	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
-	// 「通る」の境界の行は、等号ではなく1大きい値になる
-	if !strings.Contains(doc, "| 1-3 | 1-3-a |  | 5 | 4 |") {
-		t.Errorf("境界の行が無い:\n%s", doc)
-	}
-	if strings.Contains(doc, "番号と同じ |") {
-		t.Errorf("同じ値の行がある:\n%s", doc)
+	// 別のレコードの経路（1-2）の境界の行は1小さい値で、同じレコードの経路（1-3）の行は同じ値
+	for _, want := range []string{"| 1-2 | 1-2-a | 「比べる元の会員」の番号が「比べる先の会員」の番号より1小さい | 5 | 6 |", "| 1-3 | 1-3-a | 「比べる元の会員」の番号が「比べる先の会員」の番号と同じ | 5 | 5 |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
 	}
 }
 
@@ -87,12 +87,16 @@ func TestUniqueTextBoundary(t *testing.T) {
 
 // 例の値は、経路が読む2件のうち、どれか1件に当てる。
 func TestUniqueExample(t *testing.T) {
-	src := strings.ReplaceAll(uniqueSpec, "元.番号 < 先.番号", "元.番号 > 6 and 先.番号 > 6")
+	// 同じレコードの経路があると、例の値で着けるので、別のレコードの経路だけにする
+	i := strings.Index(uniqueSpec, "    when 元 is 先 {")
+	j := strings.Index(uniqueSpec, "    when 元 is not 先 {")
+	distinct := uniqueSpec[:i] + "    when 元 is 先 { fail 同じ会員 }\n" + uniqueSpec[j:]
+	src := strings.ReplaceAll(distinct, "元.番号 < 先.番号", "元.番号 > 6 and 先.番号 > 6")
 	got := uniqueDiags(t, src)
 	if len(got) != 1 || !strings.HasPrefix(got[0], `the examples of values "番号" do not reach a result on any path.`) {
 		t.Errorf("got %q", got)
 	}
-	src = strings.ReplaceAll(uniqueSpec, "元.番号 < 先.番号", "元.番号 is 5 and 先.番号 > 5")
+	src = strings.ReplaceAll(distinct, "元.番号 < 先.番号", "元.番号 is 5 and 先.番号 > 5")
 	if got := uniqueDiags(t, src); len(got) != 0 {
 		t.Errorf("got %q", got)
 	}
@@ -113,6 +117,18 @@ func TestUniqueWrongPlace(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%q: got %q", c.want, got)
+		}
+	}
+}
+
+// 経路が同じレコードと読んだ2件は、同じ値になる。unique は当てない。
+func TestSameRecordValues(t *testing.T) {
+	for _, src := range []string{uniqueSpec, strings.Replace(uniqueSpec, "; unique }", " }", 1)} {
+		src = strings.ReplaceAll(src, "元.番号 < 先.番号", "元.番号 >= 先.番号")
+		doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
+		// 1-4 は、同じレコードで「通らない」。値が同じなら >= は必ず成り立つので、値の組が無い
+		if !regexp.MustCompile(`\| 1-3 \| 1-3-a \|[^|]*\| 5 \| 5 \|`).MatchString(doc) || !strings.Contains(doc, "| 1-4 | 1-4-a | 実行不可能 |") {
+			t.Errorf("同じレコードの値が違う:\n%s", doc)
 		}
 	}
 }

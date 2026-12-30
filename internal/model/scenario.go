@@ -676,15 +676,17 @@ type traceEvent struct {
 	kind     string
 	fail     bool   // 返ってきたのがfail
 	key      string // "move"と"given"で、対象のstate。1つに決まらなければ""
-	moved    string // "move"で、変えた先の値
-	inner    bool   // 呼び出したentryの中で起きたこと
-	many     bool   // "move"と"given"で、対象がmanyのstate
-	file     string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
-	line     int
-	entry    bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
-	callee   string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
-	direct   bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
-	applied  bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
+	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
+	same    [2]string
+	moved   string // "move"で、変えた先の値
+	inner   bool   // 呼び出したentryの中で起きたこと
+	many    bool   // "move"と"given"で、対象がmanyのstate
+	file    string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
+	line    int
+	entry   bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
+	callee  string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
+	direct  bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
+	applied bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
 	// "return"で、呼び出し元が待つのをやめた（cancelの文）あとに、entryが処理を終えて返した結果。呼び出し元は受け取らない。
 	// 呼ばれた側から見れば、ふつうの結果
 	cancelled bool
@@ -2515,6 +2517,9 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 	ev.key = "*"
 	if a, ok := e.(*syntax.Atom); ok && identity(a, fc.sc) {
 		ev.key, ev.to = "", "same\x00"+pairKey(a)
+		if !a.Not {
+			ev.same = [2]string{a.Path[0], a.Values[0]}
+		}
 	} else if ok {
 		var v *fvar
 		if ev.key, v = w.f.key(a.Path, fc); v != nil {

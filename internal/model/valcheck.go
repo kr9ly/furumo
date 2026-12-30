@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +75,14 @@ func (m *Model) compileValues() {
 		b.assumeF = nil
 		c.at = b.decl
 		for _, a := range b.assumes {
-			b.assumeF = append(b.assumeF, c.node(a))
+			f := c.node(a)
+			b.assumeF = append(b.assumeF, f)
+			if pair, ok := m.vals.uniqueExpr[a]; ok {
+				if m.vals.uniqueNode == nil {
+					m.vals.uniqueNode = map[*fNode][2]int32{}
+				}
+				m.vals.uniqueNode[f] = pair
+			}
 		}
 		flush(b.decl)
 		for _, d := range c.compileRanges() {
@@ -284,6 +292,16 @@ func (k *vChecker) withAssumes(f *fNode) *fNode {
 	var tmp []int32
 	have := nodeItems(f, nil)
 	used := make([]bool, len(ab.assumeF))
+	// 同じレコードと読む2件には、unique の行を当てない
+	if len(k.vl.uniqueNode) > 0 {
+		if same := samePairsIn(f, nil); len(same) > 0 {
+			for i, a := range ab.assumeF {
+				if pair, ok := k.vl.uniqueNode[a]; ok && slices.Contains(same, pair) {
+					used[i] = true
+				}
+			}
+		}
+	}
 	parts := []*fNode{f}
 	for changed := true; changed; {
 		changed = false
@@ -1241,4 +1259,18 @@ func divZero(b *vBlock, d vOperand) (*fNode, int32, bool) {
 	q := c.compare("is", d, vOperand{item: -1, lit: "0"}, "any")
 	c.inQuant--
 	return leaf(lit{kind: lQuant, all: false, q: q, many: many}), many, len(c.errs) == 0
+}
+
+// f の「かつ」の中の、同じレコードの目印の葉の、2件の項目。
+func samePairsIn(f *fNode, out [][2]int32) [][2]int32 {
+	switch {
+	case f == nil:
+	case f.op == fAnd:
+		for _, k := range f.kids {
+			out = samePairsIn(k, out)
+		}
+	case f.op == fLit && f.lit.kind == lOpaque && f.lit.key.kind == opaqueSame:
+		out = append(out, [2]int32{f.lit.key.a, f.lit.key.b})
+	}
+	return out
 }

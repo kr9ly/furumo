@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -25,6 +26,9 @@ type vPin struct {
 	item int32
 	set  uint64
 	eq   bool
+	// pair なら、given の名前を付けた2件の項目 item と other が、同じレコードの値（経路の「元 is 先」）
+	other int32
+	pair  bool
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -101,7 +105,7 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 		return nil
 	}
 	if sq != nil && len(vl.eqNode) > 0 {
-		return append(m.stateOnlyPins(p), m.qualPins(sq, p)...)
+		return append(append(m.stateOnlyPins(p), m.qualPins(sq, p)...), m.samePins(p)...)
 	}
 	return m.stateOnlyPins(p)
 }
@@ -180,6 +184,10 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 	}
 	var parts []*fNode
 	for _, p := range pins {
+		if p.pair {
+			parts = append(parts, k.vl.samePair[[2]int32{p.item, p.other}])
+			continue
+		}
 		if p.eq {
 			parts = append(parts, k.vl.eqNode[p.item])
 			continue
@@ -337,11 +345,44 @@ func (vl *valueLayer) pinnedAssumeItems(pins []vPin) []int32 {
 	return out
 }
 
+// 経路が同じレコードと読んだ2つの given の、項目どうしが同じ値であることのピン。
+func (m *Model) samePins(p *keptPath) []vPin {
+	vl := m.vals
+	if len(vl.samePair) == 0 {
+		return nil
+	}
+	var out []vPin
+	for _, ev := range p.trace {
+		if ev.same[0] == "" {
+			continue
+		}
+		for i := range vl.items {
+			a := int32(i)
+			if vl.items[a].qual != ev.same[0] {
+				continue
+			}
+			b, ok := vl.qualOf[qualKey{vl.items[a].base, ev.same[1]}]
+			if !ok {
+				continue
+			}
+			pin := vPin{item: min(a, b), other: max(a, b), pair: true}
+			if vl.samePair[[2]int32{pin.item, pin.other}] != nil && !slices.Contains(out, pin) {
+				out = append(out, pin)
+			}
+		}
+	}
+	return out
+}
+
 // 経路が読んだ state の値の全部を固める葉（pinNode と違い、assume に出るかで選ばない）。after の条件に書いた state を、
 // 経路が読んだ値で決めるのに使う（2026-12-30）。
 func (vl *valueLayer) allPins(pins []vPin) *fNode {
 	var parts []*fNode
 	for _, p := range pins {
+		if p.pair {
+			parts = append(parts, vl.samePair[[2]int32{p.item, p.other}])
+			continue
+		}
 		if p.eq {
 			parts = append(parts, vl.eqNode[p.item])
 			continue
