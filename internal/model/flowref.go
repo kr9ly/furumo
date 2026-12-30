@@ -470,7 +470,7 @@ func (g *graph) checkReaders() {
 		}
 		inside := true
 		for st := range u.reads {
-			inside = inside && g.sl.states[st]
+			inside = inside && (g.sl.states[st] || !g.m.writtenAnywhere(st))
 		}
 		for _, x := range g.sl.units {
 			inside = inside && x != u
@@ -511,4 +511,14 @@ func (f *flow) refName(v *fvar, name string, fc fctx) string {
 		}
 	}
 	return otherRecord
+}
+
+// どれかのトリガーが変える state か。変えない state は、いつも初期値。
+func (m *Model) writtenAnywhere(st *syntax.State) bool {
+	for _, u := range m.units {
+		if u.writes[st] {
+			return true
+		}
+	}
+	return false
 }

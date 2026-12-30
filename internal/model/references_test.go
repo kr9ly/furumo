@@ -303,3 +303,93 @@ system S as 越し {
 		t.Errorf("結ぶ登録でも、報告した")
 	}
 }
+
+// state の無い entity（結ぶだけのレコード）の関連端も、状態のグラフが確かめる（スライスに入る）。
+func TestReferencesStatelessEntity(t *testing.T) {
+	for _, d := range build(t, `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 会員 {
+    state 状態: 有効 { describe "使える会員" } | 退会済み { describe "退会した会員" }
+  }
+  entity グループ {
+    state 状態: 有効 { describe "使えるグループ" } | 削除済み { describe "消したグループ" }
+  }
+  entity 所属 {
+    references 会員: 会員 1 "所属する会員"
+    references グループ: グループ 1 "所属先のグループ"
+  }
+  entry 所属させる command by 管理者 {
+    given 所: 所属 "作る所属"
+    given 会員: 会員 "所属させる会員"
+    given 先: グループ "所属先のグループ"
+    move 所.会員: null to 会員
+    move 所.グループ: null to 先
+    result 所属させた
+  }
+  entry 所属の会員を取得する query by 管理者 {
+    given 所: 所属 "読む所属"
+    given 員: 所.会員
+    given 先: 所.グループ
+    when 員.状態 is 有効 {
+      when 先.状態 is 有効 { result 取得完了 }
+      when 先.状態 is 削除済み { fail 消したグループ }
+    }
+    when 員.状態 is 退会済み { fail 退会した会員 }
+  }
+}
+`) {
+		if strings.Contains(d.Msg, "may not point at a record yet") && strings.Contains(d.Msg, "nothing in its while or when rules it out") {
+			t.Errorf("グラフが確かめていない: %s", d.Msg)
+		}
+	}
+}
+
+// 作ったかを state で書いた結ぶだけのレコードは、照会がスライスの外の state を読んでも、グラフが確かめて報告しない。
+func TestReferencesLinkRecordWithState(t *testing.T) {
+	for _, d := range build(t, `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 会員 {
+    state 状態: 有効 { describe "使える会員" } | 退会済み { describe "退会した会員" }
+  }
+  entity グループ {
+    state 状態: 有効 { describe "使えるグループ" } | 削除済み { describe "消したグループ" }
+  }
+  entity 所属 {
+    state 状態: 未作成 { describe "まだ作っていない所属" } | 作成済み { describe "作った所属" }
+    references 会員: 会員 1 "所属する会員"
+    references グループ: グループ 1 "所属先のグループ"
+  }
+  entry 所属させる command by 管理者 {
+    given 所: 所属 "作る所属"
+    given 会員: 会員 "所属させる会員"
+    given 先: グループ "所属先のグループ"
+    when 所.状態 is 作成済み { fail 作成済み }
+    when 所.状態 is 未作成 {
+    move 所.状態: 未作成 to 作成済み
+    move 所.会員: null to 会員
+    move 所.グループ: null to 先
+    result 所属させた
+    }
+  }
+  entry 所属の会員を取得する query by 管理者 {
+    given 所: 所属 "読む所属"
+    given 員: 所.会員
+    given 先: 所.グループ
+    when 所.状態 is 未作成 { fail 無い所属 }
+    when 所.状態 is 作成済み {
+    when 員.状態 is 有効 {
+      when 先.状態 is 有効 { result 取得完了 }
+      when 先.状態 is 削除済み { fail 消したグループ }
+    }
+    when 員.状態 is 退会済み { fail 退会した会員 }
+    }
+  }
+}
+`) {
+		if strings.Contains(d.Msg, "may not point at a record yet") || strings.Contains(d.Msg, "which is not written as a source value") {
+			t.Errorf("報告が出た: %s", d.Msg)
+		}
+	}
+}

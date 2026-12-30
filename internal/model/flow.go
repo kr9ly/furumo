@@ -2068,7 +2068,8 @@ func (m *Model) verifiable(u *unit) bool {
 		}
 		ok := true
 		for st := range u.reads {
-			ok = ok && sl.states[st]
+			// 照会（checkReaders）は、どのトリガーも変えない state を、スライスの外でも読む（いつも初期値）
+			ok = ok && (sl.states[st] || g.readers[u] && !m.writtenAnywhere(st))
 		}
 		for _, d := range sl.dropped {
 			for st := range d.writes {

@@ -375,9 +375,20 @@ func canonExpr(e syntax.Expr, sc scope) syntax.Expr {
 
 // 関連端を、スライス（グラフが一緒に持つ state のまとまり）に入れるときの代わりの state。関連端を宣言した entity の、
 // 最初の state。関連端は、組み合わせごとに作る state（refVar）なので、スライスの元になる state の一覧に無い。
-// state の無い entity の関連端は nil（スライスに入らない）。
+// state の無い entity（2つのレコードを結ぶだけの、所属のようなもの）は、その関連端が指す先の entity の最初の state。
+// 指す先にも state が無ければ nil（スライスに入らない）。
 func (r *refEnd) anchor() *syntax.State {
-	for _, it := range r.from.Items {
+	if st := firstState(r.from); st != nil {
+		return st
+	}
+	return firstState(r.target)
+}
+
+func firstState(e *syntax.Entity) *syntax.State {
+	if e == nil {
+		return nil
+	}
+	for _, it := range e.Items {
 		if st, ok := it.(*syntax.State); ok {
 			return st
 		}
