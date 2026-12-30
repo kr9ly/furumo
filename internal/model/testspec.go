@@ -1313,6 +1313,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	var outward []string
 	// 外からの呼び出しごとに行を分けたときの、事後条件の文ごとの行（トリガーの行から数えて何番目か。len(ops)）
 	var stateAt, outwardAt []int
+	var created createdLines
+	var unlinked map[string]string          // 関連端を外した move のキーと、その事後条件の行
 	lastShown := map[*syntax.State]string{} // stateごとに、期待結果でいちばん最後に見えた文（addShown）
 	var decidedIn []int                     // 判断の記録の位置
 	sameMoved := sameStateGivensMoved(p, trace)
@@ -1480,7 +1482,19 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if v := p.vars[ev.key]; v != nil && v.st.Name == syntax.ExistState {
 					// 存在するかの文は、主語を含む。関係で決めた given の関連端を変えたあとは、主語を「…だった…」にする
 					name := strings.TrimSuffix(v.prefix, ".")
-					if was := p.relWas[name]; was != "" && movedKey(trace, p.relKeys[name]) {
+					if ev.moved == syntax.ExistYes {
+						created.add(ev.key, label)
+					} else if line, ok := unlinked[p.relKeys[name]]; ok {
+						// 関連端を外してから、指していたレコードを消すのは、削除の1行で言う
+						if j := slices.Index(state, line); j >= 0 {
+							state, stateAt = slices.Delete(state, j, j+1), slices.Delete(stateAt, j, j+1)
+							for k, n := range last {
+								if n > j {
+									last[k] = n - 1
+								}
+							}
+						}
+					} else if was := p.relWas[name]; was != "" && movedKey(trace, p.relKeys[name]) {
 						label = was + strings.TrimPrefix(label, p.subjectOf(name))
 					}
 				} else if v != nil && !v.many && v.prefix != "" && v.ref == nil {
@@ -1491,6 +1505,16 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 						label = was + ": " + label
 					} else if sameMoved[v.st] || twins[v.st] || p.relSubj[name] != "" {
 						label = p.subjectOf(name) + ": " + label
+					}
+				}
+				if v := p.vars[ev.key]; v != nil && !v.many && v.st.Name != syntax.ExistState {
+					if v.ref == nil {
+						created.value(v.prefix, label)
+					} else if ev.moved == syntax.Null {
+						if unlinked == nil {
+							unlinked = map[string]string{}
+						}
+						unlinked[ev.key] = label
 					}
 				}
 				if !contains(state, label) {
@@ -1532,6 +1556,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			expect = nil
 		}
 	}
+	state, stateAt = created.merge(state, stateAt)
 	// 期待結果を、手順の探索で実行し直した結果に置き換えたら、トリガーの行の do の順は、経路の記録の順と合わないことがある
 	replaced := false
 	var tailPicks []tailPick
@@ -3121,4 +3146,40 @@ func finalNews(sq sequence, p keptPath) []string {
 		}
 	}
 	return out
+}
+
+// 事後条件の、作成するレコードの行と、その値の行。
+type createdLines []createdLine
+
+type createdLine struct {
+	prefix, line string
+	values       []string
+}
+
+func (c *createdLines) add(key, line string) {
+	*c = append(*c, createdLine{prefix: strings.TrimSuffix(key, syntax.ExistState), line: line})
+}
+
+func (c createdLines) value(prefix, label string) {
+	for i := range c {
+		if c[i].prefix == prefix && !slices.Contains(c[i].values, label) {
+			c[i].values = append(c[i].values, label)
+		}
+	}
+}
+
+// 作成するレコードの値が1つなら、「…が作成される: 値」の1行にする。
+func (c createdLines) merge(state []string, stateAt []int) ([]string, []int) {
+	for _, x := range c {
+		if len(x.values) != 1 {
+			continue
+		}
+		i, j := slices.Index(state, x.line), slices.Index(state, x.values[0])
+		if i < 0 || j < 0 {
+			continue
+		}
+		state[i] += ": " + state[j]
+		state, stateAt = slices.Delete(state, j, j+1), slices.Delete(stateAt, j, j+1)
+	}
+	return state, stateAt
 }

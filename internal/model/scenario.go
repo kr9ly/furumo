@@ -357,8 +357,9 @@ type walker struct {
 	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じレコードかどうかの条件を、furumospecの名前を出さずに書くのに使う
 	givenText map[string]string
 	// 条件で選ぶ given の名前から、entity と、条件の関連端や項目と右辺の名前。仕様書の文の主語を作る
-	condSubj  map[string]condSubject
-	givenEnts map[string]*syntax.Entity // 経路が通った、画面を持たない system の entity の given（関係で決まるものを除く）
+	condSubj     map[string]condSubject
+	givenEnts    map[string]*syntax.Entity // 経路が通った、画面を持たない system の entity の given（関係で決まるものを除く）
+	createdNames map[string]bool           // create の { } で新しく作るレコードの名前
 	// 読んだ、関係で決めた given（given 端末: キー.端末）。名前（fc.normで直したもの）から
 	relText map[string]*relGiven
 	// 関係で決めた given の、その関係の関連端のキー。名前（fc.normで直したもの）から
@@ -1044,6 +1045,10 @@ func (w *walker) origins(st pstate) map[string]map[int]bool {
 		for _, k := range e.keys() {
 			if strings.HasPrefix(k, originPrefix) {
 				key := k[len(originPrefix):]
+				// create で作るレコードは、始める前に無いことを、テストする人が準備しない
+				if name, ok := strings.CutSuffix(key, "."+syntax.ExistState); ok && w.createdNames[name] {
+					continue
+				}
 				if out[key] == nil {
 					out[key] = map[int]bool{}
 				}
@@ -1202,6 +1207,13 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			delete(w.relText, fc.norm(it.Name))
 			delete(w.relKeys, fc.norm(it.Name))
 			delete(w.condSubj, fc.norm(it.Name))
+			delete(w.createdNames, fc.norm(it.Name))
+			if it.Created {
+				if w.createdNames == nil {
+					w.createdNames = map[string]bool{}
+				}
+				w.createdNames[fc.norm(it.Name)] = true
+			}
 			if it.Text != "" {
 				if w.givenText == nil {
 					w.givenText = map[string]string{}

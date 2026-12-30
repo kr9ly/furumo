@@ -110,3 +110,24 @@ func TestNoEmptyArrow(t *testing.T) {
 		}
 	}
 }
+
+// 作成と削除の事後条件は、レコードごとに1行で言う。作るレコードは、事前条件に出ない。
+func TestCreateDeleteRows(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"views", "scenario-tests", "testdata/create-delete"}, &out, &out)
+	got := out.String()
+	for _, want := range []string{
+		"「会員のカート」が作成される: 空のカート",
+		"「登録するメールアドレスの会員」が作成される: 有効な会員",
+		"| - 退会した会員<br>- 「ログインしている会員」のカートが削除される |",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	for _, bad := range []string{"「会員のカート」が存在しない", "カートが無くなる"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("%q", bad)
+		}
+	}
+}
