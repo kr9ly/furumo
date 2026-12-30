@@ -910,6 +910,7 @@ type rowsAt struct {
 // ユースケースのトリガーの行から後ろだけ。導いた手順と setup の行は -1。値の層が、判断を含む行の期待結果を引くのに使う
 // （外からの呼び出しごとに行を分けたとき、1つのテストケースに、行ごとに違う期待結果がある）。
 func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond, []string, int, rowsAt) {
+	twins := m.twinStates(sq)
 	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
 	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、
 	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、ユースケースのトリガーでは呼び出さないsystemの仕様書に、
@@ -1138,7 +1139,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く（2026-12-24）。前は、いつもの届け先を変える
 		// テストケースに「届け先が登録されている」「届け先が登録されていない」が、どちらの届け先かを書かずに並んだ。
 		name := strings.TrimSuffix(v.prefix, ".")
-		if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || p.relSubj[name] != "") {
+		if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || twins[v.st] || p.relSubj[name] != "") {
 			text = p.subjectOf(name) + ": " + text
 		}
 		return text, ok
@@ -1362,7 +1363,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					name := strings.TrimSuffix(v.prefix, ".")
 					if v.subj != "" {
 						label = v.subj + ": " + label
-					} else if sameMoved[v.st] || p.relSubj[name] != "" {
+					} else if sameMoved[v.st] || twins[v.st] || p.relSubj[name] != "" {
 						label = p.subjectOf(name) + ": " + label
 					}
 				}
@@ -1667,7 +1668,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の事前条件のデータ（origin）と同じ。
 				// 前は、指したシナリオが要るデータにだけ、付けていなかった（「返品していない注文」とだけ出た）
 				name := strings.TrimSuffix(v.prefix, ".")
-				if v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] || ps.all[0].relSubj[name] != "") {
+				if v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] || twins[v.st] || ps.all[0].relSubj[name] != "") {
 					text = ps.all[0].subjectOf(name) + ": " + text
 				}
 				if derived {
@@ -2745,4 +2746,34 @@ func readsWithin(reads []int32, items map[int32]bool) bool {
 		}
 	}
 	return true
+}
+
+// ユースケースのトリガーが、同じ種類の entity の given を2つ以上使うとき、その entity の state。事前条件と事後条件の行に、
+// どの given の値かを書く。経路ごとに数える sameStateGivens は、片方の given の条件しか読まない経路（統合元が確定でない）で、
+// 主語を付けなかった。同じ操作のほかの行には付くので、どちらの会員の条件かが読めなかった。
+func (m *Model) twinStates(sq sequence) map[*syntax.State]bool {
+	if sq.from == nil {
+		return nil
+	}
+	label := strings.Join(sq.from.Path, ".")
+	var out map[*syntax.State]bool
+	infos := m.stateInfos()
+	for _, u := range m.units {
+		if u.label != label {
+			continue
+		}
+		count := map[*syntax.Entity]int{}
+		for _, e := range u.givens {
+			count[e]++
+		}
+		for st, info := range infos {
+			if info.entity != nil && count[info.entity] > 1 {
+				if out == nil {
+					out = map[*syntax.State]bool{}
+				}
+				out[st] = true
+			}
+		}
+	}
+	return out
 }
