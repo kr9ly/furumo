@@ -666,7 +666,9 @@ func (f *flow) ensure(e env, key string) []env {
 
 func (f *flow) split(e env, key string) []env {
 	v := f.vars[key]
-	if f.initial && (f.free == nil || !f.free(v)) || isFreshKey(key) {
+	// create も delete も無い entity のレコードは、外で作られうるので、存在するかは、初期値からの解析でもどちらの値でもありうる
+	anyExist := v.st.Name == syntax.ExistState && !f.m.existTracked[v.st]
+	if f.initial && (f.free == nil || !f.free(v)) && !anyExist || isFreshKey(key) {
 		if v.parent == "" {
 			return []env{e.with(key, 0)}
 		}
@@ -1189,6 +1191,10 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			cur = f.move(cur, it, fc)
 		case *syntax.SetChange:
 			cur = f.setChange(cur, it, fc)
+		case *syntax.Exists:
+			cur = f.exists(cur, it, fc)
+		case *syntax.Forget:
+			cur = f.forget(cur, it, fc)
 		case *syntax.Call:
 			ft, r := f.call(it, cur, fc)
 			cur = ft
@@ -1860,6 +1866,9 @@ func (m *Model) reportEdges() {
 		return !isTransient(sl.State.Values[i]) && (leaveToOf(sl.State.Values[i]) != nil || m.leaveOuter(sl.State))
 	}
 	for _, st := range m.states {
+		if st.Name == syntax.ExistState {
+			continue
+		}
 		many := infos[st].many != ""
 		leaveTargets := map[string]bool{}
 		for _, v := range st.Values {
@@ -1966,6 +1975,12 @@ func (f *flow) moved(items []syntax.Item, fc fctx, fn func(key string, v *fvar))
 			}
 		case *syntax.When:
 			f.moved(it.Body, fc, fn)
+		case *syntax.Forget:
+			for _, k := range f.recordKeys(it.Target, fc) {
+				if k.v.ref == nil && !k.v.many {
+					fn(k.key, k.v)
+				}
+			}
 		}
 	}
 }

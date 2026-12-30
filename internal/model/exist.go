@@ -1,6 +1,10 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // レコードの生成と削除を、隠れた state の遷移に置き換える。
 //
@@ -35,8 +39,8 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 	if len(ents) == 0 {
 		return
 	}
-	// トリガーの本体ごとに、given と create の名前から entity を引く
-	bodies := triggerBodies(sys.Items)
+	// トリガーの本体ごとに、given と create の名前から entity を引く。画面の中の本体は、画面の given の名前も引ける
+	bodies, parents := triggerBodies(sys.Items, -1, nil, nil)
 	need := map[*syntax.Entity]bool{}
 	tracked := map[*syntax.Entity]bool{}
 	for _, e := range ents {
@@ -49,13 +53,18 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 	names := make([]map[string]*syntax.Entity, len(bodies))
 	for i, b := range bodies {
 		names[i] = map[string]*syntax.Entity{}
+		if p := parents[i]; p >= 0 {
+			for name, e := range names[p] {
+				names[i][name] = e
+			}
+		}
 		walkLowerItems(*b, func(it syntax.Item) {
 			switch it := it.(type) {
 			case *syntax.Given:
-				if len(it.Type) == 1 && ents[it.Type[0]] != nil {
-					names[i][it.Name] = ents[it.Type[0]]
+				if e := givenTypeEntity(it.Type, names[i], ents); e != nil {
+					names[i][it.Name] = e
 					if it.Mult == "0..1" {
-						need[ents[it.Type[0]]] = true
+						need[e] = true
 					}
 				}
 			case *syntax.Create:
@@ -69,8 +78,20 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			switch it := it.(type) {
 			case *syntax.Create:
 				name = it.Name
+				if names[i][name] == nil {
+					if len(it.Type) == 0 {
+						m.errf(it, "\"create %s\" needs a given with that name, or \"create %s: <entity>\"", name, name)
+					} else {
+						m.errf(it, "entity %q does not exist in this system", strings.Join(it.Type, "."))
+					}
+				}
 			case *syntax.Delete:
-				if !it.All && len(it.Target) == 1 {
+				switch {
+				case it.All:
+					m.errf(it, "\"delete all\" is not supported yet")
+				case len(it.Target) != 1 || names[i][it.Target[0]] == nil:
+					m.errf(it, "\"delete\" takes the name of a given or a created record. %q is not one", strings.Join(it.Target, "."))
+				default:
 					name = it.Target[0]
 				}
 			default:
@@ -85,7 +106,7 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 		return
 	}
 	if m.existStates == nil {
-		m.existStates, m.existTracked = map[*syntax.Entity]*syntax.State{}, map[*syntax.Entity]bool{}
+		m.existStates, m.existTracked = map[*syntax.Entity]*syntax.State{}, map[*syntax.State]bool{}
 	}
 	for e := range need {
 		st := existStateOf(e)
@@ -95,7 +116,7 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			e.Items = append(e.Items, st)
 		}
 		m.existStates[e] = st
-		m.existTracked[e] = tracked[e]
+		m.existTracked[st] = tracked[e]
 	}
 	for i, b := range bodies {
 		*b = m.lowerItems(*b, names[i])
@@ -229,25 +250,92 @@ func entityItem(e *syntax.Entity, name string) syntax.Item {
 	return nil
 }
 
-// system の中の、トリガーと処理の本体（文の並び）への参照。置き換えた並びを、そこに戻す。
-func triggerBodies(items []syntax.Item) []*[]syntax.Item {
-	var out []*[]syntax.Item
+// system の中の、トリガーと処理の本体（文の並び）への参照と、それを含む画面の並びの位置（無ければ-1）。置き換えた並びを、そこに戻す。
+func triggerBodies(items []syntax.Item, parent int, out []*[]syntax.Item, parents []int) ([]*[]syntax.Item, []int) {
+	add := func(b *[]syntax.Item) {
+		out, parents = append(out, b), append(parents, parent)
+	}
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.Entry:
-			out = append(out, &it.Body)
+			add(&it.Body)
 		case *syntax.Process:
-			out = append(out, &it.Body)
+			add(&it.Body)
 		case *syntax.On:
-			out = append(out, &it.Body)
+			add(&it.Body)
 		case *syntax.Do:
-			out = append(out, &it.Body)
+			add(&it.Body)
 		case *syntax.Screen:
-			out = append(out, &it.Items)
-			out = append(out, triggerBodies(it.Items)...)
+			add(&it.Items)
+			out, parents = triggerBodies(it.Items, len(out)-1, out, parents)
 		}
 	}
-	return out
+	return out, parents
+}
+
+// given の型が指す entity。関係で決める given（会員.カート）は、関連端をたどった先。
+func givenTypeEntity(typ []string, names, ents map[string]*syntax.Entity) *syntax.Entity {
+	if len(typ) == 1 {
+		return ents[typ[0]]
+	}
+	if len(typ) == 0 {
+		return nil
+	}
+	e := names[typ[0]]
+	for _, seg := range typ[1:] {
+		if e == nil {
+			return nil
+		}
+		r, _ := entityItem(e, seg).(*syntax.Reference)
+		if r == nil || len(r.Type) != 1 {
+			return nil
+		}
+		e = ents[r.Type[0]]
+	}
+	return e
+}
+
+// usecase の case の「名前 is null」「名前 is not null」を、トリガーの given の名前について、隠れた state の条件にする。
+func (m *Model) lowerCaseNulls(u *syntax.Usecase) {
+	var walk func(items []syntax.Item, names map[string]*syntax.Entity)
+	namesOf := func(from *syntax.From) map[string]*syntax.Entity {
+		body, _, sc, ok := m.trigger(from.Path)
+		if !ok {
+			return nil
+		}
+		names := map[string]*syntax.Entity{}
+		for name, e := range sc.givens {
+			names[name] = e
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				if e, _ := m.givenEntity(g, sc); e != nil {
+					names[g.Name] = e
+				}
+			}
+		})
+		return names
+	}
+	walk = func(items []syntax.Item, names map[string]*syntax.Entity) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.From:
+				if it.HasBlock {
+					walk(it.Items, namesOf(it))
+				} else {
+					names = namesOf(it)
+				}
+			case *syntax.Case:
+				if it.Cond != nil {
+					if a, ok := lowerNull(it.Cond, names, m.existStates).(*syntax.Atom); ok {
+						it.Cond = a
+					}
+				}
+				walk(it.Items, names)
+			}
+		}
+	}
+	walk(u.Items, nil)
 }
 
 // 文の並びを、入れ子のブロックまでたどる。

@@ -55,7 +55,7 @@ type Model struct {
 	goMoves map[*syntax.Go][]*syntax.Move
 	// レコードが存在するかを表す、entity ごとの隠れた state（exist.go）。existTracked は、その entity を create か delete するトリガーがあるか
 	existStates  map[*syntax.Entity]*syntax.State
-	existTracked map[*syntax.Entity]bool
+	existTracked map[*syntax.State]bool
 	goMove       map[*syntax.Move]*syntax.State // そのmoveが移す、親のstate
 	flow         flowFacts
 	states       []*syntax.State // furumospecの全部のstate。書いた順
@@ -290,6 +290,9 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkUnseen()
 	m.collectRecordStates()
 	for _, u := range m.Usecases {
+		if m.existStates != nil {
+			m.lowerCaseNulls(u)
+		}
 		m.resolveUsecase(u)
 		m.checkUsecase(u)
 	}

@@ -1089,6 +1089,11 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if rel := f.m.relGivens[it]; rel != nil {
 				st.env = f.bindRelation(st.env, it.Name, rel, fc)
 			}
+		case *syntax.Exists:
+			st.env = f.exists(st.env, it, fc)
+		case *syntax.Forget:
+			st.env = f.forget(st.env, it, fc)
+			st.acted = true
 		case *syntax.SetChange:
 			st.env = f.setChange(st.env, it, fc)
 			st.acted = true
@@ -3534,6 +3539,12 @@ func (f *flow) txKeys(body []syntax.Item, fc fctx) []string {
 			case *syntax.Move:
 				if key, v := f.key(it.Target, fc); v != nil && !v.many && !contains(out, key) {
 					out = append(out, key)
+				}
+			case *syntax.Forget:
+				for _, k := range f.recordKeys(it.Target, fc) {
+					if !k.v.many && !contains(out, k.key) {
+						out = append(out, k.key)
+					}
 				}
 			case *syntax.When:
 				walk(it.Body)

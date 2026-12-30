@@ -1,0 +1,72 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "グループのサーバー"
+
+  entity 会員 {
+    state 状態: 有効 { describe "登録した会員" }
+  }
+  entity グループ {
+    state 状態: 募集中 { describe "参加を受け付けるグループ" } | 締切 { describe "参加を締め切ったグループ" }
+  }
+  entity 所属 {
+    references 会員: 会員 0..1 "グループに入った会員"
+    references グループ: グループ 0..1 "会員が入ったグループ"
+  }
+
+  entry グループを作る command by 利用者 {
+    describe "グループを作る"
+    create グループ: グループ "新しいグループ"
+    result 作成完了
+  }
+
+  entry 参加を締め切る command by 利用者 {
+    describe "グループの参加を締め切る"
+    given グループ: グループ 0..1 "締め切るグループ"
+    when グループ is null { fail 前提なし }
+    when グループ is not null {
+      when グループ.状態 is 締切 { fail 締め切れない }
+      when グループ.状態 is 募集中 {
+        move グループ.状態: 募集中 to 締切
+        result 締切完了
+      }
+    }
+  }
+
+  entry グループに参加する command by 利用者 {
+    describe "グループに参加する"
+    given 会員: 会員 "ログインしている会員"
+    given グループ: グループ 0..1 "参加するグループ"
+    given 所属: 所属 0..1 "会員の、このグループの所属"
+    when グループ is null { fail グループなし }
+    when グループ is not null {
+      when グループ.状態 is 締切 { fail 締切済み }
+      when グループ.状態 is 募集中 {
+        when 所属 is not null {
+          when 所属.会員 is 会員 and 所属.グループ is グループ { fail 参加済み }
+          when 所属.会員 is not 会員 or 所属.グループ is not グループ { fail 別の組 }
+        }
+        when 所属 is null {
+          create 所属 { 会員 = 会員; グループ = グループ }
+          result 参加完了
+        }
+      }
+    }
+  }
+
+  entry グループから抜ける command by 利用者 {
+    describe "グループから抜ける"
+    given 会員: 会員 "ログインしている会員"
+    given グループ: グループ "抜けるグループ"
+    given 所属: 所属 0..1 "会員の、このグループの所属"
+    when 所属 is null { fail 参加していない }
+    when 所属 is not null {
+      when 所属.会員 is not 会員 or 所属.グループ is not グループ { fail 別の組 }
+      when 所属.会員 is 会員 and 所属.グループ is グループ {
+        delete 所属
+        result 脱退完了
+      }
+    }
+  }
+}
