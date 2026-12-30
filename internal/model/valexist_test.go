@@ -78,3 +78,41 @@ func TestReadItemOfAbsentRecord(t *testing.T) {
 		}
 	}
 }
+
+// テストデータの、存在しないレコードの項目の欄は「存在しない」。後で消すレコードの値は、期待値も事後条件も書かない。
+func TestAbsentRecordInTestData(t *testing.T) {
+	src := strings.Replace(absentSpec, "    delete 会員\n    call 特典を判定する() {\n      when result 対象 { result 返金して退会 }\n      when result 対象外 { result 退会完了 }\n    }\n",
+		"    call 特典を判定する() {\n      when result 対象 { delete 会員; result 返金して退会 }\n      when result 対象外 { delete 会員; result 退会完了 }\n    }\n", 1)
+	src = strings.Replace(src, "  サーバー.特典を判定する is 対象 when", "  after サーバー.特典を判定する is 対象 { 会員.ポイント to 会員.ポイント - 100 }\n  サーバー.特典を判定する is 対象 when", 1)
+	src = strings.Replace(src, "    given 会員: 会員 0..1 \"登録するメールアドレスの会員\"\n", "    given 会員: 会員 0..1 \"登録するメールアドレスの会員\"\n    given 紹介者: 会員 \"紹介した会員\"\n", 1)
+	src = strings.Replace(src, "    when 会員 is null {\n", "    when 会員 is null {\n      call 紹介を判定する() {\n        when result あり { }\n        when result なし { }\n      }\n", 1)
+	src = strings.Replace(src, "  decision 特典を判定する()", "  decision 紹介を判定する() { result あり; result なし }\n  decision 特典を判定する()", 1)
+	src = strings.Replace(src, "  item ポイント", "  item 紹介数: int 0..10 of サーバー.会員 { describe \"紹介した数\"; example 1 }\n  サーバー.紹介を判定する is あり when 紹介者.紹介数 >= 1\n  サーバー.紹介を判定する is なし when 紹介者.紹介数 < 1\n  item ポイント", 1)
+	src += "usecase 退会する by 利用者 {\n  from サーバー.退会する { scenario 退会する }\n}\n"
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	if out := errorsOnly(diags); out != "" {
+		t.Fatalf("エラー:%s", out)
+	}
+	scope := []string{"サーバー"}
+	data := renderTestDataScope(t, m, scope)
+	for _, want := range []string{"| 1 | 存在しない |", "| 100 | 存在しない |", "| - | 100 | 0 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+	for i := range m.seqs {
+		sq := &m.seqs[i]
+		if strings.Join(sq.from.Path, ".") != "サーバー.退会する" {
+			continue
+		}
+		for _, c := range m.casesOf(*sq) {
+			for _, text := range m.afterTexts(sq, c.p) {
+				t.Errorf("消すレコードの値が事後条件にある: %s", text)
+			}
+		}
+	}
+}

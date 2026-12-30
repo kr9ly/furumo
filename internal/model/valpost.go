@@ -67,7 +67,8 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 	var texts []afterText
 	at := 0
 	put := func(item int32, s string) {
-		if s == "" {
+		// 後で消すレコードの値は、事後条件に書かない
+		if s == "" || m.itemAbsent(sq, &keptPath{trace: trace, origin: p.origin, vars: p.vars}, item, len(trace)) {
 			return
 		}
 		for i, x := range items {

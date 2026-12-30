@@ -13,6 +13,9 @@ import (
 // 0..1 の given、create の前、delete のあとのレコードには、項目の値が無い。値の層の項目は経路によらず式に入るので、
 // そのまま解くと、存在しないレコードの値が条件に出る。読む経路はエラーにする。
 
+// テストデータの、レコードが存在しない項目の欄
+const absentCell = "存在しない"
+
 // 経路の記録の位置 before で、given の名前 name のレコードが存在しないと決まっているか。
 func recordAbsent(p *keptPath, name string, before int) bool {
 	for key, v := range p.vars {
@@ -48,6 +51,15 @@ func (m *Model) itemGiven(id int32, gs []twoGivens) string {
 		}
 	}
 	return ""
+}
+
+// 経路の記録の位置 before で、項目 id の値を持つレコードが存在しないと決まっているか。
+func (m *Model) itemAbsent(sq *sequence, p *keptPath, id int32, before int) bool {
+	if len(m.existStates) == 0 {
+		return false
+	}
+	name := m.itemGiven(id, m.pathGivens(sq, p))
+	return name != "" && recordAbsent(p, name, before)
 }
 
 // 経路で、存在しないレコードの項目を読むもの。

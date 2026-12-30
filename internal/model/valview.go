@@ -519,6 +519,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
 		for _, c := range cols {
 			switch {
+			case m.itemAbsent(s.cases[r.tcase].sq, &s.cases[r.tcase].path, c, 0):
+				row = append(row, absentCell)
 			case r.model != nil && !reads[c] && entered[c]:
 				// テストケースが値を入れる入力欄は、行が読まなくても例の値（テストする人は、手順で何かの値を入れる）
 				row = append(row, exampleText(vl, c))
@@ -545,6 +547,10 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			for _, a := range r.afters {
 				if a.item == c {
 					v = a.cell(&vl.items[c])
+					// 後で消すレコードには、期待値が無い
+					if tc := &s.cases[r.tcase]; m.itemAbsent(tc.sq, &tc.path, c, len(tc.path.trace)) {
+						v = absentCell
+					}
 				}
 			}
 			row = append(row, v)

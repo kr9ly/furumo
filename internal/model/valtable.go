@@ -37,6 +37,9 @@ type vTestCase struct {
 	// 分岐点の期待結果と事後条件は、その行のもの（expectOf、postOf）
 	rowOf map[int32]int
 	cells []string
+	// テストケースを作った経路。レコードが存在するかを読む（valexist.go）
+	sq   *sequence
+	path keptPath
 	// E2Eのテストデータで、値に入れていない前の手順の文（表の下に書く）
 	notes []string
 }
@@ -156,7 +159,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 				if len(rows) > 1 {
 					num = fmt.Sprintf("%d-%d", n+1, k+1)
 				}
-				sec.cases = append(sec.cases, vTestCase{scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig, nums: stepNums{renum: rows[k].renum, inputs: rows[k].inputs}, rowOf: m.hitRows(pm, &sq, &rows[k]), cells: rows[k].cells})
+				sec.cases = append(sec.cases, vTestCase{sq: &sq, path: rows[k].p, scen: sq.scen, num: num, expect: expectAt(rows[k].cells, rows[k].trig), post: postAt(rows[k].cells, rows[k].trig), conds: rows[k].conds, trig: rows[k].trig, nums: stepNums{renum: rows[k].renum, inputs: rows[k].inputs}, rowOf: m.hitRows(pm, &sq, &rows[k]), cells: rows[k].cells})
 				// 範囲のあるテストケースは、テストケースを作った続きの経路を読む。merged は持っておいた結果なので、書き換えない
 				paths := merged[k]
 				if m.scope != nil {
