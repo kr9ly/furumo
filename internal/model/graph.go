@@ -469,9 +469,10 @@ func (m *Model) buildGraph(sl *slice) *graph {
 	for _, top := range tops {
 		g.targets = append(g.targets, m.navTargets()[top]...)
 	}
-	start := g.f.newEnv()
 	g.buildPerms()
-	g.intern(gnode{env: start})
+	for _, start := range g.starts(sl) {
+		g.intern(gnode{env: start})
+	}
 	prog := newProgress(m, sl)
 	for id := 0; !g.partial; {
 		for ; id < len(g.nodes) && !g.partial; id++ {

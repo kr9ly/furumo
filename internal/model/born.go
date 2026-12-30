@@ -1,6 +1,10 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"sort"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // 外で作られて存在するようになったレコード（組み合わせ e の、存在するかのキー existKey）の関連端を決めた組み合わせを、全部返す。
 // 多重度 1 は、存在するレコードのどれかを指す。0..1 は、null か、そのどれか。unique の組が、ほかの存在するレコードと
@@ -20,18 +24,24 @@ func (g *graph) born(e env, existKey string) []env {
 			}
 		}
 	}
-	out := []env{e}
 	if ent == nil || self < 0 {
-		return out
+		return []env{e}
 	}
-	for _, name := range sortedKeys(g.m.refs[ent]) {
+	return g.pointRefs(e, ent, self, sortedKeys(g.m.refs[ent]))
+}
+
+// ent の self 番のレコードの、names の関連端を決めた組み合わせを、全部返す。
+func (g *graph) pointRefs(e env, ent *syntax.Entity, self int, names []string) []env {
+	out := []env{e}
+	prefix := g.inst(ent, self) + "."
+	for _, name := range names {
 		r := g.m.refs[ent][name]
 		if r.decl.Inverse != "" || r.decl.Mult == "*" || r.target == nil {
 			continue
 		}
 		var next []env
 		for _, x := range out {
-			key, rv := g.f.refVar(v.prefix, nil, walked{ref: r}, fctx{})
+			key, rv := g.f.refVar(prefix, nil, walked{ref: r}, fctx{})
 			if r.decl.Mult == "0..1" {
 				next = append(next, x)
 			}
@@ -91,4 +101,45 @@ func (g *graph) sharesUnique(e env, ent *syntax.Entity, self int) bool {
 		}
 	}
 	return false
+}
+
+// グラフの始めの組み合わせを、全部返す。外で作られるレコードのうち、始めから存在するもの（create も delete も無く、
+// 存在するかをノードに持たない entity）は、スライスが読むか変える関連端が、存在するレコードを指している。
+// 指し方が1つも無ければ（指す先が始めに存在しない、unique の組が足りない）、null のままにする。
+func (g *graph) starts(sl *slice) []env {
+	used := map[*syntax.Entity]map[string]bool{}
+	for _, u := range sl.units {
+		for r := range u.refs {
+			e := r.from
+			st := g.m.existStates[e]
+			if externalOf(e) == nil || st != nil && g.m.existTracked[st] || r.inverseOf != nil || r.target == nil {
+				continue
+			}
+			if used[e] == nil {
+				used[e] = map[string]bool{}
+			}
+			used[e][r.decl.Name] = true
+		}
+	}
+	out := []env{g.f.newEnv()}
+	var ents []*syntax.Entity
+	for e := range used {
+		ents = append(ents, e)
+	}
+	sort.Slice(ents, func(a, b int) bool { return ents[a].Path+ents[a].Name < ents[b].Path+ents[b].Name })
+	for _, e := range ents {
+		names := sortedKeys(used[e])
+		for i := 0; i < g.count[e]; i++ {
+			var next []env
+			for _, x := range out {
+				if pointed := g.pointRefs(x, e, i, names); len(pointed) > 0 {
+					next = append(next, pointed...)
+				} else {
+					next = append(next, x)
+				}
+			}
+			out = next
+		}
+	}
+	return out
 }

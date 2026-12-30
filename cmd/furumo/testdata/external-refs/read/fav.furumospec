@@ -1,0 +1,33 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別の画面で登録する"; state 状態: 有効 { describe "有効な会員" } }
+  entity 商品 { external "管理画面で登録する"; state 販売: 販売中 { describe "販売中の商品" } }
+  entity お気に入り {
+    external "別の画面で登録する"
+    references 会員: 会員 [1] "お気に入りに入れた会員"
+    references 商品: 商品 [1] "お気に入りに入れた商品"
+  }
+
+  entry お気に入りの商品を入れ替える command by 利用者 {
+    describe "お気に入りの商品を入れ替える"
+    given お気に入り: お気に入り "入れ替えるお気に入り"
+    given 会員: お気に入り.会員
+    given 元の商品: お気に入り.商品
+    given 新しい商品: 商品 "入れ替える先の商品"
+    when 元の商品.販売 is 販売中 {
+      move お気に入り.商品: 元の商品 to 新しい商品
+      result 入替完了
+    }
+  }
+}
+
+system 通知 as ネットワーク越し {
+  describe "通知"
+  operation 送る command {
+    describe "送る"
+    result 送信完了
+  }
+}
