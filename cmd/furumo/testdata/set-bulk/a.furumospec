@@ -1,0 +1,41 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別の画面で登録する"
+    state 状態: 有効 { describe "有効な会員" }
+  }
+  entity 注文 {
+    references 会員: 会員 [1] "注文した会員"
+    state 進み: 確定 { describe "確定" } | 出荷済み { describe "出荷済み" } | 取消 { describe "取消" }
+  }
+  entry 注文する command by 利用者 {
+    describe "注文する"
+    given 会員: 会員 "ログインしている会員"
+    create 注文: 注文 "新しい注文" { 会員 = 会員 }
+    result 受付
+  }
+  entry まとめて出荷する command by 利用者 {
+    describe "まとめて出荷する"
+    given 会員: 会員 "ログインしている会員"
+    given 一覧: 注文 [*] { 会員 is 会員 and 進み is 確定 }
+    move all 一覧.進み: 確定 to 出荷済み
+    result 出荷完了
+  }
+  entry まとめて消す command by 利用者 {
+    describe "まとめて消す"
+    given 会員: 会員 "ログインしている会員"
+    given 出荷した注文: 注文 [*] { 会員 is 会員 and 進み is 出荷済み }
+    delete all 出荷した注文
+    result 消去完了
+  }
+}
+usecase 出荷 by 利用者 {
+  from サーバー.まとめて出荷する
+  scenario まとめて出荷する { e2e }
+}
+usecase 消去 by 利用者 {
+  from サーバー.まとめて消す
+  scenario まとめて消す { e2e }
+}

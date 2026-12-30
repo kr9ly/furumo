@@ -1239,6 +1239,10 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 				fc.sc = f.m.afterStmt(fc.sc, w)
 			}
 		case *syntax.Move:
+			if set, ok := f.m.setMoves[it]; ok {
+				cur = f.moveSet(cur, it, set, fc)
+				continue
+			}
 			if f.waited {
 				f.noteAfterWait(it, it.Target, fc)
 			}
@@ -1253,7 +1257,9 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			}
 			cur = f.exists(cur, it, fc)
 		case *syntax.Delete:
-			if it.All {
+			if set, ok := f.m.setDeletes[it]; ok {
+				cur = f.deleteSet(cur, it, set, fc)
+			} else if it.All {
 				cur = f.deleteAll(cur, it, fc)
 			}
 		case *syntax.Forget:
@@ -2075,15 +2081,27 @@ func (f *flow) moved(items []syntax.Item, fc fctx, fn func(key string, v *fvar))
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.Move:
+			if set, ok := f.m.setMoves[it]; ok {
+				for _, inst := range f.recordsOf(set.entity, fc) {
+					if key, v := f.key([]string{itName, it.Target[1]}, itContext(fc, set.entity, inst)); v != nil {
+						fn(key, v)
+					}
+				}
+				continue
+			}
 			if key, v := f.key(it.Target, fc); v != nil && !v.many {
 				fn(key, v)
 			}
 		case *syntax.When:
 			f.moved(it.Body, fc, fn)
 		case *syntax.Delete:
+			e := f.m.setDeletes[it].entity
 			if r := f.m.deleteAlls[it]; r != nil {
-				for _, inst := range f.recordsOf(r.target, fc) {
-					if key, v := f.key([]string{itName, syntax.ExistState}, itContext(fc, r.target, inst)); v != nil {
+				e = r.target
+			}
+			if e != nil {
+				for _, inst := range f.recordsOf(e, fc) {
+					if key, v := f.key([]string{itName, syntax.ExistState}, itContext(fc, e, inst)); v != nil {
 						fn(key, v)
 					}
 				}

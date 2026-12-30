@@ -53,6 +53,9 @@ type Model struct {
 	starSets []setOfRecords
 	// 「delete all」の文から、消す関係の関連端へ
 	deleteAlls map[*syntax.Delete]*refEnd
+	// 集合を受け取る given を指す「delete all 一覧」と「move all 一覧.状態」
+	setDeletes map[*syntax.Delete]setOfRecords
+	setMoves   map[*syntax.Move]setOfRecords
 	// move する1件を指す関連端の名前（movedRefs）
 	movedRefsMemo map[string][]string
 	// move で付け替えることのある関連端（movedEnds）

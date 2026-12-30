@@ -469,6 +469,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			nested(it.Body)
 			m.resolveBody(it.Body, sc)
 		case *syntax.Move:
+			if set, ok := sc.sets[it.Target[0]]; ok {
+				m.resolveSetMove(it, set, sc)
+				continue
+			}
 			m.resolveMove(it, sc)
 		case *syntax.SetChange:
 			m.resolveSetChange(it, sc)
@@ -488,6 +492,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			}
 		case *syntax.Delete:
 			if !it.All {
+				continue
+			}
+			if set, ok := sc.sets[it.Target[0]]; ok && len(it.Target) == 1 {
+				m.resolveSetDelete(it, set, sc)
 				continue
 			}
 			var e *syntax.Entity

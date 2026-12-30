@@ -87,6 +87,9 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 				}
 			case *syntax.Delete:
 				switch {
+				case it.All && len(it.Target) == 1:
+					// 集合を受け取る given の件を全部消す
+					name = it.Target[0]
 				case it.All:
 					// 消すレコードの entity は、逆方向の関連端の指す先。書けない形は、名前の解決が報告する
 					if len(it.Target) == 2 && names[i][it.Target[0]] != nil {

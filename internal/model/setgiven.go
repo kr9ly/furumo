@@ -260,10 +260,19 @@ func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 
 // all が成り立たない形（合う件と合わない件）を探索するには、2件が要る。
 func (g *graph) widenForSets() {
-	for _, set := range g.m.setAtoms {
+	widen := func(set setOfRecords) {
 		if n := g.count[set.entity]; n > 0 && n < 2 {
 			g.count[set.entity] = 2
 		}
+	}
+	for _, set := range g.m.setAtoms {
+		widen(set)
+	}
+	for _, set := range g.m.setMoves {
+		widen(set)
+	}
+	for _, set := range g.m.setDeletes {
+		widen(set)
 	}
 }
 

@@ -1,6 +1,11 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"slices"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // 「delete all 名前.関連端」。関連端は、多重度 * の逆方向の関連端。指す先の entity の件のうち、もとの方向の関連端が名前のレコードを
 // 指しているものを、全部消す。
@@ -120,4 +125,174 @@ func (f *flow) writeAll(e *syntax.Entity, fc fctx) {
 		}
 	}
 	walk(e.Items)
+}
+
+// 集合を受け取る given の名前を指す「delete all 一覧」と「move all 一覧.状態」。集合の件のうち、条件に合うものをまとめて消す、変える。
+
+// 件 inst が集合に入る組み合わせと、入らない組み合わせに分ける。値の項目の条件がある集合は、state の条件に合っても、
+// 入らないことがある（両方に入れる）。
+func (f *flow) splitSet(envs envSet, set setOfRecords, ic fctx) (in, out envSet) {
+	var x syntax.Expr
+	if set.cond != nil {
+		x = onIt(set.cond)
+	}
+	var exist string
+	var yes int
+	if st := f.m.existStates[set.entity]; st != nil && f.m.existTracked[st] {
+		if k, v := f.key([]string{itName, syntax.ExistState}, ic); v != nil {
+			exist, yes = k, valueIndex(v.st, syntax.ExistYes)
+			envs = f.expand(envs, k)
+		}
+	}
+	if x != nil {
+		for _, a := range atoms(x) {
+			if k, v := f.key(a.Path, ic); v != nil {
+				envs = f.expand(envs, k)
+			}
+		}
+	}
+	in, out = envSet{}, envSet{}
+	for _, e := range envs {
+		if exist != "" && e.val(exist) != yes || x != nil && !f.holds(e, x, ic) {
+			out.add(e)
+			continue
+		}
+		in.add(e)
+		if set.byItem {
+			out.add(e)
+		}
+	}
+	return in, out
+}
+
+func (f *flow) deleteSet(envs envSet, it *syntax.Delete, set setOfRecords, fc fctx) envSet {
+	if f.graph == nil {
+		f.writeAll(set.entity, fc)
+	}
+	for _, inst := range f.recordsOf(set.entity, fc) {
+		ic := itContext(fc, set.entity, inst)
+		in, out := f.splitSet(envs, set, ic)
+		if k, v := f.key([]string{itName, syntax.ExistState}, ic); v != nil && len(in) > 0 {
+			gone := envSet{}
+			for _, e := range in {
+				gone.add(e.with(k, valueIndex(v.st, syntax.ExistNo)))
+			}
+			for _, e := range f.markDeleted(f.reset(gone, f.recordKeys(itName, ic)), itName, ic) {
+				out.add(e)
+			}
+		}
+		envs = out
+	}
+	return envs
+}
+
+func (f *flow) moveSet(envs envSet, mv *syntax.Move, set setOfRecords, fc fctx) envSet {
+	st := findState(set.entity.Items, mv.Target[1])
+	if st == nil {
+		return envs
+	}
+	to := valueIndex(st, mv.To)
+	if to == absent {
+		return envs
+	}
+	if f.written == nil {
+		f.written = map[*syntax.State]bool{}
+	}
+	f.written[st] = true
+	records := f.recordsOf(set.entity, fc)
+	if f.quiet == 0 && len(records) > 0 {
+		f.facts.moveVisited[mv] = true
+		if f.facts.moveFrom[mv] == nil {
+			f.facts.moveFrom[mv] = map[string]bool{}
+		}
+	}
+	// 状態遷移図と、入る遷移の検査には、書いた遷移元からの遷移を全部数える
+	if f.graph == nil {
+		for _, from := range mv.From {
+			f.setEdge(st, mv, from, mv.To)
+		}
+	}
+	for _, inst := range records {
+		ic := itContext(fc, set.entity, inst)
+		in, out := f.splitSet(envs, set, ic)
+		k, v := f.key([]string{itName, st.Name}, ic)
+		if v == nil {
+			return envs
+		}
+		for _, e := range f.expand(in, k) {
+			cur := e.val(k)
+			if cur != absent && contains(mv.From, st.Values[cur].Name) {
+				if f.quiet == 0 {
+					f.facts.moveFrom[mv][st.Values[cur].Name] = true
+				}
+				f.setEdge(st, mv, st.Values[cur].Name, mv.To)
+				e = e.with(k, to)
+			}
+			out.add(e)
+		}
+		envs = out
+	}
+	return envs
+}
+
+// 値が変わる遷移を、入る遷移と出る遷移として記録する。
+func (f *flow) setEdge(st *syntax.State, mv *syntax.Move, from, to string) {
+	if f.quiet > 0 || from == to {
+		return
+	}
+	mark(f.facts.left, st, from)
+	mark(f.facts.entered, st, to)
+	if f.facts.trans[st] == nil {
+		f.facts.trans[st] = map[[2]string]map[string]bool{}
+	}
+	pair := [2]string{from, to}
+	if f.facts.trans[st][pair] == nil {
+		f.facts.trans[st][pair] = map[string]bool{}
+	}
+	f.facts.trans[st][pair][f.label] = true
+}
+
+// 「move all 一覧.状態: 値 to 値」を確かめる。
+func (m *Model) resolveSetMove(mv *syntax.Move, set setOfRecords, sc scope) {
+	e, name := set.entity, strings.Join(mv.Target, ".")
+	var st *syntax.State
+	if len(mv.Target) == 2 {
+		st = findState(e.Items, mv.Target[1])
+	}
+	switch {
+	case !mv.All:
+		m.errf(mv, "\"%s\" is a set of records. write \"move all\"", mv.Target[0])
+		return
+	case st == nil:
+		m.errf(mv, "\"move all\" on a set of records takes a state of entity \"%s\". \"%s\" is not one", e.Name, name)
+		return
+	case m.owner[e] != sc.sys.Name:
+		m.errf(mv, "\"%s\" is a state of an entity owned by system \"%s\". it cannot be changed from system \"%s\"", name, m.owner[e], sc.sys.Name)
+		return
+	case len(mv.FromConds) > 0 || len(mv.Inits) > 0:
+		m.errf(mv, "conditions or values in { } cannot be written for \"move all\" on a set of records")
+		return
+	}
+	for _, v := range append(slices.Clone(mv.From), mv.To) {
+		if valueIndex(st, v) == absent {
+			m.errf(mv, "value \"%s\" does not exist in state \"%s\"", v, st.Name)
+			return
+		}
+	}
+	if m.setMoves == nil {
+		m.setMoves = map[*syntax.Move]setOfRecords{}
+	}
+	m.setMoves[mv] = set
+}
+
+// 「delete all 一覧」を確かめる。
+func (m *Model) resolveSetDelete(it *syntax.Delete, set setOfRecords, sc scope) {
+	if m.owner[set.entity] != sc.sys.Name {
+		m.errf(it, "\"%s\" contains records owned by system \"%s\". they cannot be deleted from system \"%s\"", it.Target[0], m.owner[set.entity], sc.sys.Name)
+		return
+	}
+	if m.setDeletes == nil {
+		m.setDeletes = map[*syntax.Delete]setOfRecords{}
+	}
+	m.setDeletes[it] = set
 }

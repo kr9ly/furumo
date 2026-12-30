@@ -34,3 +34,23 @@ func TestForkCheckSkipped(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// 「move all 一覧.状態」と「delete all 一覧」は、集合を受け取る given の条件に合うレコードを、まとめて変え、消す。
+func TestSetBulkStatements(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/set-bulk"}, &out, &out)
+	got := out.String()
+	for _, want := range []string{
+		"会員が「ログインしている会員」で進みが「確定」の注文の全部が出荷済みになる",
+		"会員が「ログインしている会員」で進みが「出荷済み」の注文が全部削除される",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	out.Reset()
+	run([]string{"debug", "graph", "testdata/set-bulk"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "graph 2: 7 node(s) (0 waiting), 26 edge(s)") {
+		t.Errorf("%s", got)
+	}
+}

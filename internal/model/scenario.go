@@ -1264,7 +1264,13 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				}
 			}
 		case *syntax.Delete:
-			if it.All && f.m.deleteAlls[it] != nil {
+			if set, ok := f.m.setDeletes[it]; ok {
+				st.env = f.deleteSet(st.env, it, set, fc)
+				st.acted = true
+				if w.tracing {
+					st = st.traced(w, w.setChangeEvent(set, "が全部削除される", fc))
+				}
+			} else if it.All && f.m.deleteAlls[it] != nil {
 				st.env = f.deleteAll(st.env, it, fc)
 				st.acted = true
 				if w.tracing {
@@ -1289,6 +1295,20 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				st = st.traced(w, w.setEvent(it, fc))
 			}
 		case *syntax.Move:
+			if set, ok := f.m.setMoves[it]; ok {
+				st.env = f.moveSet(st.env, it, set, fc)
+				st.acted = true
+				if w.tracing {
+					to := it.To
+					if d := findState(set.entity.Items, it.Target[1]); d != nil {
+						if i := valueIndex(d, it.To); i != absent {
+							to = orName(describeOf(d.Values[i]), it.To)
+						}
+					}
+					st = st.traced(w, w.setChangeEvent(set, "の全部が"+to+"になる", fc))
+				}
+				continue
+			}
 			f.checkMoveUnique(st.env, it, fc)
 			if f.graph != nil && f.movesUnique(it, fc) != nil {
 				st.pinned = append(slices.Clip(st.pinned), fc.norm(it.Target[0]))
@@ -4085,4 +4105,19 @@ func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
 		return subj + "に" + strings.Join(names, "か") + "が含まれない"
 	}
 	return subj + "に" + strings.Join(names, "か") + "が含まれる"
+}
+
+// 集合のレコードをまとめて消すか変える文の、経路の記録。どの件かは決まらないので、その entity の集合は、出入りが決まらないとする。
+func (w *walker) setChangeEvent(set setOfRecords, rest string, fc fctx) traceEvent {
+	subj, ok := w.f.m.setSubject(set, func(name string) string { return w.subject(fc.norm(name)) })
+	if !ok {
+		subj = set.given.Name
+	}
+	ev := traceEvent{from: fc.sc.sys.Name, label: subj + rest, kind: "move"}
+	for _, other := range w.f.m.starSets {
+		if other.entity == set.entity {
+			ev.relw().entered = append(ev.relw().entered, setMember{set: other.given, unknown: true})
+		}
+	}
+	return ev
 }
