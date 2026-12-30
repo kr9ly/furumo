@@ -51,6 +51,85 @@ e2e {
   setup カードで確定する
 ```
 
+### setup のレコードと、あとの given を結ぶ
+
+あとの `setup` と最後のシナリオの `given` は、前の `setup` の `given` と名前が同じなら、同じレコードになる。名前が違い、同じ `entity` の `given` が前の `setup` にあるときは、エージェントが、どのレコードかを、あとの側に書く。書かなければ、furumoがエラーにする。furumoは、レコードの割り当てを選ばない。
+
+- `given 名前 is setup名.名前`: 前の `setup` の、その `given` と同じレコード。`setup` には `as 名前` で名前を付ける。`setup` が1つなら `given 名前 is 名前` と書ける
+- `new 名前`: 前の `setup` のどのレコードとも別の、新しいレコード。名前が同じ `given` が前にあっても別になる
+
+`setup` の `given` は、その `setup` の `{ }` に書く。最後のシナリオの `given` は、`scenario` か `e2e` の `{ }` に書く。関係で決まる `given`（`given 先: 会員.統合先`）には書かない。結び方が、指したシナリオのテストケースと合わなければ、`setup` が合わないエラーになる。エラーの文に、名前の規則で結んだ `given` が並ぶ。
+
+```furumospec excerpt
+      scenario 統合先も統合した {
+        setup 会員を統合する as 一回目
+        setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }
+        given 会員 is 一回目.統合元
+      }
+```
+
+テスト仕様書の `setup` の行と最後の行には、名前の違う `given` に結んだレコード（「統合元の会員」: 1の「統合先の会員」）と、`new` で別にしたレコード（「統合先の会員」: 1の会員とは別の会員）が書かれる。
+
+完結した例。この例は `e2e` を書かないので、`setup` は全部のテスト仕様書に効く。
+
+```furumospec
+actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+system 会員サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 確定 { describe "確定の会員" } | 統合済み { describe "統合済みの会員" }
+    references 統合先: 会員 0..1 "統合先の会員"
+  }
+  entry 統合する command by 管理者 {
+    describe "2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み { fail 統合済み }
+      when 統合元.状態 is 確定 {
+        when 統合元.統合先 is not null { never "確定の会員は、統合先を持たない" }
+        when 統合元.統合先 is null {
+          move 統合元.状態: 確定 to 統合済み
+          move 統合元.統合先: null to 統合先
+          result 統合完了
+        }
+      }
+    }
+  }
+  entry 統合先を調べる query by 管理者 {
+    describe "統合先が、さらに統合先を持つかを返す"
+    given 会員: 会員 "会員証の会員"
+    given 先: 会員.統合先
+    when 会員.統合先 is null { result 統合していない }
+    when 会員.統合先 is not null {
+      when 先.統合先 is null { result 統合先で終わる }
+      when 先.統合先 is not null { result 統合先も統合した }
+    }
+  }
+}
+usecase 会員を統合する by 管理者 { from 会員サーバー.統合する {
+  case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+  case 統合元 is not 統合先 {
+    case 統合元.状態 is 統合済み { scenario 統合済みの会員は統合できない }
+    case 統合元.状態 is 確定 { scenario 会員を統合する }
+  }
+} }
+usecase 統合先を調べる by 管理者 { from 会員サーバー.統合先を調べる {
+  case 会員.統合先 is null { scenario 統合していない }
+  case 会員.統合先 is not null {
+    case 先.統合先 is null { scenario 統合先で終わる { setup 会員を統合する; given 会員 is 統合元 } }
+    case 先.統合先 is not null {
+      scenario 統合先も統合した {
+        setup 会員を統合する as 一回目
+        setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }
+        given 会員 is 一回目.統合元
+      }
+    }
+  }
+} }
+```
+
 ### 事前条件のデータの値で絞る
 
 `e2e { case entity名.state is 値 }` は、事前条件のデータがその値であるテストケースだけを残す条件。`entity` の名前で書く（`given` の名前ではない）。入れ子の `state` も同じ形で書く。`setup` で作ったデータは、作った値を指す。
