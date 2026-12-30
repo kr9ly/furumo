@@ -203,23 +203,59 @@ func setConds(a *syntax.Atom, set setOfRecords) (in, about syntax.Expr) {
 // 件が集合に入っているかを持つ state の名前の、始め。
 const memberState = "\x07in:"
 
+// 名前の解決のあとに作ったスコープ（usecase を読むもの）にも、集合の名前を足す。
+func (m *Model) putSet(sc scope, g *syntax.Given) {
+	if _, ok := sc.sets[g.Name]; ok || sc.sets == nil {
+		return
+	}
+	for _, set := range m.starSets {
+		if set.given == g {
+			sc.sets[g.Name] = set
+		}
+	}
+}
+
 // given の文の位置で、状態のグラフの件ごとに、集合に入るかを決める。入る件は、存在していて、条件に合う件。値の項目の条件が
 // ある集合は、条件に合う件も、入らないことがある。
 func (f *flow) bindSet(envs envSet, name string, fc fctx) envSet {
 	set, ok := fc.sc.sets[name]
-	if !ok || f.graph == nil || set.entity == nil {
+	if !ok || set.entity == nil {
+		return envs
+	}
+	// 1つのトリガーの解析では、削除しうる entity の集合だけを決める（消した件が入っていたかを、経路の記録に残すため）
+	if f.graph == nil && !f.m.existTracked[f.m.existStates[set.entity]] {
 		return envs
 	}
 	for _, inst := range f.recordsOf(set.entity, fc) {
-		ic := itContext(fc, set.entity, inst)
-		key, _ := f.register(inst+".", set.flag, false)
-		in, out := f.splitByCondition(envs, set, ic)
-		envs = envSet{}
-		for _, e := range in {
-			envs.add(e.with(key, 1))
-		}
-		for _, e := range out {
-			envs.add(e.with(key, 0))
+		envs = f.bindMember(envs, set, inst, fc, true)
+	}
+	return envs
+}
+
+// exist なら、存在する件だけが入る。given の件は、存在する件なので、見ない（存在するかの分岐は、このあとで読む）。
+func (f *flow) bindMember(envs envSet, set setOfRecords, inst string, fc fctx, exist bool) envSet {
+	key, _ := f.register(inst+".", set.flag, false)
+	in, out := f.splitByCondition(envs, set, itContext(fc, set.entity, inst), exist)
+	envs = envSet{}
+	for _, e := range in {
+		envs.add(e.with(key, 1))
+	}
+	for _, e := range out {
+		envs.add(e.with(key, 0))
+	}
+	return envs
+}
+
+// 1つのトリガーの解析で、集合の given よりあとに書いた given の件を、集合に入るか決める。状態のグラフは、given の文の位置で、
+// 全部の件を決めてある。
+func (f *flow) bindLaterGiven(envs envSet, name string, fc fctx) envSet {
+	e := fc.sc.givens[name]
+	if f.graph != nil || e == nil || len(fc.sc.sets) == 0 || !f.m.existTracked[f.m.existStates[e]] {
+		return envs
+	}
+	for _, set := range sortedKeys(fc.sc.sets) {
+		if s := fc.sc.sets[set]; s.entity == e {
+			envs = f.bindMember(envs, s, fc.inst(name), fc, false)
 		}
 	}
 	return envs
@@ -478,85 +514,42 @@ func describeSet(ax axis, point int) string {
 	return "\"" + ax.path + "\" contains " + strings.Join(parts, " and ")
 }
 
-// 経路の中で、集合に入った件か、抜けた件。state と関連端の条件の分だけを見る。値の項目の条件は、値の層が合わせて決める。
-type setMember struct {
-	set *syntax.Given
-	// 件の given の名前。どの件かが決まらなければ ""
-	record string
-	add    bool
-	// 前に入っていたか、あとに入っているかが決まらない
-	unknown bool
+// 削除する件が集合に入っているかが同じ組み合わせ。from は、入っている集合の given。
+type membership struct {
+	from []*syntax.Given
+	envs envSet
 }
 
-// move mv で、集合の中身がどう変わるか。before と after は、move の前と後の組み合わせ。
-func (f *flow) setChanges(before, after envSet, mv *syntax.Move, fc fctx) []setMember {
-	if len(mv.Target) < 2 {
+// 組み合わせを、given name の件が、どの集合に入っているかで分ける。
+func (f *flow) byMembership(envs envSet, name string, fc fctx) []membership {
+	e := fc.sc.givens[name]
+	if e == nil {
 		return nil
 	}
-	name := fc.norm(mv.Target[0])
-	e := fc.sc.givens[mv.Target[0]]
-	var out []setMember
-	for _, set := range f.m.starSets {
-		if e != nil && set.entity != e {
-			continue
-		}
-		if e == nil {
-			// given でない名前の先の件を変える move は、どの件かが決まらない
-			out = append(out, setMember{set: set.given, unknown: true})
-			continue
-		}
-		ic := itContext(fc, e, fc.inst(mv.Target[0]))
-		was, wasKnown := f.member(before, set, ic)
-		is, isKnown := f.member(after, set, ic)
-		switch {
-		case !wasKnown || !isKnown:
-			out = append(out, setMember{set: set.given, record: name, add: is, unknown: true})
-		case was != is:
-			out = append(out, setMember{set: set.given, record: name, add: is})
-		}
-	}
-	return out
-}
-
-// 件（itName）が、集合に入っているか。組み合わせによって違うか、読むキーの値が決まっていなければ、2つ目が false。
-func (f *flow) member(envs envSet, set setOfRecords, ic fctx) (bool, bool) {
-	var x syntax.Expr
-	if set.cond != nil {
-		x = onIt(set.cond)
-	}
-	var keys []string
-	st := f.m.existStates[set.entity]
-	tracked := st != nil && f.m.existTracked[st]
-	if tracked {
-		k, _ := f.key([]string{itName, syntax.ExistState}, ic)
-		keys = append(keys, k)
-	}
-	if x != nil {
-		for _, a := range atoms(x) {
-			k, _ := f.key(a.Path, ic)
-			keys = append(keys, k)
-		}
-	}
-	result, first := false, true
-	for _, env := range envs {
-		for _, k := range keys {
-			if _, ok := env.get(k); !ok {
-				return false, false
+	var out []membership
+	at := map[string]int{}
+	for _, key := range sortedKeys(envs) {
+		x := envs[key]
+		var from []*syntax.Given
+		sig := ""
+		for _, set := range f.m.starSets {
+			if set.entity != e {
+				continue
+			}
+			if v, ok := x.get(fc.inst(name) + "." + set.flag.Name); ok && v == 1 {
+				from = append(from, set.given)
+				sig += set.flag.Name
 			}
 		}
-		in := true
-		if tracked {
-			in = f.holds(env, &syntax.Atom{Kind: "is", Path: []string{itName, syntax.ExistState}, Values: []string{syntax.ExistYes}}, ic)
+		i, ok := at[sig]
+		if !ok {
+			i = len(out)
+			at[sig] = i
+			out = append(out, membership{from: from, envs: envSet{}})
 		}
-		if in && x != nil {
-			in = f.holds(env, x, ic)
-		}
-		if !first && in != result {
-			return false, false
-		}
-		result, first = in, false
+		out[i].envs.add(x)
 	}
-	return result, !first
+	return out
 }
 
 // 集合を受け取る given の、仕様書の文の主語（「会員が「ログインしている会員」で進みが「確定」の注文」）。条件で選ぶ given の主語と

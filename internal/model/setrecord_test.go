@@ -1,14 +1,12 @@
 package model
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// 経路の記録には、集合を受け取る given の集合に入った件と、抜けた件が残る。delete は、条件の state を読んでいない経路では、
-// 前に入っていたかが決まらない。
+// 削除の経路の記録には、消した件が入っていた集合の given が残る。入っている場合と入っていない場合は、別の経路になる。
 func TestSetMembersInTrace(t *testing.T) {
 	m := buildModel(t, `actor 利用者
 shape ネットワーク越し { }
@@ -33,6 +31,7 @@ system サーバー as ネットワーク越し {
   }
   entry 取り消す command by 利用者 {
     describe "取り消す"
+    given 対象: 注文 [*] { 進み is 確定 }
     given 注文: 注文 "取り消す注文"
     delete 注文
     result 取消
@@ -62,9 +61,14 @@ usecase 取り消し by 利用者 {
 	for _, sq := range m.seqs {
 		for _, p := range m.casePaths(sq) {
 			for i := range p.trace {
-				for _, c := range p.trace[i].rel().entered {
-					got[fmt.Sprintf("%s: %s %s add=%t unknown=%t", sq.scen.Name, c.set.Name, c.record, c.add, c.unknown)] = true
+				if p.trace[i].kind != "move" || sq.scen.Name != "取り消す" {
+					continue
 				}
+				var names []string
+				for _, g := range p.trace[i].rel().from {
+					names = append(names, g.Name)
+				}
+				got[strings.Join(names, ",")] = true
 			}
 		}
 	}
@@ -73,13 +77,8 @@ usecase 取り消し by 利用者 {
 		lines = append(lines, l)
 	}
 	slices.Sort(lines)
-	want := []string{
-		"出荷する: 一覧 注文 add=false unknown=false",
-		"取り消す: 一覧 注文 add=false unknown=true",
-		"注文する: 一覧 注文 add=true unknown=false",
-	}
-	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
-		t.Errorf("got:\n%s", strings.Join(lines, "\n"))
+	if strings.Join(lines, "/") != "/対象" {
+		t.Errorf("got: %q", lines)
 	}
 }
 

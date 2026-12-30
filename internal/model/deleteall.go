@@ -131,12 +131,16 @@ func (f *flow) writeAll(e *syntax.Entity, fc fctx) {
 
 // 件 ic が、存在していて、集合の条件に合う組み合わせと、合わない組み合わせに分ける。値の項目の条件がある集合は、state の
 // 条件に合っても、入らないことがある（両方に入れる）。
-func (f *flow) splitByCondition(envs envSet, set setOfRecords, ic fctx) (in, out envSet) {
+func (f *flow) splitByCondition(envs envSet, set setOfRecords, ic fctx, existing bool) (in, out envSet) {
 	var x syntax.Expr
 	if set.cond != nil {
 		x = onIt(set.cond)
 	}
-	exist, yes := f.existKey(set.entity, ic)
+	var exist string
+	var yes int
+	if existing {
+		exist, yes = f.existKey(set.entity, ic)
+	}
 	if exist != "" {
 		envs = f.expand(envs, exist)
 	}
@@ -174,7 +178,7 @@ func (f *flow) existKey(ent *syntax.Entity, ic fctx) (string, int) {
 // 集合に入った件が存在する組み合わせと、ほかに分ける。1つのトリガーの解析では、どの件が入るかを持たないので、条件で分ける。
 func (f *flow) splitSet(envs envSet, set setOfRecords, ic fctx) (in, out envSet) {
 	if f.graph == nil {
-		return f.splitByCondition(envs, set, ic)
+		return f.splitByCondition(envs, set, ic, true)
 	}
 	exist, yes := f.existKey(set.entity, ic)
 	if exist != "" {

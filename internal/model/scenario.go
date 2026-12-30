@@ -720,8 +720,11 @@ type traceRel struct {
 	// "given"で、集合を受け取る given についての条件（none 一覧、all 一覧.状態 is 確定）。経路は、この条件が成り立つ側を通る。
 	// 条件の Path の先頭が given の名前
 	set *syntax.Atom
-	// "move"で、集合を受け取る given の集合に、入った件と抜けた件
-	entered []setMember
+	// "move"がレコードの削除なら、消した件が入っていた、集合を受け取る given。関連端の先を全部消すときは、どの件かが
+	// 決まらないので、その entity の集合の given の全部
+	from []*syntax.Given
+	// "move"が「move all 一覧.状態」か「delete all 一覧」なら、その集合を受け取る given
+	bulk *syntax.Given
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
 	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
@@ -1052,6 +1055,10 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		var b strings.Builder
 		for _, ev := range st.trace {
 			fmt.Fprintf(&b, "%s|%s|%s|%s|%v\n", ev.kind, ev.from, ev.to, ev.label, ev.fail)
+			// 消した件が入っていた集合が違う経路は、文が同じでも、別の経路にする（値の層が、件数を分けて解く）
+			for _, g := range ev.rel().from {
+				fmt.Fprintf(&b, "|%p", g)
+			}
 		}
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
@@ -1170,9 +1177,13 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 		case *syntax.Given:
 			if it.Mult == "*" {
-				f.m.putGiven(fc.sc, it)
+				f.m.putSet(fc.sc, it)
 				st.env = f.bindSet(st.env, it.Name, fc)
 				continue
+			}
+			if len(f.m.starSets) > 0 {
+				f.m.putGiven(fc.sc, it)
+				st.env = f.bindLaterGiven(st.env, it.Name, fc)
 			}
 			// 主語の材料は、名前で引く。ほかのトリガーの同じ名前の given のものを残さない
 			delete(w.relText, fc.norm(it.Name))
@@ -1280,7 +1291,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					// どの件が消えるかは決まらないので、その entity の集合は、抜けた件が決まらないとする
 					for _, set := range f.m.starSets {
 						if set.entity == f.m.deleteAlls[it].target {
-							ev.relw().entered = append(ev.relw().entered, setMember{set: set.given, unknown: true})
+							ev.relw().from = append(ev.relw().from, set.given)
 						}
 					}
 					st = st.traced(w, ev)
@@ -1314,7 +1325,22 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if f.graph != nil && f.movesUnique(it, fc) != nil {
 				st.pinned = append(slices.Clip(st.pinned), fc.norm(it.Target[0]))
 			}
-			before := st.env
+			// 削除する件が集合に入っている組み合わせと、入っていない組み合わせは、経路を分けて読む
+			var from []*syntax.Given
+			if len(f.m.starSets) > 0 && it.To == syntax.ExistNo {
+				groups := f.byMembership(st.env, it.Target[0], fc)
+				if len(groups) > 1 {
+					for _, group := range groups {
+						s := st
+						s.env = group.envs
+						w.walk(stmts, i, s, fc, fr, k, ret)
+					}
+					return
+				}
+				if len(groups) == 1 {
+					from = groups[0].from
+				}
+			}
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
 
@@ -1322,10 +1348,8 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			// 変更した先の値にshowがあれば、その時点で見えるものが変わるので、それを記録する。
 			if w.tracing {
 				ev := w.moveEvent(it, fc)
-				if len(f.m.starSets) > 0 {
-					if changed := f.setChanges(before, st.env, it, fc); len(changed) > 0 {
-						ev.relw().entered = changed
-					}
+				if len(from) > 0 {
+					ev.relw().from = from
 				}
 				st = st.traced(w, ev)
 				if k, _ := f.key(it.Target, fc); k != "" && !contains(st.moved, k) {
@@ -2030,7 +2054,7 @@ func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, s
 		return nil, nil, sc, false
 	}
 	last := path[len(path)-1]
-	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
+	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}
 	var t syntax.Item
 	if len(path) == 2 {
 		if e := sys.Entries[last]; e != nil {
@@ -3652,7 +3676,7 @@ func (w *walker) cancelOp(c *syntax.Call, cw *syntax.When, on *syntax.On, t *can
 	label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
 	opAt := len(s.trace)
 	s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
-	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
+	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}
 	if t.screen != nil {
 		tsc, _ = m.screenScopeQuiet(sys, t.screen)
 	}
@@ -4115,10 +4139,6 @@ func (w *walker) setChangeEvent(set setOfRecords, rest string, fc fctx) traceEve
 		subj = set.given.Name
 	}
 	ev := traceEvent{from: fc.sc.sys.Name, label: subj + rest, kind: "move"}
-	for _, other := range w.f.m.starSets {
-		if other.entity == set.entity {
-			ev.relw().entered = append(ev.relw().entered, setMember{set: other.given, unknown: true})
-		}
-	}
+	ev.relw().bulk = set.given
 	return ev
 }

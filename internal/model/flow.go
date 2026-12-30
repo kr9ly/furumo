@@ -1197,6 +1197,8 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			f.m.putGiven(fc.sc, it)
 			if it.Mult == "*" {
 				cur = f.bindSet(cur, it.Name, fc)
+			} else if len(f.m.starSets) > 0 {
+				cur = f.bindLaterGiven(cur, it.Name, fc)
 			}
 			if rel := f.m.relGivens[it]; rel != nil {
 				cur = f.bindRelation(cur, it.Name, rel, fc)
@@ -1609,7 +1611,7 @@ func (f *flow) operation(sys *System, op *syntax.Operation, c *syntax.Call, cur 
 // operationを呼び出す場所について、結果のブロックを読むための文脈、結果の一覧、resultの一覧、
 // maybe appliedのfailの名前を返す。
 func (f *flow) opInfo(sys *System, op *syntax.Operation, c *syntax.Call, fc fctx) (fctx, map[string]*syntax.Outcome, []*syntax.Outcome, map[string]bool) {
-	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}, alias: map[string]string{}, site: c, same: fc.same}
+	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}, alias: map[string]string{}, site: c, same: fc.same}
 	for i, p := range op.Params {
 		if e, _ := f.m.entityQuiet(p.Type, octx.sc); e != nil {
 			octx.sc.givens[p.Name] = e
