@@ -592,9 +592,9 @@ func (m *Model) SystemValueGaps() []E2EValueGap {
 
 // いまの見る範囲のテストデータで、前の手順のあとでは作れなかったもの。
 func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap {
-	rw := newRowWriter(m.vals)
 	var out []E2EValueGap
 	for _, s := range secs {
+		rw := newRowWriter(s.m.vals)
 		gap := func(ci, step int, value string) {
 			tc := s.cases[ci]
 			g := E2EValueGap{System: system, Case: tc.num, Step: tc.nums.at(step), Value: value}

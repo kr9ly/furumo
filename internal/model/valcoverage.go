@@ -70,12 +70,13 @@ func (m *Model) ValueCoverageAndGaps() ([]ValueCoverage, []E2EValueGap) {
 }
 
 func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCoverage {
-	vl := m.vals
-	rw := newRowWriter(vl)
-	calls := m.outgoingCalls()
-	near := m.nearItems(calls)
 	var out []ValueCoverage
 	for _, s := range secs {
+		m := s.m
+		vl := m.vals
+		rw := newRowWriter(vl)
+		calls := m.outgoingCalls()
+		near := m.nearItems(calls)
 		var sq *sequence
 		for i := range m.seqs {
 			if m.seqs[i].from == s.from {

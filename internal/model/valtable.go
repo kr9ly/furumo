@@ -42,7 +42,10 @@ type vTestCase struct {
 
 // 節1つのテストデータの行。
 type vSectionRows struct {
-	from   *syntax.From
+	from *syntax.From
+	// この節の値を読む Model。節の操作で、given の名前を付けた項目が名前を付けない項目と同じ値になるなら、置き換えて作り直したもの
+	// （withAliases）。節の行と、行を読む表は、これの値の層を使う
+	m      *Model
 	cases  []vTestCase
 	blocks []vRowsOut // まとまり（vl.groups）ごと。行の tcase は cases の番号
 	// 見る範囲があるとき、値を入れる手順のあるテストケースの、範囲で分岐を外さずに導いた行（入力欄に入れる値を選ぶのに使う）。
@@ -82,10 +85,10 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		}
 		byFrom[sq.from] = append(byFrom[sq.from], sq)
 	}
-	pm := m.newPathMaps()
-	rank, hint := m.valueRanks()
 	vl.shifted = vl.shiftedPairs()
+	made := map[string]*Model{}
 	type job struct {
+		m     *Model
 		sec   int
 		block int
 		cases []vRowCase
@@ -94,19 +97,32 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	var secs []vSectionRows
 	var jobs []job
 	// 見る範囲があれば、そのテストで見えない事後条件の項目（事後条件の値の端の行を出さない）
-	var hidden map[int32]bool
-	if m.scope != nil {
+	hiddenOf := map[*Model]map[int32]bool{}
+	hiddenItems := func(m *Model) map[int32]bool {
+		if m.scope == nil {
+			return nil
+		}
+		if h, ok := hiddenOf[m]; ok {
+			return h
+		}
 		calls := m.outgoingCalls()
 		near := m.nearItems(calls)
-		hidden = map[int32]bool{}
-		for i := range vl.items {
+		h := map[int32]bool{}
+		for i := range m.vals.items {
 			if !m.afterShown(int32(i), calls, near) {
-				hidden[int32(i)] = true
+				h[int32(i)] = true
 			}
 		}
+		hiddenOf[m] = h
+		return h
 	}
+	whole := m
 	for _, from := range froms {
-		sec := vSectionRows{from: from, blocks: make([]vRowsOut, len(vl.groups))}
+		m := whole.withAliases(whole.sectionAliases(byFrom[from]), made)
+		vl := m.vals
+		pm := m.newPathMaps()
+		hidden := hiddenItems(m)
+		sec := vSectionRows{from: from, m: m, blocks: make([]vRowsOut, len(vl.groups))}
 		perBlock := make([][]vRowCase, len(vl.groups))
 		var all []sectionPath // 節の全部の経路（優先順位の候補を探す）
 		type caseIn struct {
@@ -125,7 +141,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 		shown := 0
 		for n, sq := range byFrom[from] {
 			sq := sq
-			rows, merged := m.casesWithPaths(sq)
+			rows, merged := whole.casesWithPaths(sq)
 			if m.scope == nil {
 				if len(rows) == 0 {
 					continue
@@ -232,7 +248,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 			}
 		}
 		for bi := range vl.groups {
-			jobs = append(jobs, job{len(secs), bi, perBlock[bi], false})
+			jobs = append(jobs, job{m, len(secs), bi, perBlock[bi], false})
 		}
 		// 入力欄に入れる値を選ぶための行。テストケースの番号を揃えるため、値を入れる手順の無いテストケースは経路の無い行にする
 		anyInput := false
@@ -253,14 +269,29 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					}
 					cs = append(cs, rc)
 				}
-				jobs = append(jobs, job{len(secs), bi, cs, true})
+				jobs = append(jobs, job{m, len(secs), bi, cs, true})
 			}
 		}
 		secs = append(secs, sec)
 	}
-	conds := make([][][]vDestCond, len(vl.groups))
-	for bi, b := range vl.groups {
-		conds[bi] = blockConds(vl, b)
+	// 値の層ごとの、解くための材料。並行の処理の前に作る
+	type prep struct {
+		rank  [][]int32
+		hint  []bool
+		conds [][][]vDestCond
+	}
+	preps := map[*Model]*prep{}
+	for _, j := range jobs {
+		if preps[j.m] != nil {
+			continue
+		}
+		vl := j.m.vals
+		p := &prep{conds: make([][][]vDestCond, len(vl.groups))}
+		p.rank, p.hint = j.m.valueRanks()
+		for bi, b := range vl.groups {
+			p.conds[bi] = blockConds(vl, b)
+		}
+		preps[j.m] = p
 	}
 	outs := make([]vRowsOut, len(jobs))
 	var wg sync.WaitGroup
@@ -272,7 +303,8 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			j := jobs[i]
-			outs[i] = deriveValueRowsWith(vl, vl.groups[j.block], j.cases, rank[j.block], hint[j.block], conds[j.block])
+			vl, p := j.m.vals, preps[j.m]
+			outs[i] = deriveValueRowsWith(vl, vl.groups[j.block], j.cases, p.rank[j.block], p.hint[j.block], p.conds[j.block])
 		}(i)
 	}
 	wg.Wait()

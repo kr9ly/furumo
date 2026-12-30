@@ -340,7 +340,7 @@ func (m *Model) resolveValues() {
 		r.resolve()
 	}
 	n1 := m.errCount()
-	if n1 == n0 {
+	if n1 == n0 && m.sectionAlias == nil {
 		// 名前の解決でエラーがあれば、行の無い decision を言わない（書き誤った分岐点や分岐先の行を、読み飛ばしたため）
 		m.checkDecisions()
 	}
@@ -351,6 +351,9 @@ func (m *Model) resolveValues() {
 	m.compileValues()
 	vl.joinBlocks()
 	vl.eqNodes()
+	if m.sectionAlias != nil {
+		return
+	}
 	if !vl.broken {
 		m.checkValueBlocks()
 	}
@@ -887,6 +890,9 @@ func (m *Model) aliasQuals() {
 	for k, id := range sh.qualOf {
 		keep := false
 		for _, r := range sh.rootOf(id).srcRefs {
+			if m.sectionAlias[id] {
+				break
+			}
 			if sys := m.Systems[r[0]]; sys != nil && sys.Entities[r[1]] != nil && multi[sys.Entities[r[1]]][k.qual] {
 				keep = true
 			}

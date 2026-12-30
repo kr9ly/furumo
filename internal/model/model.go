@@ -72,7 +72,9 @@ type Model struct {
 	e2eSteps       map[string]stepResult
 	e2eSigs        map[string]string // テストケースの事前条件のデータごとの、手順の探索の結果を決めるもの（signature）
 	// シナリオと範囲ごとの、テスト仕様書に載るテストケース（casesWithPaths）
-	casesCache map[casesKey]keptCases
+	// 値の層を作り直した Model で、名前を付けない項目に置き換える項目の番号（withAliases）。ほかは nil
+	sectionAlias map[int32]bool
+	casesCache   map[casesKey]keptCases
 	// E2Eテストのテストケースの手順の探索を、上限で打ち切ったために、E2Eテストの仕様書に載せないテストケース。シナリオごとの、
 	// 探索の数（サーバーのデータが違うテストケースごとに1つ）と、その上限
 	e2eCapped   map[*syntax.Scenario]int
@@ -125,7 +127,7 @@ type Model struct {
 	callReads      map[[2]string]map[int32]bool // 呼び出し先（system と名前）ごとの、分岐点の条件の行と after が読むデータ項目（入力欄があるときだけ。checkInputs）
 	callReadsIn    map[[2]string]map[int32]bool // entry ごとの、その中で呼ぶ呼び出しの全部が読むデータ項目（入力欄があるときだけ。buildCallReadsIn）
 	// unreachableText の結果。経路の分岐の並びと、読んだ state の値の鍵から、文へ。手順の導出が同じ経路を何度も読む
-	unreachMemo sync.Map
+	unreachMemo *sync.Map
 }
 
 // 同じ名前のgroupのブロックを統合したもの。
@@ -194,6 +196,7 @@ func Build(files []*syntax.File) (*Model, []*syntax.Error) {
 
 func newModel() *Model {
 	return &Model{
+		unreachMemo: &sync.Map{},
 		Actors:      map[string]*syntax.Actor{},
 		Shapes:      map[string]*syntax.Shape{},
 		Systems:     map[string]*System{},

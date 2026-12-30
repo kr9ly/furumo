@@ -135,10 +135,11 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 	}
 	var out []valueTestSection
 	secs := m.valueRows(g)
-	rw := newRowWriter(m.vals)
-	calls := m.outgoingCalls()
-	near := m.nearItems(calls)
 	for _, s := range secs {
+		m := s.m
+		rw := newRowWriter(m.vals)
+		calls := m.outgoingCalls()
+		near := m.nearItems(calls)
 		var sq *sequence
 		for i := range m.seqs {
 			if m.seqs[i].from == s.from {

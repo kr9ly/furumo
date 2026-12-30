@@ -185,11 +185,12 @@ usecase 番号を振り直す by 管理者 {
 `
 
 // ある名前が、同じ entity の given が2つのトリガー（統合する）にも、1つのトリガー（ポイントを使う）にも出るとき、1つの
-// トリガーの経路では、名前を付けた項目と付けない項目は等しい（ポイントが100なら、使ったあとの統合先のポイントは0）。
+// トリガーの節では、名前を付けた項目と付けない項目を1つの列にまとめる（ポイントが100なら、使ったあとのポイントは0）。
 func TestQualifiedItemEqualOnSingleGiven(t *testing.T) {
 	doc := renderTestDataScope(t, loadRefundWith(t, pointSpec), []string{"会員サーバー"})
 	for _, want := range []string{
-		"| 1 | 1-a | ポイントが100 | 100 | 100 | 0 |",
+		"| 番号 | ID | テスト条件 | ポイント | 期待値: ポイント |",
+		"| 1 | 1-a | ポイントが100 | 100 | 0 |",
 		"| 2 | 2-a | 期待値の「統合元の会員」のポイントが0 | 500 | 500 | 1000 | 0 |",
 	} {
 		if !strings.Contains(doc, want) {
@@ -257,14 +258,14 @@ usecase ポイントを使う by 会員 {
 `
 
 // 一覧に given の名前を付けると、レコードごとの一覧になる（count、sum、any、all で読める）。given が1つのトリガーでは、
-// 名前を付けた一覧と付けない一覧の、件数と要素ごとの中の項目が等しい。
-// 一覧の中の文字列の項目（品名）も、項目の単位で等しい。
+// 名前を付けた一覧と付けない一覧を1つの列にまとめ、条件の文も項目の名前で書く。
 func TestQualifiedMany(t *testing.T) {
 	src := strings.Replace(orderSpec, "    item 数量: int 1..99 { describe \"明細の数量\"; example 2 }\n", "    item 数量: int 1..99 { describe \"明細の数量\"; example 2 }\n    item 品名: text 1..20 { describe \"商品の名前\"; example \"りんご\" }\n", 1)
 	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"注文サーバー"})
 	for _, want := range []string{
 		`| 2 | 2-a | 「統合先の注文」の明細の件数に「統合元の注文」の明細の件数を足した数が3。「統合先の注文」の明細が1件 | (2, "りんご") | (2, "りんご") (2, "りんご") |`,
-		`| 2 | 2-a | 明細が2件。数量が51の「統合先の注文」の明細がある | (51, "りんご") (2, "りんご") | (51, "りんご") (2, "りんご") |`,
+		"| 番号 | ID | テスト条件 | 明細（数量, 品名） |",
+		`| 2 | 2-a | 明細が2件。数量が51の明細がある | (51, "りんご") (2, "りんご") |`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -365,6 +366,15 @@ func TestQualifiedItemSameGivenText(t *testing.T) {
 	src := strings.NewReplacer(`"統合元の会員"`, `"会員"`, `"統合先の会員"`, `"会員"`).Replace(mergeSpec)
 	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
 	want := "| 番号 | ID | テスト条件 | 統合先.会員番号 | 統合元.会員番号 | 期待値: 統合先.会員番号 | 期待値: 統合元.会員番号 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
+
+// given が1つの節では、テスト設計仕様書も、名前を付けた項目と付けない項目を同じデータ項目にする
+func TestQualifiedItemDesignOnSingleGiven(t *testing.T) {
+	doc := renderTestDesign(t, loadRefundWith(t, orderSpec), []string{"注文サーバー"})
+	want := "| 明細の数量 | 数量が51の明細がある |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

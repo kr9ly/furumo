@@ -55,12 +55,13 @@ func (m *Model) testDesignDocOf(g *Group) (view.Doc, int) {
 		return d, 0
 	}
 	secs := m.valueRows(g)
-	rw := newRowWriter(m.vals)
-	calls := m.outgoingCalls()
-	near := m.nearItems(calls)
 	group := map[string]int{}
 	total := 0
 	for _, s := range secs {
+		m := s.m
+		rw := newRowWriter(m.vals)
+		calls := m.outgoingCalls()
+		near := m.nearItems(calls)
 		var sq *sequence
 		for i := range m.seqs {
 			if m.seqs[i].from == s.from {
