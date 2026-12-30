@@ -105,6 +105,7 @@ func (m *Model) compileValues() {
 			m.errf(d.at, "%s", d.msg)
 		}
 	}
+	m.sumAfterItems()
 	// 計算の補助の項目は、ここまでで全部作った。あとの処理（並行の処理を含む）は、引くだけにする
 	m.vals.auxFrozen = true
 }

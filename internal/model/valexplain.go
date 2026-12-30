@@ -243,9 +243,17 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 			// 集合を変える前の件数。名前に付けた「追加後の」を、この葉の語に替える
 			item := o.quant
 			if item < 0 {
-				item = o.l.x.item
-				if item < 0 || !o.l.x.count {
-					item = o.l.y.item
+				for _, r := range []vref{o.l.x, o.l.y} {
+					switch {
+					case r.item < 0:
+					case r.count:
+						item = r.item
+					default:
+						// 要素の合計の項目は、その集合
+						if aux := vl.items[r.item].aux; aux > 0 && vl.links[aux-1].kind == linkListSum {
+							item = vl.links[aux-1].many
+						}
+					}
 				}
 			}
 			old := rw.vl

@@ -162,7 +162,7 @@ func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []in
 	}
 }
 
-// 件数や要素を計算に使わず、比べるだけの式か。中の文字列の項目を読む式（中身の分からない条件になる）も除く。
+// 件数や要素を計算に使わず、比べるだけの式か。要素の項目の合計（sum 端.項目）は、比べるだけならよい。中の文字列の項目を読む式（中身の分からない条件になる）も除く。
 func (vl *valueLayer) plainReads(e *vExpr) bool {
 	if e == nil {
 		return true
@@ -176,7 +176,22 @@ func (vl *valueLayer) plainReads(e *vExpr) bool {
 			return false
 		}
 	}
-	return e.l.arith == nil && e.r.arith == nil
+	bare := func(o vOperand) bool {
+		return o.arith == nil || o.arith.op == 's' && o.arith.l.arith == nil
+	}
+	return bare(e.l) && bare(e.r)
+}
+
+// 式が、要素の合計を読むか。
+func readsSum(e *vExpr) bool {
+	if e == nil {
+		return false
+	}
+	switch e.kind {
+	case exAnd, exOr, exNot, exImplies:
+		return readsSum(e.a) || readsSum(e.b)
+	}
+	return e.l.arith != nil && e.l.arith.op == 's' || e.r.arith != nil && e.r.arith.op == 's'
 }
 
 // 集合の中の条件 n の葉に、変更の前の条件の葉であることを覚えさせる。
@@ -277,6 +292,7 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 		return n
 	}
 	c, words, by := l.c, "", int8(0)
+	x, y := l.x, l.y
 	for _, s := range ss {
 		if l.x.count && l.x.item == s.item {
 			c, words, by = c+int64(s.k), s.words, s.k
@@ -284,8 +300,14 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 		if l.y.count && l.y.item == s.item {
 			c, words, by = c-int64(s.k), s.words, s.k
 		}
+		// 合計は、足すレコードの値を足した合計の項目にする
+		for _, r := range []*vref{&x, &y} {
+			if sum, ok := k.sumAfter(*r, s); ok {
+				r.item, words, by = sum, s.words, s.k
+			}
+		}
 	}
-	if c == l.c {
+	if c == l.c && x == l.x && y == l.y {
 		return n
 	}
 	// 文は、ずらす前の葉（読む時点の件数）で書く（origAtom）
@@ -297,7 +319,29 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 		l.subAt = -100 - int32(by)
 	}
 	l.c = c
+	if x != l.x || y != l.y {
+		l.x, l.y = x, y
+		l.ops = (&compiler{b: k.b}).opsOf(x, y)
+	}
 	return leaf(l)
+}
+
+// r が、集合 s の要素の合計の項目なら、s.extra のレコードを足した合計の項目（sumAfterItems が作る）。
+func (k *vChecker) sumAfter(r vref, s countShift) (int32, bool) {
+	if s.extra == "" || r.item < 0 || r.count {
+		return 0, false
+	}
+	aux := k.vl.items[r.item].aux
+	if aux == 0 {
+		return 0, false
+	}
+	if ln := &k.vl.links[aux-1]; ln.kind != linkListSum || ln.many != s.item {
+		return 0, false
+	}
+	members := strings.Split(s.extra, "\x00")
+	slices.Sort(members)
+	id, ok := k.vl.sumAfter[sumKey{r.item, strings.Join(members, "\x00")}]
+	return id, ok
 }
 
 // テストデータの行 md の値を言う文を、行の集合の変化を言う語（「「X」の追加後の」）を付けた名前で書く。items は文が読む項目。

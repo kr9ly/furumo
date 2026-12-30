@@ -50,9 +50,11 @@ type valueLayer struct {
 
 // 値の層の全体で1つ持つもの。どのブロックも、同じものを指す。
 type vShared struct {
-	items  []vItem
-	rules  []*vRule
-	ranges []*vRange
+	items []vItem
+	// 集合を変える前と後の両方で読む合計の、解く集合に無いレコードを足した合計の項目（sumAfterItems）
+	sumAfter map[sumKey]int32
+	rules    []*vRule
+	ranges   []*vRange
 	// 正規表現と文字列の定数に振った番号（intern）。中身の分からない条件の鍵に使う
 	strs []string
 	prep *vPrep // 解くための覚え書き（prepareSolve）

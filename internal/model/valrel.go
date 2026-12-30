@@ -491,7 +491,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 	var reads []collRead
 	// 件数を計算に使う式と、after の条件と、中の文字列の項目で読んだ集合。前と後の両方では読めない
 	other := map[int32]bool{}
-	read := func(hit staleHit, items []int32, before int, plain bool) {
+	read := func(hit staleHit, items []int32, before int, plain, sums bool) {
 		for _, id := range items {
 			it := &sh.items[id]
 			if it.coll == "" {
@@ -527,7 +527,8 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 					}
 				}
 			}
-			if !plain {
+			// 変えたあとの合計の項目は、足し外しするレコードが2件までの分を作る（sumAfterItems）
+			if !plain || sums && len(cs) > 2 {
 				other[parent] = true
 			}
 			// 変化は経路の順に積むので、読みの変化の並びは、短いほうが長いほうの先頭になる
@@ -557,7 +558,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 	pm.onRead = func(point int32, ar *afterRef, before int) {
 		var items []int32
 		hit := staleHit{point: point}
-		plain := ar == nil
+		plain, sums := ar == nil, false
 		if ar != nil {
 			hit.after = *ar
 			items = afterReads(vl.blocks[ar.block].afters[ar.idx])
@@ -565,9 +566,10 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 			for _, row := range vl.points[point].rows {
 				items = exprItems(row.expr, items)
 				plain = plain && vl.plainReads(row.expr)
+				sums = sums || readsSum(row.expr)
 			}
 		}
-		read(hit, items, before, plain)
+		read(hit, items, before, plain, sums)
 	}
 	m.pathHitsOf(pm, sq, p)
 	for _, parent := range parents {
@@ -712,7 +714,12 @@ func (vl *valueLayer) writerFor(items []int32) (*valueLayer, string) {
 		if i < 0 {
 			continue
 		}
-		if p := vl.items[i].parent; p >= 0 && vl.leads[p] != "" {
+		p := vl.items[i].parent
+		// 要素の合計の項目は、その集合を読む
+		if aux := vl.items[i].aux; aux > 0 && vl.links[aux-1].kind == linkListSum {
+			p = vl.links[aux-1].many
+		}
+		if p >= 0 && vl.leads[p] != "" {
 			return vl.unrenamed, vl.leads[p]
 		}
 	}
@@ -890,4 +897,117 @@ func (m *Model) onCollPath(path string, end *refEnd) bool {
 		}
 	}
 	return false
+}
+
+// noSumAfter は、テストが、項目を作らない結果と比べるためのもの。
+var noSumAfter bool
+
+// sumAfter の鍵。res は一覧の合計の項目、members は足すレコードの given の名前（名前の順で \x00 でつなぐ）。
+type sumKey struct {
+	res     int32
+	members string
+}
+
+// 集合を add か remove か move で変える文が furumospec にあり、その集合の合計を読む式があるとき、合計に、足し外しする
+// レコードの値を足した項目を作る（変える前と後の両方で合計を読む経路が使う。shiftCounts）。足すレコードは、2件まで。
+// 経路は、補助の項目を作り終えたあとで分かるので、経路を見ずに、この条件で作る。
+func (m *Model) sumAfterItems() {
+	vl := m.vals
+	sh := vl.vShared
+	if noSumAfter || len(sh.collOf) == 0 || !slices.ContainsFunc(sh.links, func(ln vLink) bool { return ln.kind == linkListSum }) {
+		return
+	}
+	// 変える文の、関連端の名前と、足し外しするレコードの given の名前
+	changed := map[string][]string{}
+	note := func(ref string, givens ...string) {
+		for _, g := range givens {
+			if !slices.Contains(changed[ref], g) {
+				changed[ref] = append(changed[ref], g)
+			}
+		}
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			walkItems(sys.Entries[ename].Body, func(it syntax.Item) {
+				switch c := it.(type) {
+				case *syntax.SetChange:
+					if n := len(c.Target); n > 1 {
+						note(c.Target[n-1], c.Item, c.Target[0])
+					}
+				case *syntax.Move:
+					if n := len(c.Target); n > 1 {
+						note(c.Target[n-1], c.Target[0], c.To)
+					}
+				}
+			})
+		}
+	}
+	for _, path := range sortedKeys(sh.collOf) {
+		parent := sh.collOf[path]
+		end := sh.collEnd[parent]
+		if end == nil {
+			continue
+		}
+		var members []string
+		for _, e := range []*refEnd{end, end.inverse, end.inverseOf} {
+			if e == nil {
+				continue
+			}
+			for _, g := range changed[e.decl.Name] {
+				if !slices.Contains(members, g) {
+					members = append(members, g)
+				}
+			}
+		}
+		slices.Sort(members)
+		var sets [][]string
+		for i, a := range members {
+			sets = append(sets, []string{a})
+			for _, b := range members[i+1:] {
+				sets = append(sets, []string{a, b})
+			}
+		}
+		for li := range sh.links {
+			ln := sh.links[li]
+			if ln.kind != linkListSum || ln.many != parent {
+				continue
+			}
+			for _, set := range sets {
+				ts := []linTerm{{ref: vref{item: ln.res}, k: 1}}
+				k, ok := int64(0), true
+				for _, member := range set {
+					for _, t := range ln.ts {
+						r := t.ref
+						if r.item >= 0 && !r.count && sh.items[r.item].parent == parent {
+							// 要素ごとの計算の項目は、レコードの項目に置き換えられない
+							ok = ok && sh.items[r.item].aux == 0
+							r.item = vl.changedRecord(r.item, member)
+						}
+						ts = append(ts, linTerm{ref: r, k: t.k})
+					}
+					k += ln.c
+				}
+				if !ok {
+					continue
+				}
+				c := &compiler{b: vl.top}
+				if r, made := c.auxOf(linkSum, ts, k); made {
+					if sh.sumAfter == nil {
+						sh.sumAfter = map[sumKey]int32{}
+					}
+					sh.sumAfter[sumKey{ln.res, strings.Join(set, "\x00")}] = r.item
+				}
+			}
+		}
+	}
+}
+
+// r が、要素の合計の項目か。
+func (vl *valueLayer) listSum(r vref) bool {
+	if r.item < 0 || r.count {
+		return false
+	}
+	aux := vl.items[r.item].aux
+	return aux > 0 && vl.links[aux-1].kind == linkListSum
 }

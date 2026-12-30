@@ -42,6 +42,8 @@
 | `relation-values/nested` | 入れ子の `setup` で、前の手順の値をつなぐ | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/remove` | `remove` の前と後の両方で、件数と `any` を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/add` | `add` の前と後の両方で、件数と `any` を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relation-values/sum` | `add` の前と後の両方で、要素の合計を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relation-values/sum-remove` | `remove` の前と後の両方で、要素の合計を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state` | 結果に付く値が `state` で決まる（休館中は空の一覧）。`state` をデータ項目に対応づけて、`after` の条件に書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state-cond` | 結果に付く値が `state` で決まる。`after` の条件に `state` の値を直接書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |

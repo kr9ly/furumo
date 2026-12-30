@@ -768,9 +768,11 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 		}
 		var boundRows []int
 		changed := slices.ContainsFunc(atoms, func(a vAtom) bool { return a.l.subAt <= -200 })
+		// 合計を読む経路は、要素を変える前の葉でなく、ずらした葉（subAt が -100 の前後）を持つ
+		shifted := slices.ContainsFunc(atoms, func(a vAtom) bool { return a.l.subAt <= -100+maxChanges })
 		for _, a := range atoms {
 			key := atomKey(a, false)
-			key.changed = changed && a.quant >= 0 && a.l.subAt == 0
+			key.changed = a.l.subAt == 0 && (changed && a.quant >= 0 || shifted && (d.k.vl.listSum(a.l.x) || d.k.vl.listSum(a.l.y)))
 			if d.seen[key] {
 				continue
 			}
