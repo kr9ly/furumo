@@ -31,6 +31,8 @@ type pathHit struct {
 	// 同じ操作の中で、この分岐より前に着いた after の並びの番号（valueLayer.subs。valsubst.go）。
 	// 分岐の条件は、その after を代入した式で読む。0なら代入しない
 	sub int32
+	// 同じ経路で、集合を変える前と後の両方で読むとき、変える前の分岐の件数のずれの番号（valshift.go）。0ならずらさない
+	shift int32
 }
 
 // 値の層の経路1本。分岐は、全部のブロックのもの。
@@ -181,6 +183,14 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 	}
 	var stack []open
 	success = true
+	// 分岐ごとの、値を読んだ呼び出しの位置。集合を変える経路でだけ持つ（shiftHits が使う）
+	var readAt []int
+	changing := pm.onRead == nil && len(vl.collOf) > 0 && slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.changed != nil })
+	if changing {
+		for range hits {
+			readAt = append(readAt, -1)
+		}
+	}
 	fromEntry := sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
 	for ei, e := range p.trace {
 		switch e.kind {
@@ -200,6 +210,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 			if pi, ok := pm.callPt[key]; ok {
 				if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 					hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+					if changing {
+						readAt = append(readAt, ei)
+					}
 					if at != nil {
 						*at = append(*at, ei)
 					}
@@ -232,6 +245,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 				if ok {
 					if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 						hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
+						if changing {
+							readAt = append(readAt, top.at)
+						}
 						if at != nil {
 							*at = append(*at, ei)
 						}
@@ -254,6 +270,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 		}
 	}
 	m.vals.markSubs(hits, reached, afterPos)
+	if changing {
+		m.shiftHits(sq, p, hits, readAt)
+	}
 	return hits, reached, success, afterPos
 }
 
@@ -520,6 +539,9 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 		})
 		for _, h := range hs {
 			key = append(key, uint64(h.point)|uint64(h.sub)<<32, h.dests)
+			if h.shift != 0 {
+				key = append(key, 1<<62|uint64(h.shift))
+			}
 		}
 		for _, pn := range p.pins {
 			key = append(key, 1<<63|uint64(pn.item), pn.set)

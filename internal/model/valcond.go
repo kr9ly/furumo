@@ -1059,7 +1059,7 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 	pins := m.statePins(&sq, &p)
 	var kb strings.Builder
 	for _, h := range hits {
-		fmt.Fprintf(&kb, "%d.%d.%d,", h.point, h.dests, h.sub)
+		fmt.Fprintf(&kb, "%d.%d.%d.%d,", h.point, h.dests, h.sub, h.shift)
 	}
 	for _, pn := range pins {
 		fmt.Fprintf(&kb, "p%d.%d,", pn.item, pn.set)

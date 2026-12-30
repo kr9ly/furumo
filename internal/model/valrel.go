@@ -433,14 +433,31 @@ type collChange struct {
 // 経路の p で、呼び出しより前の add と remove が変えた集合の変化。値は呼び出しの時点の集合で解き、表には変える前の値を書く。
 // bad は、この形で読めない分岐点と after（関連端の move のあと、持ち主が別の given の端、変化の前と後の両方で読む経路）。
 func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, bad []staleHit) {
+	changes, bad, _ = m.collReads(sq, p)
+	return
+}
+
+// 集合を読む1回。before は読んだ呼び出しの、経路の記録の位置。changes は、そこまでの変化。
+type collRead struct {
+	before  int
+	parent  int32
+	changes []collChange
+}
+
+// collChanges と、変化の前と後の両方で読む集合の、後の読みより変化が少ない読み（early）。
+func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad []staleHit, early []collRead) {
 	vl := m.vals
 	sh := vl.vShared
 	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.changed != nil }) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	seen := map[int32][]collChange{}
 	firstRead := map[int32][]staleHit{}
-	read := func(hit staleHit, items []int32, before int) {
+	var parents []int32
+	var reads []collRead
+	// 件数の条件のほかに読んだ集合（中のレコードの値、件数を計算に使う式、after の条件）。前と後の両方では読めない
+	other := map[int32]bool{}
+	read := func(hit staleHit, items []int32, before int, plain bool) {
 		for _, id := range items {
 			it := &sh.items[id]
 			if it.coll == "" {
@@ -476,13 +493,25 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 					}
 				}
 			}
+			if it.parent >= 0 || !plain {
+				other[parent] = true
+			}
+			// 変化は経路の順に積むので、読みの変化の並びは、短いほうが長いほうの先頭になる
 			if prev, dup := seen[parent]; dup {
-				ok = ok && slices.Equal(prev, cs)
+				n := min(len(prev), len(cs))
+				ok = ok && slices.Equal(prev[:n], cs[:n])
+				if len(cs) > len(prev) {
+					seen[parent] = cs
+				}
+				if ok && len(cs) != len(prev) && other[parent] {
+					ok = false
+				}
 			} else {
 				seen[parent] = cs
 				firstRead[parent] = []staleHit{hit}
-				changes = append(changes, cs...)
+				parents = append(parents, parent)
 			}
+			reads = append(reads, collRead{before, parent, cs})
 			if !ok {
 				hit.path = it.coll
 				bad = append(bad, hit)
@@ -494,17 +523,33 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 	pm.onRead = func(point int32, ar *afterRef, before int) {
 		var items []int32
 		hit := staleHit{point: point}
+		plain := ar == nil
 		if ar != nil {
 			hit.after = *ar
 			items = afterReads(vl.blocks[ar.block].afters[ar.idx])
 		} else {
 			for _, row := range vl.points[point].rows {
 				items = exprItems(row.expr, items)
+				plain = plain && plainCounts(row.expr)
 			}
 		}
-		read(hit, items, before)
+		read(hit, items, before, plain)
 	}
 	m.pathHitsOf(pm, sq, p)
+	for _, parent := range parents {
+		changes = append(changes, seen[parent]...)
+	}
+	for _, r := range reads {
+		if len(r.changes) < len(seen[r.parent]) {
+			// あとの読みで件数のほかを読んでいれば、前の読みより後で分かるので、ここで確かめる
+			if other[r.parent] && len(bad) == 0 {
+				c := firstRead[r.parent][0]
+				c.path = sh.items[r.parent].coll
+				bad = append(bad, c)
+			}
+			early = append(early, r)
+		}
+	}
 	// 件数の条件は maxChanges 件までの変化で作る（values.go の sizeNode）
 	for parent, cs := range seen {
 		if len(cs) > maxChanges {
@@ -514,7 +559,7 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 			}
 		}
 	}
-	return changes, bad
+	return changes, bad, early
 }
 
 // 集合の変化を言う語。add は「追加」、remove は「削除」。tail が "の" なら件数の条件の項目の名前の前に付ける

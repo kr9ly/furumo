@@ -22,12 +22,16 @@ type subTable struct {
 	idx  map[string]int32
 	// 代入した葉の、代入の前の葉（0番は使わない）
 	provs []litProv
+	// 件数のずれの並び（pathHit.shift が指す。valshift.go）。0番は使わない
+	shifts   [][]countShift
+	shiftIdx map[string]int32
 	// 代入した分岐の条件（同じ分岐の式を、何度も代入しない）
 	done map[substKey]*fNode
 }
 
 type substKey struct {
 	sub   int32
+	shift int32
 	point int32
 	dests uint64
 	row   bool // 行の導出の式（priority の否定を足したもの）
@@ -158,18 +162,24 @@ func (vl *valueLayer) markSubs(hits []pathHit, reached []afterRef, afterPos []in
 // 分岐 h の条件 f を、h の前に着いた after を代入した式にする。代入できなければ f のまま。
 // row は、行の導出の式（priority の否定を足したもの）か。同じ分岐の式は、1回だけ代入する。
 func (k *vChecker) substHit(h pathHit, f *fNode, row bool) *fNode {
-	if h.sub == 0 || f == nil {
+	if h.sub == 0 && h.shift == 0 || f == nil {
 		return f
 	}
 	st := k.vl.subs
-	key := substKey{sub: h.sub, point: h.point, dests: h.dests, row: row, b: k.b}
+	key := substKey{sub: h.sub, shift: h.shift, point: h.point, dests: h.dests, row: row, b: k.b}
 	st.mu.Lock()
 	g, ok := st.done[key]
 	st.mu.Unlock()
 	if ok {
 		return g
 	}
-	g, _ = k.substAftersAt(f, st.at(h.sub), h.point)
+	g = f
+	if h.sub != 0 {
+		g, _ = k.substAftersAt(f, st.at(h.sub), h.point)
+	}
+	if h.shift != 0 {
+		g = k.shiftCounts(g, st.shiftsAt(h.shift))
+	}
 	st.mu.Lock()
 	if st.done == nil {
 		st.done = map[substKey]*fNode{}
