@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kr9ly/furumo/internal/syntax"
+
 	"github.com/kr9ly/furumo/internal/view"
 )
 
@@ -798,6 +800,39 @@ func TestSetupWrittenTextChained(t *testing.T) {
 	for _, want := range []string{"名前は、手順が書き換える文字列なので、前の手順の値とつないでいない"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("文が無い: %s\n%s", want, doc)
+		}
+	}
+}
+
+// 長さの範囲がある文字列を after で書く。範囲に収まる定数と項目は書け、出ることがあればエラー。
+func TestAfterWritesRangedText(t *testing.T) {
+	block := `  item 入力した名前: text 0..20 by 管理者 { describe "入力した名前"; example "佐藤"; untested over "画面の欄は20文字まで" }
+  item 名前: text 0..20 of 会員サーバー.会員 { describe "会員の名前"; example "山田" }
+  after 会員サーバー.入会特典を付ける is 付与完了 { 会員.名前 to 入力した名前 }
+  会員サーバー.合算 is 上限内 when 統合元.名前 is "佐藤"
+  会員サーバー.合算 is 上限超え when not (統合元.名前 is "佐藤")`
+	for _, to := range []string{"入力した名前", `"佐藤"`} {
+		doc := boundRecordData(t, strings.Replace(block, "to 入力した名前", "to "+to, 1))
+		if !strings.Contains(doc, "手順1のあと: 「統合元の会員」の名前") || !strings.Contains(doc, `| "佐藤" |`) {
+			t.Errorf("%s がつながっていない:\n%s", to, doc)
+		}
+	}
+	for _, c := range []struct{ old, new, want string }{
+		{"text 0..20 by", "text 0..30 by", `"名前" is written from "入力した名前", which has length 0..30, but "名前" has length 0..20`},
+		{"to 入力した名前", `to "あいうえおあいうえおあいうえおあいうえおあ"`, "whose length 21 is outside 0..20"},
+	} {
+		src := boundRecordSpec[:strings.Index(boundRecordSpec, "values ポイント {")] + "values ポイント {\n" + strings.Replace(block, c.old, c.new, 1) + "\n}\n"
+		f, errs := syntax.Parse("refund.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		found := false
+		for _, d := range diags {
+			found = found || strings.Contains(d.Msg, c.want)
+		}
+		if !found {
+			t.Errorf("エラーが無い: %s\n%v", c.want, diags)
 		}
 	}
 }

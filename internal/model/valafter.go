@@ -3,7 +3,9 @@ package model
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -26,9 +28,9 @@ func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 				c.errf("%q is a many. after cannot change a many or its count. keep the count in an int item, and change that item", it.name)
 				continue
 			}
-			// 範囲（長さ）のある文字列は、書いた値が範囲を出るかを、まだ調べられない
+			// 文字列の範囲は文字の数なので、数の範囲の式は作らず、ここで比べる
 			if it.kind == vText && (it.low != nil || it.high != nil) {
-				c.errf("%q is a text item. after cannot write a text item that has a length range yet", it.name)
+				c.textWrite(it, t.val)
 				continue
 			}
 			unit := ""
@@ -411,4 +413,57 @@ func (c *compiler) afterEq(t *vAfterTo, it *vItem, unit string) {
 		}
 		t.eqRef, t.eqC, t.eqOK = zeroRef, x+n, true
 	}
+}
+
+// 長さの範囲がある文字列の項目 it に v を書くと、範囲を出ることがあれば、エラーにする。
+// 分岐の条件で長さが絞られていても、見ない（書く項目の範囲で比べる）。
+func (c *compiler) textWrite(it *vItem, v vOperand) {
+	lo, hi, ok := textLength(it)
+	if !ok {
+		c.errf("%q has a length range written with names. after can write it only when both ends are numbers", it.name)
+		return
+	}
+	if v.count || v.arith != nil || len(v.terms) > 0 || v.item < 0 && v.str == nil || v.item >= 0 && c.b.items[v.item].kind != vText {
+		c.errf("%q is a text item. after can write only a string or a text item to it", it.name)
+		return
+	}
+	if v.str != nil {
+		if n := utf8.RuneCountInString(*v.str); n < lo || hi >= 0 && n > hi {
+			c.errf("%q is written %q, whose length %d is outside %s", it.name, *v.str, n, lengthText(lo, hi))
+		}
+		return
+	}
+	src := &c.b.items[v.item]
+	slo, shi, ok := textLength(src)
+	if !ok || slo < lo || hi >= 0 && (shi < 0 || shi > hi) {
+		from := "a length range written with names"
+		if ok {
+			from = "length " + lengthText(slo, shi)
+		}
+		c.errf("%q is written from %q, which has %s, but %q has length %s. a length narrowed by the condition of a branch is not read. give %q a range that covers %q", it.name, src.name, from, it.name, lengthText(lo, hi), it.name, src.name)
+	}
+}
+
+// 文字列の項目の、文字の数の範囲。上の端が無ければ hi は -1。端を数で書いていなければ ok が偽。
+func textLength(it *vItem) (lo, hi int, ok bool) {
+	end := func(o *vOperand, none int) (int, bool) {
+		if o == nil {
+			return none, true
+		}
+		if o.item >= 0 || len(o.terms) > 0 {
+			return 0, false
+		}
+		n, err := strconv.Atoi(o.lit)
+		return n, err == nil
+	}
+	lo, a := end(it.low, 0)
+	hi, b := end(it.high, -1)
+	return lo, hi, a && b
+}
+
+func lengthText(lo, hi int) string {
+	if hi < 0 {
+		return fmt.Sprintf("%d..", lo)
+	}
+	return fmt.Sprintf("%d..%d", lo, hi)
 }
