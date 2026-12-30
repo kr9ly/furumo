@@ -259,7 +259,7 @@ func (g *graph) pendFor(key int32) int32 {
 func (p *perm) refValue(i int, val int16) int16 {
 	tab := p.g.f.tab
 	v := p.g.f.vars[tab.names[i]]
-	if v == nil || v.ref == nil || val <= 0 || int(val) >= len(v.st.Values) {
+	if v == nil || v.ref == nil || v.member != "" || val <= 0 || int(val) >= len(v.st.Values) {
 		return val
 	}
 	name := v.st.Values[val].Name

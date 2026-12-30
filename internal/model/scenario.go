@@ -1056,6 +1056,12 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if rel := f.m.relGivens[it]; rel != nil {
 				st.env = f.bindRelation(st.env, it.Name, rel, fc)
 			}
+		case *syntax.SetChange:
+			st.env = f.setChange(st.env, it, fc)
+			st.acted = true
+			if w.tracing {
+				st = st.traced(w, w.setEvent(it, fc))
+			}
 		case *syntax.Move:
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
@@ -2540,6 +2546,9 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		if inAnd {
 			join = "か、"
 		}
+		if t := w.setCondText(e, fc); t != "" {
+			return t
+		}
 		if _, v := w.f.key(e.Path, fc); v != nil && v.ref != nil {
 			return refValuesText(v, refCondSet(v, e, fc))
 		}
@@ -3677,4 +3686,51 @@ type neverEnd struct {
 	p              keptPath
 	u              *syntax.Usecase
 	from           *syntax.From
+}
+
+// add と remove の、経路の記録（事後条件の文）。
+func (w *walker) setEvent(c *syntax.SetChange, fc fctx) traceEvent {
+	ev := traceEvent{from: fc.sc.sys.Name, kind: "move"}
+	r, owner := w.f.memberTarget(canonPath(c.Target, fc.sc), fc)
+	if r == nil {
+		return ev
+	}
+	key, _ := w.f.memberVar(owner, r, fc.inst(c.Item))
+	subj := w.subject(fc.norm(c.Target[0])) + "の" + r.decl.Name
+	ev.key = key
+	if c.Add {
+		ev.moved, ev.label = "含む", subj+"に"+w.subject(fc.norm(c.Item))+"が入る"
+	} else {
+		ev.moved, ev.label = "含まない", subj+"から"+w.subject(fc.norm(c.Item))+"が外れる"
+	}
+	return ev
+}
+
+// 多重度 * の関連端（逆方向を含む）と many についての条件の文。ほかの条件なら""。
+//   - 右側を書かない none と any: 「消すグループ」の会員が1件も無い、1件以上ある
+//   - 含むか: 「グループに入れる会員」のグループに「入れる先のグループ」が入っている、入っていない
+func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
+	m := w.f.m
+	if len(m.refs) == 0 || len(a.Path) != 2 || a.Quant == "" || fc.sc.givens[a.Path[0]] == nil {
+		return ""
+	}
+	r := m.refs[fc.sc.givens[a.Path[0]]][a.Path[1]]
+	if r == nil || !r.multi() {
+		return ""
+	}
+	subj := w.subject(fc.norm(a.Path[0])) + "の" + r.decl.Name
+	if len(a.Values) == 0 {
+		if a.Quant == "none" {
+			return subj + "が1件も無い"
+		}
+		return subj + "が1件以上ある"
+	}
+	var names []string
+	for _, v := range a.Values {
+		names = append(names, w.subject(fc.norm(v)))
+	}
+	if a.Quant == "none" {
+		return subj + "に" + strings.Join(names, "か") + "が入っていない"
+	}
+	return subj + "に" + strings.Join(names, "か") + "が入っている"
 }

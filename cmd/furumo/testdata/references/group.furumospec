@@ -1,0 +1,61 @@
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      when any 会員.グループ is 先 { fail 入っている }
+      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }
+    }
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+      when none 消す.会員 { move 消す.状態: 有効 to 削除済み; result 消した }
+    }
+  }
+}
+usecase グループに入れる by 管理者 {
+  from グループサーバー.グループに入れる {
+    case 先.状態 is 削除済み { scenario 削除済みのグループには入れられない }
+    case 先.状態 is 有効 {
+      case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+      case none 会員.グループ is 先 { scenario 会員をグループに入れる }
+    }
+  }
+}
+usecase グループから外す by 管理者 {
+  from グループサーバー.グループから外す {
+    case none 会員.グループ is 元 { scenario 入っていないグループからは外せない }
+    case any 会員.グループ is 元 { scenario 会員をグループから外す }
+  }
+}
+usecase 会員がいないグループを消す by 管理者 {
+  from グループサーバー.会員がいないグループを消す {
+    case 消す.状態 is 削除済み { scenario 削除済みのグループは消せない }
+    case 消す.状態 is 有効 {
+      case any 消す.会員 { scenario 会員がいるグループは消せない }
+      case none 消す.会員 { scenario 会員のいないグループを消す }
+    }
+  }
+}

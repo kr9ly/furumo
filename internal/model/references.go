@@ -39,6 +39,12 @@ func (m *Model) addRefs(e *syntax.Entity) {
 			names[it.Name] = it
 		case *syntax.Many:
 			names[it.Name] = it
+			if !hasState(it.Items) {
+				if m.manyExist == nil {
+					m.manyExist = map[*syntax.Many]*syntax.State{}
+				}
+				m.manyExist[it] = &syntax.State{Name: manyExistName, Values: []*syntax.Value{{Name: manyExistName, Items: []syntax.Item{&syntax.Describe{Text: it.Name}}}}}
+			}
 			for _, x := range it.Items {
 				if r, ok := x.(*syntax.Reference); ok {
 					m.errf(r, "references cannot be written inside many \"%s\". write it directly in entity \"%s\"", it.Name, e.Name)
@@ -124,6 +130,7 @@ type walked struct {
 // 最後の名前は、state か関連端。エラーは、at の位置のものとして返す。並行に動く処理からも呼べる。
 func (m *Model) walkPath(at syntax.Item, path []string, sc scope) (walked, error) {
 	var w walked
+	var lastMany *syntax.Many
 	e := sc.givens[path[0]]
 	if e == nil {
 		return w, resolveErrf(at, "\"%s\" is not a given or a parameter", path[0])
@@ -152,6 +159,7 @@ func (m *Model) walkPath(at syntax.Item, path []string, sc scope) (walked, error
 			return w, resolveErrf(at, "many or reference \"%s\" does not exist in entity \"%s\"", seg, e.Name)
 		}
 		items, w.many = mn.Items, true
+		lastMany = mn
 	}
 	w.entity = e
 	name := path[len(path)-1]
@@ -168,6 +176,12 @@ func (m *Model) walkPath(at syntax.Item, path []string, sc scope) (walked, error
 	if st := findState(items, name); st != nil {
 		w.state = st
 		return w, nil
+	}
+	if lastMany != nil && name == manyExistName {
+		if st := m.manyExist[lastMany]; st != nil {
+			w.state = st
+			return w, nil
+		}
 	}
 	return w, resolveErrf(at, "state \"%s\" does not exist in \"%s\"", name, strings.Join(path[:len(path)-1], "."))
 }
@@ -424,6 +438,13 @@ func (m *Model) normAtom(a *syntax.Atom, sc scope) *syntax.Atom {
 		if !ok || mn.Name != last {
 			continue
 		}
+		if st := m.manyExist[mn]; st != nil {
+			// state を持たない many は、件があるかだけを持つ state（manyExist）で読む
+			c := *a
+			c.Path = append(append([]string(nil), a.Path...), st.Name)
+			c.Values = []string{st.Values[0].Name}
+			return &c
+		}
 		for _, x := range mn.Items {
 			if st, ok := x.(*syntax.State); ok {
 				c := *a
@@ -488,4 +509,16 @@ func (m *Model) resolveSetChange(c *syntax.SetChange, sc scope) {
 	case g != w.ref.target:
 		m.errf(c, "%q points at entity %q. %q is a given of entity %q", name, w.ref.target.Name, c.Item, g.Name)
 	}
+}
+
+// state を持たない many が、件があるかだけを持つ state の名前と値の名前。名前に使えない文字で始めて、書いた名前と重ならない。
+const manyExistName = "\x04件"
+
+func hasState(items []syntax.Item) bool {
+	for _, it := range items {
+		if _, ok := it.(*syntax.State); ok {
+			return true
+		}
+	}
+	return false
 }

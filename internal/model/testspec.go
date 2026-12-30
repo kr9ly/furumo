@@ -2233,6 +2233,9 @@ func cellItems(cell string) string {
 
 // stateの、事前条件のデータの集合を、条件の文にする。どの値でもよければ""。文にできなければ、2つ目の戻り値がfalse。
 func originText(key string, v *fvar, set map[int]bool) (string, bool) {
+	if v.member != "" {
+		return memberText(v, set), true
+	}
 	if v.ref != nil {
 		return refValuesText(v, set), true
 	}

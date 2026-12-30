@@ -349,6 +349,8 @@ type inverseRead struct {
 	states []string // 件ごとの、読む state のキー（given.逆方向 なら nil）
 	vars   []*fvar  // states のキーの変数
 	refv   []*fvar  // refs のキーの変数
+	// もとの方向が多重度 * なら true。refs は、件ごとの「self を含むか」の変数（memberVar）
+	member bool
 }
 
 func (f *flow) inverseOf(a *syntax.Atom, fc fctx) *inverseRead {
@@ -369,7 +371,14 @@ func (f *flow) inverseOf(a *syntax.Atom, fc fctx) *inverseRead {
 	}
 	for i := 0; i <= f.graph.count[inv.target]; i++ {
 		x := f.graph.inst(inv.target, i)
-		key, v := f.refVar(x+".", []string{x, orig.decl.Name}, walked{entity: inv.target, ref: orig}, fc)
+		var key string
+		var v *fvar
+		if orig.multi() {
+			ir.member = true
+			key, v = f.memberVar(x, orig, fc.inst(a.Path[0]))
+		} else {
+			key, v = f.refVar(x+".", []string{x, orig.decl.Name}, walked{entity: inv.target, ref: orig}, fc)
+		}
 		if v == nil {
 			return nil
 		}
@@ -388,7 +397,11 @@ func (f *flow) inverseHolds(e env, ir *inverseRead, a *syntax.Atom, fc fctx) boo
 	anyIn, allIn := false, true
 	for i, x := range ir.insts {
 		cur := e.val(ir.refs[i])
-		if cur < 0 || cur >= len(ir.refv[i].st.Values) || ir.refv[i].st.Values[cur].Name != self {
+		if ir.member {
+			if cur != 1 {
+				continue
+			}
+		} else if cur < 0 || cur >= len(ir.refv[i].st.Values) || ir.refv[i].st.Values[cur].Name != self {
 			continue
 		}
 		// 右側を書かない none と any は、件があるかだけを見る
@@ -547,3 +560,143 @@ func (f *flow) refIndex(v *fvar, name string, fc fctx) int {
 	}
 	return absent
 }
+
+// 多重度 * のもとの方向の関連端（会員.グループ）は、含むかを「持ち主、関連端、相手」ごとの2値の変数で持つ。
+// 値は 0 が含まない、1 が含む。グラフでない解析では、どの given でもないレコードを含むかを、相手 "*" の変数で持つ。
+const memberMark = "→"
+
+// 含むかの変数のキーと変数。owner は持ち主の件の名前（given の代表の名前か、グラフの件）、member は相手。
+func (f *flow) memberVar(owner string, r *refEnd, member string) (string, *fvar) {
+	key := owner + "." + r.decl.Name + memberMark + member
+	if v := f.vars[key]; v != nil {
+		return key, v
+	}
+	st := &syntax.State{Name: r.decl.Name, Values: []*syntax.Value{{Name: "含まない"}, {Name: "含む"}}}
+	v := &fvar{st: st, prefix: owner + ".", ref: r, member: member}
+	if f.subject != nil && f.graph == nil {
+		v.subj = f.subject(owner) + "の" + r.decl.Name
+		other := "ほかの" + r.target.Name
+		if member != "*" {
+			other = f.subject(member)
+		}
+		v.vtext = []string{"", other}
+	}
+	f.vars[key] = v
+	return key, v
+}
+
+// 含むかの変数の値の集まりを、仕様書の文にする（「グループに入れる会員」のグループに「入れる先のグループ」が入っている）。
+func memberText(v *fvar, set map[int]bool) string {
+	if set[0] == set[1] || len(v.vtext) < 2 {
+		return ""
+	}
+	if set[1] {
+		return v.subj + "に" + v.vtext[1] + "が入っている"
+	}
+	return v.subj + "に" + v.vtext[1] + "が入っていない"
+}
+
+// 持ち主の、多重度 * の関連端の相手の一覧。グラフでは件の全部。ほかでは、その位置で見える同じ種類の given と "*"。
+func (f *flow) memberList(r *refEnd, fc fctx) []string {
+	var out []string
+	if f.graph != nil {
+		for i := 0; i <= f.graph.count[r.target]; i++ {
+			out = append(out, f.graph.inst(r.target, i))
+		}
+		return out
+	}
+	seen := map[string]bool{}
+	for _, g := range sortedKeys(fc.sc.givens) {
+		if fc.sc.givens[g] == r.target {
+			if n := fc.inst(g); !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	return append(out, "*")
+}
+
+// 名前の最後が、多重度 * のもとの方向の関連端なら、その関連端と持ち主の件の名前。ほかは nil。
+func (f *flow) memberTarget(path []string, fc fctx) (*refEnd, string) {
+	if len(f.m.refs) == 0 || len(path) != 2 || fc.sc.givens[path[0]] == nil {
+		return nil, ""
+	}
+	r := f.m.refs[fc.sc.givens[path[0]]][path[1]]
+	if r == nil || !r.multi() || r.inverseOf != nil || r.target == nil {
+		return nil, ""
+	}
+	return r, fc.inst(path[0])
+}
+
+// 含むかの条件の、読む変数のキーの全部。
+func (f *flow) memberKeys(a *syntax.Atom, r *refEnd, owner string, fc fctx) []string {
+	var keys []string
+	if len(a.Values) == 0 {
+		for _, m := range f.memberList(r, fc) {
+			k, _ := f.memberVar(owner, r, m)
+			keys = append(keys, k)
+		}
+		return keys
+	}
+	for _, v := range a.Values {
+		k, _ := f.memberVar(owner, r, fc.inst(v))
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+// 含むかの条件（any 会員.グループ is 先、none 消す.会員 の もとの方向、右側を書かない none と any）。
+func (f *flow) memberHolds(e env, a *syntax.Atom, r *refEnd, owner string, fc fctx) bool {
+	keys := f.memberKeys(a, r, owner, fc)
+	anyIn, allIn := false, true
+	for _, k := range keys {
+		if e.val(k) == 1 {
+			anyIn = true
+		} else {
+			allIn = false
+		}
+	}
+	switch a.Quant {
+	case "none":
+		return !anyIn
+	case "any":
+		return anyIn
+	}
+	return allIn
+}
+
+// add と remove。add の前は含まない、remove の前は含む。そうでない組み合わせは、遷移元の食い違いとして報告する。
+func (f *flow) setChange(set envSet, c *syntax.SetChange, fc fctx) envSet {
+	r, owner := f.memberTarget(canonPath(c.Target, fc.sc), fc)
+	if r == nil {
+		return set
+	}
+	key, _ := f.memberVar(owner, r, fc.inst(c.Item))
+	if st := r.anchor(); st != nil {
+		if f.written == nil {
+			f.written = map[*syntax.State]bool{}
+		}
+		f.written[st] = true
+	}
+	want, next, format := 0, 1, memberAlready
+	if !c.Add {
+		want, next, format = 1, 0, memberMissing
+	}
+	target := strings.Join(c.Target, ".")
+	out := envSet{}
+	for _, e := range f.expand(set, key) {
+		if e.val(key) != want {
+			f.badEnv, f.badKey = e, key
+			f.bad(c, fc, format, target, c.Item)
+		}
+		out.add(e.with(key, next))
+	}
+	return out
+}
+
+// add と remove の、遷移元の食い違いの文。
+const (
+	memberAlready = "%q may already contain %q at this point"
+	memberMissing = "%q may not contain %q at this point"
+)

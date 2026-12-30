@@ -421,13 +421,13 @@ system S as 越し {
 		{"add", `entry e command by 管理者 {
     given 会員: 会員 "入れる会員"
     given 先: グループ "入れる先のグループ"
-    add 先 to 会員.グループ
-    result 済み }`, ``},
+    when any 会員.グループ is 先 { fail 入っている }
+    when none 会員.グループ is 先 { add 先 to 会員.グループ; result 済み } }`, ``},
 		{"remove", `entry e command by 管理者 {
     given 会員: 会員 "外す会員"
     given 元: グループ "外すグループ"
-    remove 元 from 会員.グループ
-    result 済み }`, ``},
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 済み } }`, ``},
 		{"右側を書かないnoneとany", `entry e query by 管理者 {
     given 消す: グループ "消すグループ"
     given 員: 会員 "会員"
@@ -479,5 +479,83 @@ system S as 越し {
 			}
 			t.Errorf("%q を含む報告が無い。報告: %q", c.want, got)
 		})
+	}
+}
+
+// state を持たない many にも、右側を書かない none と any を書ける（件があるかだけを読む）。
+func TestReferencesStatelessMany(t *testing.T) {
+	for _, d := range build(t, `actor 利用者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 注文 {
+    state 状態: 仮 | 確定
+    many 明細 { }
+  }
+  entry 確定する command by 利用者 {
+    given 注文: 注文 "確定する注文"
+    when none 注文.明細 { fail 明細が無い }
+    when any 注文.明細 {
+      when 注文.状態 is 確定 { fail 確定済み }
+      when 注文.状態 is 仮 { move 注文.状態: 仮 to 確定; result 確定した }
+    }
+  }
+}
+`) {
+		if !d.Note {
+			t.Errorf("エラーが出た: %s", d.Msg)
+		}
+		if strings.Contains(d.Msg, manyExistName) {
+			t.Errorf("内部の名前が報告に出た: %s", d.Msg)
+		}
+	}
+}
+
+// add の前に含むかを確かめない操作を、状態のグラフが例つきで見つける。
+func TestReferencesAddAlreadyContains(t *testing.T) {
+	found := false
+	for _, d := range build(t, `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      add 先 to 会員.グループ
+      result 入れた
+    }
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+      when none 消す.会員 { move 消す.状態: 有効 to 削除済み; result 消した }
+    }
+  }
+}
+`) {
+		found = found || strings.Contains(d.Msg, `"会員.グループ" may already contain "先" at this point. it happens when`)
+	}
+	if !found {
+		t.Errorf("同じグループに2回入れる経路を、報告していない")
 	}
 }

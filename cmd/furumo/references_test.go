@@ -47,3 +47,23 @@ func TestReferencesChangedRelationSubject(t *testing.T) {
 		}
 	}
 }
+
+// 多重度 * の関連端の add と remove、含むかの条件、右側を書かない none と any の文。
+func TestReferencesSetSentences(t *testing.T) {
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "グループサーバー", "testdata/references"}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	for _, want := range []string{
+		"「グループに入れる会員」のグループに「入れる先のグループ」が入っている",
+		"「グループに入れる会員」のグループに「入れる先のグループ」が入っていない",
+		"「グループに入れる会員」のグループに「入れる先のグループ」が入る",
+		"「グループから外す会員」のグループから「外すグループ」が外れる",
+		"「消すグループ」の会員が1件以上ある",
+		"「消すグループ」の会員が1件も無い",
+	} {
+		if !strings.Contains(o.String(), want) {
+			t.Errorf("%q が無い:\n%s", want, o.String())
+		}
+	}
+}

@@ -45,6 +45,8 @@ type Model struct {
 	refs  map[*syntax.Entity]map[string]*refEnd // entityごとの関連端（references.go）
 	// 関係で決めた given（given 端末: キー.端末）。名前の解決で決める
 	relGivens map[*syntax.Given]*relGiven
+	// state を持たない many の、件があるかだけを持つ state（references.go の manyExist）
+	manyExist map[*syntax.Many]*syntax.State
 	nest      map[*syntax.State]slot // 入れ子のstateが、どのstateのどの値の中にあるか
 	// 入れ子のscreenへのgoが、親のstateを移すmove。外側の親から順。名前の解決のときに作る。
 	// フロー解析は、goのところで、これをmoveとして読む。furumospecに書いたmoveではないので、遷移元の警告には数えない。

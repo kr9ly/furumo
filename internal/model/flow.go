@@ -233,6 +233,8 @@ type fvar struct {
 	subj string
 	// 関連端の値ごとの、仕様書の文の言い方（null は""）。経路の探索が決める
 	vtext []string
+	// 多重度 * のもとの方向の関連端の、含むかの変数なら、相手の件の名前（memberVar）。ほかは""
+	member string
 	// 関連端の値のうち、この関連端で決めた given（given 先: 会員.統合先 の 先）。その値は「指す先がある」と読む
 	bound map[int]bool
 }
@@ -727,6 +729,12 @@ func (f *flow) filter(set envSet, cond syntax.Expr, fc fctx) envSet {
 			continue
 		}
 		a = f.m.normAtom(a, fc.sc)
+		if r, owner := f.memberTarget(canonPath(a.Path, fc.sc), fc); r != nil {
+			for _, k := range f.memberKeys(a, r, owner, fc) {
+				set = f.expand(set, k)
+			}
+			continue
+		}
 		if ir := f.inverseOf(a, fc); ir != nil {
 			for i := range ir.insts {
 				set = f.expand(set, ir.refs[i])
@@ -765,6 +773,9 @@ func (f *flow) holds(e env, cond syntax.Expr, fc fctx) bool {
 			return (fc.inst(c.Path[0]) == fc.inst(c.Values[0])) != c.Not
 		}
 		c = f.m.normAtom(c, fc.sc)
+		if r, owner := f.memberTarget(canonPath(c.Path, fc.sc), fc); r != nil {
+			return f.memberHolds(e, c, r, owner, fc)
+		}
 		if ir := f.inverseOf(c, fc); ir != nil {
 			return f.inverseHolds(e, ir, c, fc)
 		}
@@ -829,7 +840,7 @@ func (f *flow) bad(at syntax.Item, fc fctx, format string, args ...any) {
 		msg += ". " + f.ctx
 	}
 	// トリガーの始まりの食い違いは、状態のグラフで検査してから報告する。
-	if !f.waited && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point") || strings.HasPrefix(format, mult1Unlinked)) {
+	if !f.waited && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point") || strings.HasPrefix(format, mult1Unlinked) || format == memberAlready || format == memberMissing) {
 		if f.facts.startBad[site] == nil {
 			f.facts.startBad[site] = map[string]map[string]bool{}
 		}
@@ -1161,6 +1172,8 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 				f.noteAfterWait(it, it.Target, fc)
 			}
 			cur = f.move(cur, it, fc)
+		case *syntax.SetChange:
+			cur = f.setChange(cur, it, fc)
 		case *syntax.Call:
 			ft, r := f.call(it, cur, fc)
 			cur = ft
