@@ -169,29 +169,45 @@ func TestSumUnsatElementIsNotLimit(t *testing.T) {
 	}
 }
 
-// 値が読む集合と同じ entity の、ほかの given があると、エラー。条件が同じ state の違う値なら、同じレコードにならないのでよい。
+// 値が読む集合と同じ entity の given。2つの集合は、条件が同じ state の違う値でなければエラー。1件の given は、集合に入るかを、
+// 経路の条件か given の条件が言わなければエラー。
 func TestSetGivenSharedEntity(t *testing.T) {
+	call := `    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+`
+	usecase := `usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+`
 	for _, c := range []struct {
-		given string
-		want  bool
+		given, want string
 	}{
-		{`given 一件: 注文 "取り下げる注文"`, true},
-		{`given 全部: 注文 [*]`, true},
-		{`given 一件: 注文 { 出荷 is 未出荷 }`, true},
-		{`given 出荷した: 注文 [*] { 出荷 is 出荷済み }`, false},
+		{`given 全部: 注文 [*]`, "has the same entity"},
+		{`given 出荷した: 注文 [*] { 出荷 is 出荷済み }`, ""},
+		{`given 一件: 注文 "取り下げる注文"`, "does not say whether"},
+		{`given 一件: 注文 "取り下げる注文"
+    when 一件.出荷 is 出荷済み { result 出荷済みは対象外 }
+    when 一件.出荷 is 未出荷 { result 対象外ではない }`, ""},
 	} {
-		src := strings.Replace(setGivenSpec, "    call 金額を判定する", "    "+c.given+"\n    call 金額を判定する", 1)
+		src := strings.Replace(setGivenSpec, call, "    "+c.given+"\n"+call, 1) + usecase
 		f, errs := syntax.Parse("g.furumospec", src)
 		if len(errs) > 0 {
 			t.Fatalf("構文のエラー: %v", errs[0])
 		}
 		_, diags := Build([]*syntax.File{f})
-		got := false
+		var got []string
 		for _, d := range diags {
-			got = got || strings.Contains(d.Msg, "has the same entity")
+			if strings.Contains(d.Msg, "has the same entity") || strings.Contains(d.Msg, "does not say whether") {
+				got = append(got, d.Msg)
+			}
 		}
-		if got != c.want {
-			t.Errorf("%s: エラーが %v（期待は %v）", c.given, got, c.want)
+		if c.want == "" && len(got) > 0 || c.want != "" && !strings.Contains(strings.Join(got, "\n"), c.want) {
+			t.Errorf("%s: エラーが %q（期待は %q）", c.given, got, c.want)
 		}
 	}
 }
@@ -352,6 +368,62 @@ usecase 人数を調べる by 担当者 {
 		}
 		if got != c.want {
 			t.Errorf("%s: エラーが %v（期待は %v）: %v", c.body, got, c.want, diags)
+		}
+	}
+}
+
+// 集合に入る1件の given があると、件数は、入るレコードの数より少なくならない。
+func TestSetGivenCountsMembers(t *testing.T) {
+	const spec = `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  decision 件数を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+GIVENS
+    call 件数を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+CLOSE
+  }
+}
+values 注文の値 {
+  サーバー.件数を判定する is 多い when count 対象 >= N
+  サーバー.件数を判定する is 少ない when count 対象 < N
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+CASES
+  }
+}
+`
+	cases := `case サーバー.件数を判定する is 多い { scenario 多い }
+case サーバー.件数を判定する is 少ない { scenario 少ない }`
+	for _, c := range []struct {
+		name, givens, close, cases, n string
+		want                          bool // 「少ない」に着く値が無い
+	}{
+		{"1件が入り、0件を読む", `given 一件: 注文
+when 一件.出荷 is 出荷済み { result 対象外 }
+when 一件.出荷 is 未出荷 {`, "}", "case 一件.出荷 is 出荷済み { scenario 対象外 }\ncase 一件.出荷 is 未出荷 {\n" + cases + "\n}", "1", true},
+		{"1件が入り、1件以下を読む", `given 一件: 注文
+when 一件.出荷 is 出荷済み { result 対象外 }
+when 一件.出荷 is 未出荷 {`, "}", "case 一件.出荷 is 出荷済み { scenario 対象外 }\ncase 一件.出荷 is 未出荷 {\n" + cases + "\n}", "2", false},
+	} {
+		src := strings.NewReplacer("GIVENS", c.givens, "CLOSE", c.close, "CASES", c.cases, "N", c.n).Replace(spec)
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		got := false
+		for _, d := range diags {
+			got = got || strings.Contains(d.Msg, "has no values that reach it")
+		}
+		if got != c.want {
+			t.Errorf("%s: エラーが %v（期待は %v）: %v", c.name, got, c.want, diags)
 		}
 	}
 }

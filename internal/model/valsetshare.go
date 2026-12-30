@@ -8,10 +8,9 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 集合を受け取る given（[*]）を値が読むのに、同じ entity のほかの given がある操作は、エラーにする。
-// ほかの given のレコードが集合に入っているかどうかを、値の層はまだ結び付けない。件数と合計を別々の値として解くので、
-// 「全部の注文より、未出荷の注文が多い」「未出荷の注文が0件で、取り下げる注文が未出荷」のような、起きない値を準備する。
-// レコードを delete したあとの件数も同じで、集合を始めの件数で解く。
+// 値が読む集合を受け取る given（[*]）のうち、値の層がまだ解けない形を、エラーにする。同じ entity の2つの集合は、件数と合計を
+// 別々の値として解くので、「全部の注文より、未出荷の注文が多い」のような、起きない値を準備する。同じ entity の1件の given は、
+// 経路の記録で、集合に入るかが分かる（memberPins）。値の項目の条件がある集合は、入るかが値で決まるので、解けない。
 // 条件が、同じ state の違う値を言う given どうしは、同じレコードにならないので、エラーにしない。
 func (m *Model) checkSharedSetGivens() {
 	vl := m.vals
@@ -48,6 +47,12 @@ func (m *Model) checkSharedSetGivens() {
 					}
 				}
 				if o, _ := m.entityQuiet(other.Type, sc); e == nil || o != e || disjointGivens(set, other) {
+					continue
+				}
+				if other.Mult != "*" {
+					if vl.setConds[set] != nil {
+						m.errf(other, "values read the set %q, and the given %q has the same entity. the set has a condition on a value item, and furumo does not yet tell whether that record meets it. do not read the set in values", set.Name, other.Name)
+					}
 					continue
 				}
 				m.errf(other, "values read the set %q, and the given %q has the same entity. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as a record that is missing from a set it belongs to. give the two conditions different values of one state, or do not read the set in values", set.Name, other.Name)
@@ -123,10 +128,13 @@ func givenValues(g *syntax.Given) map[string][]string {
 	return out
 }
 
-// 経路で、「delete all」で全部消したあとの集合を読むもの。値の層は、集合を始めの件数のまま解くので、起きない値を準備する。
-// 消す前に読む分岐は、そのまま解ける。
-func (m *Model) deletedSetBad(sq *sequence, p *keptPath) (bad []staleHit) {
-	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().cleared != "" || ev.rel().bulkDelete }) {
+// 経路で、値の層がまだ解けない読み方をするもの。「delete all」で全部消した集合と、レコードを消した集合は、始めの件数のまま
+// 解くので、起きない値を準備する。2件以上の given のレコードが入る集合の中の項目は、1件の値で2件分を満たすことがある。
+func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
+	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
+		r := ev.rel()
+		return r.cleared != "" || r.bulkDelete || r.record != "" || len(r.members) > 0
+	}) {
 		return nil
 	}
 	sh := m.vals.vShared
@@ -154,15 +162,55 @@ func (m *Model) deletedSetBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			if it.parent >= 0 {
 				parent = it.parent
 			}
-			if m.clearedRead(p.trace[:before], it.coll, sh.collEnd[parent]) {
+			trace := p.trace[:before]
+			switch {
+			case m.clearedRead(trace, it.coll, sh.collEnd[parent]):
 				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records. furumo does not yet count the set as empty there. read the set before \"delete all\"", it.coll)
-				bad = append(bad, hit)
-				return
+			case removedFrom(trace, it.coll):
+				hit.why = fmt.Sprintf("reads the set %q after one of its records is deleted. furumo does not yet remove it from the set there. read the set before \"delete\"", it.coll)
+			case m.unstatedMember(p, it.coll) != "":
+				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with \"when\" on the state that the condition of the set reads", it.coll, m.unstatedMember(p, it.coll))
+			case it.parent >= 0 && len(setMembers(p.trace, it.coll)) > 1:
+				hit.why = fmt.Sprintf("reads the items of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(setMembers(p.trace, it.coll)))
+			default:
+				continue
 			}
+			bad = append(bad, hit)
+			return
 		}
 	}
 	m.pathHitsOf(pm, sq, p)
 	return bad
+}
+
+func quotedList(names []string) string {
+	q := make([]string, len(names))
+	for i, n := range names {
+		q[i] = fmt.Sprintf("%q", n)
+	}
+	return strings.Join(q, " and ")
+}
+
+// 経路で、集合 set に入る1件の given の名前。同じレコードだと決まる given は、1つにする。
+func setMembers(trace []traceEvent, set string) (names []string) {
+	for _, ev := range trace {
+		for _, x := range ev.rel().members {
+			if x.set.Name != set || !x.in {
+				continue
+			}
+			if !slices.ContainsFunc(names, func(n string) bool { same, _ := sameGiven(trace, n, x.record); return same }) {
+				names = append(names, x.record)
+			}
+		}
+	}
+	return names
+}
+
+// trace の削除が、集合 set に入っていたレコードを消したか。
+func removedFrom(trace []traceEvent, set string) bool {
+	return slices.ContainsFunc(trace, func(ev traceEvent) bool {
+		return ev.rel().record != "" && slices.ContainsFunc(ev.rel().from, func(g *syntax.Given) bool { return g.Name == set })
+	})
 }
 
 // trace の「delete all」が、集合 coll のレコードを消したかもしれないか。関連端の集合は、同じ端で、持ち主が別のレコードだと
@@ -198,4 +246,50 @@ func cutLast(path string) (head, last string, ok bool) {
 		return "", path, false
 	}
 	return path[:i], path[i+1:], true
+}
+
+// 経路が集合 set に入るかを言わない、1件の given の名前。集合の条件が読む state の値を、経路の条件が決めていないと、テスト
+// データを準備する人は、そのレコードを集合に入れるかを決められない。無ければ空。
+func (m *Model) unstatedMember(p *keptPath, set string) string {
+	for _, ev := range p.trace {
+		for _, x := range ev.rel().members {
+			if x.set.Name == set && !m.membershipStated(p, x.set, x.record) {
+				return x.record
+			}
+		}
+	}
+	return ""
+}
+
+// 集合の条件が読む state の値を、経路の条件（when）が言っているか。値が1つの state は、言わなくて
+// よい。集合の条件が「項目 is 値」と and のほかの形なら、言っていないとする。
+func (m *Model) membershipStated(p *keptPath, set *syntax.Given, record string) bool {
+	if !isAndOfValues(set.Set) {
+		return false
+	}
+	for field := range givenValues(set) {
+		stated := false
+		for key, v := range p.vars {
+			if v.prefix != record+"." || v.st.Name != field {
+				continue
+			}
+			stated = len(v.st.Values) == 1 || slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.kind == "given" && ev.key == key })
+		}
+		if !stated {
+			return false
+		}
+	}
+	return true
+}
+
+func isAndOfValues(x syntax.Expr) bool {
+	switch x := x.(type) {
+	case nil:
+		return true
+	case *syntax.Binary:
+		return x.Kind == "and" && isAndOfValues(x.Left) && isAndOfValues(x.Right)
+	case *syntax.Compare:
+		return x.Op == "is" && x.Left != nil && len(x.Left.Path) == 1
+	}
+	return false
 }

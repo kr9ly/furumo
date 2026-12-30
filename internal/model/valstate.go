@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -515,6 +516,21 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		if !slices.Contains(out, pin) {
 			out = append(out, pin)
 		}
+	}
+	// 集合に入る1件の given: 集合にはそのレコードがあり、件数は入るレコードの数より少なくない
+	members := map[int32]int8{}
+	for _, ev := range p.trace {
+		for _, x := range ev.rel().members {
+			id, ok := vl.collOf[x.set.Name]
+			if !ok || !x.in || recordAbsent(p, x.record, len(p.trace)) {
+				continue
+			}
+			add(vPin{item: id, member: x.record})
+			members[id] = int8(min(len(setMembers(p.trace, x.set.Name)), maxChanges+2))
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(members)) {
+		add(vPin{item: id, size: 1, delta: members[id] - 1})
 	}
 	var reads collPath
 	if sq != nil {
