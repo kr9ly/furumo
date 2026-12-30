@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // 事前条件は、始める前に準備するもの。同じ経路の after が書いた項目を読む条件は、代入したあとの値の条件なので、
 // テストデータと同じく「（「呼び出しの名前」のあと）」を添える。読む項目の全部が定数の代入で決まる条件は、
 // 準備するものが無いので、事前条件に書かない。
@@ -27,6 +29,16 @@ func (m *Model) assignedCond(gather func() []assignedAfter, before int, t condTe
 	afters := gather()
 	if len(afters) == 0 {
 		return t, true
+	}
+	var prior []*vAfter
+	for _, x := range afters {
+		if x.at < before {
+			prior = append(prior, x.a)
+		}
+	}
+	t, ok := m.bornText(prior, t)
+	if !ok || strings.HasPrefix(t.text, "（作成のあと）") {
+		return t, ok
 	}
 	items := m.vals.items
 	top := func(id int32) int32 {

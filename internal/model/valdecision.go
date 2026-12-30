@@ -77,7 +77,7 @@ func (m *Model) decisionCondTexts(system, name, result string) (out []condText, 
 		by, lead := vl.writerFor(exprItems(c, nil))
 		w := &condWriter{vl: by}
 		step := w.hasBy(c)
-		t := condText{text: lead + w.sentence(c, step), step: step, reads: vl.readsOf(c)}
+		t := condText{text: lead + w.sentence(c, step), step: step, reads: vl.readsOf(c), expr: c}
 		dup := false
 		for _, o := range out {
 			dup = dup || o.same(t)
@@ -138,7 +138,24 @@ func (m *Model) pathDecisions(sq sequence, p keptPath) []pathDecision {
 			pd.texts, pd.ok = m.callCondTexts(pd.system, pd.name, pd.result)
 		}
 		if h.sub != 0 && pd.ok {
-			pd.texts, pd.after = vl.labelAfterTexts(pd.texts, vl.subs.at(h.sub))
+			ars := vl.subs.at(h.sub)
+			prior := make([]*vAfter, len(ars))
+			for i, ar := range ars {
+				prior[i] = vl.blocks[ar.block].afters[ar.idx]
+			}
+			texts := pd.texts[:0:0]
+			for _, t := range pd.texts {
+				if t, ok := m.bornText(prior, t); ok {
+					texts = append(texts, t)
+				}
+			}
+			pd.texts, pd.after = vl.labelAfterTexts(texts, ars)
+			for i := range pd.texts {
+				// 「（作成のあと）」の文には、呼び出しの名前を重ねない
+				if strings.HasPrefix(texts[i].text, "（作成のあと）") {
+					pd.texts[i] = texts[i]
+				}
+			}
 		}
 		out = append(out, pd)
 	}

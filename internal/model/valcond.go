@@ -26,6 +26,8 @@ type condText struct {
 	step bool
 	// 式が読む項目（一覧の中の項目は、一覧の番号）。前の手順の after が書いた項目を読むかを調べるのに使う
 	reads []int32
+	// 文にした式。作成の値で言い直すのに使う（valbornsubst.go）
+	expr *vExpr
 }
 
 func appendUnique(list []int32, v int32) []int32 {
@@ -82,7 +84,7 @@ func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok
 		by, lead := vl.writerFor(exprItems(c, nil))
 		w := &condWriter{vl: by}
 		step := w.hasBy(c)
-		t := condText{text: lead + w.sentence(c, step), step: step, reads: vl.readsOf(c)}
+		t := condText{text: lead + w.sentence(c, step), step: step, reads: vl.readsOf(c), expr: c}
 		dup := false
 		for _, o := range out {
 			dup = dup || o.same(t)

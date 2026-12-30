@@ -373,11 +373,23 @@ func (k *vChecker) substTos(n *fNode, a *vAfter, ar afterRef, point int32, ok *b
 	}
 	// 代入の前の葉を覚える（すでに代入した葉なら、いちばん前の葉と、いちばん新しい after のまま）
 	sub, subAt := l.sub, l.subAt
-	if sub == 0 {
+	switch {
+	case a.born != nil:
+		// 作成の値は、事前条件の文にそのまま書く（代入の前の葉は、まだ無いレコードの項目を言う）。作成のあとに、条件で値が変わる
+		// after を通った葉だけは、前の葉の文にする
+		if sub != 0 && !k.condAfter(k.vl.subs.prov(sub).after) {
+			sub, subAt = 0, 0
+		}
+	case sub == 0:
 		sub = k.vl.subs.addProv(litProv{x: l.x, y: l.y, c: l.c, after: ar, point: point})
 		subAt = ar.block<<16 | ar.idx + 1
 	}
 	return leaf(lit{kind: lDiff, x: x, y: y, c: c, ops: (&compiler{b: k.b}).opsOf(x, y), sub: sub, subAt: subAt})
+}
+
+// after ar が、条件で値が変わる代入を持つか。
+func (k *vChecker) condAfter(ar afterRef) bool {
+	return len(k.vl.blocks[ar.block].afters[ar.idx].iss) > 0
 }
 
 // 代入した葉の比べる式の点 a（x - y = c）を、代入の前の葉の点にする。after は、値を変えた after。代入していなければ ok が偽。
