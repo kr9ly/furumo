@@ -48,11 +48,11 @@ type setupCase struct {
 	// given ごとの、setup の手順と given の候補（割り当てが2つ以上あれば、全部を集めたもの）
 	rec  map[string]string
 	corr map[string][]setupRef
-	// 組の最初の手順の multi: 最後のシナリオの given のうち、setup が同じ entity のレコードを2件以上使ったもの。対応の文を省かない
-	multi map[string]bool
 	// 組の最初の手順の made: 最後のシナリオの事前条件のデータのキーのうち、setup が準備したもの（割り当てたレコードに書いた値が合う）
 	made map[string]bool
-	end  *stepState // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
+	// 組の最初の手順の final: 最後のシナリオの given の名前から、レコードの番号
+	final map[string]string
+	end   *stepState // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
 	// テストケースの手順が終わったあとに、見えるもの。テストケースが、応答を待つあいだの操作で終わったときの、その応答の続き
 	// （setupEnd）。setupの行の期待結果に書く
 	shows  []string
@@ -252,7 +252,7 @@ func (m *Model) setupCombos(prs []*syntax.Prior, p keptPath, links setupLinks) [
 						}
 					}
 				}
-				combo[0].corr, combo[0].made = corr, m.finalMade(p, asg, a.recWritten)
+				combo[0].corr, combo[0].made, combo[0].final = corr, m.finalMade(p, asg, a.recWritten), asg
 			}
 			out = append(out, combo)
 			return
@@ -394,6 +394,14 @@ func wrote2(recWritten map[string]recWrite, tracked map[*syntax.State]bool, writ
 
 // 最後のシナリオの given をレコード asg に結んだとき、経路 p の事前条件のデータが、前の setup が書いた値と要る値に合うか。
 func (m *Model) finalFits(p keptPath, asg map[string]string, recWritten map[string]recWrite, recRequired map[string]map[int]bool, wrote func(string, *syntax.State) (int, bool)) bool {
+	// 同じレコードにして探索した経路は、割り当てたレコードも同じでなければ通らない（関連端が自分を指す経路など）
+	for g, rep := range p.same {
+		if a, ok := asg[g]; ok {
+			if b, ok := asg[rep]; ok && a != b {
+				return false
+			}
+		}
+	}
 	for key, set := range p.origin {
 		v := p.vars[key]
 		if v == nil || v.many || v.prefix == "" || !m.recordStates[v.st] {

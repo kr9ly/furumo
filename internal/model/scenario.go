@@ -302,6 +302,7 @@ const (
 )
 
 type walker struct {
+	same map[string]string // いま探索している、同じレコードにした given の組（keptPath.same）
 	// 判断の結果の when で、本体が never のものに入った経路。値の層が、値の条件で起きうるかを解く（checkNeverValues）
 	neverEnds []neverEnd
 	// do の本体を読んでいるあいだの、その do が終わったあとの続き（continueDo）。when fail のブロックが終わると、
@@ -866,6 +867,8 @@ type keptPath struct {
 	relWas map[string]string
 	// 関係で決めた given の名前から、その関係の関連端のキー。操作がその関連端を変えたかを、経路の記録で見る
 	relKeys map[string]string
+	// 同じレコードにして探索した given の組（given の名前から代表の名前）。経路の条件に「元 is 先」が無くても、この経路は同じレコードのときだけ通る
+	same map[string]string
 }
 
 // 関係で決めた given の、操作がその関係を変えたあとの主語（「（もとの given の説明）の（references の名前）だった（指す先の
@@ -952,7 +955,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relWas: w.relWas(), relKeys: copyStrings(w.relKeys)}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -1889,7 +1892,7 @@ func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.I
 		facts := newFlowFacts()
 		f := &flow{m: m, vars: map[string]*fvar{}, quiet: 1, facts: &facts, origins: true, qualify: m.screenStateKeys()}
 		fc := fctx{sc: sc, alias: map[string]string{}, same: same}
-		w.f, w.inline = f, true
+		w.f, w.inline, w.same = f, true, same
 		st := pstate{env: f.start(sc, while, fc), pos: &ucPos{items: items}, trace: first}
 		if s := scenarioAt(st.pos); s != nil {
 			// 分岐を1つも聞かないusecase。全部の経路が、このscenarioに入る。

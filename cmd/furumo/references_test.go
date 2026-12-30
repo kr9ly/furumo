@@ -100,7 +100,8 @@ func TestReferencesSetupCorrespondence(t *testing.T) {
 }
 
 // 同じシナリオを2回 setup する題材（連鎖、同じ統合先に2件、別々の2組）。結ぶ行と new でレコードを決める。furumo は割り当てを
-// 選ばないので、setup の組ごとに、テストケースは1つの割り当てになる。
+// 選ばないので、setup の組ごとに、テストケースは1つの割り当てになる。2つ目の setup の行には、名前の違う given に結んだ
+// レコードと、new で別にしたレコードを書く。
 func TestReferencesSetupTwice(t *testing.T) {
 	var o, e bytes.Buffer
 	if code := run([]string{"check", "testdata/references-setup-twice"}, &o, &e); code != 0 {
@@ -119,12 +120,16 @@ func TestReferencesSetupTwice(t *testing.T) {
 		"| 1 | 同じ統合先に2件 |",
 		"「会員証の会員」の統合先: 2の「統合元の会員」",
 		"「1件目の統合元の会員」の統合先: 2の「統合先の会員」",
+		"| 2 | 別々の2組 |",
+		"「統合元の会員」: 1の「統合先の会員」",
+		"「統合元の会員」: 1の会員とは別の会員",
+		"「統合先の会員」: 1の会員とは別の会員",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
 		}
 	}
-	for _, bad := range []string{"| 2-1 | 2回統合", "| 1-1 | 統合先で終わる", "| 2-1 | 統合先も統合した", "| 1-1 | 同じ統合先に2件", "1か2の"} {
+	for _, bad := range []string{"| 2-1 | 2回統合", "| 1-1 | 統合先で終わる", "| 2-1 | 統合先も統合した", "| 1-1 | 同じ統合先に2件", "| 2-1 | 別々の2組", "1か2の"} {
 		if strings.Contains(doc, bad) {
 			t.Errorf("%q がある:\n%s", bad, doc)
 		}

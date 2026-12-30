@@ -1741,6 +1741,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 			originRow = -1
 		}
+		// この setup の given が、前の setup のどのレコードか（名前の違う given に結んだもの）と、new で別にしたもの
+		for _, t := range setupStepRefs(p, k) {
+			originRow = setupFirst[k]
+			addPre("setup\x00"+strconv.Itoa(k)+"\x00"+t, t)
+			originRow = -1
+		}
 		for st := range s.writes {
 			setupWritten[st] = true
 		}
@@ -1793,10 +1799,17 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	// あとのシナリオの given が、setup のどのレコードか（「会員証の会員」: 1の「統合元の会員」）。
+	// あとのシナリオの given が、setup のどのレコードか（「会員証の会員」: 1の「統合元の会員」）。new で別にした given は、別のレコードと書く
 	for _, g := range sortedKeys(corr) {
 		if t := setupRefText(p, g, corr[g]); t != "" {
 			addPre("setup\x00"+g, t)
+		}
+	}
+	if len(p.setup) > 0 {
+		for _, g := range finalNews(sq, p) {
+			if t := newRecordText(p, len(p.setup), p.subjectOf(g), g); t != "" {
+				addPre("setup\x00new\x00"+g, t)
+			}
 		}
 	}
 	// 条件としては見ていないが、事前条件のデータが決まっているstate。呼び出し先が、遷移元を決めて変えたものなど。
@@ -2925,8 +2938,8 @@ func movedKey(trace []traceEvent, key string) bool {
 // あとのシナリオの given と、setup の given の対応の文。文を作るのは、ここだけ（design-relations.md の4節。場所は事前条件の欄）。
 // 候補が2つ以上なら「1か2の「統合元の会員」」と並べる（furumo は選ばない）。名前が同じで1つなら、書かない（同じレコードと読む）。
 func setupRefText(p keptPath, g string, refs []setupRef) string {
-	// setup が同じ entity のレコードを2件以上使ったときは、名前が同じでも書く（どのレコードかが名前では決まらない）
-	if len(refs) == 1 && refs[0].Given == g && (len(p.setup) == 0 || !p.setup[0].multi[g]) {
+	// 名前が同じ given に結んだもの（名前の規則）は、書かない
+	if len(refs) == 1 && refs[0].Given == g {
 		return ""
 	}
 	refs = slices.Clone(refs)
@@ -2951,4 +2964,90 @@ func setupRefText(p keptPath, g string, refs []setupRef) string {
 		subj = p.subjectOf(g)
 	}
 	return subj + ": " + strings.Join(parts, "か")
+}
+
+// setup の手順 k の given のうち、前の setup の名前の違う given と同じレコードのもの（結ぶ行）と、new で別のレコードにしたものの文。
+// 「「統合元の会員」: 1の「統合先の会員」」「「統合先の会員」: 1の会員とは別の会員」。
+func setupStepRefs(p keptPath, k int) []string {
+	s := p.setup[k]
+	var out []string
+	news := map[string]bool{}
+	if s.pr != nil {
+		for _, x := range s.pr.News {
+			news[x.Given] = true
+		}
+	}
+	for _, g := range sortedKeys(s.rec) {
+		r := s.rec[g]
+		found := false
+		for j := k - 1; j >= 0 && !found; j-- {
+			for _, g2 := range sortedKeys(p.setup[j].rec) {
+				if p.setup[j].rec[g2] != r {
+					continue
+				}
+				found = true
+				if g2 != g {
+					out = append(out, s.c.p.subjectOf(g)+": "+strconv.Itoa(j+1)+"の"+p.setup[j].c.p.subjectOf(g2))
+				}
+				break
+			}
+		}
+		if !found && news[g] {
+			if t := newRecordText(p, k, s.c.p.subjectOf(g), g); t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// new で別のレコードにした given（subj）の文。手順 k より前の setup で、同じ entity のレコードを使った手順を並べる。
+func newRecordText(p keptPath, k int, subj, g string) string {
+	var entity string
+	if k < len(p.setup) {
+		entity = recordEntity(p.setup[k].rec[g])
+	} else {
+		entity = recordEntity(p.setup[0].final[g])
+	}
+	if entity == "" {
+		return ""
+	}
+	var steps []string
+	for j := 0; j < k && j < len(p.setup); j++ {
+		for _, r := range p.setup[j].rec {
+			if recordEntity(r) == entity {
+				steps = append(steps, strconv.Itoa(j+1))
+				break
+			}
+		}
+	}
+	if len(steps) == 0 {
+		return ""
+	}
+	return subj + ": " + strings.Join(steps, "と") + "の" + entity + "とは別の" + entity
+}
+
+// レコードの番号（「\x07会員#2」）の entity の名前。
+func recordEntity(r string) string {
+	if !strings.HasPrefix(r, "\x07") {
+		return ""
+	}
+	name, _, _ := strings.Cut(r[1:], "#")
+	return name
+}
+
+// 最後のシナリオの given のうち、new を書いたもの（scenario の直下と、setup の組が属する e2e のブロック）。
+func finalNews(sq sequence, p keptPath) []string {
+	var out []string
+	for _, x := range sq.scen.News {
+		out = append(out, x.Given)
+	}
+	if len(p.setup) > 0 && p.setup[0].pr != nil && p.setup[0].pr.InE2E {
+		if b := p.setup[0].pr.Block; b > 0 && b <= len(sq.scen.E2EBlocks) {
+			for _, x := range sq.scen.E2EBlocks[b-1].News {
+				out = append(out, x.Given)
+			}
+		}
+	}
+	return out
 }
