@@ -495,3 +495,69 @@ func TestAfterTextPriorValue(t *testing.T) {
 		}
 	}
 }
+
+// setup で new にして別のレコードにした会員には、前の手順の値をつながない。同じレコードなら、つなぐ。
+const newRecordSpec = `actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+system S as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    state 状態: 確定 { describe "確定の会員" } | 退会済み { describe "退会した会員"; @note "使わない" }
+  }
+  decision 上限() {
+    describe "ポイントが上限を超えるか"
+    result 内
+    result 超え
+  }
+  entry 付与する command by 管理者 {
+    describe "会員にポイントを付ける"
+    given 会員: 会員 "特典を付ける会員"
+    when 会員.状態 is 退会済み { fail 確定でない }
+    when 会員.状態 is 確定 { result 付与完了 }
+  }
+  entry 使う command by 管理者 {
+    describe "ポイントを使う"
+    given 会員: 会員 "ポイントを使う会員"
+    when 会員.状態 is 退会済み { fail 確定でない }
+    when 会員.状態 is 確定 {
+      call 上限() {
+        when result 内 { result 使えた }
+        when result 超え { fail 超えた }
+      }
+    }
+  }
+}
+values ポイント {
+  item ポイント: int 0..1000 of S.会員 { describe "会員のポイント"; example 500 }
+  after S.付与する is 付与完了 { 会員.ポイント to 100 }
+  S.上限 is 内 when ポイント <= 300
+  S.上限 is 超え when not (ポイント <= 300)
+}
+usecase 付与する by 管理者 {
+  from S.付与する {
+    case 会員.状態 is 退会済み { scenario 退会した会員には付けない }
+    case 会員.状態 is 確定 { scenario 付与する }
+  }
+}
+usecase 使う by 管理者 {
+  from S.使う {
+    case 会員.状態 is 退会済み { scenario 退会した会員は使えない }
+    case 会員.状態 is 確定 {
+      case S.上限 is 内 { scenario 使う { setup 付与する; new 会員 } }
+      case S.上限 is 超え { scenario 超える { setup 付与する; new 会員 } }
+    }
+  }
+}
+`
+
+func TestSetupNewRecordValuesNotChained(t *testing.T) {
+	note := "ポイントは、手順で使う会員が1件ではないので、前の手順の値とつないでいない"
+	doc := renderTestDataScope(t, loadRefundWith(t, newRecordSpec), []string{"S"})
+	if !strings.Contains(doc, note) || strings.Contains(doc, "実行不可能") {
+		t.Errorf("別のレコードの値をつないでいる:\n%s", doc)
+	}
+	doc = renderTestDataScope(t, loadRefundWith(t, strings.ReplaceAll(newRecordSpec, "; new 会員 }", " }")), []string{"S"})
+	if strings.Contains(doc, note) || !strings.Contains(doc, "実行不可能") {
+		t.Errorf("同じレコードの値をつないでいない:\n%s", doc)
+	}
+}

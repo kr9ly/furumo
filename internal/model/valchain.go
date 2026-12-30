@@ -79,6 +79,8 @@ type stepPath struct {
 	state *keptPath // state の事前条件のデータ。無ければ nil（state の事前条件の分岐と、固める state の値が取れない）
 	// 呼んだ entry の given の、entity の種類（system と entity の名前）ごとの数
 	givens map[[2]string]int
+	// setup の経路の given のレコード。entity の種類ごとの、レコードの番号（テストケースの全部の setup で通しの番号）
+	recs map[[2]string][]string
 }
 
 // 経路を取れなかった手順。what は文に出す。
@@ -98,11 +100,25 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 	ops := 0 // 振った操作の番号の最大
 	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）。
 	// setup 1つは、テスト仕様書の first 行目から last 行目。導いた手順に展開した setup（setupRows）は2行以上
-	var add func(s *setupCase, first, last int, label string)
-	add = func(s *setupCase, first, last int, label string) {
+	// id は、s の組の中のレコードの番号を、テストケースの通しの番号にする
+	var add func(s *setupCase, first, last int, label string, id func(string) string)
+	add = func(s *setupCase, first, last int, label string, id func(string) string) {
 		// 指したシナリオの中の setup は、その前に行う。展開した setup の path.setup は前の setup の組なので、たどらない
 		for i := range s.c.p.setup {
-			add(&s.c.p.setup[i], first, first, label)
+			// 内側の組の番号は、s のシナリオの given の名前を通して、s の番号にする。どの given にも結ばれないレコードは、別のレコード
+			outer := map[string]string{}
+			for g, inner := range s.c.p.setup[0].final {
+				if r, ok := s.rec[g]; ok {
+					outer[inner] = id(r)
+				}
+			}
+			prefix := fmt.Sprintf("%d/%s/", first, label)
+			add(&s.c.p.setup[i], first, first, label, func(r string) string {
+				if x, ok := outer[r]; ok {
+					return x
+				}
+				return id(prefix + r)
+			})
 		}
 		base := ops
 		if s.expanded {
@@ -131,12 +147,19 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 				cs.prior = append(cs.prior, sp)
 			}
 		}
-		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace)})
+		recs := map[[2]string][]string{}
+		refs := m.givenRefs(s.ps, s.c.p.trace)
+		for g, r := range s.rec {
+			if ref, ok := refs[g]; ok {
+				recs[ref] = append(recs[ref], id(r))
+			}
+		}
+		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace), recs: recs})
 	}
 	rowsOf := setupRows(p.setup)
 	setupLines := 0
 	for i := range p.setup {
-		add(&p.setup[i], setupLines+1, setupLines+rowsOf[i], p.setup[i].pr.Scenario)
+		add(&p.setup[i], setupLines+1, setupLines+rowsOf[i], p.setup[i].pr.Scenario, func(r string) string { return r })
 		setupLines += rowsOf[i]
 	}
 	// このシナリオの導いた手順。行の番号は、setup の行のあとから数える
@@ -156,6 +179,16 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 		}
 	}
 	cs.trigger = stepPath{num: trig, trace: p.trace, seq: sq, state: p, givens: m.traceGivens(sq, p.trace)}
+	if len(p.setup) > 0 && sq != nil {
+		refs := m.givenRefs(sq, p.trace)
+		recs := map[[2]string][]string{}
+		for g, r := range p.setup[0].final {
+			if ref, ok := refs[g]; ok {
+				recs[ref] = append(recs[ref], r)
+			}
+		}
+		cs.trigger.recs = recs
+	}
 	return cs
 }
 
@@ -170,6 +203,35 @@ func (m *Model) anyAfter() bool {
 }
 
 // 経路が呼んだ entry の given の、entity の種類ごとの数。
+// 経路が呼んだ entry の given の名前から、entity の種類。
+func (m *Model) givenRefs(sq *sequence, trace []traceEvent) map[string][2]string {
+	out := map[string][2]string{}
+	for ei, e := range trace {
+		if e.kind != "call" {
+			continue
+		}
+		callee := e.callee
+		if callee == "" && ei == 0 && sq != nil && sq.from != nil && len(sq.from.Path) == 2 && e.to == sq.from.Path[0] {
+			callee = sq.from.Path[1]
+		}
+		s := m.Systems[e.to]
+		if s == nil || callee == "" || s.Entries[callee] == nil {
+			continue
+		}
+		for _, it := range s.Entries[callee].Body {
+			if g, ok := it.(*syntax.Given); ok {
+				switch {
+				case len(g.Type) == 1:
+					out[g.Name] = [2]string{e.to, g.Type[0]}
+				case len(g.Type) >= 2:
+					out[g.Name] = [2]string{g.Type[0], g.Type[1]}
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (m *Model) traceGivens(sq *sequence, trace []traceEvent) map[[2]string]int {
 	out := map[[2]string]int{}
 	count := func(sys string, e *syntax.Entry) {
@@ -278,6 +340,32 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 		rs = append(rs, raw{sp, hits, afters, pins})
 	}
+	// setup とトリガーで使うレコードが2件以上ある entity の項目は、つながない
+	several := map[[2]string]bool{}
+	seen := map[[2]string]string{}
+	for _, sp := range append(append([]stepPath(nil), cs.prior...), cs.trigger) {
+		for ref, ids := range sp.recs {
+			for _, r := range ids {
+				if x, ok := seen[ref]; ok && x != r {
+					several[ref] = true
+				}
+				seen[ref] = r
+			}
+		}
+	}
+	var allNames map[int32]string
+	written := func(it int32) string {
+		if len(vl.qualOf) == 0 || vl.items[it].name != vl.items[it].written {
+			return vl.items[it].name
+		}
+		if allNames == nil {
+			allNames = m.qualNames(nil)
+		}
+		if n := allNames[it]; n != "" {
+			return n
+		}
+		return vl.items[it].name
+	}
 	// 同じ種類の entity の given が2つ以上ある手順を含むなら、その entity の項目はつながない
 	multi := map[[2]string]bool{}
 	for _, sp := range append(append([]stepPath(nil), cs.prior...), cs.trigger) {
@@ -340,9 +428,13 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		for _, it := range g.use {
 			item := &vl.items[it]
 			for _, ref := range item.srcRefs {
-				if item.src == srcEntity && multi[ref] && !tm.stepItems[it] {
+				if item.src == srcEntity && (multi[ref] || several[ref]) && !tm.stepItems[it] {
 					tm.stepItems[it] = true
-					ch.notes = append(ch.notes, fmt.Sprintf("%sは、手順のあいだで同じ%sの値か決まらないので、前の手順の値とつないでいない", item.name, ref[1]))
+					format := "%sは、手順のあいだで同じ%sの値か決まらないので、前の手順の値とつないでいない"
+					if !multi[ref] {
+						format = "%sは、手順で使う%sが1件ではないので、前の手順の値とつないでいない"
+					}
+					ch.notes = append(ch.notes, fmt.Sprintf(format, written(it), ref[1]))
 				}
 			}
 		}
