@@ -1582,7 +1582,8 @@ func (p *parser) setGiven(n Node, name string, typ []string) (Item, error) {
 	if p.at(TokPunct, "{") {
 		p.pos++
 		var err error
-		if g.Set, err = p.orExpr(); err != nil {
+		// 値の項目の大小の比較も書けるように、値の条件と同じ読み方にする
+		if g.Set, err = p.vOr(); err != nil {
 			return nil, err
 		}
 		if err := p.punct("}"); err != nil {

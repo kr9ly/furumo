@@ -717,6 +717,9 @@ type traceEvent struct {
 
 // 経路の記録の、関係の欄。
 type traceRel struct {
+	// "given"で、集合を受け取る given についての条件（none 一覧、all 一覧.状態 is 確定）。経路は、この条件が成り立つ側を通る。
+	// 条件の Path の先頭が given の名前
+	set *syntax.Atom
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
 	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
@@ -2766,6 +2769,12 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 	// stateについての条件は、keyを入れる。1つのstateに決まらなければ"*"。
 	// シナリオテスト仕様書は、stateについての条件を、事前条件のデータの条件に直して書く。
 	ev.key = "*"
+	if a, ok := e.(*syntax.Atom); ok {
+		if _, isSet := w.f.m.setAtoms[a]; isSet {
+			ev.relw().set = a
+			return ev
+		}
+	}
 	if a, ok := e.(*syntax.Atom); ok && identity(a, fc.sc) {
 		ev.key, ev.to = "", "same\x00"+pairKey(a)
 		if !a.Not {

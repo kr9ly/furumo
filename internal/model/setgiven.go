@@ -12,6 +12,8 @@ import (
 type setOfRecords struct {
 	given  *syntax.Given
 	entity *syntax.Entity
+	// given の条件のうち、state と関連端の条件。無ければ nil
+	cond syntax.Expr
 }
 
 // 集合を受け取る given（given 一覧: 会員 [*] { 状態 is 確定 }）を sc.sets に足す。並行に動く処理からも呼べる（m を変えない）。
@@ -27,44 +29,87 @@ func (m *Model) setGiven(g *syntax.Given, sc scope) error {
 	if sc.sets == nil {
 		return resolveErrf(g, "a given of [*] can be written only in an operation or an entry")
 	}
-	sc.sets[g.Name] = setOfRecords{g, e}
+	set := setOfRecords{given: g, entity: e}
+	if g.Set != nil {
+		set.cond, _, _ = m.splitSetCond(g, g.Set, e, sc)
+	}
+	sc.sets[g.Name] = set
 	return nil
 }
 
 func (m *Model) checkSetGiven(g *syntax.Given, sc scope) {
-	e := sc.sets[g.Name].entity
+	set := sc.sets[g.Name]
+	e := set.entity
 	if e == nil || g.Set == nil {
 		return
+	}
+	_, atoms, errs := m.splitSetCond(g, g.Set, e, sc)
+	for _, err := range errs {
+		m.report(err)
 	}
 	inner := sc.child()
 	inner.givens[g.Name] = e
 	delete(inner.sets, g.Name)
-	m.resolveSetCond(g, g.Set, g.Name, e, inner)
+	for _, a := range atoms {
+		// 条件の左の名前は、受け取るレコードのもの。「一覧の名前.左の名前」にして、ふつうの条件と同じ検査をする
+		y := *a
+		y.Path = append([]string{g.Name}, a.Path...)
+		m.resolveExpr(g, &y, inner)
+	}
 }
 
-// 条件の左の名前は、受け取るレコードのもの。「一覧の名前.左の名前」にして、ふつうの条件と同じ検査をする。
-func (m *Model) resolveSetCond(g *syntax.Given, x syntax.Expr, set string, e *syntax.Entity, sc scope) {
+// given の条件を、state と関連端の条件（状態のグラフが読む）に分ける。値の項目の比較は、値の層が確かめるので、除く。
+// 返すのは、state と関連端の条件をつないだもの（無ければ nil）、その1つずつ、書けない形のエラー。m は変えない。
+func (m *Model) splitSetCond(g *syntax.Given, x syntax.Expr, e *syntax.Entity, sc scope) (syntax.Expr, []*syntax.Atom, []error) {
 	switch x := x.(type) {
 	case *syntax.Binary:
-		m.resolveSetCond(g, x.Left, set, e, sc)
-		m.resolveSetCond(g, x.Right, set, e, sc)
-	case *syntax.Atom:
-		name := strings.Join(x.Path, ".")
-		switch {
-		case x.Quant != "":
-			m.errf(g, "%s cannot be written in the condition of a given. %q is the name of a state, a reference or an item of entity %q", x.Quant, name, e.Name)
-		case x.Not && m.refs[e][x.Path[0]] == nil:
-			m.errf(g, "\"is not\" cannot be written for %q. list the other values with |", name)
-		case len(x.Path) == 1 && m.hasItemOf(m.owner[e], e.Name, name):
-			// 項目の条件の相手は、値の層が確かめる
-		case m.refs[e][x.Path[0]] == nil && findState(e.Items, x.Path[0]) == nil:
-			m.errf(g, "\"%s\" is not a state, a reference or a value item of entity \"%s\"", name, e.Name)
-		default:
-			y := *x
-			y.Path = append([]string{set}, x.Path...)
-			m.resolveExpr(g, &y, sc)
+		if x.Kind != "and" && x.Kind != "or" {
+			break
 		}
+		l, la, le := m.splitSetCond(g, x.Left, e, sc)
+		r, ra, re := m.splitSetCond(g, x.Right, e, sc)
+		atoms, errs := append(la, ra...), append(le, re...)
+		switch {
+		case l != nil && r != nil:
+			return &syntax.Binary{Kind: x.Kind, Left: l, Right: r}, atoms, errs
+		case x.Kind == "or" && (l != nil || r != nil):
+			errs = append(errs, resolveErrf(g, "\"or\" cannot join a condition on a state or a reference with a condition on a value item. write them with \"and\", or use two givens"))
+		}
+		if l == nil {
+			l = r
+		}
+		return l, atoms, errs
+	case *syntax.Compare:
+		left := x.Left
+		if left == nil || left.Arith != nil || left.Count || len(left.Terms) > 0 || len(left.Path) == 0 {
+			return nil, nil, nil // 値の計算。値の層が確かめる
+		}
+		name := strings.Join(left.Path, ".")
+		if x.Quant != "" {
+			return nil, nil, []error{resolveErrf(g, "%s cannot be written in the condition of a given. %q is the name of a state, a reference or an item of entity %q", x.Quant, name, e.Name)}
+		}
+		if len(left.Path) == 1 && m.hasItemOf(m.owner[e], e.Name, name) {
+			return nil, nil, nil
+		}
+		if m.refs[e][left.Path[0]] == nil && findState(e.Items, left.Path[0]) == nil {
+			return nil, nil, []error{resolveErrf(g, "\"%s\" is not a state, a reference or a value item of entity \"%s\"", name, e.Name)}
+		}
+		if x.Op != "is" && x.Op != "is not" {
+			return nil, nil, []error{resolveErrf(g, "%q cannot be written for %q. a state or a reference is compared with \"is\"", x.Op, name)}
+		}
+		a := &syntax.Atom{Kind: "is", Path: left.Path, Values: x.Values, Not: x.Op == "is not"}
+		if r := x.Right; r != nil {
+			if r.Arith != nil || r.Count || len(r.Terms) > 0 || len(r.Path) == 0 {
+				return nil, nil, []error{resolveErrf(g, "write a value of the state or the name of a given on the right of %q", name)}
+			}
+			a.Values = []string{strings.Join(r.Path, ".")}
+		}
+		if a.Not && m.refs[e][left.Path[0]] == nil {
+			return nil, nil, []error{resolveErrf(g, "\"is not\" cannot be written for %q. list the other values with |", name)}
+		}
+		return a, []*syntax.Atom{a}, nil
 	}
+	return nil, nil, []error{resolveErrf(g, "the condition of a given of [*] takes only comparisons joined with \"and\" or \"or\"")}
 }
 
 // 集合についての条件（any 一覧、none 一覧、all 一覧.状態 is 確定、any 一覧 is 会員）を確かめる。
@@ -128,8 +173,8 @@ func onIt(x syntax.Expr) syntax.Expr {
 
 // 集合についての条件 a が、件ごとに調べる条件。given の条件と、a が件の state か関連端を言うなら、その条件。
 func setConds(a *syntax.Atom, set setOfRecords) (in, about syntax.Expr) {
-	if set.given.Set != nil {
-		in = onIt(set.given.Set)
+	if set.cond != nil {
+		in = onIt(set.cond)
 	}
 	if len(a.Path) > 1 {
 		y := *a
@@ -256,7 +301,7 @@ func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom) []se
 	var out []setKind
 	for _, k := range kinds {
 		// given の条件に合わない種類の件は、集合に入らない
-		if match, known := k.matches(set.given.Set); known && !match {
+		if match, known := k.matches(set.cond); known && !match {
 			continue
 		}
 		out = append(out, k)

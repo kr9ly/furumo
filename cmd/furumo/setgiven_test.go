@@ -24,6 +24,15 @@ func TestSetGivenConditions(t *testing.T) {
 	}
 }
 
+// given の条件には、値の項目の大小の比較も書ける。state と関連端の条件とは、and でつなぐ。
+func TestSetGivenItemComparisons(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/set-given-item"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "1 error(s)") || !strings.Contains(got, "a given of [*] is not supported yet") {
+		t.Errorf("%s", got)
+	}
+}
+
 // 状態のグラフは、集合についての条件を、その時点の値で調べる。ノードには何も足さない。
 func TestSetGivenIsReadInTheGraph(t *testing.T) {
 	for dir, want := range map[string]string{
