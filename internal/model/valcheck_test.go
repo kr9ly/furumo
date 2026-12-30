@@ -475,7 +475,7 @@ func TestValuesPaths(t *testing.T) {
 	}
 }
 
-// 同じ entity の given が2つある経路で、その entity の項目を使う呼び出しの結果の条件は、エラー。
+// 同じ entity の given が2つある経路で、その entity の項目を、given の名前を付けずに使う呼び出しの結果の条件は、エラー。
 func TestValuesTwoGivens(t *testing.T) {
 	spec := strings.Replace(valuesShop, `    given 商品: 商品 "入れる商品"`, `    given 商品: 商品 "入れる商品"
     given 前の商品: 商品 "前に入れた商品"`, 1)
@@ -490,7 +490,7 @@ func TestValuesTwoGivens(t *testing.T) {
 			got = append(got, d.Msg)
 		}
 	}
-	want := `"データベース.在庫と数を比べる" is called on a path with two givens of "商品" ("商品", "前の商品"), so the values cannot tell which one its items belong to. write the condition with a state branch instead`
+	want := `"データベース.在庫と数を比べる" is called on a path where "商品" has two givens ("商品", "前の商品"), so the values cannot tell which one "カートの数" belongs to. write the given name before the item, as "商品.カートの数"`
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("diags = %q", got)
 	}

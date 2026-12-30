@@ -33,6 +33,28 @@ func TestQualifiedItemNotEntity(t *testing.T) {
 	}
 }
 
+// 同じ entity の given が2つある経路で、after に given の名前を付けない項目を書いたら、エラー。
+// 経路の given に無い名前を付けた項目も、エラー。
+func TestQualifiedItemOnPath(t *testing.T) {
+	diags := func(src string) []string {
+		var out []string
+		for _, d := range build(t, src) {
+			out = append(out, d.Msg)
+		}
+		return out
+	}
+	noName := strings.Replace(mergeSpec, "    統合元.会員番号 to 統合先.会員番号\n", "    会員番号 to 統合先.会員番号\n", 1)
+	want := `after "会員サーバー.統合する" is "統合完了" is reached on a path where "会員" has two givens ("統合元", "統合先"), so the values cannot tell which one "会員番号" belongs to. write the given name before the item, as "統合元.会員番号"`
+	if got := diags(noName); len(got) != 1 || got[0] != want {
+		t.Errorf("名前の無い項目: %q", got)
+	}
+	other := strings.Replace(mergeSpec, "    統合元.会員番号 to 統合先.会員番号\n", "    統合元.会員番号 to 移行先.会員番号\n", 1)
+	want = `after "会員サーバー.統合する" is "統合完了" is reached on a path where "移行先" is not a given of "会員". "移行先.会員番号" reads it. the givens of "会員" are "統合元", "統合先"`
+	if got := diags(other); len(got) != 1 || got[0] != want {
+		t.Errorf("経路に無い名前: %q", got)
+	}
+}
+
 const mergeSpec = `
 actor 管理者
 actor 店の端末

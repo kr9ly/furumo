@@ -298,14 +298,14 @@ func containsAfter(list []afterRef, x afterRef) bool {
 	return false
 }
 
-// 経路が、同じ entity の given を2つ持つときの、その entity と given の名前。entity ごとに1つ。
+// 経路の given の、entity と given の名前。entity ごとに1つ。
 type twoGivens struct {
 	ent   *syntax.Entity
 	names []string
 }
 
-// 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）の given から、同じ entity の given が2つあるものを集める。
-func (m *Model) pathTwoGivens(sq *sequence, p *keptPath) []twoGivens {
+// 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）の given を、トリガーと entity ごとに集める。
+func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
 	var triggers [][]string
 	if sq.from != nil {
 		triggers = append(triggers, sq.from.Path)
@@ -342,11 +342,7 @@ func (m *Model) pathTwoGivens(sq *sequence, p *keptPath) []twoGivens {
 				tg = append(tg, twoGivens{ent: ent, names: []string{g.Name}})
 			}
 		}
-		for _, x := range tg {
-			if len(x.names) >= 2 {
-				out = append(out, x)
-			}
-		}
+		out = append(out, tg...)
 	}
 	return out
 }
@@ -361,7 +357,7 @@ func (m *Model) checkValuePaths() {
 	}
 	vl := m.vals
 	paths := m.valuePaths()
-	// 同じ entity の given が2つある経路（呼び出しの結果の条件のエラー）は、並行の前に集める
+	// 経路の given（名前を付けた項目と、同じ entity の given が2つある経路のエラー）は、並行の前に集める
 	twoBy := make([][]twoGivens, len(m.seqs))
 	for si := range m.seqs {
 		sq := &m.seqs[si]
@@ -370,7 +366,7 @@ func (m *Model) checkValuePaths() {
 			all = []keptPath{sq.path}
 		}
 		for i := range all {
-			twoBy[si] = append(twoBy[si], m.pathTwoGivens(sq, &all[i])...)
+			twoBy[si] = append(twoBy[si], m.pathGivens(sq, &all[i])...)
 		}
 	}
 	entOf := func(it *vItem, b *vBlock) []*syntax.Entity {
@@ -813,47 +809,128 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			}
 		}
 	}
-	// 同じ entity の given が2つある経路を通る、その entity の項目を使う呼び出しの結果の条件
+	// given の名前を付けた項目（その entity の given の名前でなければエラー）と、同じ entity の given が2つある経路で
+	// 名前を付けない項目（どちらの1件の値か決まらないので、エラー）。呼び出しの結果の条件と after の行を調べる。分岐点と after ごとに1つ
 	reported := map[int32]bool{}
-	var tmp []int32
+	afterRep := make([]bool, len(b.afters))
 	for _, i := range idxs {
 		p := &paths[i]
-		tg := twoBy[p.seq]
-		if len(tg) == 0 {
-			continue
-		}
+		gs := twoBy[p.seq]
 		for _, h := range p.hits {
 			pt := vl.points[h.point]
 			if pt.block != bi || pt.state != nil || reported[h.point] {
 				continue
 			}
+			var items []int32
 			for _, r := range pt.rows {
-				if r.f == nil {
-					continue
-				}
-				hit := false
-				for _, it := range nodeItems(r.f, tmp[:0]) {
-					for _, ent := range entOf(&b.items[it], b) {
-						for _, g := range tg {
-							if g.ent == ent && !reported[h.point] {
-								reported[h.point] = true
-								hit = true
-								var qs []string
-								for _, n := range g.names {
-									qs = append(qs, fmt.Sprintf("%q", n))
-								}
-								k.errf(pt.at, "%q is called on a path with two givens of %q (%s), so the values cannot tell which one its items belong to. write the condition with a state branch instead", pt.label, g.ent.Name, strings.Join(qs, ", "))
-							}
-						}
-					}
-				}
-				if hit {
-					break
-				}
+				items = exprItems(r.expr, items)
+			}
+			if msg := givenItemsMsg(b, items, gs, entOf); msg != "" {
+				reported[h.point] = true
+				k.errf(pt.at, "%q is called on a path where %s", pt.label, msg)
+			}
+		}
+		for _, ar := range p.afters {
+			if ar.block != bi || afterRep[ar.idx] {
+				continue
+			}
+			a := b.afters[ar.idx]
+			var items []int32
+			for _, t := range a.tos {
+				items = operandItems(t.val, append(items, t.item))
+			}
+			for _, x := range a.iss {
+				items = exprItems(x.expr, operandItems(x.val, append(items, x.item)))
+			}
+			if msg := givenItemsMsg(b, items, gs, entOf); msg != "" {
+				afterRep[ar.idx] = true
+				k.errf(a.decl, "after %q is %q is reached on a path where %s", strings.Join(a.decl.Call, "."), a.result, msg)
 			}
 		}
 	}
 	return k.out
+}
+
+// 項目の並び items のうち、経路の given（gs）で読めないものの文。無ければ空。
+// given の名前を付けた項目は、その entity の given に、その名前が無ければ読めない。名前を付けない項目は、その entity の given が
+// 2つ以上あれば読めない（どちらの1件の値か決まらない）。
+func givenItemsMsg(b *vBlock, items []int32, gs []twoGivens, entOf func(*vItem, *vBlock) []*syntax.Entity) string {
+	for _, id := range items {
+		it := &b.items[id]
+		ents := entOf(it, b)
+		if len(ents) == 0 {
+			continue
+		}
+		if it.qual != "" {
+			found := false
+			var names []string
+			for _, g := range gs {
+				for _, e := range ents {
+					if g.ent == e {
+						names = append(names, g.names...)
+						found = found || contains(g.names, it.qual)
+					}
+				}
+			}
+			if !found {
+				var qs []string
+				for _, n := range names {
+					if !contains(qs, fmt.Sprintf("%q", n)) {
+						qs = append(qs, fmt.Sprintf("%q", n))
+					}
+				}
+				if len(qs) == 0 {
+					return fmt.Sprintf("%q is not a given, and no given of %q is there. %q reads it", it.qual, ents[0].Name, it.name)
+				}
+				return fmt.Sprintf("%q is not a given of %q. %q reads it. the givens of %q are %s", it.qual, ents[0].Name, it.name, ents[0].Name, strings.Join(qs, ", "))
+			}
+			continue
+		}
+		for _, g := range gs {
+			if len(g.names) < 2 {
+				continue
+			}
+			for _, e := range ents {
+				if g.ent == e {
+					var qs []string
+					for _, n := range g.names {
+						qs = append(qs, fmt.Sprintf("%q", n))
+					}
+					return fmt.Sprintf("%q has two givens (%s), so the values cannot tell which one %q belongs to. write the given name before the item, as \"%s.%s\"", e.Name, strings.Join(qs, ", "), it.name, g.names[0], it.name)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// 式と項に出る項目を、out に足す。
+func exprItems(x *vExpr, out []int32) []int32 {
+	if x == nil {
+		return out
+	}
+	out = exprItems(x.b, exprItems(x.a, out))
+	switch x.kind {
+	case exCompare:
+		out = operandItems(x.r, operandItems(x.l, out))
+	case exEnum, exMatches, exIn:
+		out = operandItems(x.l, out)
+	case exRule:
+		for _, a := range x.args {
+			out = operandItems(a, out)
+		}
+	}
+	return out
+}
+
+func operandItems(o vOperand, out []int32) []int32 {
+	if o.arith != nil {
+		return operandItems(o.arith.r, operandItems(o.arith.l, out))
+	}
+	if o.item >= 0 {
+		out = append(out, o.item)
+	}
+	return out
 }
 
 func nonNil(f *fNode) *fNode {
