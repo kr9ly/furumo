@@ -546,6 +546,13 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 	for _, ev := range p.trace {
 		for _, x := range ev.rel().members {
 			id, ok := vl.collOf[x.set.Name]
+			// 値の項目の条件がある集合は、レコードが条件を満たすときだけ、集合にある
+			if ok && x.in && vl.setConds[x.set] != nil {
+				if n := vl.memberIf[memberIfKey{x.set, x.record}]; n != nil && !recordAbsent(p, x.record, len(p.trace)) {
+					add(vPin{node: n, hidden: true})
+				}
+				continue
+			}
 			if !ok || !x.in || recordAbsent(p, x.record, len(p.trace)) && !removed(id, x.record) || removed(id, x.record) {
 				continue
 			}

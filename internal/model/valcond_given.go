@@ -505,6 +505,10 @@ func (m *Model) compileSetConds() {
 			vl.givenConds = map[*syntax.Given][]*fNode{}
 		}
 		vl.givenConds[g] = append(vl.givenConds[g], leaf(lit{kind: lQuant, all: true, q: q, many: many}))
+		if vl.setElems == nil {
+			vl.setElems = map[*syntax.Given]*fNode{}
+		}
+		vl.setElems[g] = q
 	}
 }
 

@@ -51,8 +51,8 @@ func (m *Model) checkSharedSetGivens() {
 					continue
 				}
 				if other.Mult != "*" {
-					if vl.setConds[set] != nil {
-						m.errf(other, "values read the set %q, and the given %q has the same entity. the set has a condition on a value item, and furumo does not yet tell whether that record meets it. do not read the set in values", set.Name, other.Name)
+					if vl.setConds[set] != nil && vl.memberIf[memberIfKey{set, other.Name}] == nil {
+						m.errf(other, "values read the set %q, and the given %q has the same entity. the set has a condition on a value item, and furumo can tell whether that record meets it only when values read that item of %q and the condition only compares. do not read the set in values", set.Name, other.Name, other.Name)
 					}
 					continue
 				}
@@ -170,6 +170,8 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			case undecidedPair(p.trace, it.coll) != [2]string{}:
 				pair := undecidedPair(p.trace, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the givens %q and %q are the same record. split with \"when %s is not %s\"", it.coll, pair[0], pair[1], pair[1], pair[0])
+			case m.valueCondMembers(p.trace, it.coll) && (len(setMembers(p.trace, it.coll)) > 1 || removedFrom(trace, it.coll)):
+				hit.why = fmt.Sprintf("reads the set %q, which has a condition on a value item and contains %s. furumo does not yet solve this with two or more records, or after one is deleted. do not read it in values", it.coll, quotedList(setMembers(p.trace, it.coll)))
 			case m.unstatedMember(p, it.coll) != "":
 				record := m.unstatedMember(p, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))
@@ -285,7 +287,8 @@ func isAndOfValues(x syntax.Expr) bool {
 	case *syntax.Binary:
 		return x.Kind == "and" && isAndOfValues(x.Left) && isAndOfValues(x.Right)
 	case *syntax.Compare:
-		return x.Op == "is" && x.Left != nil && len(x.Left.Path) == 1
+		// 大小の比較は値の項目の条件で、memberIf が解く
+		return x.Op == "is" && x.Left != nil && len(x.Left.Path) == 1 || slices.Contains([]string{"<", "<=", ">", ">="}, x.Op)
 	}
 	return false
 }
@@ -320,4 +323,20 @@ func undecidedPair(trace []traceEvent, set string) [2]string {
 		}
 	}
 	return [2]string{}
+}
+
+// 集合 set が値の項目の条件を持ち、経路で1件の given が入りうるか。
+func (m *Model) valueCondMembers(trace []traceEvent, set string) bool {
+	return slices.ContainsFunc(trace, func(ev traceEvent) bool {
+		return slices.ContainsFunc(ev.rel().members, func(x setMember) bool {
+			return x.in && x.set.Name == set && m.vals.setConds[x.set] != nil
+		})
+	})
+}
+
+// trace の削除が、集合 set に入っていたレコードを消したか。
+func removedFrom(trace []traceEvent, set string) bool {
+	return slices.ContainsFunc(trace, func(ev traceEvent) bool {
+		return ev.rel().record != "" && slices.ContainsFunc(ev.rel().from, func(g *syntax.Given) bool { return g.Name == set })
+	})
 }

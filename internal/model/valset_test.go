@@ -591,3 +591,63 @@ usecase 調べる by 担当者 {
 		}
 	}
 }
+
+// 値の項目の条件がある集合では、1件の given は、条件を満たすときだけ入る。
+func TestSetGivenValueCondMember(t *testing.T) {
+	spec := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  decision 件数を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
+    given 一件: 注文 "取り下げる注文"
+    when 一件.出荷 is 出荷済み { result 対象外 }
+    when 一件.出荷 is 未出荷 {
+      call 件数を判定する() {
+        when result 多い { result 多い }
+        when result 少ない { result 少ない }
+      }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { example 500 }
+  サーバー.件数を判定する is 多い when count 対象 >= 1 ROW
+  サーバー.件数を判定する is 少ない when count 対象 < 1 ROW
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+    case 一件.出荷 is 出荷済み { scenario 対象外 }
+    case 一件.出荷 is 未出荷 {
+      case サーバー.件数を判定する is 多い { scenario 多い }
+      case サーバー.件数を判定する is 少ない { scenario 少ない }
+    }
+  }
+}
+`
+	for _, c := range []struct {
+		row, want string
+	}{
+		// 0件を読む行は、レコードの合計が1000より小さいときだけ
+		{"and 一件.合計 >= 1000", "has no values that reach it"},
+		{"and 一件.合計 >= 0", ""},
+		// 値がレコードの合計を読まないと、入るかが決まらない
+		{"", "has a condition on a value item"},
+	} {
+		f, errs := syntax.Parse("g.furumospec", strings.ReplaceAll(spec, "ROW", c.row))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		var got []string
+		for _, d := range diags {
+			if !d.Note && (strings.Contains(d.Msg, "has no values") || strings.Contains(d.Msg, "value item")) {
+				got = append(got, d.Msg)
+			}
+		}
+		if c.want == "" && len(got) > 0 || c.want != "" && !strings.Contains(strings.Join(got, "\n"), c.want) {
+			t.Errorf("%q: エラーが %q（期待は %q）", c.row, got, c.want)
+		}
+	}
+}

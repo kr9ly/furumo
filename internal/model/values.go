@@ -101,6 +101,10 @@ type vShared struct {
 	memberNode map[memberKey]*fNode
 	// 集合の given の要素 cp 番が、ある名前の given のレコードであることの葉（2件以上が入る集合のピン）
 	memberAt map[memberAtKey]*fNode
+	// 値の項目の条件がある集合の、1件についての条件の葉の木
+	setElems map[*syntax.Given]*fNode
+	// 値の項目の条件がある集合で、ある名前の given のレコードが条件を満たすなら集合にある、という式。解けない条件なら無い
+	memberIf map[memberIfKey]*fNode
 	// unique の行の式と、葉の木に直したもの。値は、2件の項目
 	uniqueExpr map[*vExpr][2]int32
 	uniqueNode map[*fNode][2]int32
@@ -415,8 +419,8 @@ func (m *Model) resolveValues() {
 	vl.eqNodes()
 	m.compileGivenConds()
 	m.compileSetConds()
-	m.checkSharedSetGivens()
 	m.memberNodes()
+	m.checkSharedSetGivens()
 	if m.sectionAlias != nil {
 		return
 	}

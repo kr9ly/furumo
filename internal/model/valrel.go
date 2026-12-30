@@ -448,6 +448,7 @@ func (m *Model) memberNodes() {
 			}
 		}
 	}
+	defer m.memberIfNodes(names)
 	for path, parent := range sh.collOf {
 		for _, name := range sortedKeys(names) {
 			var parts []*fNode
@@ -1161,4 +1162,69 @@ func (vl *valueLayer) countedColl(r vref) int32 {
 		}
 	}
 	return -1
+}
+
+type memberIfKey struct {
+	set  *syntax.Given
+	name string
+}
+
+// 値の項目の条件がある集合は、1件の given のレコードが state の条件に合っても、値の条件を満たすときだけ入る。
+// 「条件を満たさないか、集合にそのレコードがある」を、集合と given の名前ごとに作る。
+func (m *Model) memberIfNodes(names map[string]bool) {
+	vl := m.vals
+	for g, q := range vl.setElems {
+		parent, ok := vl.collOf[g.Name]
+		if !ok {
+			continue
+		}
+		size := vl.sizeNode[sizeKey{parent, 1, 0}]
+		for _, name := range sortedKeys(names) {
+			cond := vl.ofRecord(q, parent, name)
+			member := vl.memberNode[memberKey{parent, name, false}]
+			if cond == nil || member == nil || size == nil {
+				continue
+			}
+			if vl.memberIf == nil {
+				vl.memberIf = map[memberIfKey]*fNode{}
+			}
+			vl.memberIf[memberIfKey{g, name}] = fOrOf(negNode(cond, vl.all), fAndOf(member, size))
+		}
+	}
+}
+
+// 集合の中の1件についての条件 n を、given の名前 name のレコードの項目についての条件にする。レコードの項目を値が読んで
+// いないか、比較と列挙のほかの形（計算、文字列）があれば nil。
+func (vl *valueLayer) ofRecord(n *fNode, parent int32, name string) *fNode {
+	if n.op == fLit {
+		l := n.lit
+		if l.kind != lDiff && l.kind != lEnum {
+			return nil
+		}
+		for _, r := range []*vref{&l.x, &l.y} {
+			if r.item < 0 || l.kind == lEnum && r == &l.y {
+				continue
+			}
+			it := &vl.items[r.item]
+			if it.aux > 0 || r.count {
+				return nil
+			}
+			if it.parent != parent {
+				continue
+			}
+			q, ok := vl.qualOf[qualKey{it.base, name}]
+			if !ok || vl.aliased[q] {
+				return nil
+			}
+			r.item, r.copy = q, 0
+		}
+		return leaf(l)
+	}
+	kids := make([]*fNode, len(n.kids))
+	for i, k := range n.kids {
+		if kids[i] = vl.ofRecord(k, parent, name); kids[i] == nil {
+			return nil
+		}
+	}
+	return &fNode{op: n.op, kids: kids}
 }
