@@ -187,13 +187,14 @@ type graph struct {
 	// それより前のノードには、まだそのエッジが無いので、あとで足す
 	anyLate   map[int32]int
 	expanding int
-	perms     []*perm    // 同じentityの件の入れ替え
-	sink      *[]gresult // いま読んでいる経路の結果の置き場所
-	cur       *unit      // いま読んでいる経路のトリガー
-	resumed   bool       // 結果を受け取ってからの続きを読んでいる
-	txUndone  bool       // when cancel を、囲む tx を取り消した値で読んでいる。遷移元の食い違いの文に、そのことを書く
-	busy      int        // いま読んでいる経路のほかに、進んでいる呼び出しの数
-	bounded   bool       // 同時に進んでいる呼び出しの数の上限で、探索しなかったエッジがある
+	perms     []*perm        // 同じentityの件の入れ替え
+	sink      *[]gresult     // いま読んでいる経路の結果の置き場所
+	cur       *unit          // いま読んでいる経路のトリガー
+	readers   map[*unit]bool // checkReaders が、ノードの全部から読んだトリガー（スライスの外の、state を変えないもの）
+	resumed   bool           // 結果を受け取ってからの続きを読んでいる
+	txUndone  bool           // when cancel を、囲む tx を取り消した値で読んでいる。遷移元の食い違いの文に、そのことを書く
+	busy      int            // いま読んでいる経路のほかに、進んでいる呼び出しの数
+	bounded   bool           // 同時に進んでいる呼び出しの数の上限で、探索しなかったエッジがある
 	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
 	bads map[syntax.Item]map[string]string
 	// ノードごとの、初めて着いたエッジ。初期のノードと、まだ着いていないノードは from が -1。
@@ -501,6 +502,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 	}
 	if !g.partial {
 		g.checkIdempotent()
+		g.checkReaders()
 	}
 	prog.done(len(g.nodes))
 	return g
@@ -717,7 +719,7 @@ func (g *graph) expand(id int) {
 			}
 			free := g.readsFree(u)
 			if free {
-				g.f.free = func(v *fvar) bool { return !g.sl.states[v.st] }
+				g.f.free = func(v *fvar) bool { return !g.sl.states[sliceState(v)] }
 				g.freeing = true
 			}
 			busy := 0

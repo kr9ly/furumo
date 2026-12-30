@@ -31,6 +31,8 @@ type unit struct {
 	top    *Screen // トリガーがあるscreenを含む、トップレベルのscreen。screenの外ならnil
 	// フロー解析を途中でやめたかどうか。やめていれば、読むstateと変えるstateが足りないことがある。
 	partial bool
+	// 多重度 1 の関連端の先のレコードを読む。始まりの時点で指していないことがあるかを、状態のグラフが確かめる（checkReaders）
+	unlinked bool
 }
 
 func newUnit(at syntax.Item, label string) *unit {
@@ -48,6 +50,13 @@ func newUnit(at syntax.Item, label string) *unit {
 func (u *unit) absorb(f *flow) {
 	count := map[*syntax.State]int{}
 	for _, v := range f.vars {
+		if v.ref != nil {
+			// 関連端は、宣言した entity の state と同じスライスに入れる（sliceState）
+			if st := v.ref.anchor(); st != nil {
+				u.reads[st] = true
+			}
+			continue
+		}
 		u.reads[v.st] = true
 		if v.many {
 			u.many[v.st] = true
@@ -66,6 +75,7 @@ func (u *unit) absorb(f *flow) {
 		u.calls[e] = true
 	}
 	u.partial = u.partial || f.aborted
+	u.unlinked = u.unlinked || f.unlinked
 }
 
 // スライス1つ。

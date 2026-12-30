@@ -248,3 +248,58 @@ func TestReferencesFlow(t *testing.T) {
 		})
 	}
 }
+
+// 状態のグラフが、関連端を追う。多重度 1 の関連端を結ぶ前に読む経路を、照会のトリガーからも見つける。
+func TestReferencesGraph(t *testing.T) {
+	src := func(link string) string {
+		return `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 端末 {
+    state 状態: 未登録 | 登録済み
+  }
+  entity 認証キー {
+    state 状態: 未発行 | 有効
+    references 端末: 端末 1 "この認証キーを使う端末"
+  }
+  entry 登録する command by 管理者 {
+    given 端末: 端末 "登録する端末"
+    given キー: 認証キー "発行する認証キー"
+    when 端末.状態 is 登録済み { fail 登録済み }
+    when 端末.状態 is 未登録 {
+      when キー.状態 is 有効 { fail 発行済み }
+      when キー.状態 is 未発行 {
+        move 端末.状態: 未登録 to 登録済み
+        move キー.状態: 未発行 to 有効
+        ` + link + `
+        result 登録完了
+      }
+    }
+  }
+  entry 取得する query by 管理者 {
+    given キー: 認証キー "添えた認証キー"
+    given 端末: キー.端末
+    when キー.状態 is 未発行 { fail 認証エラー }
+    when キー.状態 is 有効 {
+      when 端末.状態 is 未登録 { fail 未登録 }
+      when 端末.状態 is 登録済み { result 取得完了 }
+    }
+  }
+}
+`
+	}
+	has := func(link string) bool {
+		for _, d := range build(t, src(link)) {
+			if strings.Contains(d.Msg, `"キー.端末" may not point at a record yet at this point`) {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("") {
+		t.Errorf("結ばない登録のあとに取得する経路を、報告していない")
+	}
+	if has("move キー.端末: null to 端末") {
+		t.Errorf("結ぶ登録でも、報告した")
+	}
+}

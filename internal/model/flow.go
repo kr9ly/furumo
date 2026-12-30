@@ -233,6 +233,8 @@ type fvar struct {
 	subj string
 	// 関連端の値ごとの、仕様書の文の言い方（null は""）。経路の探索が決める
 	vtext []string
+	// 関連端の値のうち、この関連端で決めた given（given 先: 会員.統合先 の 先）。その値は「指す先がある」と読む
+	bound map[int]bool
 }
 
 // フロー解析で分かったことを、furumospecの全部について集めたもの。
@@ -424,6 +426,8 @@ type flow struct {
 	origins bool       // stateごとに、事前条件のデータを持つ。経路ごとに、事前条件のデータの条件を出すのに使う
 	label   string     // 読んでいるトリガーの名前
 	ctx     string     // 同じレコードにしたgivenの組み合わせ。報告に付ける
+	// 多重度 1 の関連端の先のレコードを読む所の候補を出した（mult1Candidates）
+	unlinked bool
 	// given の名前から、仕様書の文の主語（「givenの説明」、関係で決めた given は「元の説明」の関連端）。経路の探索だけが持つ
 	subject func(name string) string
 	written map[*syntax.State]bool
@@ -620,7 +624,7 @@ func (f *flow) key(path []string, fc fctx) (string, *fvar) {
 		for _, seg := range path[1 : len(path)-1] {
 			prefix += seg + "."
 		}
-		if fc.sc.givens[path[0]] != nil {
+		if len(f.m.refs) > 0 && fc.sc.givens[path[0]] != nil {
 			if w, err := f.m.walkPath(&syntax.Node{}, path, fc.sc); err == nil && w.ref != nil {
 				return f.refVar(prefix, path, w, fc)
 			}
@@ -631,7 +635,7 @@ func (f *flow) key(path []string, fc fctx) (string, *fvar) {
 		return "", nil
 	}
 	key, v := f.register(prefix, st, many)
-	if f.subject != nil && v.subj == "" {
+	if f.subject != nil && v.subj == "" && len(f.m.refs) > 0 {
 		v.subj = f.refSubject(path[:len(path)-1], fc)
 	}
 	return key, v
@@ -722,6 +726,15 @@ func (f *flow) filter(set envSet, cond syntax.Expr, fc fctx) envSet {
 		if identity(a, fc.sc) {
 			continue
 		}
+		if ir := f.inverseOf(a, fc); ir != nil {
+			for i := range ir.insts {
+				set = f.expand(set, ir.refs[i])
+				if ir.states != nil {
+					set = f.expand(set, ir.states[i])
+				}
+			}
+			continue
+		}
 		if key, v := f.key(a.Path, fc); v != nil {
 			set = f.expand(set, key)
 		}
@@ -749,6 +762,9 @@ func (f *flow) holds(e env, cond syntax.Expr, fc fctx) bool {
 	case *syntax.Atom:
 		if identity(c, fc.sc) {
 			return (fc.inst(c.Path[0]) == fc.inst(c.Values[0])) != c.Not
+		}
+		if ir := f.inverseOf(c, fc); ir != nil {
+			return f.inverseHolds(e, ir, c, fc)
 		}
 		key, v := f.key(c.Path, fc)
 		if v == nil {
@@ -811,7 +827,7 @@ func (f *flow) bad(at syntax.Item, fc fctx, format string, args ...any) {
 		msg += ". " + f.ctx
 	}
 	// トリガーの始まりの食い違いは、状態のグラフで検査してから報告する。
-	if !f.waited && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point")) {
+	if !f.waited && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point") || strings.HasPrefix(format, mult1Unlinked)) {
 		if f.facts.startBad[site] == nil {
 			f.facts.startBad[site] = map[string]map[string]bool{}
 		}
@@ -2039,14 +2055,14 @@ func (m *Model) verifiable(u *unit) bool {
 		return false
 	}
 	for _, sl := range m.slices() {
-		in := false
+		g := m.graphOf(sl)
+		in := g != nil && g.readers[u]
 		for _, x := range sl.units {
 			in = in || x == u
 		}
 		if !in {
 			continue
 		}
-		g := m.graphOf(sl)
 		if g == nil || g.partial || g.bounded {
 			continue
 		}

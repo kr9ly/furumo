@@ -159,7 +159,7 @@ func (p *perm) env(e env) env {
 		for len(nv) <= j {
 			nv = append(nv, unset)
 		}
-		nv[j] = val
+		nv[j] = p.refValue(i, val)
 	}
 	return &envData{tab: e.tab, v: nv}
 }
@@ -253,4 +253,20 @@ func (g *graph) pendFor(key int32) int32 {
 		return pkey
 	}
 	return p.inv.key(pkey)
+}
+
+// 関連端の値（どの件を指すか）を、入れ替える。関連端でなければ、値はそのまま。
+func (p *perm) refValue(i int, val int16) int16 {
+	tab := p.g.f.tab
+	v := p.g.f.vars[tab.names[i]]
+	if v == nil || v.ref == nil || val <= 0 || int(val) >= len(v.st.Values) {
+		return val
+	}
+	name := v.st.Values[val].Name
+	if renamed := p.rep.Replace(name); renamed != name {
+		if j := valueIndex(v.st, renamed); j != absent {
+			return int16(j)
+		}
+	}
+	return val
 }

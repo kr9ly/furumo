@@ -497,7 +497,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 			axes = append(axes, axis{path: path, values: []string{"same instance", "different instance"}, points: 2, outer: -1, pair: strings.Split(path, "=")})
 			continue
 		}
-		if len(a.Path) > 1 && sc.givens[a.Path[0]] != nil {
+		if len(m.refs) > 0 && len(a.Path) > 1 && sc.givens[a.Path[0]] != nil {
 			if w, err := m.walkPath(&syntax.Node{}, a.Path, sc); err == nil && w.ref != nil {
 				if w.multi {
 					return // 多重度 * の関連端の組み合わせは、まだ数えない

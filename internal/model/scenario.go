@@ -1027,6 +1027,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 			f.subject = w.subject
 			f.m.putGiven(fc.sc, it)
+			if rel := f.m.relGivens[it]; rel != nil {
+				st.env = f.bindRelation(st.env, it.Name, rel, fc)
+			}
 		case *syntax.Move:
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
@@ -1156,7 +1159,18 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			fork := forkAt(stmts, i, fc.sc)
 			after := i + len(fork)
 			for _, wn := range fork {
-				branch := f.filter(st.env, wn.Cond, fc)
+				// 指す先が無いかもしれないレコードを読む組み合わせは、条件を満たさない。状態のグラフでは報告する
+				in := st.env
+				var at syntax.Item
+				if f.graph != nil {
+					at = wn
+				}
+				for _, a := range atoms(wn.Cond) {
+					if !identity(a, fc.sc) {
+						in = f.guardNull(in, at, a.Path, fc)
+					}
+				}
+				branch := f.filter(in, wn.Cond, fc)
 				if len(branch) == 0 {
 					continue
 				}

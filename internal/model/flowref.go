@@ -24,22 +24,32 @@ func (f *flow) refVar(prefix string, path []string, w walked, fc fctx) (string, 
 		return key, v
 	}
 	st := &syntax.State{Name: w.ref.decl.Name, Values: []*syntax.Value{{Name: syntax.Null}}}
-	seen := map[string]bool{}
 	var names []string
-	for name, e := range fc.sc.givens {
-		if e != w.ref.target {
-			continue
+	if f.graph != nil {
+		// 状態のグラフでは、関連端が指せるのは、グラフが持つ件と、まだ何もしていない別のレコードだけ。初期値は null
+		// （レコードは初期値の state で最初から在り、関連端はまだ結んでいない）
+		for i := 0; i <= f.graph.count[w.ref.target]; i++ {
+			names = append(names, f.graph.inst(w.ref.target, i))
 		}
-		if n := fc.inst(name); !seen[n] {
-			seen[n] = true
-			names = append(names, n)
+	} else {
+		seen := map[string]bool{}
+		for name, e := range fc.sc.givens {
+			if e != w.ref.target {
+				continue
+			}
+			if n := fc.inst(name); !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
 		}
+		sort.Strings(names)
 	}
-	sort.Strings(names)
 	for _, n := range names {
 		st.Values = append(st.Values, &syntax.Value{Name: n})
 	}
-	st.Values = append(st.Values, &syntax.Value{Name: otherRecord})
+	if f.graph == nil {
+		st.Values = append(st.Values, &syntax.Value{Name: otherRecord})
+	}
 	v := &fvar{st: st, prefix: prefix, ref: w.ref}
 	if f.subject != nil {
 		v.subj = f.refSubject(path, fc)
@@ -47,7 +57,19 @@ func (f *flow) refVar(prefix string, path []string, w walked, fc fctx) (string, 
 		for _, n := range names {
 			v.vtext = append(v.vtext, f.subject(n))
 		}
-		v.vtext = append(v.vtext, "ほかの"+w.ref.target.Name)
+		if f.graph == nil {
+			v.vtext = append(v.vtext, "ほかの"+w.ref.target.Name)
+		}
+		for g, rel := range fc.sc.rels {
+			if len(rel.ends) == 1 && rel.ends[0] == w.ref && rel.base == fc.norm(path[0]) {
+				if i := valueIndex(st, fc.inst(g)); i != absent {
+					if v.bound == nil {
+						v.bound = map[int]bool{}
+					}
+					v.bound[i] = true
+				}
+			}
+		}
 	}
 	f.vars[key] = v
 	return key, v
@@ -99,6 +121,15 @@ func refValuesText(v *fvar, set map[int]bool) string {
 		parts = append(parts, subj+"が無い")
 	}
 	some, every := []string{}, true
+	for i := range v.bound {
+		if set[i] {
+			// 関係で決めた given を指す、は「指す先がある」と同じ
+			set = map[int]bool{0: set[0]}
+			for j := 1; j < len(v.st.Values); j++ {
+				set[j] = true
+			}
+		}
+	}
 	for i := 1; i < len(v.st.Values); i++ {
 		if !set[i] {
 			every = false
@@ -198,6 +229,12 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 			expanded.add(ne)
 		}
 	}
+	if st := v.ref.anchor(); st != nil {
+		if f.written == nil {
+			f.written = map[*syntax.State]bool{}
+		}
+		f.written[st] = true
+	}
 	target := strings.Join(mv.Target, ".")
 	out := envSet{}
 	for _, e := range expanded {
@@ -214,7 +251,7 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 		}
 		if !ok {
 			f.badEnv, f.badKey = e, key
-			f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, name)
+			f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, f.refName(v, name, fc))
 		}
 		out.add(e.with(key, to))
 	}
@@ -250,7 +287,14 @@ func (f *flow) bindRelation(cur envSet, name string, rel *relGiven, fc fctx) env
 // 読むのは、関係をたどる名前（統合元.統合先.状態）と、関係で決めた given（given 前のキー: 端末.いまの認証キー の 前のキー.状態）。
 // 多重度 1 の関連端が指していないことは、状態のグラフが検査する。
 func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) envSet {
+	if len(f.m.refs) == 0 {
+		return set
+	}
 	path = canonPath(path, fc.sc)
+	// 多重度 1 の関連端が指していないことは、状態のグラフ（初期値は null）でだけ起きる
+	guarded := func(r *refEnd) bool {
+		return r.decl.Mult == "0..1" || r.decl.Mult == "1" && f.initial
+	}
 	var refs [][]string
 	var walkRel func(name string)
 	walkRel = func(name string) {
@@ -262,7 +306,7 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 		p := []string{rel.base}
 		for _, r := range rel.ends {
 			p = append(p, r.decl.Name)
-			if r.decl.Mult == "0..1" {
+			if guarded(r) {
 				refs = append(refs, append([]string(nil), p...))
 			}
 		}
@@ -270,9 +314,14 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 	walkRel(path[0])
 	for i := 1; i < len(path)-1; i++ {
 		w, err := f.m.walkPath(&syntax.Node{}, path[:i+1], fc.sc)
-		if err == nil && w.ref != nil && w.ref.decl.Mult == "0..1" {
+		if err == nil && w.ref != nil && guarded(w.ref) {
 			refs = append(refs, path[:i+1])
 		}
+	}
+	if !f.initial && at != nil && !f.waited {
+		// 1つのトリガーの中では、多重度 1 の関連端は指している。トリガーの始まりの時点で指していないことがあるかは、
+		// 状態のグラフが確かめる（reportStartBads）。ここでは候補として出す
+		f.mult1Candidates(at, path, fc)
 	}
 	for _, p := range refs {
 		key, v := f.key(p, fc)
@@ -287,10 +336,179 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 			}
 			if at != nil {
 				f.badEnv, f.badKey = e, key
-				f.bad(at, fc, "%q may point at no record at this point, and %q reads that record. write when %q is null before reading it", strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
+				if v.ref.decl.Mult == "1" {
+					f.bad(at, fc, mult1Unlinked, strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
+				} else {
+					f.bad(at, fc, "%q may point at no record at this point, and %q reads that record. write when %q is null before reading it", strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
+				}
 			}
 		}
 		set = out
 	}
 	return set
+}
+
+// 状態のグラフで、逆方向の関連端についての条件（any 会員.統合元.状態 is 統合済み、any 会員.統合元 is 元）を読む。
+// 逆方向は、ノードに持たない。グラフが持つ件ごとに、もとの方向の関連端がその given を指すかを見て、導く。
+// 読めない形（グラフでない、given.逆方向.state か given.逆方向 でない）なら nil。
+type inverseRead struct {
+	r      *refEnd  // もとの方向
+	insts  []string // もとの方向を持つ件
+	refs   []string // 件ごとの、もとの方向の関連端のキー
+	states []string // 件ごとの、読む state のキー（given.逆方向 なら nil）
+	vars   []*fvar  // states のキーの変数
+	refv   []*fvar  // refs のキーの変数
+}
+
+func (f *flow) inverseOf(a *syntax.Atom, fc fctx) *inverseRead {
+	if f.graph == nil || len(f.m.refs) == 0 || len(a.Path) < 2 || len(a.Path) > 3 || fc.sc.givens[a.Path[0]] == nil {
+		return nil
+	}
+	inv := f.m.refs[fc.sc.givens[a.Path[0]]][a.Path[1]]
+	if inv == nil || inv.inverseOf == nil || inv.target == nil {
+		return nil
+	}
+	orig := inv.inverseOf
+	ir := &inverseRead{r: orig}
+	var st *syntax.State
+	if len(a.Path) == 3 {
+		if st = findState(inv.target.Items, a.Path[2]); st == nil {
+			return nil
+		}
+	}
+	for i := 0; i <= f.graph.count[inv.target]; i++ {
+		x := f.graph.inst(inv.target, i)
+		key, v := f.refVar(x+".", []string{x, orig.decl.Name}, walked{entity: inv.target, ref: orig}, fc)
+		if v == nil {
+			return nil
+		}
+		ir.insts, ir.refs, ir.refv = append(ir.insts, x), append(ir.refs, key), append(ir.refv, v)
+		if st != nil {
+			sk, sv := f.register(x+".", st, false)
+			ir.states, ir.vars = append(ir.states, sk), append(ir.vars, sv)
+		}
+	}
+	return ir
+}
+
+// 逆方向の条件の判定。件のうち、もとの方向の関連端が a.Path[0] の given を指すものを、逆方向の集合として読む。
+func (f *flow) inverseHolds(e env, ir *inverseRead, a *syntax.Atom, fc fctx) bool {
+	self := fc.inst(a.Path[0])
+	anyIn, allIn := false, true
+	for i, x := range ir.insts {
+		cur := e.val(ir.refs[i])
+		if cur < 0 || cur >= len(ir.refv[i].st.Values) || ir.refv[i].st.Values[cur].Name != self {
+			continue
+		}
+		in := false
+		if ir.states != nil {
+			if sv := e.val(ir.states[i]); sv >= 0 && sv < len(ir.vars[i].st.Values) {
+				in = contains(a.Values, ir.vars[i].st.Values[sv].Name)
+			}
+		} else {
+			for _, v := range a.Values {
+				in = in || refValue(v, fc) == x
+			}
+		}
+		if in {
+			anyIn = true
+		} else {
+			allIn = false
+		}
+	}
+	switch a.Quant {
+	case "none":
+		return !anyIn
+	case "any":
+		return anyIn
+	}
+	return allIn
+}
+
+// 多重度 1 の関連端が、まだ指していないときに読む経路の報告の文。
+const mult1Unlinked = "%q may not point at a record yet at this point, and %q reads that record. %q has multiplicity 1: link it with move before any path reads it"
+
+// 多重度 1 の関連端の先のレコードを読む所を、トリガーの始まりの食い違いの候補にする（状態のグラフが確かめる）。
+func (f *flow) mult1Candidates(at syntax.Item, path []string, fc fctx) {
+	var refs [][]string
+	var walkRel func(name string)
+	walkRel = func(name string) {
+		rel := fc.sc.rels[name]
+		if rel == nil {
+			return
+		}
+		walkRel(rel.base)
+		p := []string{rel.base}
+		for _, r := range rel.ends {
+			p = append(p, r.decl.Name)
+			if r.decl.Mult == "1" {
+				refs = append(refs, append([]string(nil), p...))
+			}
+		}
+	}
+	walkRel(path[0])
+	for i := 1; i < len(path)-1; i++ {
+		w, err := f.m.walkPath(&syntax.Node{}, path[:i+1], fc.sc)
+		if err == nil && w.ref != nil && w.ref.decl.Mult == "1" {
+			refs = append(refs, path[:i+1])
+		}
+	}
+	for _, p := range refs {
+		f.unlinked = true
+		f.badEnv, f.badKey = nil, ""
+		f.bad(at, fc, mult1Unlinked, strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
+	}
+}
+
+// state を変えないトリガー（照会）は、スライスに入らず、グラフが読まない。そのうち、多重度 1 の関連端の先のレコードを読むもの
+// （unit.unlinked）を、スライスの state だけを読むなら、ノードの全部から読む。関連端がまだ指していないノードから読めば、
+// 食い違い（mult1Unlinked）として覚え、reportStartBads が報告する。
+func (g *graph) checkReaders() {
+	for _, u := range g.m.units {
+		if !u.unlinked || len(u.writes) > 0 || len(u.reads) == 0 {
+			continue
+		}
+		inside := true
+		for st := range u.reads {
+			inside = inside && g.sl.states[st]
+		}
+		for _, x := range g.sl.units {
+			inside = inside && x != u
+		}
+		if !inside {
+			continue
+		}
+		if g.readers == nil {
+			g.readers = map[*unit]bool{}
+		}
+		g.readers[u] = true
+		binds := g.bindings(u.givens)
+		for _, n := range g.nodes {
+			if len(n.waits) > 0 {
+				continue
+			}
+			for _, b := range binds {
+				fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+				set := envSet{}
+				set.add(n.env)
+				g.cur, g.resumed = u, false
+				g.w.walk(statements(u.body), 0, pstate{env: set, path: u.label}, fc, nil, func(pstate) {}, func(string, pstate) {})
+			}
+		}
+	}
+}
+
+// 関連端の値の名前を、報告の文の名前にする。状態のグラフの値は件の名前（<S.会員#1>）なので、その経路でその件に結んだ
+// given の名前（同じ件に2つ以上なら、名前の順で最初のもの）に戻す。どの given でもなければ、どの given でもないレコード。
+// フロー解析の候補（reportStartBads）と同じ文にするため。
+func (f *flow) refName(v *fvar, name string, fc fctx) string {
+	if f.graph == nil || name == syntax.Null {
+		return name
+	}
+	for _, g := range sortedKeys(fc.sc.givens) {
+		if fc.sc.givens[g] == v.ref.target && fc.inst(g) == name {
+			return g
+		}
+	}
+	return otherRecord
 }
