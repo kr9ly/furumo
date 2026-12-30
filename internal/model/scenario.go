@@ -2372,6 +2372,10 @@ type sequence struct {
 	viewer  string     // 表示を見るactor。いなければ""
 	from    *syntax.From
 	trigger string // ユースケースのトリガーを、文書に出す言い方にしたもの
+	// 入れ子の setup を展開した手順の、指したシナリオ。自分の setup を行わない経路でテストケースを作る。
+	// bareBlock は、経路を選ぶ e2e のブロックの番号（1から。0なら選ばない）
+	bare      bool
+	bareBlock int
 }
 
 // usecaseのscenarioを、furumospecに書いた順に、経路と一緒に覚える。
@@ -2401,7 +2405,7 @@ func (m *Model) keepSequences(u *syntax.Usecase, from *syntax.From, items []synt
 				if len(kept.trace) > 0 && m.Actors[kept.trace[0].from] != nil && !m.shows(kept.trace) && !m.cancelsWithWhen(from.Path) {
 					m.notef(it, "scenario %q starts from an operation by actor %q and ends without showing the actor anything. write what is visible with show", it.Name, kept.trace[0].from)
 				}
-				m.seqs = append(m.seqs, sequence{u, it, kept, paths, len(w.scenPaths[it]), system, viewer, from, orName(describeIn(body), from.Path[len(from.Path)-1])})
+				m.seqs = append(m.seqs, sequence{u, it, kept, paths, len(w.scenPaths[it]), system, viewer, from, orName(describeIn(body), from.Path[len(from.Path)-1]), false, 0})
 			}
 		}
 	}

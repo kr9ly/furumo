@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -102,11 +103,15 @@ var setupMu sync.Mutex
 type setupKey struct {
 	scen  *syntax.Scenario
 	scope string
+	bare  int // bareCandidates なら、e2e のブロックの番号に1を足したもの。setupCandidates なら0
 }
 
 // 手順の一部として読むsetup。scenario の直下のものと、b番目（1から）の e2e のブロックの中のもの。bが0なら、直下のものだけ。
 // 範囲を渡した仕様書では、e2e のブロックの中のものは読まない（performs）。
 func (m *Model) setupsPerformed(sq sequence, b int) []*syntax.Prior {
+	if sq.bare {
+		return nil
+	}
 	var out []*syntax.Prior
 	for _, pr := range sq.scen.Priors {
 		if pr.Kind == "setup" && (!pr.InE2E || pr.Block == b) && m.performs(sq, pr) {
@@ -116,11 +121,133 @@ func (m *Model) setupsPerformed(sq sequence, b int) []*syntax.Prior {
 	return out
 }
 
+// setup の手順の1つ。入れ子の setup（setup で指したシナリオに書いた setup）は、外側の手順の並びに展開する（2026-12-30）。
+// 指したシナリオが setup を持てば、bare を立て、そのシナリオのテストケースを、自分の setup を行わない経路から作る。
+// 自分の setup は、展開した手順として、この手順の前に並ぶ。block は、指したシナリオの e2e のブロックの番号（1から。0なら無し）
+type setupStep struct {
+	pr    *syntax.Prior
+	bare  bool
+	block int
+	binds []stepBind
+	news  []*syntax.NewRecord
+}
+
+// 結ぶ行と、その行が指せる手順（同じシナリオに書いた setup の手順の番号）。
+type stepBind struct {
+	b   *syntax.Bind
+	vis []int
+}
+
+func bindsOf(bs []*syntax.Bind, vis []int) []stepBind {
+	out := make([]stepBind, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, stepBind{b, vis})
+	}
+	return out
+}
+
+// 展開の途中の、手順の並びと、いま並べているシナリオの setup の手順の番号。
+type stepsAt struct {
+	steps []setupStep
+	group []int
+}
+
+// prs（シナリオ sq に書いた setup）を、入れ子を展開した手順の並びにする。指したシナリオに e2e のブロックが2つ以上あれば、
+// ブロックごとに並びが違うので、並びの候補を全部返す。2つ目は、最後のシナリオの結ぶ行が指せる手順。
+func (m *Model) expandSteps(prs []*syntax.Prior) []stepsAt {
+	alts := []stepsAt{{}}
+	for _, pr := range prs {
+		var next []stepsAt
+		for _, a := range alts {
+			for _, x := range m.expandPrior(a.steps, pr, a.group, map[*syntax.Scenario]bool{}) {
+				next = append(next, stepsAt{x.steps, append(append([]int(nil), a.group...), x.group[0])})
+			}
+		}
+		alts = next
+	}
+	return alts
+}
+
+// base のあとに、pr の手順（入れ子の setup を展開したもの）を並べる。vis は、pr に書いた結ぶ行が指せる手順。
+// 返す stepsAt の group は、pr の手順の番号1つ。
+func (m *Model) expandPrior(base []setupStep, pr *syntax.Prior, vis []int, seen map[*syntax.Scenario]bool) []stepsAt {
+	leaf := func() []stepsAt {
+		steps := append(append([]setupStep(nil), base...), setupStep{pr: pr, binds: bindsOf(pr.Binds, vis), news: pr.News})
+		return []stepsAt{{steps, []int{len(base)}}}
+	}
+	ps := m.priorSeq(pr)
+	if ps == nil || seen[ps.scen] {
+		return leaf()
+	}
+	blocks := []int{0}
+	if len(ps.scen.E2EBlocks) > 0 && m.scope == nil {
+		blocks = nil
+		for b := range ps.scen.E2EBlocks {
+			blocks = append(blocks, b+1)
+		}
+	}
+	nested := false
+	for _, b := range blocks {
+		nested = nested || len(m.setupsPerformed(*ps, b)) > 0
+	}
+	if !nested {
+		return leaf()
+	}
+	seen = maps.Clone(seen)
+	seen[ps.scen] = true
+	var out []stepsAt
+	for _, b := range blocks {
+		cur := []stepsAt{{append([]setupStep(nil), base...), nil}}
+		for _, ipr := range m.setupsPerformed(*ps, b) {
+			var next []stepsAt
+			for _, c := range cur {
+				for _, x := range m.expandPrior(c.steps, ipr, c.group, seen) {
+					next = append(next, stepsAt{x.steps, append(append([]int(nil), c.group...), x.group[0])})
+				}
+			}
+			cur = next
+		}
+		ibinds, inews := ps.scen.Binds, ps.scen.News
+		if b > 0 {
+			ibinds = append(append([]*syntax.Bind(nil), ibinds...), ps.scen.E2EBlocks[b-1].Binds...)
+			inews = append(append([]*syntax.NewRecord(nil), inews...), ps.scen.E2EBlocks[b-1].News...)
+		}
+		for _, c := range cur {
+			st := setupStep{pr: pr, bare: true, block: b,
+				binds: append(bindsOf(pr.Binds, vis), bindsOf(ibinds, c.group)...),
+				news:  append(append([]*syntax.NewRecord(nil), pr.News...), inews...)}
+			out = append(out, stepsAt{append(c.steps, st), []int{len(c.steps)}})
+		}
+	}
+	return out
+}
+
+// 手順のテストケースの候補。入れ子を展開した手順（bare）は、指したシナリオの、自分の setup を行わない経路のテストケース。
+func (m *Model) stepCandidates(st setupStep) []setupCase {
+	if !st.bare {
+		return m.setupCandidates(st.pr)
+	}
+	return m.bareCandidates(st.pr, st.block)
+}
+
 // シナリオのテストケースにする経路を、並べる。E2Eテストでsetupを行うなら、経路ごとに、setupで選べるテストケースの組だけ
 // 写しを作る。選べる組が無い経路は、入れない。
 // E2Eテストで、e2e のブロックがあれば、ブロックごとに、そのsetupで経路を作り、その条件に合わないものを外して、書いた順に並べる。
 // ブロックどうしは「または」。同じsetupの組の同じ経路は、1回だけ（2026-12-24）。
 func (m *Model) casePaths(sq sequence) []keptPath {
+	if sq.bare {
+		// 入れ子の setup を展開した手順: 自分の setup を行わない経路を、e2e のブロックの条件で選ぶ
+		if sq.bareBlock == 0 {
+			return sq.all
+		}
+		var out []keptPath
+		for _, q := range m.filterE2E(sq, sq.all, sq.scen.E2EBlocks[sq.bareBlock-1]) {
+			if len(q.trace) > 0 {
+				out = append(out, q)
+			}
+		}
+		return out
+	}
 	if m.scope != nil || len(sq.scen.E2EBlocks) == 0 {
 		return m.unfilteredPaths(sq, 0)
 	}
@@ -148,16 +275,18 @@ func (m *Model) unfilteredPaths(sq sequence, b int) []keptPath {
 	if len(prs) == 0 {
 		return sq.all
 	}
-	links := m.setupLinksOf(sq, prs, b)
-	if len(links.errs) > 0 {
-		return nil
-	}
 	var out []keptPath
-	for _, p := range sq.all {
-		for _, combo := range m.setupCombos(prs, p, links) {
-			q := p
-			q.setup = combo
-			out = append(out, q)
+	for _, alt := range m.expandSteps(prs) {
+		links := m.setupLinksOf(sq, alt, b)
+		if len(links.errs) > 0 {
+			return nil
+		}
+		for _, p := range sq.all {
+			for _, combo := range m.setupCombos(alt.steps, p, links) {
+				q := p
+				q.setup = combo
+				out = append(out, q)
+			}
 		}
 	}
 	return out
@@ -165,28 +294,28 @@ func (m *Model) unfilteredPaths(sq sequence, b int) []keptPath {
 
 // b番目（1から。0なら直下）の e2e のブロックの、setup の組の結び方。最後のシナリオの結ぶ行と new は、scenario の直下のものと、
 // そのブロックのもの。
-func (m *Model) setupLinksOf(sq sequence, prs []*syntax.Prior, b int) setupLinks {
+func (m *Model) setupLinksOf(sq sequence, alt stepsAt, b int) setupLinks {
 	binds, news := sq.scen.Binds, sq.scen.News
 	if b > 0 && b <= len(sq.scen.E2EBlocks) {
 		blk := sq.scen.E2EBlocks[b-1]
 		binds = append(append([]*syntax.Bind(nil), binds...), blk.Binds...)
 		news = append(append([]*syntax.NewRecord(nil), news...), blk.News...)
 	}
-	return m.linkSetups(sq, prs, binds, news)
+	return m.linkSetups(sq, alt.steps, bindsOf(binds, alt.group), news)
 }
 
 // 経路pの事前条件のデータと合う、setupのテストケースの組を、全部返す。レコードは links で決まっている。
-func (m *Model) setupCombos(prs []*syntax.Prior, p keptPath, links setupLinks) [][]setupCase {
+func (m *Model) setupCombos(steps []setupStep, p keptPath, links setupLinks) [][]setupCase {
 	var cands [][]setupCase
-	for _, pr := range prs {
-		c := m.setupCandidates(pr)
+	for _, st := range steps {
+		c := m.stepCandidates(st)
 		if len(c) == 0 {
 			return nil
 		}
 		withPr := make([]setupCase, len(c))
 		for i := range c {
 			withPr[i] = c[i]
-			withPr[i].pr = pr
+			withPr[i].pr = st.pr
 		}
 		cands = append(cands, withPr)
 	}
@@ -536,7 +665,22 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 	if ps == nil {
 		return nil
 	}
-	ck := setupKey{ps.scen, scopeKey(m.scope)}
+	return m.candidatesOf(ps, setupKey{ps.scen, scopeKey(m.scope), 0})
+}
+
+// setup で指したシナリオの、自分の setup を行わない経路のテストケース（入れ子の setup を展開した手順の候補）。
+// block は、指したシナリオの e2e のブロックの番号（1から。0なら無し）。そのブロックの条件に合う経路だけを使う。
+func (m *Model) bareCandidates(pr *syntax.Prior, block int) []setupCase {
+	ps := m.priorSeq(pr)
+	if ps == nil {
+		return nil
+	}
+	bare := *ps
+	bare.bare, bare.bareBlock = true, block
+	return m.candidatesOf(&bare, setupKey{ps.scen, scopeKey(m.scope), block + 1})
+}
+
+func (m *Model) candidatesOf(ps *sequence, ck setupKey) []setupCase {
 	setupMu.Lock()
 	if c, ok := m.setupCache[ck]; ok {
 		setupMu.Unlock()
@@ -609,6 +753,15 @@ type expandKey struct {
 	num   int
 	prior string
 	scope string
+	bare  int
+}
+
+// 鍵に入れる、入れ子の setup を展開した手順の印。展開した手順なら、e2e のブロックの番号に1を足したもの。ほかは0。
+func bareOf(ps *sequence) int {
+	if ps.bare {
+		return ps.bareBlock + 1
+	}
+	return 0
 }
 
 // 2つ目からの setup の c を、前の setup の組 chosen が終わった状態から行う。前の setup が同じ system を動かしていて、
@@ -619,7 +772,7 @@ func (m *Model) expandSetup(c setupCase, chosen []setupCase) setupCase {
 	if prev == nil || !m.inScope(c.ps.system) {
 		return c
 	}
-	key := expandKey{c.ps.scen, c.num, setupID(chosen), scopeKey(m.scope)}
+	key := expandKey{c.ps.scen, c.num, setupID(chosen), scopeKey(m.scope), bareOf(c.ps)}
 	setupMu.Lock()
 	if got, ok := m.expandCache[key]; ok {
 		setupMu.Unlock()
@@ -710,7 +863,7 @@ func setupStart(cs []setupCase, system string) *stepState {
 func setupID(cs []setupCase) string {
 	var parts []string
 	for _, c := range cs {
-		part := fmt.Sprintf("%p#%d", c.ps.scen, c.num)
+		part := fmt.Sprintf("%p#%d#%t%d", c.ps.scen, c.num, c.ps.bare, c.ps.bareBlock)
 		for _, g := range sortedKeys(c.rec) {
 			part += "/" + g + "=" + c.rec[g]
 		}
@@ -1168,10 +1321,10 @@ type linkErr struct {
 	msg string
 }
 
-// setup の組（prs）と、最後のシナリオの結ぶ行と new から、setupLinks を作る。
-func (m *Model) linkSetups(sq sequence, prs []*syntax.Prior, binds []*syntax.Bind, news []*syntax.NewRecord) setupLinks {
+// setup の手順の並び（steps。入れ子の setup は展開してある）と、最後のシナリオの結ぶ行と new から、setupLinks を作る。
+func (m *Model) linkSetups(sq sequence, steps []setupStep, binds []stepBind, news []*syntax.NewRecord) setupLinks {
 	infos := m.stateInfos()
-	n := len(prs)
+	n := len(steps)
 	givens := make([]map[string]*syntax.Entity, n+1)
 	derived := make([]map[string]string, n+1)
 	addDerived := func(k int, rel map[string]string) {
@@ -1182,9 +1335,9 @@ func (m *Model) linkSetups(sq sequence, prs []*syntax.Prior, binds []*syntax.Bin
 			derived[k][g] = key
 		}
 	}
-	for k, pr := range prs {
+	for k, st := range steps {
 		givens[k] = map[string]*syntax.Entity{}
-		for _, c := range m.setupCandidates(pr) {
+		for _, c := range m.stepCandidates(st) {
 			for g, e := range recordGivensOf(c, m.recordStates, infos) {
 				givens[k][g] = e
 			}
@@ -1208,42 +1361,43 @@ func (m *Model) linkSetups(sq sequence, prs []*syntax.Prior, binds []*syntax.Bin
 		out.errs = append(out.errs, linkErr{at, fmt.Sprintf(format, args...)})
 	}
 	stepName := func(j int) string {
-		if prs[j].As != "" {
-			return prs[j].As
+		if steps[j].pr.As != "" {
+			return steps[j].pr.As
 		}
-		return m.priorSeq(prs[j]).fullName()
+		return m.priorSeq(steps[j].pr).fullName()
 	}
 	scenName := func(k int) string {
 		if k == n {
 			return sq.fullName()
 		}
-		return m.priorSeq(prs[k]).fullName()
+		return m.priorSeq(steps[k].pr).fullName()
 	}
 	for k := 0; k <= n; k++ {
 		out.ids[k] = map[string]string{}
 		out.fresh[k] = map[string]string{}
-		var bs []*syntax.Bind
+		var bs []stepBind
 		var ns []*syntax.NewRecord
 		var at syntax.Item
 		if k < n {
-			bs, ns, at = prs[k].Binds, prs[k].News, prs[k]
+			bs, ns, at = steps[k].binds, steps[k].news, steps[k].pr
 		} else {
 			bs, ns = binds, news
 			if n > 0 {
-				at = prs[n-1]
+				at = steps[n-1].pr
 			}
 		}
-		bound := map[string]*syntax.Bind{}
-		for _, b := range bs {
+		bound := map[string]stepBind{}
+		for _, sb := range bs {
+			b := sb.b
 			switch {
 			case givens[k][b.Given] == nil && derived[k][b.Given] == "":
 				errf(b, "scenario %q has no given %q", scenName(k), b.Given)
 			case derived[k][b.Given] != "":
 				errf(b, "given %q of scenario %q follows %q, so it cannot be bound. bind the given it follows from", b.Given, scenName(k), derived[k][b.Given])
-			case bound[b.Given] != nil:
+			case bound[b.Given].b != nil:
 				errf(b, "given %q is bound twice", b.Given)
 			default:
-				bound[b.Given] = b
+				bound[b.Given] = sb
 			}
 		}
 		isNew := map[string]bool{}
@@ -1253,7 +1407,7 @@ func (m *Model) linkSetups(sq sequence, prs []*syntax.Prior, binds []*syntax.Bin
 				errf(x, "scenario %q has no given %q", scenName(k), x.Given)
 			case derived[k][x.Given] != "":
 				errf(x, "given %q of scenario %q follows %q, so it cannot be new. write new for the given it follows from", x.Given, scenName(k), derived[k][x.Given])
-			case bound[x.Given] != nil:
+			case bound[x.Given].b != nil:
 				errf(x, "given %q has both a binding and new", x.Given)
 			default:
 				isNew[x.Given] = true
@@ -1264,18 +1418,20 @@ func (m *Model) linkSetups(sq sequence, prs []*syntax.Prior, binds []*syntax.Bin
 				continue
 			}
 			e := givens[k][g]
-			if b := bound[g]; b != nil {
+			if sb := bound[g]; sb.b != nil {
+				b := sb.b
 				j := -1
 				if b.Setup == "" {
-					if k == 1 || k == n && n == 1 {
-						j = 0
+					if len(sb.vis) == 1 {
+						j = sb.vis[0]
 					} else {
-						errf(b, "there are %d setups before it. write the setup's name: given %s is setup.%s", k, b.Given, b.Target)
+						errf(b, "there are %d setups before it. write the setup's name: given %s is setup.%s", len(sb.vis), b.Given, b.Target)
 						continue
 					}
 				} else {
-					for i := 0; i < k && i < n; i++ {
-						if prs[i].As == b.Setup {
+					// 結ぶ行が指せるのは、同じシナリオに書いた setup（入れ子の setup は、内側のシナリオの setup）
+					for _, i := range sb.vis {
+						if steps[i].pr.As == b.Setup {
 							j = i
 						}
 					}

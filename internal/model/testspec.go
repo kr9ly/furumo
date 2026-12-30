@@ -460,7 +460,7 @@ func (m *Model) casesOf(sq sequence) []caseOf {
 // coverage は、check の検査が求めたものを、E2Eテストの報告でもう1度求めていた（samples/shop で、1503回のうち725回）。
 // 検証モード（VerifyStepLog）では、持っておいたものを使うたびに求め直して比べる。
 func (m *Model) casesWithPaths(sq sequence) ([]caseOf, [][]keptPath) {
-	key := casesKey{sq.scen, sq.from, scopeKey(m.scope)}
+	key := casesKey{sq.scen, sq.from, scopeKey(m.scope), sq.bare, sq.bareBlock}
 	casesMu.Lock()
 	got, ok := m.casesCache[key]
 	casesMu.Unlock()
@@ -487,9 +487,11 @@ var casesMu sync.Mutex
 
 // テストケースを持っておく鍵。範囲は、見ているsystemの名前を並べたもの（範囲を渡さなければ""）。
 type casesKey struct {
-	scen  *syntax.Scenario
-	from  *syntax.From
-	scope string
+	scen      *syntax.Scenario
+	from      *syntax.From
+	scope     string
+	bare      bool
+	bareBlock int
 }
 
 type keptCases struct {

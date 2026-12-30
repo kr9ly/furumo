@@ -214,14 +214,20 @@ func (m *Model) checkPriors() {
 			if len(prs) == 0 || len(sq.all) == 0 {
 				continue
 			}
-			links := m.setupLinksOf(sq, prs, b)
-			if len(links.errs) > 0 {
-				for _, e := range links.errs {
+			var links setupLinks
+			failed := false
+			for _, alt := range m.expandSteps(prs) {
+				l := m.setupLinksOf(sq, alt, b)
+				for _, e := range l.errs {
+					failed = true
 					if !reported[e] {
 						reported[e] = true
 						m.errf(e.at, "%s", e.msg)
 					}
 				}
+				links.byName = append(links.byName, l.byName...)
+			}
+			if failed {
 				continue
 			}
 			if len(m.unfilteredPaths(sq, b)) > 0 {
@@ -280,6 +286,24 @@ func (m *Model) checkPriorNames() {
 				if e2e := m.e2eProduced(cands[0]); e2e != nil {
 					made = append(made, e2e)
 				}
+			}
+			// 入れ子の setup は、外側の手順に展開する。指したシナリオの setup が作るものも、準備するものとして数える
+			if pr.Kind == "setup" {
+				seen := map[*syntax.Scenario]bool{cands[0].scen: true}
+				var inner func(sq *sequence)
+				inner = func(sq *sequence) {
+					for _, ip := range sq.scen.Priors {
+						if ip.Kind != "setup" {
+							continue
+						}
+						if is := m.priorSeq(ip); is != nil && !seen[is.scen] {
+							seen[is.scen] = true
+							made = append(made, produced(is))
+							inner(is)
+						}
+					}
+				}
+				inner(cands[0])
 			}
 			makesIn := func(p keptPath) bool {
 				for _, mk := range made {
