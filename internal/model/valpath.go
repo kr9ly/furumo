@@ -65,6 +65,7 @@ type pathMaps struct {
 	callPt  map[string]int32
 	statePt map[*syntax.State]int32
 	afterAt map[string][]afterRef
+	bornAt  map[*syntax.Init][]afterRef // create の値の項目の after
 	// 同じ state を2つの given で読んだ分岐点と、その given の名前（報告のため）
 	sharedPts   []int32
 	sharedNames []string
@@ -76,7 +77,7 @@ type afterRef struct{ block, idx int32 }
 
 func (m *Model) newPathMaps() *pathMaps {
 	vl := m.vals
-	pm := &pathMaps{callPt: map[string]int32{}, statePt: map[*syntax.State]int32{}, afterAt: map[string][]afterRef{}}
+	pm := &pathMaps{callPt: map[string]int32{}, statePt: map[*syntax.State]int32{}, afterAt: map[string][]afterRef{}, bornAt: map[*syntax.Init][]afterRef{}}
 	for i, pt := range vl.points {
 		if pt.variant {
 			continue
@@ -90,6 +91,10 @@ func (m *Model) newPathMaps() *pathMaps {
 	for bi, b := range vl.blocks {
 		for ai, a := range b.afters {
 			if a.variant {
+				continue
+			}
+			if a.born != nil {
+				pm.bornAt[a.born] = append(pm.bornAt[a.born], afterRef{int32(bi), int32(ai)})
 				continue
 			}
 			key := a.call[0] + "\x00" + a.call[1]
@@ -213,6 +218,18 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 			}
 			if callee != "" {
 				stack = append(stack, open{e.to, callee, ei})
+			}
+		case "move":
+			if len(e.fields) == 0 {
+				continue
+			}
+			for _, ar := range pm.bornAt[&e.fields[0]] {
+				ar = m.afterVariantAt(sq, p, ar, ei)
+				reached = append(reached, ar)
+				afterPos = append(afterPos, len(hits))
+				if pm.onRead != nil {
+					pm.onRead(-1, &ar, ei)
+				}
 			}
 		case "decision":
 			// 自分の system の中の判断。呼び出しと返りの組は無く、記録1つに system、名前、結果がある
@@ -933,7 +950,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			items := append(append([]int32(nil), a.quals...), afterReads(a)...)
 			if msg := givenItemsMsg(b, items, gs, entOf); msg != "" {
 				afterRep[ar.idx] = true
-				k.errf(a.decl, "after %q is %q is reached on a path where %s", strings.Join(a.decl.Call, "."), a.result, msg)
+				k.errf(a.decl, "%s is reached on a path where %s", a.what(), msg)
 			}
 		}
 	}
@@ -947,7 +964,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				at, what = vl.points[h.point].at, fmt.Sprintf("%q", vl.points[h.point].label)
 			case h.point < 0 && h.after.block == bi:
 				a := b.afters[h.after.idx]
-				at, what = a.decl, fmt.Sprintf("after %q is %q", strings.Join(a.decl.Call, "."), a.result)
+				at, what = a.decl, a.what()
 			default:
 				continue
 			}

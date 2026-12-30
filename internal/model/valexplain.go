@@ -264,7 +264,7 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 			defer func() { rw.vl, rw.w.vl = old, old }()
 			return lead + rw.atomSentence(o, oc)
 		}
-		return "（「" + vl.blocks[ar.block].afters[ar.idx].label + "」のあと）" + rw.atomSentence(o, oc)
+		return afterPrefix(vl.blocks[ar.block].afters[ar.idx].label) + rw.atomSentence(o, oc)
 	}
 	x, y := a.l.x, a.l.y
 	inList := a.quant >= 0

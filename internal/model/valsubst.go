@@ -418,7 +418,10 @@ func (m *Model) labelAfters() {
 	}
 	for _, b := range m.vals.blocks {
 		for _, a := range b.afters {
-			a.label = m.afterLabel(a)
+			// create の値の項目には、呼び出しの名前が無いので、前置きを添えない
+			if a.born == nil {
+				a.label = m.afterLabel(a)
+			}
 		}
 	}
 }

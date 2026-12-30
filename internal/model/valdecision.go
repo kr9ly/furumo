@@ -175,7 +175,7 @@ func (vl *valueLayer) labelAfterTexts(texts []condText, ars []afterRef) ([]condT
 		for j := len(ars) - 1; j >= 0; j-- {
 			a := vl.blocks[ars[j].block].afters[ars[j].idx]
 			if writes(a, t.reads) {
-				t.text = "（「" + a.label + "」のあと）" + t.text
+				t.text = afterPrefix(a.label) + t.text
 				last = max(last, j)
 				break
 			}

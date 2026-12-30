@@ -104,6 +104,9 @@ func (m *Model) buildCallReads() {
 	}
 	for _, b := range vl.blocks {
 		for _, a := range b.afters {
+			if a.born != nil {
+				continue
+			}
 			f := add(a.call)
 			for _, t := range a.tos {
 				walkArith(t.val, f)

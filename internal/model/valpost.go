@@ -202,6 +202,18 @@ func (m *Model) walkAftersSpan(sq *sequence, trace []traceEvent, f func(a *vAfte
 	fromEntry := sq != nil && sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
 	for ei, e := range trace {
 		switch e.kind {
+		case "move":
+			if len(e.fields) == 0 {
+				continue
+			}
+			for bi, b := range vl.blocks {
+				for ai, a := range b.afters {
+					if !a.variant && a.born == &e.fields[0] {
+						ar := m.afterVariantAt(sq, &keptPath{trace: trace}, afterRef{int32(bi), int32(ai)}, ei)
+						f(b.afters[ar.idx], ei, ei)
+					}
+				}
+			}
 		case "call":
 			callee := e.callee
 			if callee == "" && fromEntry && ei == 0 && e.to == sq.from.Path[0] {

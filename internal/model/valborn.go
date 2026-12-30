@@ -1,0 +1,170 @@
+package model
+
+import (
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// create の { } に書いた値の項目。作ったレコードの項目の値が、作成の位置で決まるので、その位置に起きる after
+// （呼び出しの結果でなく、経路の記録の作成に付く）として扱う。条件の読み替え、事後条件、期待値は after と同じ。
+
+var constantValue = regexp.MustCompile(`^-?[0-9]`)
+
+// create の値の項目を after にする。resolvers はブロックの順の名前の解決。
+func (m *Model) resolveCreated(resolvers []*vResolver) {
+	var triggers [][]string
+	for _, sname := range slices.Sorted(maps.Keys(m.Systems)) {
+		sys := m.Systems[sname]
+		for _, n := range slices.Sorted(maps.Keys(sys.Entries)) {
+			triggers = append(triggers, []string{sname, n})
+		}
+		for _, n := range slices.Sorted(maps.Keys(sys.Triggers)) {
+			triggers = append(triggers, []string{sname, n})
+		}
+		for _, scr := range slices.Sorted(maps.Keys(sys.Screens)) {
+			for _, n := range slices.Sorted(maps.Keys(sys.Screens[scr].Triggers)) {
+				triggers = append(triggers, []string{sname, scr, n})
+			}
+		}
+	}
+	for _, tr := range triggers {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		types := map[string][]string{}
+		walkLowerItems(body, func(it syntax.Item) {
+			switch it := it.(type) {
+			case *syntax.Given:
+				if len(it.Type) > 0 {
+					types[it.Name] = it.Type
+				}
+			case *syntax.Create:
+				if len(it.Type) > 0 {
+					types[it.Name] = it.Type
+				}
+			}
+		})
+		walkLowerItems(body, func(it syntax.Item) {
+			mv, ok := it.(*syntax.Move)
+			if !ok || len(mv.Fields) == 0 {
+				return
+			}
+			name := mv.Target[0]
+			ent, _ := m.entityQuiet(types[name], sc)
+			if ent == nil {
+				return
+			}
+			for i := range mv.Fields {
+				m.resolveBornField(resolvers, mv, i, tr[0], ent)
+			}
+		})
+	}
+}
+
+// entity ent の項目 field。どのブロックにあるかと、項目の番号。
+func (m *Model) bornItem(sys string, ent *syntax.Entity, field string) (block int, id int32, ok bool) {
+	vl := m.vals
+	of := func(id int32) bool {
+		it := vl.items[id]
+		return it.name == field && slices.ContainsFunc(it.srcRefs, func(r [2]string) bool {
+			return r[0] == sys && m.Systems[sys].Entities[r[1]] == ent
+		})
+	}
+	for bi, b := range vl.blocks {
+		if i := slices.IndexFunc(b.own, of); i >= 0 {
+			return bi, b.own[i], true
+		}
+	}
+	// トップレベルの項目は、読むブロックに置く。どのブロックも読まなければ、置かない（block は -1）
+	i := slices.IndexFunc(vl.top.own, of)
+	if i < 0 {
+		return -1, 0, false
+	}
+	id = vl.top.own[i]
+	for bi, b := range vl.blocks {
+		var items []int32
+		for _, pt := range vl.points {
+			if pt.block == int32(bi) {
+				for _, r := range pt.rows {
+					items = exprItems(r.expr, items)
+				}
+			}
+		}
+		for _, a := range b.afters {
+			items = append(items, afterReads(a)...)
+		}
+		for _, x := range items {
+			if x == id || vl.items[x].name == field {
+				return bi, id, true
+			}
+		}
+	}
+	return -1, id, true
+}
+
+func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int, sys string, ent *syntax.Entity) {
+	in := mv.Fields[i]
+	name := mv.Target[0]
+	at := &syntax.AfterTo{Node: mv.Node, Item: []string{name, in.Name}}
+	report := func(format string, a ...any) { m.errf(at, format, a...) }
+	if m.vals == nil {
+		report("%q is not a state or a reference of entity %q, nor a value item of it", in.Name, ent.Name)
+		return
+	}
+	bi, id, ok := m.bornItem(sys, ent, in.Name)
+	if !ok {
+		report("%q is not a state or a reference of entity %q, nor a value item of it. write the item in values as \"item %s: ... of %s.%s\"", in.Name, ent.Name, in.Name, sys, ent.Name)
+		return
+	}
+	it := m.vals.items[id]
+	v := vOperand{item: -1, lit: in.Value}
+	switch {
+	case len(in.Inner) > 0:
+		report("%q is a value item. it takes one value, without { }", in.Name)
+		return
+	case it.kind == vMany:
+		report("%q is a many. create cannot set a many or its count", in.Name)
+		return
+	case it.kind == vEnum:
+		if indexOf(it.enum, in.Value) < 0 {
+			report("%q is not a value of %q%s", in.Value, it.name, nearName(in.Value, it.enum))
+			return
+		}
+	case !constantValue.MatchString(in.Value):
+		report("create sets a value item to a constant. %q of %q is not a constant", in.Value, strings.Join([]string{name, in.Name}, "."))
+		return
+	}
+	if bi < 0 {
+		return
+	}
+	r := resolvers[bi]
+	n := m.errCount()
+	x := r.operand(at, &syntax.Operand{Path: at.Item})
+	if x.item < 0 || m.errCount() != n {
+		return
+	}
+	decl := &syntax.After{Node: mv.Node, Call: []string{sys, fmt.Sprintf("create %s", name)}}
+	r.b.afters = append(r.b.afters, &vAfter{decl: decl, call: [2]string{sys, ""}, born: &mv.Fields[0], tos: []vAfterTo{{decl: at, item: x.item, val: v}}})
+}
+
+// エラーの文で、条件を狭める先。
+func (a *vAfter) leadsTo() string {
+	if a.born != nil {
+		return "the create"
+	}
+	return fmt.Sprintf("%q", a.result)
+}
+
+// エラーの文で、after を指す語。
+func (a *vAfter) what() string {
+	if a.born != nil {
+		return fmt.Sprintf("%q", strings.Join(a.decl.Call, "."))
+	}
+	return fmt.Sprintf("after %q is %q", strings.Join(a.decl.Call, "."), a.result)
+}

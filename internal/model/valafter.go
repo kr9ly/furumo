@@ -174,7 +174,7 @@ func (k *vChecker) afterOut(a *vAfter, cond *fNode) {
 			res := k.solve(k.withAssumes(fAndOf(nonNil(cond), z)))
 			if res.status == solveSat {
 				c := &compiler{b: b}
-				k.errf(t.decl, "after %q is %q, %q can be 0, and the expression of %q divides by it, when %s. narrow the condition that leads to %q, or write the case of 0 as another result", strings.Join(a.decl.Call, "."), a.result, c.name(t.divs[i]), it.name, k.modelText(res.model), a.result)
+				k.errf(t.decl, "%s, %q can be 0, and the expression of %q divides by it, when %s. narrow the condition that leads to %s, or write the case of 0 as another result", a.what(), c.name(t.divs[i]), it.name, k.modelText(res.model), a.leadsTo())
 				divOK = false
 				break
 			}
@@ -201,10 +201,10 @@ func (k *vChecker) afterOut(a *vAfter, cond *fNode) {
 			}
 			switch res.status {
 			case solveSat:
-				k.errf(t.decl, "after %q is %q, %q can become %s, outside %s, when %s. add a branch that handles it, or narrow the condition that leads to %q", strings.Join(a.decl.Call, "."), a.result, it.name, what, k.rangeText(it), k.modelText(res.model), a.result)
+				k.errf(t.decl, "%s, %q can become %s, outside %s, when %s. add a branch that handles it, or narrow the condition that leads to %s", a.what(), it.name, what, k.rangeText(it), k.modelText(res.model), a.leadsTo())
 				return
 			case solveUnknown:
-				k.notef(t.decl, "could not decide whether %q stays in %s after %q is %q: %s", it.name, k.rangeText(it), strings.Join(a.decl.Call, "."), a.result, k.whyOf(res))
+				k.notef(t.decl, "could not decide whether %q stays in %s %s: %s", it.name, k.rangeText(it), a.what(), k.whyOf(res))
 				return
 			}
 		}

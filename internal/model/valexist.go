@@ -73,6 +73,10 @@ func (m *Model) absentBad(sq *sequence, p *keptPath) (bad []staleHit) {
 		var items []int32
 		hit := staleHit{point: point}
 		if ar != nil {
+			// create の値の項目は定数で、何も読まない
+			if m.vals.blocks[ar.block].afters[ar.idx].born != nil {
+				return
+			}
 			hit = staleHit{point: -1, after: *ar}
 			items = afterReads(m.vals.blocks[ar.block].afters[ar.idx])
 		} else {

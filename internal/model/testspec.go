@@ -1619,6 +1619,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		return fmt.Sprintf("（手順%sのあと）%s", stepRefText(last+1), t.text)
 	}
 	var valueSteps []string // テスト条件のうち、入れる値を含む文。ユースケースのトリガーの文の後ろに足す
+	assigned := m.assignedAfters(&sq, &p)
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
@@ -1636,6 +1637,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		if texts, ok := by.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
 			for _, t := range texts {
+				t, ok := m.assignedCond(assigned, o.at, t)
+				if !ok {
+					continue
+				}
 				if t.step {
 					valueSteps = uniq(valueSteps, afterStep(t))
 				} else {
@@ -1696,6 +1701,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			continue
 		}
 		for _, t := range texts {
+			t, ok := m.assignedCond(assigned, decidedIn[di], t)
+			if !ok {
+				continue
+			}
 			if t.step {
 				valueSteps = uniq(valueSteps, afterStep(t))
 			} else {

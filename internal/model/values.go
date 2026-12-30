@@ -296,6 +296,8 @@ type vAfter struct {
 	quals  []int32 // 書いた、given の名前を付けた項目（vRow.quals と同じ）
 	// 同じ after を、項目を読み替えて複製したもの（valmove.go）
 	variant bool
+	// create の { } の値の項目（valborn.go）。呼び出しの結果でなく、この値を持つ作成の記録で起きる
+	born *syntax.Init
 }
 
 // 「項目 to 式」。範囲外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
@@ -357,6 +359,7 @@ func (m *Model) addTopValue(it syntax.Item) {
 func (m *Model) resolveValues() {
 	if m.vals == nil {
 		m.checkDecisions()
+		m.resolveCreated(nil)
 		return
 	}
 	vl := m.vals
@@ -369,11 +372,16 @@ func (m *Model) resolveValues() {
 	n0 := m.errCount()
 	top := newResolver(vl.top, -1)
 	top.resolve()
+	resolvers := make([]*vResolver, len(vl.blocks))
 	for bi, b := range vl.blocks {
 		b.vShared = vl.vShared
 		r := newResolver(b, int32(bi))
 		r.top = top
 		r.resolve()
+		resolvers[bi] = r
+	}
+	if m.errCount() == n0 {
+		m.resolveCreated(resolvers)
 	}
 	n1 := m.errCount()
 	if n1 == n0 && m.sectionAlias == nil {

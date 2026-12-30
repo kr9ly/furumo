@@ -1,0 +1,96 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+const bornSpec = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "登録した会員" }
+  }
+  decision 特典を判定する() { result 対象; result 対象外 }
+  entry 会員を登録する command by 利用者 {
+    describe "会員を登録する"
+    given 会員: 会員 [0..1] "登録する会員"
+    when 会員 is not null { fail 登録済み }
+    when 会員 is null {
+      create 会員 { 状態 = 有効; ポイント = 0 }
+      call 特典を判定する() {
+        when result 対象 { result 特典つきで登録完了 }
+        when result 対象外 { result 登録完了 }
+      }
+    }
+  }
+}
+values 会員の値 {
+  item ポイント: int 0..1000 of サーバー.会員 { describe "会員のポイント"; example 10 }
+  サーバー.特典を判定する is 対象 when 会員.ポイント >= 100
+  サーバー.特典を判定する is 対象外 when 会員.ポイント < 100
+}
+usecase 会員を登録する by 利用者 {
+  from サーバー.会員を登録する {
+    case 会員 is null { scenario 会員を登録する }
+    case 会員 is not null { scenario 登録済みでは登録できない }
+  }
+}
+`
+
+func buildBorn(t *testing.T, from, to string) (*Model, []string) {
+	f, errs := syntax.Parse("g.furumospec", strings.Replace(bornSpec, from, to, 1))
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	var msgs []string
+	for _, d := range diags {
+		msgs = append(msgs, d.Msg)
+	}
+	return m, msgs
+}
+
+// create の値の項目は、そのあとの判断が読む値になる。0では対象にならない。
+func TestCreateSetsValueItem(t *testing.T) {
+	_, msgs := buildBorn(t, "", "")
+	all := strings.Join(msgs, "\n")
+	if !strings.Contains(all, `returns 対象 cannot happen`) {
+		t.Errorf("作成した値が、判断に読まれていない:\n%s", all)
+	}
+	if strings.Contains(all, "does not exist") {
+		t.Errorf("作成の値を、存在しないレコードの読みにしている:\n%s", all)
+	}
+}
+
+// create の値の項目の書き誤り。
+func TestCreateValueItemErrors(t *testing.T) {
+	for _, c := range []struct{ to, want string }{
+		{"名前 = 1", "nor a value item of it"},
+		{"ポイント = 有効", "is not a constant"},
+		{"ポイント = 2000", `"サーバー.create 会員", "ポイント" can become more than 1000`},
+		{"ポイント = 0 { 状態 = 有効 }", "it takes one value, without { }"},
+	} {
+		_, msgs := buildBorn(t, "ポイント = 0 }", c.to+" }")
+		if !strings.Contains(strings.Join(msgs, "\n"), c.want) {
+			t.Errorf("%s: %q が無い: %v", c.to, c.want, msgs)
+		}
+	}
+}
+
+// 定数の代入だけで決まる条件は、事前条件に書かない。
+func TestPreconditionAfterConstant(t *testing.T) {
+	m, _ := buildBorn(t, "", "")
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	pre, tbl, _ := m.testTable(m.seqs)
+	spec := fmt.Sprint(pre.Rows, tbl.Rows)
+	if !strings.Contains(spec, "会員を登録する") || strings.Contains(spec, "ポイントが99以下") || strings.Contains(spec, "（「」") {
+		t.Errorf("代入した値の条件が、事前条件に残っている:\n%s", spec)
+	}
+}
