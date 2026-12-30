@@ -74,6 +74,10 @@ func (m *Model) collectValueUses() {
 		b.use, b.useRules, b.useRanges = sortedIDs(u.item), sortedIDs(u.rule), sortedIDs(u.rng)
 		for _, i := range b.use {
 			usedItem[i] = true
+			// given の名前や、関連端の先として読む項目は、もとの項目を使っている
+			if base := vl.items[i].base; base >= 0 && int(base) < n {
+				usedItem[base] = true
+			}
 		}
 		for _, i := range b.useRules {
 			usedRule[i] = true

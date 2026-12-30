@@ -16,3 +16,14 @@ func TestSetUnreadHopValue(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, out.String())
 	}
 }
+
+// 集合のレコードの先の項目として使う、トップレベルの項目は、使っていないと言わない。
+func TestTopItemUsedThroughSet(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"check", "testdata/top-item-through-set"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if all := out.String() + errOut.String(); strings.Contains(all, "no values block uses it") {
+		t.Errorf("使っている項目に警告が出る:\n%s", all)
+	}
+}
