@@ -237,7 +237,9 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 	}
 	target := strings.Join(mv.Target, ".")
 	out := envSet{}
-	for _, e := range expanded {
+	// 食い違いは、見つけた順に覚える。順番が実行ごとに変わらないように、組み合わせの順に読む
+	for _, k := range sortedKeys(expanded) {
+		e := expanded[k]
 		cur := e.val(key)
 		name := v.st.Values[cur].Name
 		ok := false
