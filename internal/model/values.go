@@ -859,33 +859,8 @@ func (m *Model) aliasQuals() {
 			a.quals = qualIDs(sh, items)
 		}
 	}
-	// 同じ entity の given が2つ以上あるトリガーに出る、given の名前（entity ごと）
-	multi := map[*syntax.Entity]map[string]bool{}
-	for _, sname := range sortedKeys(m.Systems) {
-		sys := m.Systems[sname]
-		for _, ename := range sortedKeys(sys.Entries) {
-			byEnt := map[*syntax.Entity][]string{}
-			for _, it := range sys.Entries[ename].Body {
-				if g, ok := it.(*syntax.Given); ok {
-					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
-						byEnt[ent] = append(byEnt[ent], g.Name)
-					}
-				}
-			}
-			for ent, names := range byEnt {
-				if len(names) < 2 {
-					continue
-				}
-				if multi[ent] == nil {
-					multi[ent] = map[string]bool{}
-				}
-				for _, n := range names {
-					multi[ent][n] = true
-				}
-			}
-		}
-	}
-	defer m.labelQuals(multi)
+	multi := m.multiGivens()
+	defer m.labelQuals()
 	alias := map[int32]int32{}
 	for k, id := range sh.qualOf {
 		keep := false
@@ -942,14 +917,62 @@ func (m *Model) aliasQuals() {
 	}
 }
 
-// 置き換えなかった、given の名前を付けた項目の、文書に出す名前を「「given の説明」の項目の名前」にする。説明は、同じ entity の given が
-// 2つ以上あるトリガーの、その名前の given の説明。トリガーによって説明が違うか、ほかの項目と同じ名前になれば、書いた名前のまま。
-func (m *Model) labelQuals(multi map[*syntax.Entity]map[string]bool) {
+// 同じ entity の given が2つ以上あるトリガーに出る、given の名前（entity ごと）
+func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
+	multi := map[*syntax.Entity]map[string]bool{}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			byEnt := map[*syntax.Entity][]string{}
+			for _, it := range sys.Entries[ename].Body {
+				if g, ok := it.(*syntax.Given); ok {
+					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
+						byEnt[ent] = append(byEnt[ent], g.Name)
+					}
+				}
+			}
+			for ent, names := range byEnt {
+				if len(names) < 2 {
+					continue
+				}
+				if multi[ent] == nil {
+					multi[ent] = map[string]bool{}
+				}
+				for _, n := range names {
+					multi[ent][n] = true
+				}
+			}
+		}
+	}
+	return multi
+}
+
+// 置き換えなかった、given の名前を付けた項目の名前を、文書に出す名前にする。節の値の層（withSection）は、節のトリガーだけで決める。
+func (m *Model) labelQuals() {
 	sh := m.vals.vShared
+	names := m.qualNames(m.sectionTriggers)
+	for _, id := range sh.qualOf {
+		it := &sh.items[id]
+		if it.written == "" {
+			it.written = it.name
+		}
+		it.name = names[id]
+	}
+}
+
+// 置き換えなかった、given の名前を付けた項目の、文書に出す名前。「「given の説明」の項目の名前」。説明は、triggers（nil なら全部の
+// トリガー。鍵は triggerName）のうち、同じ entity の given が2つ以上あるトリガーの、その名前の given の説明。
+// トリガーによって説明が違うか、ほかの項目と同じ名前になれば、書いた名前。
+func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
+	sh := m.vals.vShared
+	multi := m.multiGivens()
 	desc := map[qualKey]map[string]bool{}
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
+			if triggers != nil && !triggers[triggerName([]string{sname, ename})] {
+				continue
+			}
 			// このトリガーの、entity ごとの given の数
 			count := map[*syntax.Entity]int{}
 			for _, it := range sys.Entries[ename].Body {
@@ -985,20 +1008,26 @@ func (m *Model) labelQuals(multi map[*syntax.Entity]map[string]bool) {
 		}
 	}
 	// 2つ以上の項目が同じ名前になると、どの given の値か読めないので、書いた名前のままにする
-	label := map[qualKey]string{}
+	out := map[int32]string{}
+	label := map[int32]string{}
 	same := map[string]int{}
 	for k, id := range sh.qualOf {
-		sh.items[id].written = sh.items[id].name
+		it := &sh.items[id]
+		out[id] = it.written
+		if it.written == "" {
+			out[id] = it.name
+		}
 		if ds := desc[k]; len(ds) == 1 {
-			label[k] = "「" + sortedKeys(ds)[0] + "」の" + sh.items[k.base].name
-			same[label[k]]++
+			label[id] = "「" + sortedKeys(ds)[0] + "」の" + sh.items[k.base].name
+			same[label[id]]++
 		}
 	}
-	for k, l := range label {
+	for id, l := range label {
 		if same[l] == 1 {
-			sh.items[sh.qualOf[k]].name = l
+			out[id] = l
 		}
 	}
+	return out
 }
 
 func qualIDs(sh *vShared, items []int32) []int32 {

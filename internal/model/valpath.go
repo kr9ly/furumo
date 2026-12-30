@@ -304,8 +304,8 @@ type twoGivens struct {
 	names []string
 }
 
-// 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）の given を、トリガーと entity ごとに集める。
-func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
+// 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）。
+func pathTriggers(sq *sequence, p *keptPath) [][]string {
 	var triggers [][]string
 	if sq.from != nil {
 		triggers = append(triggers, sq.from.Path)
@@ -315,8 +315,15 @@ func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
 			triggers = append(triggers, []string{e.to, e.callee})
 		}
 	}
+	return triggers
+}
+
+func triggerName(tr []string) string { return strings.Join(tr, ".") }
+
+// 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）の given を、トリガーと entity ごとに集める。
+func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
 	var out []twoGivens
-	for _, tr := range triggers {
+	for _, tr := range pathTriggers(sq, p) {
 		body, _, sc, ok := m.trigger(tr)
 		if !ok {
 			continue

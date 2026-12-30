@@ -8,23 +8,27 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 節の操作で、given の名前を付けた項目が、名前を付けない項目と同じレコードの値になるものの番号。節の経路のどれかで、その名前が
-// その entity のただ1つの given で、どの経路でも、その entity の given にほかの名前が無いもの。
-func (m *Model) sectionAliases(sqs []sequence) []int32 {
+// 節の操作で、値の層を作り直すときの内容。aliases は、given の名前を付けた項目が、名前を付けない項目と同じレコードの値になるもの
+// （節の経路のどれかで、その名前がその entity のただ1つの given で、どの経路でも、その entity の given にほかの名前が無いもの）。
+// triggers は、節の経路が通るトリガー。文書に出す名前は、このトリガーの given の説明で決める。
+func (m *Model) sectionValues(sqs []sequence) (aliases []int32, triggers map[string]bool) {
 	sh := m.vals.vShared
 	if len(sh.qualOf) == 0 {
-		return nil
+		return nil, nil
 	}
 	var gs []twoGivens
+	triggers = map[string]bool{}
 	for _, sq := range sqs {
 		_, merged := m.casesWithPaths(sq)
 		for _, paths := range merged {
 			for i := range paths {
 				gs = append(gs, m.pathGivens(&sq, &paths[i])...)
+				for _, tr := range pathTriggers(&sq, &paths[i]) {
+					triggers[triggerName(tr)] = true
+				}
 			}
 		}
 	}
-	var out []int32
 	for k, id := range sh.qualOf {
 		if sh.aliased[id] {
 			continue
@@ -47,21 +51,30 @@ func (m *Model) sectionAliases(sqs []sequence) []int32 {
 			}
 		}
 		if only && !other {
-			out = append(out, id)
+			aliases = append(aliases, id)
 		}
 	}
-	slices.Sort(out)
-	return out
+	slices.Sort(aliases)
+	return aliases, triggers
 }
 
-// items の項目を名前を付けない項目に置き換えて、値の層を作り直した Model。名前、式、列が、置き換えたあとの項目になる。
-// 検査の結果は、もとの Model が持つので、作り直しでは検査しない。made は、同じ置き換えの Model を使い回すための表
-// （見る範囲ごとに作るので、呼び出しのあいだだけ持つ）。
-func (m *Model) withAliases(items []int32, made map[string]*Model) *Model {
-	if len(items) == 0 {
+// items の項目を名前を付けない項目に置き換え、triggers の given の説明で名前を付けて、値の層を作り直した Model。名前、式、列が、
+// 節の項目になる。置き換える項目も、変わる名前も無ければ m。検査の結果は、もとの Model が持つので、作り直しでは検査しない。
+// made は、同じ内容の Model を使い回すための表（見る範囲ごとに作るので、呼び出しのあいだだけ持つ）。
+func (m *Model) withSection(items []int32, triggers map[string]bool, made map[string]*Model) *Model {
+	sh := m.vals.vShared
+	if len(sh.qualOf) == 0 {
 		return m
 	}
-	key := fmt.Sprint(items)
+	changed := len(items) > 0
+	names := m.qualNames(triggers)
+	for _, id := range sh.qualOf {
+		changed = changed || !sh.aliased[id] && names[id] != sh.items[id].name
+	}
+	if !changed {
+		return m
+	}
+	key := fmt.Sprint(items, sortedKeys(triggers))
 	if got := made[key]; got != nil {
 		return got
 	}
@@ -69,6 +82,7 @@ func (m *Model) withAliases(items []int32, made map[string]*Model) *Model {
 	v.diags = nil
 	// 鍵は値の層の項目の番号を含むので、もとの Model と共有しない
 	v.unreachMemo = &sync.Map{}
+	v.sectionTriggers = triggers
 	v.sectionAlias = map[int32]bool{}
 	for _, id := range items {
 		v.sectionAlias[id] = true

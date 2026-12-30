@@ -44,7 +44,7 @@ type vTestCase struct {
 type vSectionRows struct {
 	from *syntax.From
 	// この節の値を読む Model。節の操作で、given の名前を付けた項目が名前を付けない項目と同じ値になるなら、置き換えて作り直したもの
-	// （withAliases）。節の行と、行を読む表は、これの値の層を使う
+	// （withSection）。節の行と、行を読む表は、これの値の層を使う
 	m      *Model
 	cases  []vTestCase
 	blocks []vRowsOut // まとまり（vl.groups）ごと。行の tcase は cases の番号
@@ -118,7 +118,8 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	}
 	whole := m
 	for _, from := range froms {
-		m := whole.withAliases(whole.sectionAliases(byFrom[from]), made)
+		aliases, triggers := whole.sectionValues(byFrom[from])
+		m := whole.withSection(aliases, triggers, made)
 		vl := m.vals
 		pm := m.newPathMaps()
 		hidden := hiddenItems(m)

@@ -433,6 +433,32 @@ usecase 会員を整理する by 管理者 {
 }
 `
 
+// 同じ節に並ばない操作どうしの given の説明が同じでも、節の中では重ならないので、説明の名前のままにする
+func TestQualifiedItemSameGivenTextInSeparateSections(t *testing.T) {
+	a := strings.Index(twoOpsSpec, "system 会員アプリ")
+	b := strings.Index(twoOpsSpec, "system 会員サーバー")
+	c := strings.Index(twoOpsSpec, "usecase ")
+	src := twoOpsSpec[:a] + strings.ReplaceAll(twoOpsSpec[b:c], "by 会員アプリ", "by 管理者") + `
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 { scenario 会員を統合する }
+  }
+}
+usecase ポイントを移す by 管理者 {
+  from 会員サーバー.ポイントを移す {
+    case 移動元 is 移動先 { scenario 同じ会員には移せない }
+    case 移動元 is not 移動先 { scenario ポイントを移す }
+  }
+}
+`
+	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
+	want := "| 番号 | ID | テスト条件 | 「先の会員」のポイント | 「元の会員」のポイント |"
+	if got := strings.Count(doc, want); got != 2 {
+		t.Errorf("%q が2つの節に無い（%d）:\n%s", want, got, doc)
+	}
+}
+
 // given が1つの節では、テスト設計仕様書も、名前を付けた項目と付けない項目を同じデータ項目にする
 func TestQualifiedItemDesignOnSingleGiven(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, orderSpec), []string{"注文サーバー"})
