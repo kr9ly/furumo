@@ -181,6 +181,12 @@ func (f *flow) markCreated(set envSet, at syntax.Item, name string, fc fctx) env
 	return out
 }
 
+// 組み合わせで、レコード inst をこのトリガーで作ったか。印を付けるのは、1つのトリガーの解析だけ。
+func createdIn(e env, inst string) bool {
+	_, ok := e.get(createdKey + inst)
+	return ok
+}
+
 // 作ったレコードの多重度 1 の関連端が、指していない組み合わせを報告する。when は、調べる所（待つ呼び出しか、トリガーの終わり）。
 func (f *flow) checkCreated(set envSet, when string) {
 	for _, marker := range sortedKeys(f.created) {

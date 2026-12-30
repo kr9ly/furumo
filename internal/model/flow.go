@@ -700,11 +700,17 @@ func (f *flow) split(e env, key string) []env {
 		}
 		return []env{pe.with(key, 0)}
 	}
+	// このトリガーで作ったばかりのレコードは、どの関連端からも指されていない（指していれば、削除のあとに残った関連端になる）
+	if f.created != nil && v.ref != nil && v.member != "" && createdIn(e, v.member) {
+		return []env{e.with(key, 0)}
+	}
 	if v.ref != nil && v.ref.decl.Mult == "1" {
 		// 多重度 1 の関連端は、読む時点では必ず指している（null の値を取らない）
 		out := make([]env, 0, len(v.st.Values)-1)
 		for i := 1; i < len(v.st.Values); i++ {
-			out = append(out, e.with(key, i))
+			if f.created == nil || !createdIn(e, v.st.Values[i].Name) {
+				out = append(out, e.with(key, i))
+			}
 		}
 		return out
 	}
@@ -731,7 +737,9 @@ func (f *flow) split(e env, key string) []env {
 	}
 	out := make([]env, 0, n)
 	for i := 0; i < n; i++ {
-		out = append(out, e.with(key, i))
+		if f.created == nil || v.ref == nil || v.member != "" || i == 0 || !createdIn(e, v.st.Values[i].Name) {
+			out = append(out, e.with(key, i))
+		}
 	}
 	return out
 }

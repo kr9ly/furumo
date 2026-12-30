@@ -250,3 +250,45 @@ func TestDeletedRelationGivenStillReferenced(t *testing.T) {
 		t.Errorf("エラーが%d件:\n%s", n, out)
 	}
 }
+
+// ほかの system を待ったあとに作ったレコードは、どの関連端にも含まれていないので、足しても「含むかもしれない」にならない。
+func TestAddCreatedRecordAfterWait(t *testing.T) {
+	const src = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { references 注文: 注文 * "会員の注文" }
+  entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
+
+  entry 注文する command by 利用者 {
+    describe "注文する"
+    given 会員: 会員 "会員"
+    call 決済.支払う() {
+      when result 支払い完了 {
+        create 注文: 注文 "新しい注文" { 状態 = 受付 }
+        add 注文 to 会員.注文
+        result 注文完了
+      }
+      when fail 通信エラー { fail 失敗 }
+    }
+  }
+}
+system 決済 as ネットワーク越し {
+  describe "決済"
+  operation 支払う command {
+    describe "支払う"
+    result 支払い完了
+  }
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	run([]string{"check", dir}, &o, &e)
+	if out := o.String() + e.String(); strings.Contains(out, "may already contain") {
+		t.Errorf("誤ったエラーが出た:\n%s", out)
+	}
+}
