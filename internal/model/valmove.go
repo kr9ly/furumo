@@ -135,7 +135,7 @@ func (m *Model) movedBefore(sq *sequence, p *keptPath, path string, before int) 
 				return true
 			}
 		// 2つの名前の move で遷移元が null のもの（結ぶだけ）は changeFrom が無い。長い名前の move には changeOwner も無い
-		case ev.changed != nil && (ev.changeOwner == "" || ev.changeFrom != "") && slices.Contains(ends, ev.changed):
+		case ev.rel().changed != nil && (ev.rel().changeOwner == "" || ev.rel().changeFrom != "") && slices.Contains(ends, ev.rel().changed):
 			return true
 		}
 	}
@@ -381,9 +381,9 @@ func (m *Model) givenAt(sq *sequence, p *keptPath, path string, before int) (str
 				return "", false
 			}
 			given = ""
-		case ev.changed != nil && ev.changed == ends[len(ends)-1]:
-			given = ev.changeItem
-		case ev.changed != nil && slices.Contains(ends, ev.changed):
+		case ev.rel().changed != nil && ev.rel().changed == ends[len(ends)-1]:
+			given = ev.rel().changeItem
+		case ev.rel().changed != nil && slices.Contains(ends, ev.rel().changed):
 			return "", false
 		}
 	}

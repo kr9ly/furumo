@@ -98,7 +98,7 @@ func (m *Model) linkedOn(p *keptPath, need []string) bool {
 		if names := m.relGivenNames(path); len(names) == 1 {
 			name = names[0]
 		}
-		if !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.linked == path || ev.same[0] == name }) {
+		if !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().linked == path || ev.rel().same[0] == name }) {
 			return false
 		}
 	}
@@ -478,7 +478,7 @@ func (c *collPath) offset(r collRead) (k int8, extra []string) {
 func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 	vl := m.vals
 	sh := vl.vShared
-	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.changed != nil }) {
+	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().changed != nil }) {
 		return
 	}
 	var changes []collChange
@@ -506,10 +506,10 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 			cs := []collChange{}
 			// 名前が3つ以上の集合は、途中の関連端が指すレコードが変わると、別のレコードの集合になる。それは読めない
 			ok := end == nil || !slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {
-				return ev.changed != nil && m.onCollPath(it.coll, ev.changed)
+				return ev.rel().changed != nil && m.onCollPath(it.coll, ev.rel().changed)
 			})
 			for _, ev := range p.trace[:before] {
-				c := ev.changed
+				c := ev.rel().changed
 				if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
 					continue
 				}
@@ -833,24 +833,24 @@ type changedMember struct {
 
 // ev が end の側の集合に行う変更。読めない形なら false。
 func changedMembers(ev traceEvent, end *refEnd) ([]changedMember, bool) {
-	c := ev.changed
+	c := ev.rel().changed
 	if c.multi() {
-		owner, elem := ev.changeOwner, ev.changeItem
+		owner, elem := ev.rel().changeOwner, ev.rel().changeItem
 		if c != end {
 			owner, elem = elem, owner
 		}
-		return []changedMember{{owner, elem, ev.changeAdd}}, owner != "" && elem != ""
+		return []changedMember{{owner, elem, ev.rel().changeAdd}}, owner != "" && elem != ""
 	}
 	// 多重度 0..1 か 1 の関連端の move。end は逆方向で、指す先の集合にレコードを足し引きする
-	if ev.changeOwner == "" || ev.changeFrom == "?" {
+	if ev.rel().changeOwner == "" || ev.rel().changeFrom == "?" {
 		return nil, false
 	}
 	var out []changedMember
-	if ev.changeFrom != "" {
-		out = append(out, changedMember{ev.changeFrom, ev.changeOwner, false})
+	if ev.rel().changeFrom != "" {
+		out = append(out, changedMember{ev.rel().changeFrom, ev.rel().changeOwner, false})
 	}
-	if ev.changeItem != "" {
-		out = append(out, changedMember{ev.changeItem, ev.changeOwner, true})
+	if ev.rel().changeItem != "" {
+		out = append(out, changedMember{ev.rel().changeItem, ev.rel().changeOwner, true})
 	}
 	return out, true
 }
@@ -865,10 +865,10 @@ func sameGiven(trace []traceEvent, a, b string) (same, decided bool) {
 	for _, ev := range trace {
 		switch {
 		case ev.to == key:
-			return ev.same[0] != "", true
-		case ev.same == [2]string{b, a}:
+			return ev.rel().same[0] != "", true
+		case ev.rel().same == [2]string{b, a}:
 			return true, true
-		case ev.differ == [2]string{b, a}:
+		case ev.rel().differ == [2]string{b, a}:
 			return false, true
 		}
 	}

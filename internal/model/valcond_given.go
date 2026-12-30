@@ -279,9 +279,9 @@ func givenSplit(sq *sequence, p *keptPath, n1, n2 string) (same, differ bool) {
 	x, y := min(n1, n2), max(n1, n2)
 	for _, ev := range p.trace {
 		switch {
-		case ev.same == [2]string{n1, n2} || ev.same == [2]string{n2, n1}:
+		case ev.rel().same == [2]string{n1, n2} || ev.rel().same == [2]string{n2, n1}:
 			return true, false
-		case ev.kind == "given" && ev.same[0] == "" && ev.to == "same\x00"+x+"="+y:
+		case ev.kind == "given" && ev.rel().same[0] == "" && ev.to == "same\x00"+x+"="+y:
 			differ = true
 		}
 	}

@@ -255,12 +255,12 @@ func (m *Model) walkAftersSpan(sq *sequence, trace []traceEvent, f func(a *vAfte
 		e := &trace[ei] // 記録は大きいので、写さない
 		switch e.kind {
 		case "move":
-			if len(e.fields) == 0 {
+			if len(e.rel().fields) == 0 {
 				continue
 			}
 			for bi, b := range vl.blocks {
 				for ai, a := range b.afters {
-					if !a.variant && a.born == &e.fields[0] {
+					if !a.variant && a.born == &e.rel().fields[0] {
 						ar := m.afterVariantAt(sq, &keptPath{trace: trace}, afterRef{int32(bi), int32(ai)}, ei)
 						f(b.afters[ar.idx], ei, ei)
 					}

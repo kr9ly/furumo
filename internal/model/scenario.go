@@ -683,6 +683,40 @@ type traceEvent struct {
 	kind     string
 	fail     bool   // 返ってきたのがfail
 	key      string // "move"と"given"で、対象のstate。1つに決まらなければ""
+	// 関係の欄。ほとんどの記録では空なので、まとめて、あるときだけ持つ。経路の記録は、値で何度も複製する
+	r       *traceRel
+	moved   string // "move"で、変えた先の値
+	inner   bool   // 呼び出したentryの中で起きたこと
+	many    bool   // "move"と"given"で、対象がmanyのstate
+	file    string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
+	line    int
+	entry   bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
+	callee  string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
+	direct  bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
+	applied bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
+	// "return"で、呼び出し元が待つのをやめた（cancelの文）あとに、entryが処理を終えて返した結果。呼び出し元は受け取らない。
+	// 呼ばれた側から見れば、ふつうの結果
+	cancelled bool
+	results   int           // "call"で、呼び出し先が返しうるresultの数。2つ以上なら、どのresultを返すかを事前条件に書く
+	steady    bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
+	inits     []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）。画面のstateの move も持つ
+	always    bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
+	on        *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
+	state     *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る。
+	// "move"で、画面のstateを変えたなら、そのstate（key は "" のまま。moved と inits も持つ）。テスト仕様書の手順ごとの画面の値を、
+	// 経路の記録から当てるのに使う（stepscreen.go の traceFrames）
+	gvals    []string // "given"で、1つのstateについての、2つ以上の値を書いた条件の値（driftの文を、経路が通った値に絞る）
+	gstate   *syntax.State
+	gsubject string
+	// "cond"で、条件のstateの持ち主を言う、文の頭。画面のstateなら「（画面の説明）で、」、givenのentityなら「（givenの説明）は、」。
+	// 分からなければ""。シーケンス図の事前条件の注記に添える（2026-12-28）
+	owner string
+	// "note"で、画面を遷移させたgoの文（遷移、戻る、アプリの終了）。テスト仕様書の手順ごとの画面の1回を求めるのに使う（stepScreens）
+	went *syntax.Go
+}
+
+// 経路の記録の、関係の欄。
+type traceRel struct {
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
 	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
@@ -706,34 +740,24 @@ type traceEvent struct {
 	// "move"が多重度 0..1 か 1 の関連端の move のとき、外す先の given の名前。given でなければ "?"。
 	// このとき changeOwner はレコードの given、changeItem は指す先の given の名前
 	changeFrom string
-	moved      string // "move"で、変えた先の値
-	inner      bool   // 呼び出したentryの中で起きたこと
-	many       bool   // "move"と"given"で、対象がmanyのstate
-	file       string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
-	line       int
-	entry      bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
-	callee     string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
-	direct     bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
-	applied    bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
-	// "return"で、呼び出し元が待つのをやめた（cancelの文）あとに、entryが処理を終えて返した結果。呼び出し元は受け取らない。
-	// 呼ばれた側から見れば、ふつうの結果
-	cancelled bool
-	results   int           // "call"で、呼び出し先が返しうるresultの数。2つ以上なら、どのresultを返すかを事前条件に書く
-	steady    bool          // "show"で、stateの値かscreenの直下のshow。見えているあいだ続くもの。トリガーの中のshowは、その時点で1回だけ見せるもの
-	inits     []syntax.Init // "move"で、入る値の中のstateに決めた値（move … to 支払い済み { 方法 = カード }）。画面のstateの move も持つ
-	always    bool          // "given"で、stateの全部の値を並べた条件。どの値でも成り立つ
-	on        *syntax.On    // "op"で、ユースケースのトリガーのあとに入れた、呼び出しをキャンセルする操作。どのシナリオも行わない操作を数えるのに使う
-	state     *syntax.State // "show"で、stateの値の show なら、そのstate。期待結果で、同じstateの表示が変わって戻ったかを見る。
-	// "move"で、画面のstateを変えたなら、そのstate（key は "" のまま。moved と inits も持つ）。テスト仕様書の手順ごとの画面の値を、
-	// 経路の記録から当てるのに使う（stepscreen.go の traceFrames）
-	gvals    []string // "given"で、1つのstateについての、2つ以上の値を書いた条件の値（driftの文を、経路が通った値に絞る）
-	gstate   *syntax.State
-	gsubject string
-	// "cond"で、条件のstateの持ち主を言う、文の頭。画面のstateなら「（画面の説明）で、」、givenのentityなら「（givenの説明）は、」。
-	// 分からなければ""。シーケンス図の事前条件の注記に添える（2026-12-28）
-	owner string
-	// "note"で、画面を遷移させたgoの文（遷移、戻る、アプリの終了）。テスト仕様書の手順ごとの画面の1回を求めるのに使う（stepScreens）
-	went *syntax.Go
+}
+
+var noTraceRel traceRel
+
+// 読むための関係の欄。無ければ、全部が空。
+func (e *traceEvent) rel() *traceRel {
+	if e.r == nil {
+		return &noTraceRel
+	}
+	return e.r
+}
+
+// 書くための関係の欄。記録を作るときだけに使う（複製した記録は、同じものを指す）。
+func (e *traceEvent) relw() *traceRel {
+	if e.r == nil {
+		e.r = &traceRel{}
+	}
+	return e.r
 }
 
 // 2つの経路のうち、図にするほうを選ぶ。failを受け取る回数が少ないほうを選ぶ。同じなら、短いほう（showの行は数えない）。
@@ -2656,7 +2680,9 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 		return ev
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
-	ev.fields = mv.Fields
+	if len(mv.Fields) > 0 {
+		ev.relw().fields = mv.Fields
+	}
 	if v.st.Name == syntax.ExistState {
 		ev.label = w.subject(fc.norm(mv.Target[0])) + "が作成される"
 		if mv.To == syntax.ExistNo {
@@ -2665,18 +2691,18 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 		return ev
 	}
 	if v.ref != nil {
-		ev.changed = v.ref
+		ev.relw().changed = v.ref
 		if path := canonPath(mv.Target, fc.sc); len(path) == 2 {
-			ev.changeOwner = path[0]
+			ev.relw().changeOwner = path[0]
 			if mv.To != syntax.Null {
-				ev.changeItem = mv.To
+				ev.relw().changeItem = mv.To
 			}
 			switch {
 			case len(mv.From) == 1 && mv.From[0] == syntax.Null:
 			case len(mv.From) == 1 && fc.sc.givens[mv.From[0]] != nil:
-				ev.changeFrom = mv.From[0]
+				ev.relw().changeFrom = mv.From[0]
 			default:
-				ev.changeFrom = "?"
+				ev.relw().changeFrom = "?"
 			}
 		}
 		// 作成で結ぶ関連端のうち、主語の条件に含まれるものは、「（主語）が作成される」の行が言っている
@@ -2743,7 +2769,7 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 	if a, ok := e.(*syntax.Atom); ok && identity(a, fc.sc) {
 		ev.key, ev.to = "", "same\x00"+pairKey(a)
 		if !a.Not {
-			ev.same = [2]string{a.Path[0], a.Values[0]}
+			ev.relw().same = [2]string{a.Path[0], a.Values[0]}
 		}
 	} else if ok {
 		// 関係をたどった先と given の「is」（キー.端末 is 指定）も、2つが同じレコードだという条件
@@ -2752,22 +2778,22 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 			if names := w.f.m.relGivenNames(name); len(names) == 1 {
 				name = names[0]
 			}
-			ev.same = [2]string{name, a.Values[0]}
+			ev.relw().same = [2]string{name, a.Values[0]}
 		}
 		if len(a.Path) > 1 && a.Not && a.Quant == "" && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
-			ev.differ = [2]string{strings.Join(a.Path, "."), a.Values[0]}
+			ev.relw().differ = [2]string{strings.Join(a.Path, "."), a.Values[0]}
 		}
 		if len(a.Path) > 1 && a.Not && a.Quant == "" && len(a.Values) == 1 && a.Values[0] == syntax.Null {
-			ev.linked = strings.Join(a.Path, ".")
+			ev.relw().linked = strings.Join(a.Path, ".")
 		}
 		if len(a.Path) > 1 && (a.Quant == "none" && len(a.Values) == 0 || a.Quant == "any" && !a.Not) {
-			ev.sized, ev.nonEmpty = strings.Join(a.Path, "."), a.Quant == "any"
+			ev.relw().sized, ev.relw().nonEmpty = strings.Join(a.Path, "."), a.Quant == "any"
 			if a.Quant == "any" && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
-				ev.member = a.Values[0]
+				ev.relw().member = a.Values[0]
 			}
 		}
 		if len(a.Path) > 1 && a.Quant == "all" && !a.Not && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
-			ev.sized, ev.member, ev.memberAll = strings.Join(a.Path, "."), a.Values[0], true
+			ev.relw().sized, ev.relw().member, ev.relw().memberAll = strings.Join(a.Path, "."), a.Values[0], true
 		}
 		var v *fvar
 		if ev.key, v = w.f.key(a.Path, fc); v != nil {
@@ -3962,8 +3988,8 @@ func (w *walker) setEvent(c *syntax.SetChange, fc fctx) traceEvent {
 	}
 	key, _ := w.f.memberVar(owner, r, fc.inst(c.Item))
 	subj := w.subject(fc.norm(c.Target[0])) + "の" + r.decl.Name
-	ev.key, ev.changed = key, r
-	ev.changeItem, ev.changeOwner, ev.changeAdd = c.Item, c.Target[0], c.Add
+	ev.key, ev.relw().changed = key, r
+	ev.relw().changeItem, ev.relw().changeOwner, ev.relw().changeAdd = c.Item, c.Target[0], c.Add
 	if c.Add {
 		ev.moved, ev.label = "含む", subj+"に"+w.subject(fc.norm(c.Item))+"が追加される"
 	} else {

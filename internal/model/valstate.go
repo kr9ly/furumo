@@ -410,15 +410,15 @@ func (m *Model) samePins(p *keptPath) []vPin {
 	}
 	var out []vPin
 	for _, ev := range p.trace {
-		if ev.same[0] == "" {
+		if ev.rel().same[0] == "" {
 			continue
 		}
 		for i := range vl.items {
 			a := int32(i)
-			if vl.items[a].qual != ev.same[0] {
+			if vl.items[a].qual != ev.rel().same[0] {
 				continue
 			}
-			b, ok := vl.qualOf[qualKey{vl.items[a].base, ev.same[1]}]
+			b, ok := vl.qualOf[qualKey{vl.items[a].base, ev.rel().same[1]}]
 			if !ok {
 				continue
 			}
@@ -543,14 +543,14 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		}
 	}
 	for _, ev := range p.trace {
-		id, ok := vl.collOf[ev.sized]
+		id, ok := vl.collOf[ev.rel().sized]
 		if !ok {
 			continue
 		}
-		removed := slices.ContainsFunc(changes, func(c collChange) bool { return c.item == id && !c.add && c.member == ev.member })
+		removed := slices.ContainsFunc(changes, func(c collChange) bool { return c.item == id && !c.add && c.member == ev.rel().member })
 		switch {
-		case ev.memberAll:
-		case !ev.nonEmpty:
+		case ev.rel().memberAll:
+		case !ev.rel().nonEmpty:
 			if delta[id] < 0 {
 				continue
 			}
@@ -558,15 +558,15 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		case 1+delta[id] >= 1:
 			add(vPin{item: id, size: 1, delta: delta[id]})
 		}
-		if ev.memberAll {
+		if ev.rel().memberAll {
 			// 集合の全部が1つのレコードなら、変える前の件数は1以下
 			if n := 1 + delta[id]; n >= 0 {
 				add(vPin{item: id, size: -1, delta: n})
 			}
 		}
-		if ev.member != "" && !removed {
-			pin := vPin{item: id, member: ev.member, memberAll: ev.memberAll}
-			if ev.memberAll {
+		if ev.rel().member != "" && !removed {
+			pin := vPin{item: id, member: ev.rel().member, memberAll: ev.rel().memberAll}
+			if ev.rel().memberAll {
 				var names []string
 				for _, c := range changes {
 					if c.item == id && c.add && !reads.solveBefore[id] {
