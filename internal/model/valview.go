@@ -752,8 +752,13 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 		for _, cp := range order {
 			els = append(els, elem(copies[cp]))
 		}
+		// 値の項目の条件がある集合は、例の値が条件に合うとは限らない。解いた要素があれば、同じ値の要素にする
+		var filler map[int32]string
+		if len(order) > 0 && vl.hasElemCond(c) {
+			filler = copies[order[0]]
+		}
 		for int64(len(els)) < n {
-			els = append(els, elem(nil))
+			els = append(els, elem(filler))
 		}
 		for _, ch := range m.changes {
 			if ch.item != c || ch.solvedBefore {
@@ -926,6 +931,16 @@ func (m *Model) unprepared(s vSectionRows, near map[int32]bool) []vUnprepared {
 func anyUsed(items []int32, used map[int32]bool) bool {
 	for _, i := range items {
 		if used[i] {
+			return true
+		}
+	}
+	return false
+}
+
+// 一覧 c が、値の項目の条件がある集合のものか。
+func (vl *valueLayer) hasElemCond(c int32) bool {
+	for g := range vl.setElems {
+		if vl.collOf[g.Name] == c {
 			return true
 		}
 	}

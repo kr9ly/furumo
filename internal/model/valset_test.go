@@ -651,3 +651,41 @@ usecase 調べる by 担当者 {
 		}
 	}
 }
+
+// 値の項目の条件がある集合で、件数だけを読むときも、一覧の全部の要素が条件に合う。
+func TestSetElementsMeetValueCondition(t *testing.T) {
+	src := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  decision 件数を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
+    call 件数を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { example 500 }
+  サーバー.件数を判定する is 多い when count 対象 >= 3
+  サーバー.件数を判定する is 少ない when count 対象 < 3
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+    case サーバー.件数を判定する is 多い { scenario 多い }
+    case サーバー.件数を判定する is 少ない { scenario 少ない }
+  }
+}
+`
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDataScope(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "(1000) (1000) (1000)") || strings.Contains(doc, "(500)") {
+		t.Errorf("一覧の要素が、集合の条件に合わない:\n%s", doc)
+	}
+}
