@@ -49,3 +49,14 @@ func TestAbsentRecordNotInSet(t *testing.T) {
 		t.Errorf("通れる分岐が実行不可能になる:\n%s", all)
 	}
 }
+
+// delete だけがある経路でも、削除より前の読み（state の事前条件）は、削除前の件数で解く。1件を消して0件になる分岐は通れる。
+func TestCountBeforeDelete(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/count-before-delete"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if all := out.String(); strings.Contains(all, "実行不可能") {
+		t.Errorf("通れる分岐が実行不可能になる:\n%s", all)
+	}
+}

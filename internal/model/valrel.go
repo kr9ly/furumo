@@ -756,7 +756,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 			ok := true
 			if !strings.Contains(it.coll, ".") {
 				// 集合の given は、トリガーの始めで決まる。件が変わるのは、入っていたレコードを delete したときだけ
-				for _, ev := range p.trace[:before] {
+				for _, ev := range p.trace[:max(before, 0)] {
 					if r := ev.rel(); r.record != "" && slices.ContainsFunc(r.from, func(g *syntax.Given) bool { return g.Name == it.coll }) {
 						cs = append(cs, collChange{parent, false, r.record})
 					}
@@ -764,10 +764,10 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 			} else {
 				base := it.coll[:strings.LastIndexByte(it.coll, '.')]
 				// 名前が3つ以上の集合は、途中の関連端が指すレコードが変わると、別のレコードの集合になる。それは読めない
-				ok = end == nil || !slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {
+				ok = end == nil || !slices.ContainsFunc(p.trace[:max(before, 0)], func(ev traceEvent) bool {
 					return ev.rel().changed != nil && m.onCollPath(it.coll, ev.rel().changed)
 				})
-				for _, ev := range p.trace[:before] {
+				for _, ev := range p.trace[:max(before, 0)] {
 					// delete したレコードは、集合から抜ける。始めから入っていたか、前の変化で入っていれば
 					if name := deletedRecord(&ev); name != "" && m.inCollection(sq, p, it.coll, parent, name, cs) {
 						cs = append(cs, collChange{parent, false, name})
@@ -782,7 +782,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 						continue
 					}
 					for _, sub := range subs {
-						switch same, decided := sameGiven(p.trace[:before], sub.owner, base); {
+						switch same, decided := sameGiven(p.trace[:max(before, 0)], sub.owner, base); {
 						case !decided:
 							ok = false
 						case same:
@@ -820,7 +820,11 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 		}
 	}
 	pm := m.newPathMaps()
+	onRead := map[int32]bool{}
 	pm.onRead = func(point int32, ar *afterRef, before int) {
+		if ar == nil {
+			onRead[point] = true
+		}
 		var items []int32
 		hit := staleHit{point: point}
 		plain, sums := ar == nil, false
@@ -836,7 +840,21 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 		}
 		read(hit, items, before, plain, sums)
 	}
-	m.pathHitsOf(pm, sq, p)
+	hits, _, _ := m.pathHitsOf(pm, sq, p)
+	// state の値を言う事前条件の分岐は、onRead を通らない。経路のどの記録より前の読み（-1）
+	for _, h := range hits {
+		if onRead[h.point] {
+			continue
+		}
+		var items []int32
+		plain, sums := true, false
+		for _, row := range vl.points[h.point].rows {
+			items = exprItems(row.expr, items)
+			plain = plain && vl.plainReads(row.expr)
+			sums = sums || readsSum(row.expr)
+		}
+		read(staleHit{point: h.point}, items, -1, plain, sums)
+	}
 	for _, parent := range parents {
 		changes = append(changes, seen[parent]...)
 	}
