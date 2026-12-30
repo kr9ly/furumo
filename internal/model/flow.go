@@ -268,10 +268,17 @@ type flowFacts struct {
 	// 待っている間に、ほかのトリガーがそのstateを変えうるなら、到達しないwhenと、なりえない遷移元を報告しない。
 	afterWait map[syntax.Item]map[*syntax.State]bool
 	waitedBy  map[syntax.Item]map[string]bool
+	// 1つのトリガーの解析で報告した、削除したレコードを指す関連端。状態のグラフが、同じものを重ねて出さない（dangling.go）
+	dangling map[syntax.Item]map[string]bool
 }
 
 // ほかのフロー解析で分かったことを、統合する。トリガーごとの解析は並列に行い、あとでfurumospecに書いた順に統合する。
 func (a *flowFacts) merge(b *flowFacts) {
+	for site, msgs := range b.dangling {
+		for msg := range msgs {
+			a.addDangling(site, msg)
+		}
+	}
 	for site, msgs := range b.startBad {
 		if a.startBad[site] == nil {
 			a.startBad[site] = map[string]map[string]bool{}
@@ -438,6 +445,7 @@ type flow struct {
 	subject func(name string) string
 	written map[*syntax.State]bool
 	created map[string]createdRecord // このトリガーで作ったレコード（印の名前から）
+	deleted map[string]bool          // このトリガーで削除したレコード（印の名前）
 	called  map[*syntax.Entry]bool
 	top     *Screen // 読んでいるトリガーがあるscreenを含む、トップレベルのscreen
 	// グラフを作るときの設定。
@@ -564,6 +572,12 @@ func (m *Model) flowOne(u *unit) *flowFacts {
 			f.checkCreated(end, "when the trigger ends")
 			for _, name := range sortedKeys(rets) {
 				f.checkCreated(rets[name], "when the trigger ends")
+			}
+		}
+		if f.deleted != nil {
+			f.checkDeleted(end, u.at, fc)
+			for _, name := range sortedKeys(rets) {
+				f.checkDeleted(rets[name], u.at, fc)
 			}
 		}
 		u.absorb(f)
@@ -1213,7 +1227,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		case *syntax.Exists:
 			cur = f.exists(cur, it, fc)
 		case *syntax.Forget:
-			cur = f.forget(cur, it, fc)
+			cur = f.markDeleted(f.forget(cur, it, fc), it.Target, fc)
 		case *syntax.Call:
 			ft, r := f.call(it, cur, fc)
 			cur = ft

@@ -2334,7 +2334,7 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 		return
 	}
 	if len(g.m.existStates) > 0 {
-		g.checkDangling(n, name)
+		g.checkDangling(from, n, name)
 	}
 	nid, ok := g.resNames[name]
 	if !ok {
@@ -2647,6 +2647,14 @@ func (m *Model) reportGraphs() {
 			}
 			m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
 			m.trail(g.trail(g.brokenAt[inv][names[0]]))
+		}
+		for at, msgs := range m.flow.dangling {
+			if seen[at] == nil {
+				seen[at] = map[string]bool{}
+			}
+			for msg := range msgs {
+				seen[at][msg] = true
+			}
 		}
 		for at, msgs := range g.dangling {
 			for _, msg := range sortedKeys(msgs) {

@@ -231,3 +231,22 @@ func TestExistenceWordsInViews(t *testing.T) {
 		}
 	}
 }
+
+// 関係で決めた given を削除して、指している関連端を変えなければ、1つのトリガーの解析がエラーにする。状態のグラフと重ねて出さない。
+func TestDeletedRelationGivenStillReferenced(t *testing.T) {
+	data, err := os.ReadFile("testdata/existence/member/member.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := strings.Replace(string(data), "        move 会員.カート: カート to null\n", "", 1)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	run([]string{"check", dir}, &o, &e)
+	out := o.String() + e.String()
+	if n := strings.Count(out, `"会員.カート" still points at a deleted record`); n != 1 {
+		t.Errorf("エラーが%d件:\n%s", n, out)
+	}
+}
