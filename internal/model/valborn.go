@@ -135,7 +135,7 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	v := vOperand{item: -1, lit: in.Value}
 	// 値の項目の名前を書いた形。作るレコードの値は、その項目の値
 	source := false
-	if in.Str == nil && !(it.kind == vEnum && indexOf(it.enum, in.Value) >= 0) {
+	if in.Str == nil && in.Operand == nil && !(it.kind == vEnum && indexOf(it.enum, in.Value) >= 0) {
 		m.valueItems(func(x *syntax.ValueItem) { source = source || x.Name == in.Value })
 	}
 	switch {
@@ -145,6 +145,11 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	case it.kind == vMany:
 		report("%q is a many. create cannot set a many or its count", in.Name)
 		return
+	case in.Operand != nil:
+		if it.kind == vText || it.kind == vEnum {
+			report("%q cannot be set to an expression. write a constant or a value item", in.Name)
+			return
+		}
 	case source:
 	case in.Str != nil:
 		if it.kind != vText {
@@ -172,6 +177,12 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	x := r.operand(at, &syntax.Operand{Path: at.Item})
 	if x.item < 0 || m.errCount() != n {
 		return
+	}
+	if in.Operand != nil {
+		v = r.operand(at, in.Operand)
+		if m.errCount() != n {
+			return
+		}
 	}
 	if source {
 		y := r.operand(at, &syntax.Operand{Path: []string{in.Value}})

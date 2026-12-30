@@ -138,13 +138,13 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 		if v.item != item || v.count || len(v.terms) == 0 {
 			return v, false
 		}
-		if c.item >= 0 {
+		if c.item >= 0 || c.arith != nil {
 			c.terms = append(slices.Clone(c.terms), v.terms...)
 			return c, true
 		}
 		it := &vl.items[item]
 		n, msg := parseConst(c.lit, it.kind, it.unit)
-		if msg != "" || c.arith != nil {
+		if msg != "" {
 			return v, false
 		}
 		for _, tm := range v.terms {
@@ -182,7 +182,7 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 			// 作ったレコードの値は、定数か、ほかの項目で言えるあいだ、覚えておく
 			delete(born, t.item)
 			bornNow[t.item] = bornNow[t.item] || a.born != nil
-			if bornNow[t.item] && t.val.arith == nil && !t.val.count && t.val.str == nil && (t.val.item >= 0 && t.val.item != t.item || t.val.item < 0 && t.val.lit != "" && len(t.val.terms) == 0) {
+			if bornNow[t.item] && !t.val.count && t.val.str == nil && !slices.Contains(operandItems(t.val, nil), t.item) && (t.val.item >= 0 || t.val.arith != nil || t.val.lit != "" && len(t.val.terms) == 0) {
 				born[t.item] = t.val
 			}
 			put(t.item, w.afterTo(t, a))

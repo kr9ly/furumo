@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,5 +145,26 @@ func TestCreateFromValueItem(t *testing.T) {
 		if !strings.Contains(data, want) {
 			t.Errorf("期待値 %q が無い:\n%s", want, data)
 		}
+	}
+}
+
+// create の { } に式を書ける。期待値と範囲の検査は、式の値を読む。
+func TestCreateFromExpression(t *testing.T) {
+	src := strings.Replace(bornSpec, "ポイント = 0 }", "ポイント = 開始 + 1 }", 1)
+	src = strings.Replace(src, "values 会員の値 {", "values 会員の値 {\n  item 開始: int 1..10 of environment { example 3 }\n  after サーバー.特典を判定する is 対象外 { 会員.ポイント to 会員.ポイント + 100 }", 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	data := renderTestDataScope(t, m, []string{"サーバー"})
+	for _, want := range []string{"| 1 | 102 |", "| 10 | 111 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("期待値 %q が無い:\n%s", want, data)
+		}
+	}
+	_, diags := Build([]*syntax.File{mustParse(t, strings.Replace(src, "開始 + 1 }", "開始 + 995 }", 1))})
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, "can become 1001") }) {
+		t.Errorf("範囲の外の式がエラーでない: %v", diags)
 	}
 }
