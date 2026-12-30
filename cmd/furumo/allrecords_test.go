@@ -241,3 +241,12 @@ func TestSetSumInSetupStep(t *testing.T) {
 		}
 	}
 }
+
+// 関連端が「無い」と「ある」の両方を含む条件は、常に成り立つので、事前条件に書かない
+func TestRelationAnyValuePrecondition(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"views", "scenario-tests", "testdata/relation-any-value"}, &out, &out)
+	if got := out.String(); strings.Contains(got, "の会員が無い") {
+		t.Errorf("%s", got)
+	}
+}

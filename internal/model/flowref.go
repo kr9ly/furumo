@@ -93,6 +93,15 @@ func refValuesText(v *fvar, set map[int]bool) string {
 	if subj == "" {
 		subj = "「" + strings.TrimSuffix(v.prefix, ".") + "」の" + v.ref.decl.Name
 	}
+	for i := range v.bound {
+		if set[i] {
+			// 関係で決めた given を指す、は「指す先がある」と同じ
+			set = map[int]bool{0: set[0]}
+			for j := 1; j < len(v.st.Values); j++ {
+				set[j] = true
+			}
+		}
+	}
 	first := 0
 	if v.ref.decl.Mult == "1" {
 		first = 1
@@ -110,15 +119,6 @@ func refValuesText(v *fvar, set map[int]bool) string {
 		parts = append(parts, subj+"が無い")
 	}
 	some, every := []string{}, true
-	for i := range v.bound {
-		if set[i] {
-			// 関係で決めた given を指す、は「指す先がある」と同じ
-			set = map[int]bool{0: set[0]}
-			for j := 1; j < len(v.st.Values); j++ {
-				set[j] = true
-			}
-		}
-	}
 	for i := 1; i < len(v.st.Values); i++ {
 		if !set[i] {
 			every = false
