@@ -1020,6 +1020,10 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 			if single > 2 || unknown {
 				continue
 			}
+			// 集合を変える前の量と後の量は、別の量。境界の組にしない
+			if len(vs) > 0 && len(os) > 0 && (vs[0].key.subAt == -1) != (os[0].key.subAt == -1) {
+				continue
+			}
 			pairs = [][2]int{{0, 0}}
 		}
 		for _, pr := range pairs {
