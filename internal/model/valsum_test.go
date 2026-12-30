@@ -85,3 +85,25 @@ func TestSumAfterItemsUnused(t *testing.T) {
 		t.Errorf("出力が違う:\n%s\n---\n%s", with, without)
 	}
 }
+
+// 変化の前と後で読める合計は、要素の項目1つの合計と定数の足し引き。計算に使う合計は、読めないと言う。
+func TestSumInCalculationAroundChanges(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/relation-values/sum/sum.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for expr, readable := range map[string]bool{"sum 元.会員.ポイント + 1": true, "sum 元.会員.ポイント * 2": false} {
+		f, errs := syntax.Parse("sum.furumospec", strings.ReplaceAll(string(src), "sum 元.会員.ポイント >= 800", expr+" >= 800"))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		reported := false
+		for _, d := range diags {
+			reported = reported || strings.Contains(d.Msg, "reads a sum in a calculation")
+		}
+		if reported == readable {
+			t.Errorf("%s: エラー %v", expr, diags)
+		}
+	}
+}

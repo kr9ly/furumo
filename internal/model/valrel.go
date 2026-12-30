@@ -527,6 +527,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 					}
 				}
 			}
+			hit.sum = sums && !plain
 			// 変えたあとの合計の項目は、足し外しするレコードが2件までの分を作る（sumAfterItems）
 			if !plain || sums && len(cs) > 2 {
 				other[parent] = true

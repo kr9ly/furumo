@@ -191,7 +191,11 @@ func readsSum(e *vExpr) bool {
 	case exAnd, exOr, exNot, exImplies:
 		return readsSum(e.a) || readsSum(e.b)
 	}
-	return e.l.arith != nil && e.l.arith.op == 's' || e.r.arith != nil && e.r.arith.op == 's'
+	var has func(o vOperand) bool
+	has = func(o vOperand) bool {
+		return o.arith != nil && (o.arith.op == 's' || has(o.arith.l) || has(o.arith.r))
+	}
+	return has(e.l) || has(e.r)
 }
 
 // 集合の中の条件 n の葉に、変更の前の条件の葉であることを覚えさせる。
