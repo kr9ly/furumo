@@ -1,0 +1,84 @@
+actor 担当者
+shape サーバーの中 { }
+shape ネットワーク越し { }
+
+system データベース as サーバーの中 {
+  operation 在庫を引き当てる command { describe "在庫を引き当てる"; result 引当完了; fail 在庫不足 }
+  operation 与信を確保する command { describe "与信を確保する"; result 確保; fail 超過 }
+}
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート {
+    state 中身: 空 { describe "空" } | 商品あり { describe "商品あり" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  entry 追加する command by 担当者 {
+    describe "カートに入れる"
+    given カート: カート "会員のカート"
+    given 商品: 商品 "商品"
+    create 追加: 明細 "明細" { カート = カート; 商品 = 商品 }
+    move カート.中身: 空 | 商品あり to 商品あり
+    result 追加
+  }
+  entry 注文する command by 担当者 {
+    describe "カートを注文する"
+    given カート: カート "会員のカート"
+    given 中身: 明細 [*] { カート is カート }
+    when カート.中身 is 空 { fail 空 }
+    when カート.中身 is 商品あり {
+    call データベース.在庫を引き当てる() {
+      when result 引当完了 { }
+      when fail 在庫不足 { fail 在庫不足 }
+    }
+    call データベース.与信を確保する() {
+      when result 確保 { }
+      when fail 超過 { fail 超過 }
+    }
+    delete all 中身
+    move カート.中身: 空 | 商品あり to 空
+    result 完了
+    }
+  }
+}
+
+values 注文 {
+  describe "注文の値"
+
+  item 数量: int 1..9 of サーバー.明細 { describe "数量"; example 1 }
+  item 在庫数: int 0.. of サーバー.商品 { describe "在庫数"; example 10 }
+  item 価格: int 0.. of サーバー.商品 { describe "価格"; example 100 }
+  item 有効期限: month by 担当者 { describe "有効期限"; example 2028-01 }
+  item 注文月: month of environment { describe "注文した月"; example 2027-01 }
+  item 利用可能額: int 0.. of データベース.与信を確保する { describe "使える額"; example 10000 }
+
+  データベース.在庫を引き当てる is 引当完了 when all カート.明細.数量 <= カート.明細.商品.在庫数
+  データベース.在庫を引き当てる is 在庫不足 when any カート.明細.数量 > カート.明細.商品.在庫数
+  データベース.与信を確保する is 確保 when 有効期限 >= 注文月 and sum カート.明細.数量 * カート.明細.商品.価格 <= 利用可能額
+  データベース.与信を確保する is 超過 when sum カート.明細.数量 * カート.明細.商品.価格 > 利用可能額
+  データベース.与信を確保する is 超過 when 有効期限 < 注文月
+  カート.中身 is 空 when count カート.明細 is 0
+  カート.中身 is 商品あり when count カート.明細 >= 1
+}
+
+usecase 注文 by 担当者 {
+  from サーバー.注文する {
+    case カート.中身 is 空 { scenario 空 }
+    case カート.中身 is 商品あり {
+    case データベース.在庫を引き当てる is 引当完了 {
+      case データベース.与信を確保する is 確保 { scenario 注文できる }
+      case データベース.与信を確保する is 超過 { scenario 使える額を超える }
+    }
+    case データベース.在庫を引き当てる is 在庫不足 { scenario 在庫が足りない }
+    }
+  }
+}
+usecase 追加 by 担当者 {
+  from サーバー.追加する { scenario 追加 }
+}

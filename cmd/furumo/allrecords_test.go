@@ -250,3 +250,15 @@ func TestRelationAnyValuePrecondition(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// referencesの集合の合計の条件は、行の値で成り立つ向きに書く。要素ごとの掛け算の値が求まらないと、逆の向きの文になる。
+func TestRelationSumConditionText(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/relation-sum-cond"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	want := "「会員のカート」の明細が2件以上。有効期限が注文月の後。「会員のカート」の明細ごとの数量に商品の価格を掛けた数の合計が利用可能額と同じ"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("%q が無い:\n%s", want, out.String())
+	}
+}

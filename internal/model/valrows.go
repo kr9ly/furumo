@@ -1153,11 +1153,16 @@ func (d *rowDeriver) combos(ci int, rows []vValRow, f *fNode, boundRows []int, o
 		got := levelsOf(r.model)
 		mark(got)
 		covered[idx(pi, pli, pj, plj)] = true
-		cite := vCite{kind: citeCombo, atoms: fs, levels: make([]bool, n), holds: make([]bool, n)}
+		cite := vCite{kind: citeCombo}
 		for i := range got {
-			cite.levels[i] = got[i] == 1
 			v, ok := d.atomDiff(r.model, fs[i].l)
-			cite.holds[i] = ok && v <= fs[i].l.c
+			// 値が求まらない式は、成り立つとも成り立たないとも書かない
+			if !ok {
+				continue
+			}
+			cite.atoms = append(cite.atoms, fs[i])
+			cite.levels = append(cite.levels, got[i] == 1)
+			cite.holds = append(cite.holds, v <= fs[i].l.c)
 		}
 		rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimCombo, model: r.model, reads: d.usedReads(f, r.model), cites: []vCite{cite}})
 		made++
@@ -1325,11 +1330,22 @@ func (d *rowDeriver) auxInt(m *vModel, r vref, depth int) (int64, bool) {
 		return v, true
 	}
 	items := d.k.b.items
-	if r.count || items[r.item].aux == 0 || items[r.item].parent >= 0 || depth > 16 {
+	// 一覧の中の補助の項目（要素ごとの「数量に価格を掛けた数」）は、どの要素かが決まっていれば計算できる
+	parent := int32(-1)
+	if !r.count {
+		parent = items[r.item].parent
+	}
+	if r.count || items[r.item].aux == 0 || parent >= 0 && r.copy == 0 || depth > 16 {
 		return 0, false
 	}
 	ln := &d.k.b.links[items[r.item].aux-1]
-	val := func(t linTerm) (int64, bool) { return d.auxInt(m, t.ref, depth+1) }
+	val := func(t linTerm) (int64, bool) {
+		ref := t.ref
+		if parent >= 0 && ref.item >= 0 && !ref.count && items[ref.item].parent == parent {
+			ref.copy = r.copy
+		}
+		return d.auxInt(m, ref, depth+1)
+	}
 	switch {
 	case ln.kind == linkListSum:
 		// 一覧の要素ごとの式の合計。件数と要素の値は、値の組にある
