@@ -162,7 +162,8 @@ func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []in
 	}
 	for i := range hits {
 		var ss []countShift
-		if emptied {
+		// readAt が -1 の分岐は、経路の記録より前の読みなので、まだ何も消えていない
+		if emptied && readAt[i] >= 0 {
 			for _, parent := range m.emptiedColls(p.trace[:readAt[i]], hits[i].point) {
 				ss = append(ss, countShift{item: parent, words: "削除後の", emptied: true})
 				hits[i].moved = true

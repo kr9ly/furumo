@@ -2018,3 +2018,68 @@ usecase 返品 by 購入者 {
 		t.Errorf("負になりうる項目の合計: %q が無い: %v", want, got)
 	}
 }
+
+// state の事前条件がある経路で「delete all」を通っても、件数のずれを付けるところで落ちない。
+func TestDeleteAllAfterStatePrecondition(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 中身: 空 { describe "カートが空" } | 商品あり { describe "商品がある" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+  }
+  entry 追加する command by 担当者 {
+    describe "カートに入れる"
+    given カート: カート "会員のカート"
+    create 追加: 明細 "明細" { カート = カート }
+    move カート.中身: 空 | 商品あり to 商品あり
+    result 追加
+  }
+  entry 注文する command by 担当者 {
+    describe "カートを注文する"
+    given カート: カート "会員のカート"
+    given 中身: 明細 [*] { カート is カート }
+    when カート.中身 is 空 { result 空 }
+    when カート.中身 is 商品あり {
+      delete all 中身
+      move カート.中身: 商品あり to 空
+      result 完了
+    }
+  }
+}
+
+values 注文 {
+  describe "注文の値"
+
+  item 数量: int 1..9 of サーバー.明細 { describe "数量"; example 1 }
+
+  カート.中身 is 空 when count カート.明細 is 0
+  カート.中身 is 商品あり when count カート.明細 >= 1
+}
+
+usecase 注文 by 担当者 {
+  from サーバー.注文する {
+    case カート.中身 is 空 { scenario 空のカート }
+    case カート.中身 is 商品あり { scenario カートの注文 }
+  }
+}
+usecase 追加 by 担当者 {
+  from サーバー.追加する {
+    scenario 追加
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Errorf("%s", d.Msg)
+		}
+	}
+}
