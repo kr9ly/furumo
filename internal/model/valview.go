@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -404,6 +405,19 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			used[i] = true
 		}
 	}
+	// 呼び出しより前に足す、外すレコードの値は、集合の値の一部なので、列に出す
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			if r.model == nil {
+				continue
+			}
+			for _, i := range vl.changedReads(nil, r.model, r.reads) {
+				if m.providable(&vl.items[i], calls) {
+					used[i] = true
+				}
+			}
+		}
+	}
 	// 事後条件の値を決める条件が読む項目も、列に出す（その値を準備すると、事後条件の値が決まる）
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
@@ -657,11 +671,20 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 				n = a.v
 			}
 		}
-		if n == 0 {
+		if n == 0 && !slices.ContainsFunc(m.changes, func(ch modelChange) bool { return ch.item == c }) {
 			return "0件"
 		}
 		// 中の項目の無い一覧は、件数だけ
 		if len(kids) == 0 {
+			for _, ch := range m.changes {
+				if ch.item == c && n >= 0 {
+					if ch.add {
+						n--
+					} else {
+						n++
+					}
+				}
+			}
 			if n > 0 {
 				return fmt.Sprintf("%d件", n)
 			}
@@ -716,6 +739,40 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 		}
 		for int64(len(els)) < n {
 			els = append(els, elem(nil))
+		}
+		for _, ch := range m.changes {
+			if ch.item != c {
+				continue
+			}
+			// 足す、外すレコードの値の組
+			rec := map[int32]string{}
+			for _, k := range kids {
+				rec[k] = modelValue(vl, m, vl.changedRecord(k, ch.member), nil)
+			}
+			if !ch.add {
+				for int64(len(els)) < n {
+					els = append(els, elem(nil))
+				}
+				els = append(els, elem(rec))
+				if n >= 0 {
+					n++
+				}
+				continue
+			}
+			for int64(len(els)) < n {
+				els = append(els, elem(nil))
+			}
+			if i := slices.Index(els, elem(rec)); i >= 0 {
+				els = slices.Delete(els, i, i+1)
+			} else if len(els) > 0 {
+				els = els[:len(els)-1]
+			}
+			if n > 0 {
+				n--
+			}
+			if len(els) == 0 && n <= 0 {
+				return "0件"
+			}
 		}
 		if len(els) == 0 && len(texts) > 0 {
 			els = append(els, elem(nil))

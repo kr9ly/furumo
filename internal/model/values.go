@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -1198,8 +1199,14 @@ func (vl *valueLayer) eqNodes() {
 		}
 		c := &compiler{b: vl.top}
 		for size, op := range map[int8]string{-1: "<=", 1: ">"} {
-			e := &vExpr{kind: exCompare, op: op, l: vOperand{item: id, count: true}, r: vOperand{item: -1, lit: "0"}}
-			sh.sizeNode[sizeKey{id, size}] = c.node(e)
+			// delta は、呼び出しより前の add と remove の分
+			for delta := int8(-3); delta <= 3; delta++ {
+				if delta < 0 && (size < 0 || delta < -1) {
+					continue
+				}
+				e := &vExpr{kind: exCompare, op: op, l: vOperand{item: id, count: true}, r: vOperand{item: -1, lit: strconv.Itoa(int(delta))}}
+				sh.sizeNode[sizeKey{id, size, delta}] = c.node(e)
+			}
 		}
 	}
 	// 同じレコードと読む経路で使う、given の名前を付けた2件の項目が等しいことの葉。目印の葉を足し、withAssumes が、

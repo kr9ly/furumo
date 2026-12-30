@@ -286,26 +286,7 @@ func (m *Model) valuePaths() []valuePath {
 			paths = []keptPath{sq.path}
 		}
 		for pi := range paths {
-			var stale []staleHit
-			pm.onRead = nil
-			if len(vl.collOf) > 0 {
-				trace := &paths[pi]
-				pm.onRead = func(point int32, ar *afterRef, before int) {
-					var items []int32
-					h := staleHit{point: point}
-					if ar != nil {
-						h.after = *ar
-						items = afterReads(vl.blocks[ar.block].afters[ar.idx])
-					} else {
-						for _, row := range vl.points[point].rows {
-							items = exprItems(row.expr, items)
-						}
-					}
-					if h.path = m.staleRead(trace, items, before); h.path != "" {
-						stale = append(stale, h)
-					}
-				}
-			}
+			_, stale := m.collChanges(sq, &paths[pi])
 			hits, reached, success := m.pathHitsOf(pm, sq, &paths[pi])
 			if len(hits) == 0 && len(reached) == 0 {
 				continue
@@ -936,7 +917,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				continue
 			}
 			staleRep[h] = true
-			k.errf(at, "%s reads the records of a reference on a path that changes it before the call. this is not supported yet", what)
+			k.errf(at, "%s reads the records of a reference on a path that changes it before the call. this is not supported yet. only add and remove on the reference of the same given, before every read of it, can be followed", what)
 		}
 	}
 	return k.out

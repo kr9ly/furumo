@@ -35,6 +35,10 @@ type vPin struct {
 	member string
 	// memberAll なら、集まりの中の全部が、そのレコード（0件でもよい）
 	memberAll bool
+	// change が 0 でなければ、item の集合に、呼び出しより前に member を足した（1）か外した（-1）
+	change int8
+	// size のピンの件数のずれ（変化の分）
+	delta int8
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -110,7 +114,7 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 	if vl == nil {
 		return nil
 	}
-	pins := append(m.stateOnlyPins(p), m.sizePins(p)...)
+	pins := append(m.stateOnlyPins(p), m.sizePins(sq, p)...)
 	if sq != nil && len(vl.eqNode) > 0 {
 		return append(append(pins, m.qualPins(sq, p)...), m.samePins(p)...)
 	}
@@ -195,6 +199,18 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 			parts = append(parts, k.vl.samePair[[2]int32{p.item, p.other}])
 			continue
 		}
+		if p.change != 0 {
+			// 足したあとの集合には、足したレコードがある。外したあとの集合の条件は無い
+			if p.change > 0 {
+				if n := k.vl.memberNode[memberKey{p.item, p.member, false}]; n != nil {
+					parts = append(parts, n)
+				}
+				if n := k.vl.sizeNode[sizeKey{p.item, 1, 0}]; n != nil {
+					parts = append(parts, n)
+				}
+			}
+			continue
+		}
 		if p.member != "" {
 			if n := k.vl.memberNode[memberKey{p.item, p.member, p.memberAll}]; n != nil {
 				parts = append(parts, n)
@@ -202,7 +218,7 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 			continue
 		}
 		if p.size != 0 {
-			parts = append(parts, k.vl.sizeNode[sizeKey{p.item, p.size}])
+			parts = append(parts, k.vl.sizeNode[sizeKey{p.item, p.size, p.delta}])
 			continue
 		}
 		if p.eq {
@@ -400,6 +416,15 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			parts = append(parts, vl.samePair[[2]int32{p.item, p.other}])
 			continue
 		}
+		if p.change != 0 {
+			if p.change > 0 {
+				if n := vl.memberNode[memberKey{p.item, p.member, false}]; n != nil {
+					parts = append(parts, n)
+				}
+				parts = append(parts, vl.sizeNode[sizeKey{p.item, 1, 0}])
+			}
+			continue
+		}
 		if p.member != "" {
 			if n := vl.memberNode[memberKey{p.item, p.member, p.memberAll}]; n != nil {
 				parts = append(parts, n)
@@ -407,7 +432,7 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			continue
 		}
 		if p.size != 0 {
-			parts = append(parts, vl.sizeNode[sizeKey{p.item, p.size}])
+			parts = append(parts, vl.sizeNode[sizeKey{p.item, p.size, p.delta}])
 			continue
 		}
 		if p.eq {
@@ -443,24 +468,46 @@ func stateRead(items []vItem, fs ...*fNode) *fNode {
 	return fAndOf(parts...)
 }
 
-// 経路の「any 端」「none 端」の条件が決めた、関連端の集まりの件数のピン。
-func (m *Model) sizePins(p *keptPath) []vPin {
+// 経路の「any 端」「none 端」などの条件が決めた、集合の件数と中身のピンと、呼び出しより前の変化のピン。条件は変える前の
+// 集合について言うので、件数は変化の分をずらす。
+func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 	vl := m.vals
 	var out []vPin
+	add := func(pin vPin) {
+		if !slices.Contains(out, pin) {
+			out = append(out, pin)
+		}
+	}
+	var changes []collChange
+	if sq != nil {
+		changes, _ = m.collChanges(sq, p)
+	}
+	delta := map[int32]int8{}
+	for _, c := range changes {
+		pin := vPin{item: c.item, member: c.member, change: -1}
+		if c.add {
+			pin.change = 1
+			delta[c.item]++
+		} else {
+			delta[c.item]--
+		}
+		add(pin)
+	}
 	for _, ev := range p.trace {
 		id, ok := vl.collOf[ev.sized]
 		if !ok {
 			continue
 		}
-		pin := vPin{item: id, size: -1}
-		if ev.nonEmpty {
-			pin.size = 1
+		removed := slices.ContainsFunc(changes, func(c collChange) bool { return c.item == id && !c.add && c.member == ev.member })
+		switch {
+		case ev.memberAll:
+		case !ev.nonEmpty:
+			add(vPin{item: id, size: -1, delta: delta[id]})
+		case 1+delta[id] >= 1:
+			add(vPin{item: id, size: 1, delta: delta[id]})
 		}
-		if !ev.memberAll && !slices.Contains(out, pin) {
-			out = append(out, pin)
-		}
-		if pin = (vPin{item: id, member: ev.member, memberAll: ev.memberAll}); ev.member != "" && !slices.Contains(out, pin) {
-			out = append(out, pin)
+		if ev.member != "" && !removed {
+			add(vPin{item: id, member: ev.member, memberAll: ev.memberAll})
 		}
 	}
 	return out

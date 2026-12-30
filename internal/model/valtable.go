@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 
@@ -310,6 +311,16 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 	}
 	wg.Wait()
 	for i, j := range jobs {
+		// 呼び出しより前の add と remove がある行は、変える前の集合を書く
+		for k := range outs[i].rows {
+			r := &outs[i].rows[k]
+			pins := slices.Concat(j.cases[r.tcase].pins...)
+			r.model = j.m.withChanges(r.model, pins)
+			// 足す、外すレコードの値は、集合の値の一部なので、テストする人が準備する列にする
+			if r.model != nil {
+				r.reads = j.m.vals.changedReads(r.reads, r.model, r.reads)
+			}
+		}
 		if j.input {
 			secs[j.sec].inputBlocks[j.block] = outs[i]
 			continue

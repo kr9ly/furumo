@@ -70,6 +70,13 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 	if r.aim == aimNever {
 		return "実行不可能"
 	}
+	if r.model != nil && len(r.model.changes) > 0 {
+		// 集合の件数と中身は、呼び出しの時点の値なので、名前に「〜を入れたあとの」を付けて書く
+		old := rw.vl
+		defer func() { rw.vl, rw.w.vl = old, old }()
+		rw.vl = old.renamed(r.model.changes)
+		rw.w.vl = rw.vl
+	}
 	var parts []string
 	add := func(s string) {
 		for _, p := range strings.Split(s, "。") {

@@ -218,10 +218,11 @@ func TestRelationCollectionAll(t *testing.T) {
 	}
 }
 
-// 中身を変えた関連端の集まりを、そのあとの呼び出しが読む経路は、エラーにする。逆方向の端の集まりも同じ。
+// 持ち主が別の given の端は、同じレコードか分からないので、変えたあとに読むとエラーにする。
 func TestRelationCollectionStale(t *testing.T) {
-	for _, read := range []string{"会員.グループ", "先.会員"} {
-		src := strings.Replace(collSpec, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
+	for _, read := range []string{"別.グループ"} {
+		src := strings.Replace(collSpec, "given 先: グループ \"入れる先のグループ\"", "given 先: グループ \"入れる先のグループ\"\n    given 別: 会員 \"別の会員\"", 1)
+		src = strings.Replace(src, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
         call 上限() {
           when result 内 { result 入れた }
           when result 超え { fail 超えた }
@@ -242,6 +243,40 @@ func TestRelationCollectionStale(t *testing.T) {
 		}
 		if !strings.Contains(strings.Join(got, "\n"), "changes it before the call") {
 			t.Errorf("%s: got %v", read, got)
+		}
+	}
+}
+
+// add と remove のあとの呼び出しは、呼び出しの時点の集合で分かれる。表には変える前の値を書き、名前に「〜を入れたあとの」を付ける。
+func TestRelationCollectionAfterChange(t *testing.T) {
+	src := strings.Replace(collSpec, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
+        call 上限() {
+          when result 内 { result 入れた }
+          when result 超え { fail 超えた }
+        }
+      }`, 1)
+	src = strings.Replace(src, "when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }", `when any 会員.グループ is 元 {
+      remove 元 from 会員.グループ
+      call 上限() {
+        when result 内 { result 外した }
+        when result 超え { fail 超えた }
+      }
+    }`, 1)
+	src = strings.Replace(src, "  decision 判定する() {", `  decision 上限() {
+    describe "所属の上限を超えたか"
+    result 内
+    result 超え
+  }
+  decision 判定する() {`, 1)
+	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 3\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 3)\n}\n"
+	doc := collDoc(t, src)
+	for _, want := range []string{
+		"「入れる先のグループ」を入れたあとの「グループに入れる会員」のグループが3件 | 2件 |",
+		"「外すグループ」を外したあとの「グループから外す会員」のグループが3件 | 4件 |",
+		"「外すグループ」を外したあとの「グループから外す会員」のグループが0件 | 1件 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
 	}
 }

@@ -911,6 +911,7 @@ type rowsAt struct {
 // ユースケースのトリガーの行から後ろだけ。導いた手順と setup の行は -1。値の層が、判断を含む行の期待結果を引くのに使う
 // （外からの呼び出しごとに行を分けたとき、1つのテストケースに、行ごとに違う期待結果がある）。
 func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond, []string, int, rowsAt) {
+	m = m.withChangedNames(&sq, &p)
 	twins := m.twinStates(sq)
 	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
 	// その中のほかのsystemの呼び出しは、呼ばれた側から見れば、別の操作から始まる別の呼び出しなので、

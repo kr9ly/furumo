@@ -83,8 +83,9 @@ func (m *Model) valueRelGivens(body []syntax.Item, sc scope) []vRelGiven {
 
 // sizeNode の鍵。
 type sizeKey struct {
-	item int32
-	size int8
+	item  int32
+	size  int8
+	delta int8
 }
 
 // 経路の条件が、need の関連端の全部が指していると決めているか。
@@ -419,26 +420,229 @@ func (m *Model) collEnd(path string) *refEnd {
 	return nil
 }
 
-// 経路の p で、中身を変えたあとの呼び出しが、その関連端の集まりを読む分岐点と after。値は呼び出しの時点の集まりだが、
-// 経路の中で変わった件数と要素はまだ解けないので、エラーにする（黙って変える前の値で分けない）。
-// calls は、経路の記録の位置ごとの、その結果を返した呼び出しの位置。
-func (m *Model) staleRead(p *keptPath, items []int32, before int) string {
-	sh := m.vals.vShared
-	for _, id := range items {
-		it := &sh.items[id]
-		if it.coll == "" {
-			continue
-		}
-		parent := id
-		if it.parent >= 0 {
-			parent = it.parent
-		}
-		end := sh.collEnd[parent]
-		for _, ev := range p.trace[:before] {
-			if c := ev.changed; end != nil && c != nil && (c == end || c.inverse == end || c.inverseOf == end) {
-				return it.coll
+// 経路の中で、呼び出しより前の add と remove が変えた集合の、変化1つ。
+type collChange struct {
+	item   int32 // 集合の一覧の項目
+	add    bool
+	member string // 足すか外す given の名前
+}
+
+// 経路の p で、呼び出しより前の add と remove が変えた集合の変化。値は呼び出しの時点の集合で解き、表には変える前の値を書く。
+// bad は、この形で読めない分岐点と after（関連端の move のあと、持ち主が別の given の端、変化の前と後の両方で読む経路）。
+func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, bad []staleHit) {
+	vl := m.vals
+	sh := vl.vShared
+	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.changed != nil }) {
+		return nil, nil
+	}
+	seen := map[int32][]collChange{}
+	read := func(hit staleHit, items []int32, before int) {
+		for _, id := range items {
+			it := &sh.items[id]
+			if it.coll == "" {
+				continue
+			}
+			parent := id
+			if it.parent >= 0 {
+				parent = it.parent
+			}
+			base, _, _ := strings.Cut(it.coll, ".")
+			end := sh.collEnd[parent]
+			cs := []collChange{}
+			ok := true
+			for _, ev := range p.trace[:before] {
+				c := ev.changed
+				if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
+					continue
+				}
+				elem, owner := ev.changeItem, ev.changeOwner
+				if c != end {
+					elem, owner = owner, elem
+				}
+				if elem == "" || owner != base || strings.Count(it.coll, ".") != 1 {
+					ok = false
+					continue
+				}
+				cs = append(cs, collChange{parent, ev.changeAdd, elem})
+			}
+			if prev, dup := seen[parent]; dup {
+				ok = ok && slices.Equal(prev, cs)
+			} else {
+				seen[parent] = cs
+				changes = append(changes, cs...)
+			}
+			if !ok {
+				hit.path = it.coll
+				bad = append(bad, hit)
+				return
 			}
 		}
 	}
-	return ""
+	pm := m.newPathMaps()
+	pm.onRead = func(point int32, ar *afterRef, before int) {
+		var items []int32
+		hit := staleHit{point: point}
+		if ar != nil {
+			hit.after = *ar
+			items = afterReads(vl.blocks[ar.block].afters[ar.idx])
+		} else {
+			for _, row := range vl.points[point].rows {
+				items = exprItems(row.expr, items)
+			}
+		}
+		read(hit, items, before)
+	}
+	m.pathHitsOf(pm, sq, p)
+	return changes, bad
+}
+
+// 集合の変化を言う、項目の名前の前に付ける語。「「入れる先のグループ」を入れたあとの」。
+func (m *Model) changePrefix(changes []collChange) string {
+	var parts []string
+	for i, c := range changes {
+		verb := "外し"
+		if c.add {
+			verb = "入れ"
+		}
+		if i == len(changes)-1 {
+			verb += "たあとの"
+		}
+		parts = append(parts, "「"+m.givenText(c.member)+"」を"+verb)
+	}
+	return strings.Join(parts, "")
+}
+
+// given の説明。トリガーによって違うか、無ければ、given の名前。
+func (m *Model) givenText(name string) string {
+	var texts []string
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			if m.sectionTriggers != nil && !m.sectionTriggers[triggerName([]string{sname, ename})] {
+				continue
+			}
+			for _, it := range sys.Entries[ename].Body {
+				if g, ok := it.(*syntax.Given); ok && g.Name == name && g.Text != "" && !slices.Contains(texts, g.Text) {
+					texts = append(texts, g.Text)
+				}
+			}
+		}
+	}
+	if len(texts) == 1 {
+		return texts[0]
+	}
+	return name
+}
+
+// 表の値の組の、集合の変化。modelValue は変える前の値を書き、rowCondition は項目の名前に changePrefix を付ける。
+type modelChange struct {
+	collChange
+	prefix string
+}
+
+// テストケースのピンの、集合の変化を、行の値の組に付ける。
+func (m *Model) withChanges(md *vModel, pins []vPin) *vModel {
+	var cs []collChange
+	for _, p := range pins {
+		if c := (collChange{p.item, p.change > 0, p.member}); p.change != 0 && !slices.Contains(cs, c) {
+			cs = append(cs, c)
+		}
+	}
+	if md == nil || len(cs) == 0 {
+		return md
+	}
+	byItem := map[int32][]collChange{}
+	for _, c := range cs {
+		byItem[c.item] = append(byItem[c.item], c)
+	}
+	out := *md
+	out.changes = nil
+	for _, c := range cs {
+		out.changes = append(out.changes, modelChange{c, m.changePrefix(byItem[c.item])})
+	}
+	return &out
+}
+
+// 変化のある集合の項目の名前に prefix を付けた、値の層の複製。
+func (vl *valueLayer) renamed(changes []modelChange) *valueLayer {
+	v, sh := *vl, *vl.vShared
+	sh.items = slices.Clone(sh.items)
+	done := map[int32]bool{}
+	for _, c := range changes {
+		if done[c.item] {
+			continue
+		}
+		done[c.item] = true
+		for i := range sh.items {
+			if int32(i) == c.item || sh.items[i].parent == c.item {
+				sh.items[i].name = c.prefix + sh.items[i].name
+			}
+		}
+	}
+	v.vShared = &sh
+	return &v
+}
+
+// 経路の呼び出しより前に add と remove がある集合を読むなら、その項目の名前に「〜を入れたあとの」を付けた Model。無ければ m。
+func (m *Model) withChangedNames(sq *sequence, p *keptPath) *Model {
+	if m.vals == nil {
+		return m
+	}
+	changes, _ := m.collChanges(sq, p)
+	if len(changes) == 0 {
+		return m
+	}
+	triggers := map[string]bool{}
+	for _, tr := range pathTriggers(sq, p) {
+		triggers[triggerName(tr)] = true
+	}
+	labels := m.collLabels(triggers)
+	byItem := map[int32][]collChange{}
+	for _, c := range changes {
+		byItem[c.item] = append(byItem[c.item], c)
+	}
+	var cs []modelChange
+	for _, c := range changes {
+		cs = append(cs, modelChange{c, m.changePrefix(byItem[c.item])})
+	}
+	v := *m
+	v.vals = m.vals.renamed(cs)
+	sh := v.vals.vShared
+	for _, c := range cs {
+		for i := range sh.items {
+			if it := &sh.items[i]; it.parent == c.item {
+				it.name = c.prefix + labels[c.item] + "." + sh.items[it.base].name
+			}
+		}
+		sh.items[c.item].name = c.prefix + labels[c.item]
+	}
+	return &v
+}
+
+// 行の値の組が足すか外すレコードの項目のうち、reads の集合が読むもの（out に足して、番号の順）。
+func (vl *valueLayer) changedReads(out []int32, md *vModel, reads []int32) []int32 {
+	n := len(out)
+	for _, ch := range md.changes {
+		if !slices.ContainsFunc(reads, func(i int32) bool { return i == ch.item || vl.items[i].parent == ch.item }) {
+			continue
+		}
+		for _, k := range listKids(vl, ch.item) {
+			if i := vl.changedRecord(k, ch.member); !slices.Contains(out, i) {
+				out = append(slices.Clip(out), i)
+			}
+		}
+	}
+	if len(out) > n {
+		slices.Sort(out)
+	}
+	return out
+}
+
+// 集合の中の項目 k について、given の名前 member のレコードの値を持つ項目。
+func (vl *valueLayer) changedRecord(k int32, member string) int32 {
+	base := vl.items[k].base
+	if q, ok := vl.qualOf[qualKey{base, member}]; ok && !vl.aliased[q] {
+		return q
+	}
+	return base
 }

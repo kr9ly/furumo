@@ -65,6 +65,8 @@ type vModel struct {
 	enums  []vAssign // 順序の無い列挙。v は値の番号
 	opaque []oAssign
 	texts  []tAssign // 文字列の項目。正規表現と文字列の比較を解いたもの
+	// 呼び出しより前の集合の変化（表を書くときに使う。解くときは使わない）
+	changes []modelChange
 }
 
 type tAssign struct {
