@@ -20,8 +20,12 @@ func (m *Model) assignedAfters(sq *sequence, p *keptPath) []assignedAfter {
 }
 
 // 記録の添字 before で読む条件の文 t。書かないなら偽。
-func (m *Model) assignedCond(afters []assignedAfter, before int, t condText) (condText, bool) {
-	if len(afters) == 0 || len(t.reads) == 0 {
+func (m *Model) assignedCond(gather func() []assignedAfter, before int, t condText) (condText, bool) {
+	if len(t.reads) == 0 {
+		return t, true
+	}
+	afters := gather()
+	if len(afters) == 0 {
 		return t, true
 	}
 	items := m.vals.items

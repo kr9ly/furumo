@@ -1622,7 +1622,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		return fmt.Sprintf("（手順%sのあと）%s", stepRefText(last+1), t.text)
 	}
 	var valueSteps []string // テスト条件のうち、入れる値を含む文。ユースケースのトリガーの文の後ろに足す
-	assigned := m.assignedAfters(&sq, &p)
+	// 値を読む条件が無ければ集めないので、使うときに1回だけ集める
+	var assignedList []assignedAfter
+	gathered := false
+	assigned := func() []assignedAfter {
+		if !gathered {
+			assignedList, gathered = m.assignedAfters(&sq, &p), true
+		}
+		return assignedList
+	}
 	for _, o := range outs {
 		about := callAbout(m.partyText(o.call.to), o.call.label)
 		nth[about]++
