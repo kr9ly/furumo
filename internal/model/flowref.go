@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -242,11 +243,25 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 		}
 		if !ok {
 			f.badEnv, f.badKey = e, key
-			f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, f.refName(v, name, fc))
+			if f.waited && f.graph == nil {
+				f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value. %s", target, f.refName(v, name, fc), refMoveHint(target, mv.From))
+			} else {
+				f.bad(mv, fc, "%q may be %q at this point, which is not written as a source value", target, f.refName(v, name, fc))
+			}
 		}
 		out.add(e.with(key, to))
 	}
 	return out
+}
+
+// 外の system を呼んだあとの関連端の move の食い違いに添える、書き方。このあとの食い違いは状態のグラフで確かめないので、
+// 起きないなら書く側が条件で除く。関連端は、state と違って、ほかのレコードを遷移元に並べられない。
+func refMoveHint(target string, from []string) string {
+	var not []string
+	for _, x := range from {
+		not = append(not, target+" is not "+x)
+	}
+	return fmt.Sprintf("a reference cannot list another record as a source value. if it cannot happen, write \"when %s { never \"...\" }\" before this move, or \"when %s is %s\" to split", strings.Join(not, " and "), target, from[0])
 }
 
 // 関係で決める given（given 端末: キー.端末）を読んだ所。関連端の値を、その given にする。

@@ -890,3 +890,53 @@ func TestGivenSameDescription(t *testing.T) {
 		})
 	}
 }
+
+// 外の system を呼んだあとの関連端の move の食い違いは、状態のグラフで確かめずに報告する。
+// 関連端は、ほかのレコードを遷移元に並べられないので、除く条件の書き方を文に添える。
+func TestReferencesMoveAfterCallHint(t *testing.T) {
+	src := func(from, given string) string {
+		return `actor 管理者
+shape 越し { fail 届かない not applied }
+system 決済 as 越し {
+  operation 確認する command { result 確認完了 }
+}
+system S as 越し {
+  entity 届け先 {
+    state 登録: 未登録 { describe "登録していない届け先" } | 登録済み { describe "登録した届け先" }
+  }
+  entity 注文 {
+    state 状況: 未作成 { describe "作っていない注文" } | 確定 { describe "確定した注文" }
+    references 届け先: 届け先 0..1 "注文を届ける届け先"
+  }
+  entry 確定する command by 管理者 {
+    given 注文: 注文 "確定する注文"
+    given 届け先: 届け先 "選んだ届け先"` + given + `
+    when 注文.状況 is 確定 { fail 確定済み }
+    when 注文.状況 is 未作成 {
+      move 注文.状況: 未作成 to 確定
+      call 決済.確認する() { when result 確認完了 { } }
+      move 注文.届け先: ` + from + ` to 届け先
+      result 確定完了
+    }
+  }
+}
+`
+	}
+	for _, c := range []struct{ from, given, want string }{
+		{"null", "", `if it cannot happen, write "when 注文.届け先 is not null { never "..." }" before this move, or "when 注文.届け先 is null" to split`},
+		{"前", "\n    given 前: 届け先 \"前の届け先\"", `if it cannot happen, write "when 注文.届け先 is not 前 { never "..." }" before this move, or "when 注文.届け先 is 前" to split`},
+	} {
+		found := false
+		for _, d := range build(t, src(c.from, c.given)) {
+			if strings.HasPrefix(d.Msg, `"注文.届け先"`) && strings.Contains(d.Msg, "which is not written as a source value") {
+				found = true
+				if !strings.Contains(d.Msg, "a reference cannot list another record as a source value. "+c.want) {
+					t.Errorf("遷移元 %s: 書き方が添えられていない: %s", c.from, d.Msg)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("遷移元 %s: 食い違いが報告されない", c.from)
+		}
+	}
+}
