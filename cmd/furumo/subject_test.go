@@ -23,3 +23,12 @@ func TestConditionGivenSubject(t *testing.T) {
 		}
 	}
 }
+
+// 主語の材料は名前で引くので、ほかのトリガーの同じ名前の given のものが残ると、主語が互いを指して終わらない。
+func TestSubjectNamesDoNotCrossTriggers(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/subject-names"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "2 error(s)") {
+		t.Error(got)
+	}
+}

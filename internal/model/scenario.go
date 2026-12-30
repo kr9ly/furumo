@@ -1139,6 +1139,10 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				fc = fc.freshen(it)
 			}
 		case *syntax.Given:
+			// 主語の材料は、名前で引く。ほかのトリガーの同じ名前の given のものを残さない
+			delete(w.relText, fc.norm(it.Name))
+			delete(w.relKeys, fc.norm(it.Name))
+			delete(w.condSubj, fc.norm(it.Name))
 			if it.Text != "" {
 				if w.givenText == nil {
 					w.givenText = map[string]string{}
