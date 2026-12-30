@@ -1631,3 +1631,49 @@ usecase U by 管理者 {
 		}
 	}
 }
+
+// 多重度 * の references の逆方向の集合でも、同じ entity の given が入るかを経路が言わなければエラー。
+func TestManyRelationCollectionUnstatedGiven(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [*] "明細が入っているカート"
+  }
+  decision 合計を確かめる() { result 超える; result 超えない }
+  entry 変える command by 購入者 {
+    describe "明細の数量を確かめる"
+    given カート: カート "購入者のカート"
+    given 対象: 明細 "選んだ明細"
+    call 合計を確かめる() {
+      when result 超える { result 超える }
+      when result 超えない { result 超えない }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.合計を確かめる is 超える when 対象.数量 > 10 and all カート.明細.数量 <= 10
+  サーバー.合計を確かめる is 超えない when 対象.数量 <= 10 or any カート.明細.数量 > 10
+}
+usecase 変える by 購入者 {
+  from サーバー.変える {
+    case サーバー.合計を確かめる is 超える { scenario 超える }
+    case サーバー.合計を確かめる is 超えない { scenario 超えない }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	want := `split with "when any カート.明細 is 対象"`
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, want) }) {
+		t.Errorf("%q が無い: %v", want, diags)
+	}
+}

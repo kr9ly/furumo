@@ -212,6 +212,60 @@ func (m *Model) singleRefSet(path string, parent int32) bool {
 	return end != nil && strings.Count(path, ".") == 1 && end.inverseOf != nil && end.inverseOf.decl.Mult != "*"
 }
 
+// 多重度 * の references の逆方向の集合を読む経路で、同じ entity の given が入るかを言わなければ、エラーの文。
+// 入るかは、any と none の条件か、add と remove で言う。
+func (m *Model) manyUnstated(sq *sequence, p *keptPath, set string) string {
+	owner, rel, ok := strings.Cut(set, ".")
+	if !ok || strings.Contains(rel, ".") || sq == nil {
+		return ""
+	}
+	for _, tr := range pathTriggers(sq, p) {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		var givens []*syntax.Given
+		var x *syntax.Given
+		walkLowerItems(body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				givens = append(givens, g)
+				if g.Name == owner {
+					x = g
+				}
+			}
+		})
+		if x == nil {
+			continue
+		}
+		e, _ := m.givenEntity(x, sc)
+		r := m.refs[e][rel]
+		if r == nil || r.inverseOf == nil || r.inverseOf.decl.Mult != "*" {
+			continue
+		}
+		field := r.inverseOf.decl.Name
+		for _, g := range givens {
+			if g.Mult == "*" {
+				continue
+			}
+			if ent, _ := m.givenEntity(g, sc); ent != r.target || recordAbsent(p, g.Name, len(p.trace)) {
+				continue
+			}
+			other := g.Name + "." + field
+			says := func(ev traceEvent) bool {
+				r := ev.rel()
+				none := r.member == "" && !r.nonEmpty
+				return r.sized == other && (r.member == owner || none) || r.sized == set && (r.member == g.Name || none) ||
+					r.excluded == [2]string{other, owner} || r.excluded == [2]string{set, g.Name} ||
+					r.changed != nil && (r.changeOwner == owner && r.changeItem == g.Name || r.changeOwner == g.Name && r.changeItem == owner)
+			}
+			if !slices.ContainsFunc(p.trace, says) {
+				return fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with \"when any %s is %s\"", set, g.Name, set, g.Name)
+			}
+		}
+	}
+	return ""
+}
+
 // 経路の、変化 cs のあとで、record が集合にあるか。
 func (m *Model) inCollection(sq *sequence, p *keptPath, set string, parent int32, record string, cs []collChange) bool {
 	for i := len(cs) - 1; i >= 0; i-- {
@@ -332,6 +386,8 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))
 			case len(m.relationMembers(sq, p, it.coll)) > 0 && m.relationBad(sq, p, it.coll) != "":
 				hit.why = m.relationBad(sq, p, it.coll)
+			case m.manyUnstated(sq, p, it.coll) != "":
+				hit.why = m.manyUnstated(sq, p, it.coll)
 			case it.parent >= 0 && it.kind == vText && len(m.membersOn(sq, p, it.coll)) > 1:
 				hit.why = fmt.Sprintf("reads a text item of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(m.membersOn(sq, p, it.coll)))
 			default:

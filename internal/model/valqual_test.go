@@ -872,10 +872,13 @@ system グループサーバー as ネットワーク越し {
     given 責任者: 先.責任者
     when any 会員.グループ is 先 { fail 追加済み }
     when none 会員.グループ is 先 {
-      add 先 to 会員.グループ
-      call 定員を判定する() {
-        when result 定員内 { result 追加した }
-        when fail 定員超過 { fail 定員超過 }
+      when any 先.会員 is 責任者 { fail 責任者は会員 }
+      when none 先.会員 is 責任者 {
+        add 先 to 会員.グループ
+        call 定員を判定する() {
+          when result 定員内 { result 追加した }
+          when fail 定員超過 { fail 定員超過 }
+        }
       }
     }
   }
@@ -894,8 +897,11 @@ usecase グループに追加する by 管理者 {
   from グループサーバー.グループに追加する {
     case any 会員.グループ is 先 { scenario 追加済みのグループには追加できない }
     case none 会員.グループ is 先 {
-      case グループサーバー.定員を判定する is 定員内 { scenario 会員をグループに追加する }
-      case グループサーバー.定員を判定する is 定員超過 { scenario 定員のグループには追加できない }
+      case any 先.会員 is 責任者 { scenario 責任者が会員のグループには追加できない }
+      case none 先.会員 is 責任者 {
+        case グループサーバー.定員を判定する is 定員内 { scenario 会員をグループに追加する }
+        case グループサーバー.定員を判定する is 定員超過 { scenario 定員のグループには追加できない }
+      }
     }
   }
 }
