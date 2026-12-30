@@ -689,10 +689,20 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 			}
 		}
 		sort.Slice(order, func(a, b int) bool { return order[a] < order[b] })
+		// 一覧の中の文字列は、要素ごとに分けずに解く。解いた文字列は、どの要素にも同じ値を書く
+		texts := map[int32]string{}
+		for _, t := range m.texts {
+			if vl.items[t.item].parent == c {
+				texts[t.item] = strconv.Quote(t.s)
+			}
+		}
 		elem := func(vals map[int32]string) string {
 			var vs []string
 			for _, k := range kids {
 				v, ok := vals[k]
+				if !ok {
+					v, ok = texts[k]
+				}
 				if !ok {
 					v = exampleText(vl, k)
 				}
@@ -707,8 +717,8 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 		for int64(len(els)) < n {
 			els = append(els, elem(nil))
 		}
-		if n < 0 {
-			return strings.Join(els, " ")
+		if len(els) == 0 && len(texts) > 0 {
+			els = append(els, elem(nil))
 		}
 		return strings.Join(els, " ")
 	}
