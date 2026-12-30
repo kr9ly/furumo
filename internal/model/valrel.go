@@ -484,7 +484,9 @@ func (m *Model) memberNodes() {
 							continue
 						}
 						if f := vl.itemEqAt(child, other, cp, 0); f != nil {
-							at = append(at, f)
+							// 件数を読む葉を同じ式に入れて、要素の葉が、件数の条件と別々に解かれないようにする
+							short := leaf(lit{kind: lDiff, x: vref{item: parent, count: true}, y: zeroRef, c: int64(cp) - 1})
+							at = append(at, fOrOf(short, f))
 						}
 					}
 					if sh.memberAt == nil {

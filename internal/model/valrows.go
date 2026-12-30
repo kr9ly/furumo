@@ -1330,6 +1330,29 @@ func (d *rowDeriver) auxInt(m *vModel, r vref, depth int) (int64, bool) {
 	ln := &d.k.b.links[items[r.item].aux-1]
 	val := func(t linTerm) (int64, bool) { return d.auxInt(m, t.ref, depth+1) }
 	switch {
+	case ln.kind == linkListSum:
+		// 一覧の要素ごとの式の合計。件数と要素の値は、値の組にある
+		count, ok := modelInt(m, vref{item: ln.many, count: true})
+		if !ok || count > maxCopies {
+			return 0, false
+		}
+		var s int64
+		for cp := int16(1); cp <= int16(count); cp++ {
+			e := ln.c
+			for _, t := range ln.ts {
+				ref := t.ref
+				if ref.item >= 0 && items[ref.item].parent == ln.many {
+					ref.copy = cp
+				}
+				v, ok := d.auxInt(m, ref, depth+1)
+				if !ok {
+					return 0, false
+				}
+				e = satAdd(e, satMul(t.k, v))
+			}
+			s = satAdd(s, e)
+		}
+		return s, true
 	case ln.kind == linkSum:
 		s := ln.c
 		for _, t := range ln.ts {

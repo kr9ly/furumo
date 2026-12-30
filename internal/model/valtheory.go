@@ -437,6 +437,10 @@ func (b *vBlock) components(f *fNode) [][]*fNode {
 				union(v, node(l))
 			}
 		}
+		// 一覧の合計の補助の項目は、一覧と同じまとまりで解く（別に解くと、件数と要素が2通りになる）
+		if aux := b.items[it].aux; aux > 0 && b.links[aux-1].kind == linkListSum {
+			union(v, node(b.links[aux-1].many))
+		}
 		return v
 	}
 	none := int32(-1) // 項目を持たない式

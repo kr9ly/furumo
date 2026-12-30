@@ -547,3 +547,47 @@ case サーバー.合計を判定する is 少ない { scenario 少ない }`
 		}
 	}
 }
+
+// 集合の合計の条件を含む組み合わせの行は、条件の文が、行の値の組の合計と同じ向きになる。
+func TestSetSumComboText(t *testing.T) {
+	src := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 見積 { state 状況: 作成中 }
+  decision 合計を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    given 一件目: 見積 "一件目の見積"
+    given 二件目: 見積 "二件目の見積"
+    call 合計を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..1000 of サーバー.注文 { example 100 }
+  item 額: int 0..1000 of サーバー.見積 { example 100 }
+  サーバー.合計を判定する is 多い when sum 対象.合計 > 300 and 一件目.額 >= 0 and 二件目.額 >= 0
+  サーバー.合計を判定する is 少ない when sum 対象.合計 <= 300
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+    case サーバー.合計を判定する is 多い { scenario 多い }
+    case サーバー.合計を判定する is 少ない { scenario 少ない }
+  }
+}
+`
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	for _, line := range strings.Split(renderTestDataScope(t, m, []string{"サーバー"}), "\n") {
+		// 「多い」の行（番号1）は、合計が300より大きい値の組
+		if strings.HasPrefix(line, "| 1 |") && strings.Contains(line, "300以下") {
+			t.Errorf("条件の文が、値の組と合わない: %s", line)
+		}
+	}
+}
