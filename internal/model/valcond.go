@@ -751,22 +751,25 @@ func (w *condWriter) andPhrase(x *vExpr, step bool) condPhrase {
 	return condPhrase{a.link() + b.text, b.end}
 }
 
-// and の両側が、同じ整数の項目（一覧の外。件数と計算の式でない）と、定数か項目の比べ方で、片方が「以上」、もう片方が「以下」
+// and の両側が、同じ整数の項目（計算の式でない）か同じ一覧の件数と、定数か項目の比べ方で、片方が「以上」、もう片方が「以下」
 // （定数の「より大きい」「より小さい」は、1つずらして「以上」「以下」にしたもの）なら、主語と「で」を1つにまとめた文
-// （「金額が1000以上50000以下」）。同値パーティションの表の、項目の範囲の行と同じ形。式の構造で決める。
+// （「金額が1000以上50000以下」「明細が1件以上3件以下」）。定数どうしが同じ値なら、その値だけを書く（「明細が3件」）。
+// 同値パーティションの表の、項目の範囲の行と同じ形。式の構造で決める。
+// 一覧の中の項目は、両側が all のときだけまとめる。any の2つは、別の要素が満たしてもよい。
 // 「から…まで」は、端を含むかが文から決まらないので使わない（2026-12-29）。
 func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 	a, b := x.a, x.b
-	if a.kind != exCompare || b.kind != exCompare || a.quant != "" || b.quant != "" {
+	if a.kind != exCompare || b.kind != exCompare || a.quant != b.quant || a.quant == "any" {
 		return condPhrase{}, false
 	}
 	simple := func(o vOperand) bool { return !o.count && len(o.terms) == 0 && o.arith == nil && o.str == nil }
 	l := a.l
-	if l.item < 0 || !simple(l) || b.l.item != l.item || !simple(b.l) || !simple(a.r) || !simple(b.r) {
+	plain := func(o vOperand) bool { return len(o.terms) == 0 && o.arith == nil && o.str == nil }
+	if l.item < 0 || !plain(l) || b.l.item != l.item || b.l.count != l.count || !plain(b.l) || !simple(a.r) || !simple(b.r) {
 		return condPhrase{}, false
 	}
 	it := &w.vl.items[l.item]
-	if it.kind != vInt || it.parent >= 0 {
+	if l.count && (a.r.item >= 0 || b.r.item >= 0) || !l.count && (it.kind != vInt || (it.parent >= 0) != (a.quant == "all")) {
 		return condPhrase{}, false
 	}
 	// 入れる値の項目を主語に入れ替える比べ方（compare の step）は、まとめない
@@ -784,8 +787,21 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 	default:
 		return condPhrase{}, false
 	}
-	subj := w.operand(l, it, false)
-	return condPhrase{join(subj, w.operand(lo, it, false)+"以上"+w.operand(hi, it, false)+"以下", step && w.isBy(l), false), endNoun}, true
+	inList := a.quant != ""
+	subj, unit := w.operand(l, it, inList), ""
+	if l.count {
+		// 件数の文は「明細が3件」。主語に「の件数」を付けない
+		subj, unit = it.name, "件"
+	}
+	same := lo.item < 0 && hi.item < 0 && lo.lit == hi.lit
+	pred := w.operand(lo, it, inList) + unit + "以上" + w.operand(hi, it, inList) + unit + "以下"
+	switch {
+	case same && l.count:
+		pred = lo.lit + unit
+	case same:
+		pred = comparePred("is", w.operand(lo, it, inList), false, false)
+	}
+	return w.quantify(a, condPhrase{join(subj, pred, step && !inList && w.isBy(l), false), endNoun}), true
 }
 
 // or の子の文。中の and は、前の条件の終わりの形でつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。
