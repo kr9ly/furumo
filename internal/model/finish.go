@@ -146,7 +146,7 @@ func quoteName(s string) string { return "\"" + s + "\"" }
 
 // entryの中の呼び出しのキーから、そのentryの呼び出し（呼び出し元が待っていたもの）の相手を返す。
 func (g *graph) callTargetRoot(key int32) string {
-	n := g.names[key]
+	n := withoutMembers(g.names[key])
 	if i := strings.Index(n, "["); i > 0 {
 		outer := n[:i]
 		if j := strings.LastIndex(outer, ":"); j >= 0 {

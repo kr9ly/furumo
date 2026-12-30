@@ -775,7 +775,7 @@ func (g *graph) expand(id int) {
 		}
 		rl := g.recvLabels[key]
 		if rl.text == "" {
-			rl.text = labelReceive + g.names[key]
+			rl.text = labelReceive + withoutMembers(g.names[key])
 		}
 		g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits)-1, rl.text
 		res := g.memoKey('w', key, n.env, g.conts)
@@ -804,12 +804,12 @@ func (g *graph) expand(id int) {
 // ノード1つから、呼び出し先があとで処理を実行するエッジを出す。
 func (g *graph) lateEdge(id int, key int32) {
 	n := g.nodes[id]
-	g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits), labelLate+g.names[key]
+	g.cur, g.resumed, g.busy, g.step = g.rootOf(key), true, len(n.waits), labelLate+withoutMembers(g.names[key])
 	saved := g.w.remote
 	g.w.remote = nil
 	res := g.memoKey('L', key, n.env, g.lates)
 	g.w.remote = saved
-	lid := g.id(labelLate + g.names[key])
+	lid := g.id(labelLate + withoutMembers(g.names[key]))
 	for _, r := range res {
 		g.arrive(id, g.cur, lid, r, 0)
 	}
@@ -1041,6 +1041,20 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 	if len(g.m.existStates) > 0 {
 		name += g.overflowName(fc)
 	}
+	if len(g.m.starSets) == 0 {
+		g.suspendAt(c, sys, st, fc, whens, outcome, next, name, nil, tracks)
+		return
+	}
+	// 集合に入っている件は、続きごとに持つ。同じトリガーが同時に進んでも、続きは、自分の始めに入っていた件を読む
+	for _, group := range g.byMembers(st.env) {
+		part := st
+		part.env = group.envs
+		g.suspendAt(c, sys, part, fc, whens, outcome, next, name+group.name(), group.flags, tracks)
+	}
+}
+
+// remoteの続き。名前 name の呼び出しで、経路を止める。flags は、続きが読む、集合に入っている件。
+func (g *graph) suspendAt(c *syntax.Call, sys *System, st pstate, fc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate), name string, flags []string, tracks []invTrack) {
 	key := g.id(name)
 	if g.conts[key] == nil {
 		g.roots[key] = g.cur
@@ -1053,14 +1067,14 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 		g.conts[key] = func(e env) {
 			s := base
 			s.env = envSet{}
-			s.env.add(e)
+			s.env.add(withFlags(e, flags))
 			s.tracks = g.resume(base.tracks, s.env)
 			g.deliver(c, sys, s, fc, key, whens, outcome, next)
 		}
 		if w := cancelWhen(c); w != nil {
 			g.aborts[key] = func(e env) {
 				set := envSet{}
-				set.add(e)
+				set.add(withFlags(e, flags))
 				// 待つ間にstateが変わっていれば、遷移元に合わないことを報告する。結果を受け取ったあとと同じ。
 				// 待つのをやめた呼び出しが tx の中なら、中の遷移を取り消してから読む（2026-12-27）
 				undone := g.f.txUndoSet(set)
@@ -1637,8 +1651,8 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 			return
 		}
 	}
-	// 集合に入っている件は、待っている呼び出しの続きだけが読む。無ければ、初期値に戻す
-	if len(g.m.starSets) > 0 && len(without(n.waits, wait)) == 0 && r.wait == 0 {
+	// 集合に入っている件は、区切りの中でだけ読む。待っている呼び出しの分は、呼び出しのキーが持つ
+	if len(g.m.starSets) > 0 {
 		e = g.clearSets(e)
 	}
 	code := e.val(goKey)
@@ -2545,7 +2559,7 @@ func (g *graph) describe(n gnode) string {
 		} else {
 			text += ", "
 		}
-		text += g.names[w]
+		text += withoutMembers(g.names[w])
 	}
 	if n.active != nil {
 		return "in screen \"" + n.active.Def.Name + "\", " + text

@@ -37,11 +37,11 @@ func TestSetGivenItemComparisons(t *testing.T) {
 func TestSetGivenIsReadInTheGraph(t *testing.T) {
 	for dir, want := range map[string]string{
 		"set-given-s1":  "graph 1: 3 node(s) (0 waiting), 6 edge(s)",
-		"set-given-s1w": "graph 1: 10 node(s) (7 waiting), 29 edge(s)",
+		"set-given-s1w": "graph 1: 7 node(s) (4 waiting), 19 edge(s)",
 		"set-start-t1":  "graph 1: 3 node(s) (0 waiting), 6 edge(s)",
-		"set-start-t1w": "graph 1: 18 node(s) (15 waiting), 40 edge(s)",
+		"set-start-t1w": "graph 1: 29 node(s) (26 waiting), 63 edge(s)",
 		"set-start-t2":  "graph 1: 2 node(s) (0 waiting), 2 edge(s)",
-		"set-start-t2w": "graph 1: 7 node(s) (5 waiting), 10 edge(s)",
+		"set-start-t2w": "graph 1: 8 node(s) (6 waiting), 12 edge(s)",
 	} {
 		var out bytes.Buffer
 		run([]string{"debug", "graph", "testdata/" + dir}, &out, &out)

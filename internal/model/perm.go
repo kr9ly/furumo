@@ -170,7 +170,7 @@ func (p *perm) key(k int32) int32 {
 	if r, ok := p.keys[k]; ok {
 		return r
 	}
-	r := p.g.id(p.rep.Replace(p.g.names[k]))
+	r := p.g.id(sortMembers(p.rep.Replace(p.g.names[k])))
 	p.keys[k] = r
 	return r
 }
