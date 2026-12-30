@@ -7,13 +7,17 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 条件で選ぶ given。存在するレコードは、条件の関連端が、条件の名前のレコードを指す。0..1 で存在しないのは、
-// 条件に合うレコードが無いとき。項目の条件は、値の層が読む。
-func (f *flow) bindCondition(cur envSet, g *syntax.Given, fc fctx) envSet {
+func (f *flow) noteCondition(g *syntax.Given, fc fctx) {
 	if f.condGivens == nil {
 		f.condGivens = map[string]*syntax.Given{}
 	}
 	f.condGivens[fc.norm(g.Name)] = g
+}
+
+// 条件で選ぶ given。存在するレコードは、条件の関連端が、条件の名前のレコードを指す。0..1 で存在しないのは、
+// 条件に合うレコードが無いとき。項目の条件は、値の層が読む。
+func (f *flow) bindCondition(cur envSet, g *syntax.Given, fc fctx) envSet {
+	f.noteCondition(g, fc)
 	e := fc.sc.givens[g.Name]
 	for _, c := range g.Where {
 		if f.m.refs[e][c.Field] != nil {
@@ -174,12 +178,14 @@ type rebound struct {
 
 // 条件で選んだ given は、その組のレコードを指す。ほかの呼び出しが、待つあいだに、同じ組のレコードをほかの件に作ることも、
 // given の件をほかの組に使うこともあるので、組み合わせごとに、指す件を決め直す。全部の given がいまの件のままなら nil。
-func (g *graph) rebind(set envSet, fc fctx) []rebound {
+// overflowOnly は、ノードに持たないレコードに変わる組み合わせだけを分ける（残りは、いまの件のまま）。
+func (g *graph) rebind(set envSet, fc fctx, overflowOnly bool) []rebound {
 	f := g.f
 	for _, name := range sortedKeys(fc.sc.givens) {
 		given := f.condGivens[fc.norm(name)]
 		e := fc.sc.givens[name]
-		if given == nil || g.m.existStates[e] == nil || !g.refCondition(e, given) {
+		// 存在するかをノードに持たない entity は、読むたびにどちらでもありうるので、決め直さない
+		if given == nil || !g.m.existTracked[g.m.existStates[e]] || !g.refCondition(e, given) {
 			continue
 		}
 		cur := fc.inst(name)
@@ -187,6 +193,9 @@ func (g *graph) rebind(set envSet, fc fctx) []rebound {
 		for _, k := range sortedKeys(set) {
 			x := set[k]
 			to := g.denotes(x, given, e, cur, fc)
+			if overflowOnly && to != g.freshInst(e) {
+				to = cur
+			}
 			if by[to] == nil {
 				by[to] = envSet{}
 			}

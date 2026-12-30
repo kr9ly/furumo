@@ -1066,7 +1066,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 		// 待ったあとは、条件で選んだ given が指すレコードを、その時点の値で決め直す（condgiven.go）。決め直すのは、
 		// レコードがあるかを読む分岐と create の前。create の途中（関連端を決める前）には、決め直さない
 		if len(f.condGivens) > 0 && f.graph != nil && f.graph.resumed && readsExistence(stmts[i]) {
-			if forks := f.graph.rebind(st.env, fc); forks != nil {
+			if forks := f.graph.rebind(st.env, fc, false); forks != nil {
 				for _, b := range forks {
 					s := st
 					s.env = b.env
@@ -1120,6 +1120,19 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				st.env = f.bindRelation(st.env, it.Name, rel, fc)
 			}
 			if len(it.Where) > 0 {
+				// 状態のグラフの始めは、ほかの件への結び方があるので、ふつうは bindCondition が組み合わせを絞る。全部の件が
+				// 埋まっていて、条件に合うレコードが無いときだけ、ノードに持たないレコードに結ぶ
+				if f.graph != nil && !f.graph.resumed {
+					f.noteCondition(it, fc)
+					if forks := f.graph.rebind(st.env, fc, true); forks != nil {
+						for _, b := range forks {
+							s := st
+							s.env = b.env
+							w.walk(stmts, i, s, b.fc, fr, k, ret)
+						}
+						return
+					}
+				}
 				st.env = f.bindCondition(st.env, it, fc)
 			}
 		case *syntax.Exists:

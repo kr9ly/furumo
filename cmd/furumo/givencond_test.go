@@ -109,3 +109,12 @@ func TestGivenConditionAfterWait(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// お気に入りの件が埋まっていても、条件に合うレコードが無い組は、無いレコードとして探索する。
+func TestGivenConditionWithNoFreeRecord(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"debug", "graph", "testdata/unique-full"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "graph 2: 5 node(s) (0 waiting), 40 edge(s)") {
+		t.Errorf("%s", got)
+	}
+}
