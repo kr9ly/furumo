@@ -218,3 +218,16 @@ func TestMoveAllReferenceInGraph(t *testing.T) {
 		t.Fatalf("missing never error\n%s", out.String())
 	}
 }
+
+// 同じ名前で条件が違う集合は、操作ごとに、その操作の条件の主語で書く。
+func TestSameSetNameSubjects(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/same-set-name"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	for _, want := range []string{"出荷が「未出荷」の注文（合計）", "出荷が「出荷済み」の注文（合計）"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%q が無い:\n%s", want, out.String())
+		}
+	}
+}

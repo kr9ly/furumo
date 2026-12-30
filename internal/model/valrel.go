@@ -223,10 +223,18 @@ func (r *vResolver) collItem(path string, ref [2]string, text string) int32 {
 
 // 集合を受け取る given の名前 name を、文書に出すときの主語（「出荷が「未出荷」の注文」）。仕様書の文の主語と同じもの。
 // 同じ名前の given が違う主語になるときと、主語にできないとき（条件が or を持つ）は、ok が偽（名前のまま書く）。
-func (m *Model) setName(name string) (string, bool) {
+func (m *Model) setName(name string, triggers map[string]bool) (string, bool) {
+	var own []syntax.Item // triggers の操作の given。triggers が空なら全部
+	if triggers != nil {
+		for _, tr := range m.allTriggers() {
+			if body, _, _, ok := m.trigger(tr); ok && triggers[triggerName(tr)] {
+				walkLowerItems(body, func(it syntax.Item) { own = append(own, it) })
+			}
+		}
+	}
 	out := ""
 	for _, set := range m.starSets {
-		if set.given.Name != name {
+		if set.given.Name != name || triggers != nil && !slices.Contains(own, syntax.Item(set.given)) {
 			continue
 		}
 		s, ok := m.setSubject(set, m.givenName)
@@ -413,7 +421,7 @@ func (m *Model) collLabels(triggers map[string]bool) map[int32]string {
 		out[id] = path
 		if len(segs) == 1 {
 			// 集合を受け取る given は、仕様書の文の主語で呼ぶ
-			if s, ok := m.setName(path); ok {
+			if s, ok := m.setName(path, triggers); ok {
 				out[id] = s
 			} else if len(texts) == 1 {
 				out[id] = "「" + texts[0] + "」"
