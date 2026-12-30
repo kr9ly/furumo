@@ -808,6 +808,11 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 					id, ok = q, true
 					continue
 				}
+				// 集合のレコードごとに、先の関連端をたどる形（「対象.商品.在庫数」）。1件の値にすると、全部のレコードが同じ値になる
+				if set, ok := r.m.setPrefix(o.Path[:k]); ok {
+					r.errf(at, "%q follows a reference from each record of the set %q. values cannot read this yet. put the value on the records of the set, or read it from a given of one record", name, set)
+					return out
+				}
 				qual := strings.Join(o.Path[:k], ".")
 				if _, moved := r.m.movedRefs()[qual]; moved && len(r.m.relGivenNames(qual)) > 0 {
 					r.errf(at, "%q reads a reference that move changes, and a given is decided by the same reference (%s). write the given name before the item", name, strings.Join(r.m.relGivenNames(qual), ", "))
@@ -1952,4 +1957,21 @@ func collMembers(body []syntax.Item) map[string]bool {
 		}
 	})
 	return out
+}
+
+// path の先頭が、複数のレコードの集合（[*] の given の名前か、多重度 * の関連端）で、その先にまだ名前が続くなら、集合の名前。
+func (m *Model) setPrefix(path []string) (string, bool) {
+	if len(path) < 2 {
+		return "", false
+	}
+	if _, set, one := m.setGivens(path[0]); set && one {
+		return path[0], true
+	}
+	for i := 2; i < len(path); i++ {
+		coll := strings.Join(path[:i], ".")
+		if _, _, ok := m.relCollectionOf(coll); ok {
+			return coll, true
+		}
+	}
+	return "", false
 }

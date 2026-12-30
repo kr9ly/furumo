@@ -387,6 +387,8 @@ func containsAfter(list []afterRef, x afterRef) bool {
 type twoGivens struct {
 	ent   *syntax.Entity
 	names []string
+	// create で名前を付けて作るレコード。given の名前を付けた項目と同じく読める。名前を付けない項目の、相手には数えない
+	born []string
 }
 
 // 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）。
@@ -443,6 +445,18 @@ func (m *Model) triggerGivens(tr []string) triggerGivens {
 			tg = append(tg, twoGivens{ent: ent, names: []string{g.Name}})
 		}
 	}
+	walkLowerItems(body, func(it syntax.Item) {
+		c, ok := it.(*syntax.Create)
+		if !ok || len(c.Type) == 0 {
+			return
+		}
+		ent, _ := m.entityQuiet(c.Type, sc)
+		for i := range tg {
+			if tg[i].ent == ent {
+				tg[i].born = append(tg[i].born, c.Name)
+			}
+		}
+	})
 	for i := range tg {
 		tg[i].names = slices.Clip(tg[i].names)
 	}
@@ -1085,7 +1099,7 @@ func givenItemsMsg(b *vBlock, items []int32, gs []twoGivens, entOf func(*vItem, 
 				for _, e := range ents {
 					if g.ent == e {
 						names = append(names, g.names...)
-						found = found || contains(g.names, it.qual)
+						found = found || contains(g.names, it.qual) || contains(g.born, it.qual)
 					}
 				}
 			}

@@ -814,3 +814,162 @@ usecase 未出荷の注文をまとめる by 担当者 {
 		t.Errorf("2件のレコードが別の要素になっていない: %v", diags)
 	}
 }
+
+// 集合のレコードごとに先の関連端をたどる読みは、エラー。1件の値にすると、全部のレコードが同じ値になる。
+func TestReadReferenceFromEachRecord(t *testing.T) {
+	for _, src := range []string{`actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  decision 在庫を引き当てる() { result 引当完了; result 在庫不足 }
+  entry 在庫を確かめる command by 購入者 {
+    describe "カートの在庫を確かめる"
+    given カート: カート "購入者のカート"
+    call 在庫を引き当てる() {
+      when result 引当完了 { result 引当完了 }
+      when result 在庫不足 { result 在庫不足 }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0..1000 of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  サーバー.在庫を引き当てる is 引当完了 when all カート.明細.数量 <= カート.明細.商品.在庫数
+  サーバー.在庫を引き当てる is 在庫不足 when any カート.明細.数量 > カート.明細.商品.在庫数
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を引き当てる is 引当完了 { scenario 引当完了 }
+    case サーバー.在庫を引き当てる is 在庫不足 { scenario 在庫不足 }
+  }
+}
+`, `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  decision 在庫を引き当てる() { result 引当完了; result 在庫不足 }
+  entry 在庫を確かめる command by 購入者 {
+    describe "カートの在庫を確かめる"
+    given カート: カート "購入者のカート"
+    given 対象: 明細 [*] { カート is カート }
+    call 在庫を引き当てる() {
+      when result 引当完了 { result 引当完了 }
+      when result 在庫不足 { result 在庫不足 }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0..1000 of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  サーバー.在庫を引き当てる is 引当完了 when all 対象.数量 <= 対象.商品.在庫数
+  サーバー.在庫を引き当てる is 在庫不足 when any 対象.数量 > 対象.商品.在庫数
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を引き当てる is 引当完了 { scenario 引当完了 }
+    case サーバー.在庫を引き当てる is 在庫不足 { scenario 在庫不足 }
+  }
+}
+`} {
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		if !slices.ContainsFunc(diags, func(d *syntax.Error) bool {
+			return strings.Contains(d.Msg, "follows a reference from each record of the set")
+		}) {
+			t.Errorf("エラーが出ない: %v", diags)
+		}
+	}
+}
+
+// create で名前を付けて作るレコードの項目は、同じ entity の given があっても書ける。
+func TestCreatedRecordBesideGiven(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    unique カート, 商品
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  entry 商品を追加する command by 購入者 {
+    describe "商品をカートに追加する"
+    given カート: カート "購入者のカート"
+    given 商品: 商品 "追加する商品"
+    given 追加済み: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    when 追加済み is null {
+      create 新しい明細: 明細 "追加した明細" { カート = カート; 商品 = 商品; 数量 = 1 }
+      result 追加した
+    }
+    when 追加済み is not null {
+      call 数量を確かめる() {
+        when result 追加できる {
+          result 増やした
+        }
+        when result 上限 { result 上限 }
+      }
+    }
+  }
+  decision 数量を確かめる() { result 追加できる; result 上限 }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.数量を確かめる is 追加できる when 追加済み.数量 < 99
+  サーバー.数量を確かめる is 上限 when 追加済み.数量 is 99
+  after サーバー.商品を追加する is 増やした { 追加済み.数量 to 追加済み.数量 + 1 }
+}
+usecase 商品を追加する by 購入者 {
+  from サーバー.商品を追加する {
+    case 追加済み is null { scenario 追加した }
+    case 追加済み is not null {
+      case サーバー.数量を確かめる is 追加できる { scenario 増やした }
+      case サーバー.数量を確かめる is 上限 { scenario 上限 }
+    }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "is not a given of") {
+			t.Errorf("エラーが出る: %v", d)
+		}
+	}
+}
