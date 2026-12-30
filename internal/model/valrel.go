@@ -459,15 +459,19 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 				if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
 					continue
 				}
-				elem, owner := ev.changeItem, ev.changeOwner
-				if c != end {
-					elem, owner = owner, elem
-				}
-				if elem == "" || owner != base || strings.Count(it.coll, ".") != 1 {
+				subs, known := changedMembers(ev, end)
+				if !known || strings.Count(it.coll, ".") != 1 {
 					ok = false
 					continue
 				}
-				cs = append(cs, collChange{parent, ev.changeAdd, elem})
+				for _, sub := range subs {
+					switch same, decided := sameGiven(p.trace[:before], sub.owner, base); {
+					case !decided:
+						ok = false
+					case same:
+						cs = append(cs, collChange{parent, sub.add, sub.elem})
+					}
+				}
 			}
 			if prev, dup := seen[parent]; dup {
 				ok = ok && slices.Equal(prev, cs)
@@ -693,4 +697,48 @@ func (vl *valueLayer) allOrAdded(p vPin) *fNode {
 		return all
 	}
 	return fAndOf(all, &fNode{op: fOr, kids: []*fNode{rest, own}})
+}
+
+// 記録した変更1つで、end の側の集合に足すか外すレコード。owner は集合を持つ given、elem は足すか外す given。
+type changedMember struct {
+	owner, elem string
+	add         bool
+}
+
+// ev が end の側の集合に行う変更。読めない形なら false。
+func changedMembers(ev traceEvent, end *refEnd) ([]changedMember, bool) {
+	c := ev.changed
+	if c.multi() {
+		owner, elem := ev.changeOwner, ev.changeItem
+		if c != end {
+			owner, elem = elem, owner
+		}
+		return []changedMember{{owner, elem, ev.changeAdd}}, owner != "" && elem != ""
+	}
+	// 多重度 0..1 か 1 の関連端の move。end は逆方向で、指す先の集合にレコードを足し引きする
+	if ev.changeOwner == "" || ev.changeFrom == "?" {
+		return nil, false
+	}
+	var out []changedMember
+	if ev.changeFrom != "" {
+		out = append(out, changedMember{ev.changeFrom, ev.changeOwner, false})
+	}
+	if ev.changeItem != "" {
+		out = append(out, changedMember{ev.changeItem, ev.changeOwner, true})
+	}
+	return out, true
+}
+
+// given の a と b が同じレコードかを、経路の条件（is、is not）から決める。決まらなければ decided が false。
+func sameGiven(trace []traceEvent, a, b string) (same, decided bool) {
+	if a == b {
+		return true, true
+	}
+	key := "same\x00" + min(a, b) + "=" + max(a, b)
+	for _, ev := range trace {
+		if ev.to == key {
+			return ev.same[0] != "", true
+		}
+	}
+	return false, false
 }

@@ -379,3 +379,64 @@ func TestRelationCollectionTwoChanges(t *testing.T) {
 		}
 	}
 }
+
+// 関連端の move のあとで読む逆方向の集合は、指す先の given の集合にレコードを足し引きする。2つの given が別のレコードかは、条件で言う。
+const moveSpec = `actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+system S as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    references 所属: グループ 0..1 "所属するグループ"
+  }
+  entity グループ {
+    references 会員: 会員 * inverse 所属 "所属する会員"
+  }
+  decision 上限() {
+    describe "上限を超えたか"
+    result 内
+    result 超え
+  }
+  entry 移す command by 管理者 {
+    describe "会員を移す"
+    given 会員: 会員 "移す会員"
+    given 先: グループ "移す先"
+    given 元: グループ "移す前のグループ"
+    when 元 is 先 { fail 同じグループ }
+    when 元 is not 先 {
+      when 会員.所属 is not 元 { fail 所属が違う }
+      when 会員.所属 is 元 {
+        move 会員.所属: 元 to 先
+        call 上限() {
+          when result 内 { result 移した }
+          when result 超え { fail 超えた }
+        }
+      }
+    }
+  }
+}
+values V {
+  S.上限 is 内 when count 先.会員 <= 3
+  S.上限 is 超え when not (count 先.会員 <= 3)
+}
+usecase U by 管理者 {
+  from S.移す {
+    case 元 is 先 { scenario 同じグループへは移せない }
+    case 元 is not 先 {
+      case 会員.所属 is not 元 { scenario 所属が違う }
+      case 会員.所属 is 元 { scenario 移す }
+    }
+  }
+}
+`
+
+func TestRelationCollectionAfterMove(t *testing.T) {
+	for _, c := range []struct{ read, want string }{
+		{"先", "「移す会員」を入れたあとの「移す先」の会員が3件 | 2件 |"},
+		{"元", "「移す会員」を外したあとの「移す前のグループ」の会員が0件 | 1件 |"},
+	} {
+		doc := renderTestDataScope(t, loadRefundWith(t, strings.ReplaceAll(moveSpec, "count 先.会員 <= 3", "count "+c.read+".会員 <= 3")), []string{"S"})
+		if !strings.Contains(doc, c.want) {
+			t.Errorf("行が無い: %s\n%s", c.want, doc)
+		}
+	}
+}

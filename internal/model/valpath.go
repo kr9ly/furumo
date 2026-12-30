@@ -917,7 +917,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				continue
 			}
 			staleRep[h] = true
-			k.errf(at, "%s reads the records of a reference on a path that changes it before the call. this is not supported yet. only add and remove on the reference of the same given, before every read of it, can be followed", what)
+			k.errf(at, "%s reads the records of a reference on a path that changes it before the call. this is not supported in this form. when the change is made through another given, write a condition with \"is\" or \"is not\" between the two givens before the change. every change must come before every read", what)
 		}
 	}
 	return k.out
