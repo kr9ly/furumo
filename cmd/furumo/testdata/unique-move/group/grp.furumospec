@@ -1,0 +1,28 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別の画面で登録する"; state 状態: 有効 { describe "有効な会員" } }
+  entity グループ { external "管理画面で登録する"; state 公開: 公開中 { describe "公開中のグループ" } }
+  entity 所属 {
+    external "別の画面で登録する"
+    references 会員: 会員 [1] "所属する会員"
+    references グループ: グループ [1] "所属するグループ"
+    unique 会員, グループ
+  }
+
+  entry 所属のグループを変える command by 利用者 {
+    describe "所属のグループを変える"
+    given 所属: 所属 "変える所属"
+    given 会員: 所属.会員
+    given 元のグループ: 所属.グループ
+    given 新しいグループ: グループ "移る先のグループ"
+    given 先: 所属 [0..1] { 会員 is 会員 and グループ is 新しいグループ }
+    when 先 is not null { fail 所属済み }
+    when 先 is null {
+      move 所属.グループ: 元のグループ to 新しいグループ
+      result 変更完了
+    }
+  }
+}

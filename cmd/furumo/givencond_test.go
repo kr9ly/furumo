@@ -31,7 +31,7 @@ func TestGivenCondition(t *testing.T) {
 		{"後ろの given", given, "given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 別 }", "is not a given written before this one"},
 		{"種類が違う", given, "given お気に入り: お気に入り [0..1] { 会員 is 商品 and 商品 is 会員 }", "points at entity"},
 		{"説明を書く", given, given + ` "お気に入り"`, "takes no description"},
-		{"関連端を付け替える", create, create + "      move お気に入り.商品: null to 商品\n", "is listed in unique"},
+		{"確かめずに関連端を付け替える", create, create + "      move お気に入り.商品: null to 商品\n", "may make two records of"},
 	} {
 		src := string(b)
 		if c.old != "" {

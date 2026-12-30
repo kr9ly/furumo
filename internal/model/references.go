@@ -288,9 +288,6 @@ func (m *Model) resolveRefMove(mv *syntax.Move, w walked, sc scope) {
 	if len(mv.FromConds) > 0 || len(mv.Inits) > 0 {
 		m.errf(mv, "\"%s\" is a reference. conditions or values in { } cannot be written for it", name)
 	}
-	if !mv.Created && m.inUnique(w.entity, r.decl.Name) {
-		m.errf(mv, "\"%s\" is listed in unique. it cannot be changed by move. delete the record and create another", name)
-	}
 	m.checkRefValues(mv, mv.Target, r, mv.From, sc, nullInFrom)
 	m.checkRefValues(mv, mv.Target, r, []string{mv.To}, sc, nullInTo)
 }

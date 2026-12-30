@@ -1232,6 +1232,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			if f.waited {
 				f.noteAfterWait(it, it.Target, fc)
 			}
+			f.checkMoveUnique(cur, it, fc)
 			cur = f.move(cur, it, fc)
 			fc.sc = f.m.afterStmt(fc.sc, it)
 		case *syntax.SetChange:

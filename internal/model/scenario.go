@@ -1065,7 +1065,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 		}
 		// 待ったあとは、条件で選んだ given が指すレコードを、その時点の値で決め直す（condgiven.go）。決め直すのは、
 		// レコードがあるかを読む分岐と create の前。create の途中（関連端を決める前）には、決め直さない
-		if len(f.condGivens) > 0 && f.graph != nil && f.graph.resumed && readsExistence(stmts[i]) {
+		if len(f.condGivens) > 0 && f.graph != nil && f.graph.resumed && f.readsExistence(stmts[i], fc) {
 			if forks := f.graph.rebind(st.env, fc, false); forks != nil {
 				for _, b := range forks {
 					s := st
@@ -1162,6 +1162,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				st = st.traced(w, w.setEvent(it, fc))
 			}
 		case *syntax.Move:
+			f.checkMoveUnique(st.env, it, fc)
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
 

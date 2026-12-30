@@ -268,13 +268,107 @@ func (g *graph) denotes(x env, given *syntax.Given, e *syntax.Entity, cur string
 	return g.freshInst(e)
 }
 
-// 決め直しをする文。条件の分岐と、create の始め。
-func readsExistence(it syntax.Item) bool {
+// 決め直しをする文。条件の分岐と、create の始めと、unique の関連端の move。
+func (f *flow) readsExistence(it syntax.Item, fc fctx) bool {
 	switch it := it.(type) {
 	case *syntax.When:
 		return true
 	case *syntax.Exists:
 		return it.Create != nil
+	case *syntax.Move:
+		return f.movesUnique(it, fc) != nil
 	}
 	return false
+}
+
+// mv が unique の組の関連端を付け替える move なら、そのレコードの entity。ほかは nil。
+func (f *flow) movesUnique(mv *syntax.Move, fc fctx) *syntax.Entity {
+	if mv.Created || len(mv.Target) != 2 || mv.To == syntax.Null {
+		return nil
+	}
+	e := fc.sc.givens[mv.Target[0]]
+	if e == nil || f.m.refs[e][mv.Target[1]] == nil || !f.m.inUnique(e, mv.Target[1]) {
+		return nil
+	}
+	return e
+}
+
+// unique の組の関連端を付け替える前に、付け替えたあとの組のレコードが無いことを確かめているか。付け替えたあとの組は、
+// 付け替える関連端は行き先、ほかの関連端は付け替えるレコードがいま指しているもの。
+func (f *flow) checkMoveUnique(set envSet, mv *syntax.Move, fc fctx) {
+	e := f.movesUnique(mv, fc)
+	if e == nil {
+		return
+	}
+	field := mv.Target[1]
+	for _, unique := range f.m.uniqueSets(e) {
+		if !slices.Contains(unique, field) {
+			continue
+		}
+		rest := set
+		for _, name := range sortedKeys(fc.sc.givens) {
+			g := f.condGivens[fc.norm(name)]
+			if g == nil || fc.sc.givens[name] != e || !f.checksMove(e, g, unique, field, mv.To, fc) {
+				continue
+			}
+			rest = f.notChecked(rest, g, e, mv, fc)
+		}
+		for _, k := range sortedKeys(rest) {
+			f.badEnv, f.badKey = rest[k], ""
+			f.bad(mv, fc, "moving %q may make two records of %q with the same %s. before move, check that a given chosen by that condition is null. after waiting for another system, check it again",
+				strings.Join(mv.Target, "."), e.Name, strings.Join(unique, ", "))
+			break
+		}
+	}
+}
+
+// given g の条件の並びが unique と同じで、付け替える関連端の相手が、move の行き先か。
+func (f *flow) checksMove(e *syntax.Entity, g *syntax.Given, unique []string, field, to string, fc fctx) bool {
+	if len(g.Where) != len(unique) {
+		return false
+	}
+	for _, c := range g.Where {
+		if !slices.Contains(unique, c.Field) || c.Field == field && fc.norm(c.Name) != fc.norm(to) {
+			return false
+		}
+	}
+	return true
+}
+
+// set のうち、given g が「無い」と確かめた組み合わせ（g が存在せず、ほかの関連端の相手が、付け替えるレコードの
+// 指している先と同じ）を外した残り。
+func (f *flow) notChecked(set envSet, g *syntax.Given, e *syntax.Entity, mv *syntax.Move, fc fctx) envSet {
+	existKey, v := f.key([]string{g.Name, syntax.ExistState}, fc)
+	if v == nil {
+		return set
+	}
+	yes := valueIndex(v.st, syntax.ExistYes)
+	rest, missing := envSet{}, envSet{}
+	for _, x := range f.expand(set, existKey) {
+		if x.val(existKey) == yes {
+			rest.add(x)
+		} else {
+			missing.add(x)
+		}
+	}
+	for _, c := range g.Where {
+		if c.Field == mv.Target[1] || f.m.refs[e][c.Field] == nil {
+			continue
+		}
+		key, v := f.key([]string{mv.Target[0], c.Field}, fc)
+		if v == nil || v.ref == nil {
+			return set
+		}
+		idx := f.refIndex(v, fc.inst(c.Name), fc)
+		next := envSet{}
+		for _, x := range f.expand(missing, key) {
+			if idx != absent && x.val(key) == idx {
+				next.add(x)
+			} else {
+				rest.add(x)
+			}
+		}
+		missing = next
+	}
+	return rest
 }
