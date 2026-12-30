@@ -59,14 +59,14 @@ merge.furumospec:50: after "会員サーバー.統合する" is "統合完了" i
 
 | エラーになる読み方 | 直し方 |
 |---|---|
-| ほかの `system` の呼び出しを待ったあとに、付け替えることのある関連端を読む | 始めのレコードなら `given 届け先: 会員.届け先` と書いて `届け先.距離` を読む。待ったあとのレコードなら、下の書き方にする |
+| ほかの `system` の呼び出しを待ったあとに、付け替えることのある関連端を読む（待ったあとに同じ操作が `move` で付け替えれば、遷移先が決まるので読める） | 始めのレコードなら `given 届け先: 会員.届け先` と書いて `届け先.距離` を読む。待ったあとのレコードなら、下の書き方にする |
 | 途中の関連端を付け替えたあとに読む（`会員.届け先` を変えて `会員.届け先.地域.距離`） | `新しい住所.地域.距離` |
 | 1つの判断の行か `after` が、関係をたどる名前を2つ以上読み、片方を付け替えている | 付け替える方を `新しい住所.距離` にする |
 | 同じ関連端で `given` を決めている | 始めのレコードは `元の住所.距離`、付け替えたあとは `新しい住所.距離` |
 | 指す先を `null` にしたあとに読む | 消す前のレコードの `given` の名前で読む |
 
 ```
-g.furumospec:55: "注文サーバー.送料" reads "会員.届け先.距離" after the path moves "会員.届け先" or calls another system. this is not supported yet. write the item with the given name of the record
+g.furumospec:55: "注文サーバー.送料" reads "会員.届け先.距離" after the path waits for another system, and another operation can move "会員.届け先" while it waits. to read the record at the start, write "given 名前: 会員.届け先" and read "名前.距離". to read the record after the wait, write a given of entity "住所", split with "when 会員.届け先 is 名前", and read "名前.距離"
 ```
 
 待ったあとの時点のレコードを読むときは、そのレコードの `given` を置き、呼び出しのあとで `is` の条件で結ぶ。`is not` の分岐も書く。

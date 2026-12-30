@@ -75,7 +75,7 @@ func TestReadAfterReferenceMove(t *testing.T) {
 		_, diags := Build([]*syntax.File{f})
 		reported := false
 		for _, d := range diags {
-			reported = reported || strings.Contains(d.Msg, "after the path moves") || strings.Contains(d.Msg, "a reference that move changes")
+			reported = reported || readsMoved(d.Msg) || strings.Contains(d.Msg, "a reference that move changes")
 		}
 		if reported != wantError {
 			t.Errorf("エラーの有無 %v（期待 %v）: %v", reported, wantError, diags)
@@ -112,7 +112,7 @@ func TestReadAfterReferenceMoveForms(t *testing.T) {
 		_, diags := Build([]*syntax.File{f})
 		reported := false
 		for _, d := range diags {
-			reported = reported || strings.Contains(d.Msg, "after the path moves")
+			reported = reported || readsMoved(d.Msg)
 		}
 		if reported != c.want {
 			t.Errorf("%s: エラーの有無 %v（期待 %v）:%s", name, reported, c.want, errorsOnly(diags))
@@ -310,7 +310,7 @@ func TestReadAfterReferenceMoveRewritten(t *testing.T) {
 		}
 		m, diags := Build([]*syntax.File{f})
 		for _, d := range diags {
-			if strings.Contains(d.Error(), "after the path moves") {
+			if readsMoved(d.Error()) {
 				t.Errorf("%s: %s", name, d.Msg)
 			}
 		}
@@ -417,7 +417,7 @@ func TestReadInAfterOfRemoteCall(t *testing.T) {
 	}
 	_, diags := Build([]*syntax.File{f})
 	for _, d := range diags {
-		if strings.Contains(d.Error(), "after the path moves") {
+		if readsMoved(d.Error()) {
 			return
 		}
 	}
@@ -534,5 +534,30 @@ func TestAfterRewritesMovedReference(t *testing.T) {
 		if !strings.Contains(data, want) {
 			t.Errorf("%q が無い:\n%s", want, data)
 		}
+	}
+}
+
+// 付け替えたあとか、ほかの system を待ったあとに読む項目のエラーか。
+func readsMoved(msg string) bool {
+	return strings.Contains(msg, "after a move changes the record") || strings.Contains(msg, "after the path waits for another system")
+}
+
+// 待ったあとでも、同じ経路の move が付け替えたあとは、遷移先が決まる。
+func TestReadAfterWaitAndOwnMove(t *testing.T) {
+	src := strings.Replace(movedRefSpec, "system 注文サーバー as ネットワーク越し {", "system 在庫サーバー as ネットワーク越し {\n  entry 確かめる query by 注文サーバー { describe \"在庫を確かめる\"; result ある }\n}\nsystem 注文サーバー as ネットワーク越し {", 1)
+	src = strings.Replace(src, "      move 会員.届け先: 元の住所 to 新しい住所\n", "      call 在庫サーバー.確かめる() { when result ある { }; when fail 通信エラー { fail 通信エラー } }\n      move 会員.届け先: 元の住所 to 新しい住所\n", 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if readsMoved(d.Error()) {
+			t.Fatalf("エラーがある: %s", d.Msg)
+		}
+	}
+	data := renderTestDataScope(t, m, []string{"注文サーバー"})
+	if !strings.Contains(data, "「新しい届け先の住所」の距離が31") {
+		t.Errorf("遷移先の項目になっていない:\n%s", data)
 	}
 }

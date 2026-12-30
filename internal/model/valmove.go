@@ -166,7 +166,7 @@ func (m *Model) movedBad(sq *sequence, p *keptPath) (bad []staleHit) {
 		for _, id := range items {
 			path := m.vals.items[id].qual
 			if strings.Contains(path, ".") && m.movedBefore(sq, p, path, before) {
-				hit.why = fmt.Sprintf("reads %q after the path moves %q or calls another system. this is not supported yet. write the item with the given name of the record", m.vals.items[id].name, path)
+				hit.why = m.movedWhy(sq, p, m.vals.items[id].name, path, before)
 				bad = append(bad, hit)
 				return
 			}
@@ -364,14 +364,24 @@ func (m *Model) variantAt(sq *sequence, p *keptPath, pi int32, before int) int32
 }
 
 // 経路の記録の位置 before で path が指しているレコードの given の名前。分からなければ偽。
+// ほかの system を待ったあとは、同じ経路の move が最後の関連端を付け替えるまで分からない。途中の関連端を付け替える操作が
+// あれば、待っているあいだに持ち主が変わりうるので、そのあとも分からない。
 func (m *Model) givenAt(sq *sequence, p *keptPath, path string, before int) (string, bool) {
 	ends := m.pathEnds(sq, p, path)
+	if len(ends) == 0 {
+		return "", false
+	}
+	movedEnds := m.movedEnds()
+	middleMoves := slices.ContainsFunc(ends[:len(ends)-1], func(e *refEnd) bool { return movedEnds[e] })
 	given := ""
 	for _, ev := range p.trace[:before] {
 		switch {
 		case ev.kind == "call" && ev.callee != "" && ev.from != ev.to:
-			return "", false
-		case ev.changed != nil && len(ends) > 0 && ev.changed == ends[len(ends)-1]:
+			if middleMoves {
+				return "", false
+			}
+			given = ""
+		case ev.changed != nil && ev.changed == ends[len(ends)-1]:
 			given = ev.changeItem
 		case ev.changed != nil && slices.Contains(ends, ev.changed):
 			return "", false
@@ -432,4 +442,20 @@ func (m *Model) pathMayMove(path string) bool {
 		}
 	}
 	return false
+}
+
+// 付け替えたあとか、待ったあとに読む項目 name の、直し方。path は name の中の、関係をたどる名前。
+func (m *Model) movedWhy(sq *sequence, p *keptPath, name, path string, before int) string {
+	ends := m.pathEnds(sq, p, path)
+	waited := slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {
+		return ev.kind == "call" && ev.callee != "" && ev.from != ev.to
+	})
+	if !waited || len(ends) == 0 {
+		return fmt.Sprintf("reads %q after a move changes the record that %q points at. write the item with the given name of the record it reads", name, path)
+	}
+	segs := strings.Split(path, ".")
+	head := segs[0] + "." + segs[1]
+	rest := strings.TrimPrefix(name, head+".")
+	return fmt.Sprintf("reads %q after the path waits for another system, and another operation can move %q while it waits. to read the record at the start, write \"given 名前: %s\" and read \"名前.%s\". to read the record after the wait, write a given of entity %q, split with \"when %s is 名前\", and read \"名前.%s\"",
+		name, path, head, rest, ends[0].target.Name, head, rest)
 }
