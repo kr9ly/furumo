@@ -45,10 +45,24 @@ merge.furumospec:50: after "会員サーバー.統合する" is "統合完了" i
 
 別の `given` を通して関連端を変え、furumoが同じレコードかを決められないときは、変える前に、2つの `given` の条件を `is` か `is not` で書く。
 
-読めないのは、1つの経路で、同じ関連端の集合を、変える前と後の両方で読む形だけ。`check` がエラーにする。
+### 集合は、変える前と後の両方で読める
+
+1つの経路で、同じ集合を変える前の分岐と、変えた後の分岐の両方が読んでよい。テスト条件の文は、前の分岐が読む集合を「追加前の」「削除前の」、後の分岐が読む集合を「追加後の」「削除後の」と書く。表の件数は、テストで準備する件数。
 
 ```
-group.furumospec:41: "グループサーバー.定員を判定する" reads the records of a reference on a path that changes it before the call. this is not supported in this form. when the change is made through another given, write a condition with "is" or "is not" between the two givens before the change. every change must come before every read
+| 3 | 3-a | 「追加する会員」の追加前に、ポイントが500の「追加先のグループ」の会員がある。「追加する会員」の追加前の「追加先のグループ」の会員が3件 | 100 | (500) (500) (500) |
+```
+
+| 読み方 | 前と後の両方で読める条件 |
+|---|---|
+| `count` | いつでも。件数を足し引きや定数倍に使うときは、1つの計算に1つの集合まで |
+| `any`、`all` | 同じ集合の変化が `add` だけか、`remove` だけ |
+| `sum 端.項目` | 比べるだけか、定数の足し引き。集合の変化は2件まで |
+
+読めない形は `check` がエラーにする。条件を書き直すか、全部の変化の後だけで読む。次は、`add` と `remove` の両方がある経路で、追加の前に `any` を読んだときのエラー。
+
+```
+g.furumospec:44: "グループサーバー.追加前" reads the records of a reference with any or all before an add on the same path. the records before an add cannot be read, only their count. read them after the change, or use count
 ```
 
 ### 別のレコードの値が必ず違う項目には、`unique` を付ける
