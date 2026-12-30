@@ -47,6 +47,8 @@ type Model struct {
 	refs  map[*syntax.Entity]map[string]*refEnd // entityごとの関連端（references.go）
 	// 関係で決めた given（given 端末: キー.端末）。名前の解決で決める
 	relGivens map[*syntax.Given]*relGiven
+	// move する1件を指す関連端の名前（movedRefs）
+	movedRefsMemo map[string][]string
 	// state を持たない many の、件があるかだけを持つ state（references.go の manyExist）
 	manyExist map[*syntax.Many]*syntax.State
 	nest      map[*syntax.State]slot // 入れ子のstateが、どのstateのどの値の中にあるか

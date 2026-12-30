@@ -57,6 +57,7 @@ type staleHit struct {
 	path  string // 読んだ集合の名前の並び
 	added bool   // 要素を読んだあとに、add する
 	sum   bool   // 要素の合計を、計算に使って読む
+	why   string // 集合のほかの、読めない理由（valmove.go）
 }
 
 // 経路から分岐を読むための表。値のブロックの分岐点と after を、名前から引く。
@@ -310,6 +311,7 @@ func (m *Model) valuePaths() []valuePath {
 		}
 		for pi := range paths {
 			_, stale := m.collChanges(sq, &paths[pi])
+			stale = append(stale, m.movedBad(sq, &paths[pi])...)
 			hits, reached, success := m.pathHitsOf(pm, sq, &paths[pi])
 			if len(hits) == 0 && len(reached) == 0 {
 				continue
@@ -943,6 +945,10 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				continue
 			}
 			staleRep[h] = true
+			if h.why != "" {
+				k.errf(at, "%s %s", what, h.why)
+				continue
+			}
 			if h.added {
 				k.errf(at, "%s reads the records of a reference with any or all before an add on the same path. the records before an add cannot be read, only their count. read them after the change, or use count", what)
 				continue

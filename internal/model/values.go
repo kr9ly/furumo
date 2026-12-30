@@ -764,6 +764,10 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 					continue
 				}
 				qual := strings.Join(o.Path[:k], ".")
+				if _, moved := r.m.movedRefs()[qual]; moved && len(r.m.relGivenNames(qual)) > 0 {
+					r.errf(at, "%q reads a reference that move changes, and a given is decided by the same reference (%s). write the given name before the item", name, strings.Join(r.m.relGivenNames(qual), ", "))
+					return out
+				}
 				if k > 1 {
 					switch names := r.m.relGivenNames(qual); len(names) {
 					case 0:
