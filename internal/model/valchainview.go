@@ -542,14 +542,23 @@ func (m *Model) addItemRows(items *view.Table, shown []int32) *view.Table {
 	if items == nil {
 		items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
 	}
+	var allNames map[int32]string
+	if len(vl.qualOf) > 0 {
+		allNames = m.qualNames(nil)
+	}
 	for _, c := range shown {
 		it := &vl.items[c]
+		name := it.name
+		// 節のトリガーに無い entry の given の名前を付けた項目も、説明で呼ぶ
+		if n := allNames[c]; n != "" && name == it.written {
+			name = n
+		}
 		dup := false
 		for _, r := range items.Rows {
-			dup = dup || r[0] == it.name
+			dup = dup || r[0] == name
 		}
 		if !dup {
-			items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
+			items.Rows = append(items.Rows, []string{name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
 		}
 	}
 	return items

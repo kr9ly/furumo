@@ -214,4 +214,7 @@ func TestRelationItemChainHead(t *testing.T) {
 	if !strings.Contains(doc, want) {
 		t.Errorf("列見出しが無い: %s\n%s", want, doc)
 	}
+	if strings.Contains(doc, "統合元.ポイント") {
+		t.Errorf("識別子が出ている:\n%s", doc)
+	}
 }
