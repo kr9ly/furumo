@@ -361,15 +361,77 @@ usecase 注文を統合する by 店員 {
 }
 `
 
-// 2つの given の説明が同じなら、列の見出しは書いた名前のままにする
+// 別の操作どうしの given の説明が同じで、1つの節が両方の操作を呼ぶと、「「説明」の項目の名前」が重なる。
+// どの given の値か読めなくなるので、列の見出しは書いた名前のままにする。
 func TestQualifiedItemSameGivenText(t *testing.T) {
-	src := strings.NewReplacer(`"統合元の会員"`, `"会員"`, `"統合先の会員"`, `"会員"`).Replace(mergeSpec)
-	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
-	want := "| 番号 | ID | テスト条件 | 統合先.会員番号 | 統合元.会員番号 | 期待値: 統合先.会員番号 | 期待値: 統合元.会員番号 |"
+	doc := renderTestDataScope(t, loadRefundWith(t, twoOpsSpec), []string{"会員サーバー"})
+	want := "| 番号 | ID | テスト条件 | 統合先.ポイント | 統合元.ポイント | 移動先.ポイント | 移動元.ポイント |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}
 }
+
+const twoOpsSpec = `
+actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員アプリ as ネットワーク越し {
+  screen ホーム {
+    on 整理を押す by 管理者 {
+      call 会員サーバー.統合する() {
+        when result 統合完了 {
+          call 会員サーバー.ポイントを移す() {
+            when result 移し終えた { }
+            when fail 同じ会員 { }
+            when fail 届かない { }
+          }
+        }
+        when fail 同じ会員 { }
+        when fail 届かない { }
+      }
+    }
+  }
+}
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+  entity 会員 { @note "値のデータソース" }
+  entry 統合する command by 会員アプリ {
+    describe "2つの会員を統合する"
+    given 統合元: 会員 "元の会員"
+    given 統合先: 会員 "先の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 { result 統合完了 }
+  }
+  entry ポイントを移す command by 会員アプリ {
+    describe "ポイントを別の会員に移す"
+    given 移動元: 会員 "元の会員"
+    given 移動先: 会員 "先の会員"
+    when 移動元 is 移動先 { fail 同じ会員 }
+    when 移動元 is not 移動先 { result 移し終えた }
+  }
+}
+
+values ポイント {
+  item ポイント: int 0.. of 会員サーバー.会員 { describe "会員のポイントの残り"; example 500 }
+  after 会員サーバー.統合する is 統合完了 {
+    統合先.ポイント to 統合先.ポイント + 統合元.ポイント
+    統合元.ポイント to 0
+  }
+  after 会員サーバー.ポイントを移す is 移し終えた {
+    移動先.ポイント to 移動先.ポイント + 移動元.ポイント
+    移動元.ポイント to 0
+  }
+}
+
+usecase 会員を整理する by 管理者 {
+  from 会員アプリ.ホーム.整理を押す {
+    case 会員サーバー.統合する is 統合完了 {
+      case 会員サーバー.ポイントを移す is 移し終えた { scenario 会員を整理する }
+    }
+  }
+}
+`
 
 // given が1つの節では、テスト設計仕様書も、名前を付けた項目と付けない項目を同じデータ項目にする
 func TestQualifiedItemDesignOnSingleGiven(t *testing.T) {
