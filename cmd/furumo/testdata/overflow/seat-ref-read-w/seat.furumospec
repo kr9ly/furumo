@@ -1,0 +1,47 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "予約のサーバー"
+  entity 席 {
+    state 状態: 空き { describe "空いている席" } | 予約済み { describe "予約された席" }
+    references 予約: 予約 0..1 "この席の予約"
+  }
+  entity 予約 {
+    state 支払い: 未払い { describe "支払い前の予約" }
+    references 席: 席 1 "予約した席"
+  }
+
+  entry 予約する command by 利用者 {
+    describe "席を予約する"
+    given 席: 席 "席"
+    when 席.状態 is 予約済み { fail 満席 }
+    when 席.状態 is 空き {
+      call データベース.書き込む() {
+        when result 書き込み完了 {
+          create 予約: 予約 "新しい予約" { 席 = 席; 支払い = 未払い }
+          move 席.予約: null to 予約
+          move 席.状態: 空き to 予約済み
+          result 予約完了
+        }
+      }
+    }
+  }
+
+  entry 確認する command by 利用者 {
+    describe "席の予約を確認する"
+    given 席: 席 "席"
+    given 予約: 席.予約
+    when 席.予約 is null { fail 予約なし }
+    when 席.予約 is not null {
+      when 予約.支払い is 未払い { result 確認完了 }
+    }
+  }
+}
+system データベース as ネットワーク越し {
+  describe "データベース"
+  operation 書き込む command {
+    describe "書き込む"
+    result 書き込み完了
+  }
+}

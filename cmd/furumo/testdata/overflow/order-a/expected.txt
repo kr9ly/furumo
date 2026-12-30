@@ -1,0 +1,8 @@
+order.furumospec:7: warning: "状態" has no incoming transition into "取消", and no external either
+order.furumospec:7: warning: "状態" has no outgoing transition from "取消"
+order.furumospec:7: warning: "状態" has no outgoing transition from "受付"
+order.furumospec:12: call 決済.支払う() does not handle "通信エラー", the fail of shape "ネットワーク越し"
+1 error(s), 3 warning(s)
+graph 1: 8 node(s) (6 waiting), 13 edge(s). 1 combination(s) not explored because a reference points to a record beyond the record limit
+  state: サーバー.注文.状態
+  values that appear in no node: サーバー.注文.状態: 取消

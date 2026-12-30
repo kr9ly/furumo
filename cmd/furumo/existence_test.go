@@ -14,9 +14,9 @@ func TestCreateAndDelete(t *testing.T) {
 	for dir, want := range map[string]string{
 		"member": "graph 1: 4 node(s) (0 waiting), 8 edge(s)",
 		// 待ったあとの create が、もう作れないレコードに当たった呼び出しは、そこで終わる。待ったまま残らない
-		"create-after-wait": "graph 2: 6 node(s) (4 waiting), 8 edge(s)",
+		"create-after-wait": "graph 2: 8 node(s) (6 waiting), 9 edge(s)",
 		"favorite":          "graph 2: 2 node(s) (0 waiting), 4 edge(s)",
-		"group":             "graph 2: 5 node(s) (0 waiting), 15 edge(s)",
+		"group":             "graph 2: 5 node(s) (0 waiting), 19 edge(s)",
 	} {
 		var o, e bytes.Buffer
 		if code := run([]string{"check", "testdata/existence/" + dir}, &o, &e); code != 0 {

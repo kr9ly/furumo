@@ -187,14 +187,15 @@ type graph struct {
 	// それより前のノードには、まだそのエッジが無いので、あとで足す
 	anyLate   map[int32]int
 	expanding int
-	perms     []*perm        // 同じentityの件の入れ替え
-	sink      *[]gresult     // いま読んでいる経路の結果の置き場所
-	cur       *unit          // いま読んでいる経路のトリガー
-	readers   map[*unit]bool // checkReaders が、ノードの全部から読んだトリガー（スライスの外の、state を変えないもの）
-	resumed   bool           // 結果を受け取ってからの続きを読んでいる
-	txUndone  bool           // when cancel を、囲む tx を取り消した値で読んでいる。遷移元の食い違いの文に、そのことを書く
-	busy      int            // いま読んでいる経路のほかに、進んでいる呼び出しの数
-	bounded   bool           // 同時に進んでいる呼び出しの数の上限で、探索しなかったエッジがある
+	perms     []*perm         // 同じentityの件の入れ替え
+	sink      *[]gresult      // いま読んでいる経路の結果の置き場所
+	cur       *unit           // いま読んでいる経路のトリガー
+	readers   map[*unit]bool  // checkReaders が、ノードの全部から読んだトリガー（スライスの外の、state を変えないもの）
+	resumed   bool            // 結果を受け取ってからの続きを読んでいる
+	txUndone  bool            // when cancel を、囲む tx を取り消した値で読んでいる。遷移元の食い違いの文に、そのことを書く
+	busy      int             // いま読んでいる経路のほかに、進んでいる呼び出しの数
+	bounded   bool            // 同時に進んでいる呼び出しの数の上限か、レコードの数の上限で、探索しなかったエッジがある
+	untracked map[string]bool // レコードの数の上限で、ノードにしなかった組み合わせ（overflow.go）
 	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
 	bads map[syntax.Item]map[string]string
 	// ノードごとの、初めて着いたエッジ。初期のノードと、まだ着いていないノードは from が -1。
@@ -1032,6 +1033,9 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 	// 経路ごとに違うことは、キーに入れておく。
 	tracks, mine := g.suspend(st)
 	name := st.path + "@" + strconv.Itoa(line) + ":" + strings.Join(c.Target, ".") + mine
+	if len(g.m.existStates) > 0 {
+		name += g.overflowName(fc)
+	}
 	key := g.id(name)
 	if g.conts[key] == nil {
 		g.roots[key] = g.cur
@@ -1620,6 +1624,14 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 	n := g.nodes[from]
 	name := r.name
 	e := r.env
+	// 待っている呼び出しが無くなる組み合わせから、ノードに持たないレコードを外す。待っている呼び出しがあるあいだは、
+	// その続きが読むので、残す。覚え書きの結果を当てたあとの、ここで外す
+	if r.wait == 0 && len(g.m.existStates) > 0 && len(without(n.waits, wait)) == 0 {
+		var ok bool
+		if e, ok = g.dropOverflow(e); !ok {
+			return
+		}
+	}
 	code := e.val(goKey)
 	if code != 0 {
 		e = e.with(goKey, 0)
@@ -2406,6 +2418,7 @@ type GraphSummary struct {
 	Waiting    int // 待っている呼び出しのあるノードの数
 	Edges      int
 	Partial    bool                  // 上限を超えたので、途中でやめた
+	Untracked  int                   // レコードの数の上限で、ノードにしなかった組み合わせの数
 	Unreached  []string              // どのノードにも現れない値。「state: 値」
 	Terminal   int                   // ほかのノードへ出るエッジの無いノードの数
 	TerminalAt []string              // その例
@@ -2426,7 +2439,7 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 	labels, _ := m.stateLabels()
 	{
 		g := m.graphOf(sl)
-		s := GraphSummary{Nodes: len(g.nodes), Edges: g.nedges, Partial: g.partial}
+		s := GraphSummary{Nodes: len(g.nodes), Edges: g.nedges, Partial: g.partial, Untracked: len(g.untracked)}
 		for _, n := range g.nodes {
 			if len(n.waits) > 0 {
 				s.Waiting++

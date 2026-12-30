@@ -775,6 +775,9 @@ func graph(root string) int {
 		if g.Partial {
 			note = ". exceeded the limit, so it stopped partway"
 		}
+		if g.Untracked > 0 {
+			note += fmt.Sprintf(". %d combination(s) not explored because a reference points to a record beyond the record limit", g.Untracked)
+		}
 		fmt.Fprintf(stdout, "graph %d: %d node(s) (%d waiting), %d edge(s)%s\n", i+1, g.Nodes, g.Waiting, g.Edges, note)
 		fmt.Fprintf(stdout, "  state: %s\n", strings.Join(g.States, ", "))
 		if len(g.Unreached) > 0 {

@@ -1,0 +1,32 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+// 3人が同時に買うと、3人目の再開で在庫が無しになる。状態のグラフは、同時に進む呼び出しを2つで打ち切るので、
+// このエラーは出ない（いまは通ってしまう形）
+system サーバー as ネットワーク越し {
+  describe "在庫のサーバー"
+  entity 商品 { state 在庫: 二個 { describe "在庫が2個" } | 一個 { describe "在庫が1個" } | 無し { describe "在庫が無い" } }
+
+  entry 買う command by 利用者 {
+    describe "商品を買う"
+    given 商品: 商品 "商品"
+    when 商品.在庫 is 無し | 一個 { fail 在庫なし }
+    when 商品.在庫 is 二個 {
+      call 決済.支払う() {
+        when result 支払い完了 {
+          when 商品.在庫 is 二個 { move 商品.在庫: 二個 to 一個 }
+          when 商品.在庫 is 一個 | 無し { move 商品.在庫: 一個 to 無し }
+          result 購入完了
+        }
+        when fail 通信エラー { fail 失敗 }
+      }
+    }
+  }
+}
+system 決済 as ネットワーク越し {
+  describe "決済のサービス"
+  operation 支払う command {
+    describe "支払う"
+    result 支払い完了
+  }
+}

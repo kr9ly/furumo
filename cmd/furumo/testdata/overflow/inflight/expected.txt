@@ -1,0 +1,13 @@
+stock.furumospec:8: warning: "在庫" has no incoming transition into "無し", and no external either
+stock.furumospec:8: warning: "在庫" has no outgoing transition from "一個"
+stock.furumospec:8: warning: "在庫" has no outgoing transition from "無し"
+stock.furumospec:8: warning: there are 2 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.商品#1>.在庫" is "一個" / "<サーバー.商品#1>.在庫" is "無し"
+  one path from the initial state (other paths may lead there too):
+    1. "サーバー.買う" runs, then waits for "決済.支払う"
+    2. "決済.支払う" returns result "支払い完了" to "サーバー.買う", which ends with "購入完了"
+stock.furumospec:18: warning: the source value "一個" cannot occur at this point
+stock.furumospec:18: warning: this when is unreachable. the condition cannot hold after the earlier statements run
+no errors. 6 warning(s). 1 file(s), 2 system(s), 0 screen(s), 0 usecase(s)
+graph 1: 6 node(s) (3 waiting), 11 edge(s)
+  state: サーバー.商品.在庫
+  nodes with no edge to another node: 2. e.g. "<サーバー.商品#1>.在庫" is "一個" / "<サーバー.商品#1>.在庫" is "無し"
