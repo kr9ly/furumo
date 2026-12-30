@@ -20,9 +20,11 @@ import (
 // state は assume と、after の「項目 is 値 when 条件」の条件にだけ書ける（2026-12-30）。分岐の条件の行に書いたら、エラーにする。
 
 // 経路が読んだ state の値。項目 item（srcState）が、集合 set のどれか。
+// eq なら、given の名前を付けた項目 item が、名前を付けない項目と等しい（set は使わない。vShared.eqNode）。
 type vPin struct {
 	item int32
 	set  uint64
+	eq   bool
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -87,9 +89,49 @@ func (r *vResolver) stateItem(st *syntax.State, name string) int32 {
 
 // 経路が読んだ state の値のうち、assume に書いた state のもの。キーの順。
 // 同じ state を別の given（同じ entity の2件）で読んでいれば、どちらの値か決まらないので、固めない。
-func (m *Model) statePins(p *keptPath) []vPin {
+// sq があれば、given の名前を付けた項目が、名前を付けない項目と等しいことのピンも足す（qualPins）。
+func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 	vl := m.vals
-	if vl == nil || len(vl.stateOf) == 0 {
+	if vl == nil {
+		return nil
+	}
+	if sq != nil && len(vl.eqNode) > 0 {
+		return append(m.stateOnlyPins(p), m.qualPins(sq, p)...)
+	}
+	return m.stateOnlyPins(p)
+}
+
+// given の名前を付けた項目のうち、経路のトリガーで、その名前がその entity のただ1つの given であるもの。名前を付けない項目は、
+// その given のレコードの値なので、2つは等しい。番号の順。
+func (m *Model) qualPins(sq *sequence, p *keptPath) []vPin {
+	vl := m.vals
+	gs := m.pathGivens(sq, p)
+	var ids []int32
+	for id := range vl.eqNode {
+		q := vl.items[id].qual
+		for _, r := range vl.rootOf(id).srcRefs {
+			sys := m.Systems[r[0]]
+			if sys == nil || sys.Entities[r[1]] == nil {
+				continue
+			}
+			for _, g := range gs {
+				if g.ent == sys.Entities[r[1]] && len(g.names) == 1 && g.names[0] == q && !containsInt32(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	out := make([]vPin, len(ids))
+	for i, id := range ids {
+		out[i] = vPin{item: id, eq: true}
+	}
+	return out
+}
+
+func (m *Model) stateOnlyPins(p *keptPath) []vPin {
+	vl := m.vals
+	if len(vl.stateOf) == 0 {
 		return nil
 	}
 	keys := make([]string, 0, len(p.origin))
@@ -133,6 +175,10 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 	}
 	var parts []*fNode
 	for _, p := range pins {
+		if p.eq {
+			parts = append(parts, k.vl.eqNode[p.item])
+			continue
+		}
 		used := false
 		for _, a := range ab.assumeF {
 			used = used || containsInt32(nodeItems(a, nil), p.item)
@@ -170,7 +216,7 @@ func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []c
 	if vl == nil || len(vl.stateOf) == 0 {
 		return nil
 	}
-	pins := m.statePins(p)
+	pins := m.statePins(nil, p)
 	if len(pins) == 0 {
 		return nil
 	}
@@ -288,9 +334,13 @@ func (vl *valueLayer) pinnedAssumeItems(pins []vPin) []int32 {
 
 // 経路が読んだ state の値の全部を固める葉（pinNode と違い、assume に出るかで選ばない）。after の条件に書いた state を、
 // 経路が読んだ値で決めるのに使う（2026-12-30）。
-func allPins(pins []vPin) *fNode {
+func (vl *valueLayer) allPins(pins []vPin) *fNode {
 	var parts []*fNode
 	for _, p := range pins {
+		if p.eq {
+			parts = append(parts, vl.eqNode[p.item])
+			continue
+		}
 		parts = append(parts, leaf(lit{kind: lEnum, x: vref{item: p.item}, set: p.set}))
 	}
 	if len(parts) == 0 {

@@ -267,7 +267,7 @@ func (m *Model) valuePaths() []valuePath {
 			if sq.from != nil {
 				from = strings.Join(sq.from.Path, ".")
 			}
-			vp := valuePath{hits: hits, pins: m.statePins(&paths[pi]), success: success, seq: si, from: from}
+			vp := valuePath{hits: hits, pins: m.statePins(sq, &paths[pi]), success: success, seq: si, from: from}
 			for _, ar := range reached {
 				if !containsAfter(vp.afters, ar) {
 					vp.afters = append(vp.afters, ar)
@@ -544,7 +544,7 @@ func (m *Model) neverValuePaths() ([]neverEnd, []valuePath) {
 			continue
 		}
 		nevers = append(nevers, *ne)
-		out = append(out, valuePath{hits: hits, pins: m.statePins(&ne.p), seq: -1})
+		out = append(out, valuePath{hits: hits, pins: m.statePins(sq, &ne.p), seq: -1})
 	}
 	return nevers, out
 }

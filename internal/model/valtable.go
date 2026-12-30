@@ -155,7 +155,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					}
 					hits = m.hitsInScope(hits)
 					ci.hits = append(ci.hits, hits)
-					ci.pins = append(ci.pins, m.statePins(&paths[pi]))
+					ci.pins = append(ci.pins, m.statePins(&sq, &paths[pi]))
 					ci.afters = append(ci.afters, reached)
 					// 前の手順が値を書くか値の分岐を通るなら、まとまりごとに、その値をつなぐ材料。-system でも同じ
 					var chains []*vChain

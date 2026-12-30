@@ -183,3 +183,75 @@ usecase 番号を振り直す by 管理者 {
   }
 }
 `
+
+// ある名前が、同じ entity の given が2つのトリガー（統合する）にも、1つのトリガー（ポイントを使う）にも出るとき、1つの
+// トリガーの経路では、名前を付けた項目と付けない項目は等しい（ポイントが100なら、使ったあとの統合先のポイントは0）。
+func TestQualifiedItemEqualOnSingleGiven(t *testing.T) {
+	doc := renderTestDataScope(t, loadRefundWith(t, pointSpec), []string{"会員サーバー"})
+	for _, want := range []string{
+		"| 1 | 1-a | ポイントが100 | 100 | 100 | 0 |",
+		"| 2 | 2-a | 期待値の統合元.ポイントが0 | 500 | 500 | 1000 | 0 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+const pointSpec = `
+actor 管理者
+actor 会員
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+  entity 会員 { @note "値のデータソース" }
+  decision ポイントが足りるかを確かめる() {
+    describe "使うポイントが残りより多くないかを確かめる"
+    result 足りる
+    result 足りない
+  }
+  entry 統合する command by 管理者 {
+    describe "同じ人の2つの会員を、1つにまとめる"
+    given 統合元: 会員 "まとめて使わなくする会員"
+    given 統合先: 会員 "まとめたあとも使う会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 { result 統合完了 }
+  }
+  entry ポイントを使う command by 会員 {
+    describe "まとめた会員のポイントを使う"
+    given 統合先: 会員 "ポイントを使う会員"
+    call ポイントが足りるかを確かめる() {
+      when result 足りる { result 使用完了 }
+      when result 足りない { fail ポイント不足 }
+    }
+  }
+}
+
+values ポイント {
+  item ポイント: int 0.. of 会員サーバー.会員 { describe "会員のポイントの残り"; example 500 }
+  after 会員サーバー.統合する is 統合完了 {
+    統合先.ポイント to 統合先.ポイント + 統合元.ポイント
+    統合元.ポイント to 0
+  }
+  会員サーバー.ポイントが足りるかを確かめる is 足りる when ポイント >= 100
+  会員サーバー.ポイントが足りるかを確かめる is 足りない when ポイント < 100
+  after 会員サーバー.ポイントを使う is 使用完了 {
+    統合先.ポイント to 統合先.ポイント - 100
+  }
+}
+
+usecase 統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 { scenario 会員を統合する }
+  }
+}
+
+usecase ポイントを使う by 会員 {
+  from 会員サーバー.ポイントを使う {
+    case 会員サーバー.ポイントが足りるかを確かめる is 足りる { scenario ポイントを使う }
+    case 会員サーバー.ポイントが足りるかを確かめる is 足りない { scenario ポイントが足りない }
+  }
+}
+`

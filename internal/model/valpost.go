@@ -99,7 +99,7 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 			}
 			pathF = k.pathFormula(hits, conds)
 			// after の条件に書いた state は、経路が読んだ state の値で決める（2026-12-30）
-			if pn := allPins(m.statePins(&p)); pn != nil {
+			if pn := vl.allPins(m.statePins(sq, &p)); pn != nil {
 				pathF = fAndOf(nonNil(pathF), pn)
 			}
 		}

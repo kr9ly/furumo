@@ -1047,7 +1047,7 @@ func (m *Model) unreachableText(sq sequence, p keptPath) string {
 		return ""
 	}
 	// 文は、分岐の並びと、読んだ state の値だけで決まる。同じ鍵の経路は、1回だけ解く（検証のモードでは、解き直して比べる）
-	pins := m.statePins(&p)
+	pins := m.statePins(&sq, &p)
 	var kb strings.Builder
 	for _, h := range hits {
 		fmt.Fprintf(&kb, "%d.%d.%d,", h.point, h.dests, h.sub)

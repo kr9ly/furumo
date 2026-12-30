@@ -274,7 +274,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		hits = m.hitsInScope(hits)
 		var pins []vPin
 		if sp.state != nil {
-			pins = m.statePins(sp.state)
+			pins = m.statePins(seq, sp.state)
 		}
 		rs = append(rs, raw{sp, hits, afters, pins})
 	}

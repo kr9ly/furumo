@@ -69,6 +69,10 @@ type vShared struct {
 	assumeAt map[*vExpr]syntax.Item
 	// given の名前を前に付けた項目の番号。鍵は、名前を付けない項目の番号と、前に付けた名前（vResolver.qualItem）
 	qualOf map[qualKey]int32
+	// 名前を付けない項目に置き換えた、given の名前を付けた項目（aliasQuals）
+	aliased map[int32]bool
+	// 置き換えなかった、given の名前を付けた項目が、名前を付けない項目と等しいことの葉（eqNodes）。経路のピン（vPin.eq）が読む
+	eqNode map[int32]*fNode
 }
 
 type qualKey struct {
@@ -343,6 +347,7 @@ func (m *Model) resolveValues() {
 	m.collectValueUses()
 	m.compileValues()
 	vl.joinBlocks()
+	vl.eqNodes()
 	if !vl.broken {
 		m.checkValueBlocks()
 	}
@@ -884,6 +889,10 @@ func (m *Model) aliasQuals() {
 		}
 		if !keep {
 			alias[id] = k.base
+			if sh.aliased == nil {
+				sh.aliased = map[int32]bool{}
+			}
+			sh.aliased[id] = true
 		}
 	}
 	if len(alias) == 0 {
@@ -931,6 +940,39 @@ func qualIDs(sh *vShared, items []int32) []int32 {
 		}
 	}
 	return out
+}
+
+// 置き換えなかった given の名前を付けた項目の、名前を付けない項目と等しいことの葉。一覧と、一覧の中の項目は作らない
+// （一覧の中の項目は any と all でしか比べられない）。並行でない処理から、compileValues の最後に呼ぶ。
+func (vl *valueLayer) eqNodes() {
+	sh := vl.vShared
+	for k, id := range sh.qualOf {
+		it := &sh.items[id]
+		if sh.aliased[id] || it.parent >= 0 || it.kind == vMany {
+			continue
+		}
+		x, y := vref{item: id}, vref{item: k.base}
+		var f *fNode
+		switch it.kind {
+		case vEnum:
+			var parts []*fNode
+			for v := range it.enum {
+				ex := leaf(lit{kind: lEnum, x: x, set: 1 << uint(v)})
+				ey := leaf(lit{kind: lEnum, x: y, set: 1 << uint(v)})
+				parts = append(parts, fOrOf(negNode(ex, vl.all), ey), fOrOf(negNode(ey, vl.all), ex))
+			}
+			f = fAndOf(parts...)
+		case vText:
+			c := &compiler{b: vl.top}
+			f = c.textCompare("is", vOperand{item: id}, vOperand{item: k.base})
+		default:
+			f = fAndOf(leaf(lit{kind: lDiff, x: x, y: y}), leaf(lit{kind: lDiff, x: y, y: x}))
+		}
+		if sh.eqNode == nil {
+			sh.eqNode = map[int32]*fNode{}
+		}
+		sh.eqNode[id] = f
+	}
 }
 
 // 一覧の中の項目なら、その一覧。ほかは項目そのもの。

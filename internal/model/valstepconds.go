@@ -204,7 +204,7 @@ func (m *Model) caseValueRows(sq *sequence, p *keptPath, trig int, pick []string
 		}
 	}
 	rank, hint := m.valueRanks()
-	pins := m.statePins(p)
+	pins := m.statePins(sq, p)
 	outs := make([]*vRowsOut, len(vl.groups))
 	any := false
 	for bi, g := range vl.groups {
