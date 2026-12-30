@@ -639,6 +639,26 @@ func describe(axes []axis, point []int) string {
 			parts = append(parts, "\""+ax.path+"\" is \""+ax.values[point[i]]+"\"")
 			continue
 		}
+		if ax.ref {
+			// 多重度 * の関連端は、相手ごとに、含むか
+			for j, v := range ax.values {
+				if v == anyRecord {
+					// 右側を書かない none と any だけの分岐は、集合が空か
+					if point[i]&(1<<j) != 0 {
+						parts = append(parts, "\""+ax.path+"\" contains a record")
+					} else {
+						parts = append(parts, "\""+ax.path+"\" contains no record")
+					}
+					continue
+				}
+				if point[i]&(1<<j) != 0 {
+					parts = append(parts, "\""+ax.path+"\" contains \""+v+"\"")
+				} else {
+					parts = append(parts, "\""+ax.path+"\" does not contain \""+v+"\"")
+				}
+			}
+			continue
+		}
 		var present []string
 		for j, v := range ax.values {
 			if point[i]&(1<<j) != 0 {

@@ -658,8 +658,8 @@ usecase まとめた会員を数える by 店の端末 {
 // 分岐の検査が、多重度 * の関連端の any と none を数える（前向きと逆方向）。
 func TestReferencesSetFork(t *testing.T) {
 	want := map[string]bool{
-		`no when matches this combination: "会員.グループ" has none`: false,
-		`no when matches this combination: "消す.会員" has none`:   false,
+		`no when matches this combination: "会員.グループ" does not contain "先"`: false,
+		`no when matches this combination: "消す.会員" contains no record`:     false,
 	}
 	for _, d := range build(t, `actor 管理者
 shape 越し { fail 届かない not applied }
@@ -853,5 +853,40 @@ usecase まとめた会員を数える by 店の端末 {
 		if strings.Contains(d.Msg, "it has no describe") {
 			t.Errorf("警告が出た: %s", d.Msg)
 		}
+	}
+}
+
+// 同じ種類の entity の given の説明が同じなら、エラーにする。関係で決めた given は、同じ関係を2回たどったらエラー。
+func TestGivenSameDescription(t *testing.T) {
+	cases := []struct{ name, body, want string }{
+		{"説明が同じ", `entry e command by 管理者 {
+    given 元: 会員 "会員"
+    given 先: 会員 "会員"
+    when 元 is 先 { fail 同じ }
+    when 元 is not 先 { result 済み } }`, `given "元" and given "先" are records of entity "会員" with the same description "会員"`},
+		{"説明が違う", `entry e command by 管理者 {
+    given 元: 会員 "統合元の会員"
+    given 先: 会員 "統合先の会員"
+    when 元 is 先 { fail 同じ }
+    when 元 is not 先 { result 済み } }`, ``},
+		{"同じ関係を2回たどる", `entry e query by 管理者 {
+    given キー: 認証キー "添えた認証キー"
+    given 端1: キー.端末
+    given 端2: キー.端末
+    result 済み }`, `given "端1" and given "端2" are decided by the same relation "キー.端末"`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			found := false
+			for _, d := range build(t, refSys+c.body+"\n}\n") {
+				if c.want == "" && (strings.Contains(d.Msg, "same description") || strings.Contains(d.Msg, "same relation")) {
+					t.Errorf("報告が出た: %s", d.Msg)
+				}
+				found = found || c.want != "" && strings.Contains(d.Msg, c.want)
+			}
+			if c.want != "" && !found {
+				t.Errorf("%q を含む報告が無い", c.want)
+			}
+		})
 	}
 }

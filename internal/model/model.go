@@ -254,6 +254,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		}
 		m.resolveSystem(sys)
 	}
+	m.checkGivenTexts()
 	m.resolveValues()
 	m.checkInputs()
 	m.labelAfters()

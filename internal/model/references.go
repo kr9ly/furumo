@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -540,5 +541,73 @@ func setAxisValues(all []*syntax.Atom, path string) []string {
 		}
 	}
 	sort.Strings(out)
-	return append(out, otherRecord)
+	// どれでもないレコードは、右側を書かない none と any があるときだけ数える。given を書いた条件は、ほかのレコードを読まない
+	for _, a := range all {
+		if strings.Join(a.Path, ".") == path && len(a.Values) == 0 {
+			if len(out) == 0 {
+				return []string{anyRecord}
+			}
+			return append(out, otherRecord)
+		}
+	}
+	return out
 }
+
+// 同じトリガーの、同じ種類の entity の given が2つ以上あり、説明が同じなら、エラーにする。テスト仕様書の文（「会員」: …）と
+// テストデータの見出し（「会員」の会員番号）で、どちらのレコードかを区別できない。関係で決めた given（説明を書かない）は、
+// 同じ given から同じ関係をたどったものが2つあれば、主語（「…」の統合先）が同じになるので、同じくエラーにする。
+func (m *Model) checkGivenTexts() {
+	reported := map[[2]*syntax.Given]bool{}
+	for _, u := range m.units {
+		var givens []*syntax.Given
+		if u.sc.sys != nil {
+			for _, scr := range u.sc.sys.chain(u.sc.screen) {
+				givens = append(givens, scr.Givens...)
+			}
+		}
+		var walk func(items []syntax.Item)
+		walk = func(items []syntax.Item) {
+			for _, it := range items {
+				switch it := it.(type) {
+				case *syntax.Given:
+					givens = append(givens, it)
+				case *syntax.When:
+					walk(it.Body)
+				case *syntax.Call:
+					walk(it.Body)
+				case *syntax.Tx:
+					walk(it.Body)
+				}
+			}
+		}
+		walk(u.body)
+		byText := map[string]*syntax.Given{}
+		for _, g := range givens {
+			var k string
+			if rel := m.relGivens[g]; rel != nil {
+				k = "rel\x00" + strings.Join(g.Type, ".")
+			} else if e := u.sc.givens[g.Name]; e != nil && g.Text != "" {
+				k = fmt.Sprintf("%p\x00%s", e, g.Text)
+			} else {
+				continue
+			}
+			first := byText[k]
+			if first == nil {
+				byText[k] = g
+				continue
+			}
+			if first == g || reported[[2]*syntax.Given{first, g}] {
+				continue
+			}
+			reported[[2]*syntax.Given{first, g}] = true
+			if m.relGivens[g] != nil {
+				m.errf(g, "given %q and given %q are decided by the same relation %q. they are the same record, and the test specs cannot tell them apart. write one given", first.Name, g.Name, strings.Join(g.Type, "."))
+				continue
+			}
+			m.errf(g, "given %q and given %q are records of entity %q with the same description %q. the test specs and test data cannot tell the two records apart. give them different descriptions", first.Name, g.Name, u.sc.givens[g.Name].Name, g.Text)
+		}
+	}
+}
+
+// 分岐の検査で、右側を書かない none と any だけの、多重度 * の関連端の軸の値（集合が空でないか）。
+const anyRecord = "\x05any record"
