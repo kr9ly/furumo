@@ -82,9 +82,12 @@ func (m *Model) testsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, int) 
 	}
 	group := map[*syntax.Usecase]int{}
 	sysOn := false // systemが起こす on の手順の行がある
+	made := map[string]*Model{}
 	for _, from := range froms {
 		seqs := byFrom[from]
-		pre, tbl, starts := m.testTable(seqs)
+		// given の名前を付けた項目は、節のトリガーの given の説明で呼ぶ（テストデータの節と同じ名前）
+		aliases, triggers := m.sectionValues(seqs)
+		pre, tbl, starts := m.withSection(aliases, triggers, made).testTable(seqs)
 		if len(tbl.Rows) == 0 {
 			continue
 		}

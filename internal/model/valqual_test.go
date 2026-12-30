@@ -899,3 +899,126 @@ func TestNamedRelGivenItemLabel(t *testing.T) {
 		t.Errorf("見出しか文が、書いた名前のまま:\n%s", doc)
 	}
 }
+
+const twoDescribeSpec = `
+actor 管理者
+
+shape ネットワーク越し { }
+
+system 会員サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 確定 { describe "使える会員" }
+              | 統合済み { describe "統合済みの会員"; @note "統合した会員は、あとで使わない" }
+  }
+  decision 合算の可否を判定する() {
+    describe "合算したポイントが上限を超えるかを確かめる"
+    result 上限内
+    fail 上限超え
+  }
+  entry 入会特典を付ける command by 管理者 {
+    describe "会員に入会特典のポイントを付ける"
+    given 会員: 会員 "特典を付ける会員"
+    when 会員.状態 is 統合済み { fail 確定でない }
+    when 会員.状態 is 確定 { result 付与完了 }
+  }
+  entry 移す command by 管理者 {
+    describe "ポイントを別の会員に移す"
+    given 統合元: 会員 "移す前の会員"
+    given 統合先: 会員 "移す相手の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 { result 移した }
+  }
+  entry 統合する command by 管理者 {
+    describe "同じ人の2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み { fail 確定でない }
+      when 統合元.状態 is 確定 {
+        when 統合先.状態 is 統合済み { fail 確定でない }
+        when 統合先.状態 is 確定 {
+          call 合算の可否を判定する() {
+            when result 上限内 { move 統合元.状態: 確定 to 統合済み; result 統合完了 }
+            when fail 上限超え { fail 上限超え }
+          }
+        }
+      }
+    }
+  }
+}
+
+values ポイント {
+  describe "会員の番号とポイント"
+  item 会員番号: int 1..99999999 of 会員サーバー.会員 { describe "会員番号"; example 1001; unique }
+  item ポイント: int 0..100000 of 会員サーバー.会員 { describe "会員のポイント"; example 500 }
+
+  会員サーバー.合算の可否を判定する is 上限内 when 統合元.ポイント + 統合先.ポイント <= 100000
+  会員サーバー.合算の可否を判定する is 上限超え when 統合元.ポイント + 統合先.ポイント > 100000
+
+  after 会員サーバー.入会特典を付ける is 付与完了 { 会員.ポイント to 100 }
+  after 会員サーバー.移す is 移した {
+    統合先.ポイント to 統合元.ポイント
+  }
+  after 会員サーバー.統合する is 統合完了 {
+    統合先.ポイント to 統合先.ポイント + 統合元.ポイント
+    統合元.ポイント to 0
+  }
+}
+
+usecase 入会特典を付ける by 管理者 {
+  from 会員サーバー.入会特典を付ける {
+    case 会員.状態 is 統合済み { scenario 統合済みの会員には付けない }
+    case 会員.状態 is 確定 { scenario 特典を付ける }
+  }
+}
+
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 {
+      case 統合元.状態 is 統合済み { scenario 統合元が確定でないと統合できない }
+      case 統合元.状態 is 確定 {
+        case 統合先.状態 is 統合済み { scenario 統合先が確定でないと統合できない }
+        case 統合先.状態 is 確定 {
+          case 会員サーバー.合算の可否を判定する is 上限内 { scenario 会員を統合する {
+            setup 特典を付ける as 付与
+            given 統合元 is 付与.会員
+            new 統合先
+          } }
+          case 会員サーバー.合算の可否を判定する is 上限超え { scenario ポイントが上限を超えると統合できない }
+        }
+      }
+    }
+  }
+}
+
+usecase ポイントを移す by 管理者 {
+  from 会員サーバー.移す {
+    case 統合元 is 統合先 { scenario 同じ会員には移せない }
+    case 統合元 is not 統合先 { scenario ポイントを移す }
+  }
+}
+`
+
+// 同じ名前の given の説明が操作で違っても、仕様書は書いた名前でなく、その操作の説明で呼ぶ。
+func TestQualifiedItemDescriptionPerOperation(t *testing.T) {
+	m := loadRefundWith(t, twoDescribeSpec)
+	if err := m.SetScope([]string{"会員サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"sequences", "scenario-tests", "test-design"} {
+		doc := renderDoc(m, id)
+		if strings.Contains(doc, "統合元.") || strings.Contains(doc, "統合先.") {
+			t.Errorf("%s に書いた名前が出ている:\n%s", id, doc)
+		}
+		want := "「移す前の会員」"
+		if id != "scenario-tests" {
+			// 「ポイントを移す」は数の条件が無いので、テスト設計仕様書に節が無い
+			want = "「統合元の会員」のポイント"
+		}
+		if !strings.Contains(doc, want) {
+			t.Errorf("%s に %s が無い:\n%s", id, want, doc)
+		}
+	}
+}

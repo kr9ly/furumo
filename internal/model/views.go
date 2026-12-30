@@ -314,13 +314,26 @@ func (m *Model) scenariosDocOf(g *Group) view.Doc {
 	// ユースケースごとにまとめる。ユースケースの下に、シナリオを並べる。
 	group := map[*syntax.Usecase]int{}
 	section := map[*syntax.From]int{}
+	// given の名前を付けた項目は、トリガーの given の説明で呼ぶ（テストデータの節と同じ名前）
+	byFrom := map[*syntax.From][]sequence{}
+	for _, sq := range m.seqs {
+		byFrom[sq.from] = append(byFrom[sq.from], sq)
+	}
+	made := map[string]*Model{}
+	sections := map[*syntax.From]*Model{}
 	for _, sq := range m.seqs {
 		if g != nil && m.groupOf[sq.usecase] != g {
 			continue
 		}
 		blk := view.Block{Title: sq.scen.Name}
 
-		blk.Seq = m.seqView(sq)
+		sm := sections[sq.from]
+		if sm == nil {
+			aliases, triggers := m.sectionValues(byFrom[sq.from])
+			sm = m.withSection(aliases, triggers, made)
+			sections[sq.from] = sm
+		}
+		blk.Seq = sm.seqView(sq)
 		i, ok := group[sq.usecase]
 		if !ok {
 			i = len(d.Blocks)
