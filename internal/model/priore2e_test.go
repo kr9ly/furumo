@@ -120,3 +120,45 @@ usecase 支払いの状態を確認する by 会員 {
 		t.Errorf("%q が出力に無い。出力:\n%s", want, doc)
 	}
 }
+
+// setup が指すシナリオが furumospec に書いてあるのに、case に合う経路が無くて着かないとき、「no such scenario」とは言わない。
+// 理由は、case のエラーが言う。前は、case のエラーに続けて、関係の無い「no such scenario」が出た。
+func TestPriorToScenarioWithoutPath(t *testing.T) {
+	src := `actor 会員
+shape 通信 { fail 未到達 not applied }
+system サーバー as 通信 {
+  entity 注文 { state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" } }
+  entry 支払う command by 会員 {
+    given 注文: 注文 "払う注文"
+    when 注文.状況 is 支払い済み { fail 支払い済み }
+    when 注文.状況 is 未払い { move 注文.状況: 未払い to 支払い済み; result 支払った }
+  }
+  entry 見る query by 会員 {
+    given 注文: 注文 "見る注文"
+    when 注文.状況 is 未払い { result 未払い }
+    when 注文.状況 is 支払い済み { result 支払い済み }
+  }
+}
+usecase 代金を払う by 会員 {
+  from サーバー.支払う {
+    case 注文.状況 is 支払い済み { scenario 払い済み }
+    case 注文.状況 is 未払い {
+      case サーバー.支払う is 支払い済み { scenario 払う }
+    }
+  }
+}
+usecase 注文を見る by 会員 {
+  from サーバー.見る {
+    case 注文.状況 is 支払い済み { scenario 払ったあとに見る { setup 払う } }
+    case 注文.状況 is 未払い { scenario 払う前に見る }
+  }
+}
+`
+	got := diagLines(t, src)
+	if !strings.Contains(got, "is not on this trigger's path") {
+		t.Fatalf("case のエラーが無い:\n%s", got)
+	}
+	if strings.Contains(got, "no such scenario") {
+		t.Errorf("書いてあるシナリオを、無いと言った:\n%s", got)
+	}
+}

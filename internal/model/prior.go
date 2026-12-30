@@ -35,6 +35,36 @@ func (m *Model) priorCandidates(pr *syntax.Prior) []*sequence {
 	return out
 }
 
+// setupとmeanwhileが指すシナリオが、furumospecに書いてあるか（経路があるかは問わない）。
+func (m *Model) scenarioWritten(pr *syntax.Prior) bool {
+	var found func(items []syntax.Item) bool
+	found = func(items []syntax.Item) bool {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.Scenario:
+				if !it.Untested && it.Name == pr.Scenario {
+					return true
+				}
+			case *syntax.Case:
+				if found(it.Items) {
+					return true
+				}
+			case *syntax.From:
+				if found(it.Items) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, u := range m.Usecases {
+		if (pr.Usecase == "" || u.Name == pr.Usecase) && found(u.Items) {
+			return true
+		}
+	}
+	return false
+}
+
 // setupとmeanwhileに書いた名前。「scenario名」か「usecase名.scenario名」。
 func priorName(pr *syntax.Prior) string {
 	if pr.Usecase != "" {
@@ -192,7 +222,11 @@ func (m *Model) checkPriorNames() {
 			cands := m.priorCandidates(pr)
 			switch {
 			case len(cands) == 0:
-				m.errf(pr, "%s %q: no such scenario", pr.Kind, priorName(pr))
+				// furumospecに書いてあるのに経路の無いシナリオ（case に合う経路が無い、など）は、その理由を別のエラーが言う。
+				// 「無い」とは言わない
+				if !m.scenarioWritten(pr) {
+					m.errf(pr, "%s %q: no such scenario", pr.Kind, priorName(pr))
+				}
 				continue
 			case len(cands) > 1:
 				var names []string
