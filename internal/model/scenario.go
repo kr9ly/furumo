@@ -352,6 +352,8 @@ type walker struct {
 	tailAlts map[*syntax.Scenario]map[string][]keptPath
 	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じレコードかどうかの条件を、furumospecの名前を出さずに書くのに使う
 	givenText map[string]string
+	// 読んだ、関係で決めた given（given 端末: キー.端末）。名前（fc.normで直したもの）から
+	relText map[string]*relGiven
 	// 別の画面から戻る経路と、cancelの文の経路のうち、scenarioかuntestedに到達したもの。
 	leaveHits  map[*syntax.Value]bool
 	leaveByHit map[string]bool // 別の画面から戻る経路で、離れた操作が、systemの直下のトリガーだったもの
@@ -840,6 +842,39 @@ type keptPath struct {
 	setup []setupCase
 	// givenの名前から、その説明。同じ種類のentityの2件の条件を、事前条件で区別するのに使う
 	givens map[string]string
+	// 関係で決めた given の名前から、仕様書の文の主語（「会員証の会員」の統合先）
+	relSubj map[string]string
+}
+
+// given の、仕様書の文の主語。関係で決めた given は「元の説明」の関連端。ほかは「説明」（説明が無ければ「名前」）。
+func (p keptPath) subjectOf(name string) string {
+	if s := p.relSubj[name]; s != "" {
+		return s
+	}
+	return "「" + orName(p.givens[name], name) + "」"
+}
+
+// given の、仕様書の文の主語（keptPath.subjectOf と同じ形）。
+func (w *walker) subject(name string) string {
+	if rel := w.relText[name]; rel != nil {
+		out := w.subject(rel.base)
+		for _, r := range rel.ends {
+			out += "の" + r.decl.Name
+		}
+		return out
+	}
+	return "「" + orName(w.givenText[name], name) + "」"
+}
+
+func (w *walker) relSubjects() map[string]string {
+	if len(w.relText) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(w.relText))
+	for name := range w.relText {
+		out[name] = w.subject(name)
+	}
+	return out
 }
 
 func copyStrings(m map[string]string) map[string]string {
@@ -882,7 +917,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText)}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects()}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -984,6 +1019,13 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				}
 				w.givenText[fc.norm(it.Name)] = it.Text
 			}
+			if rel := f.m.relGivens[it]; rel != nil {
+				if w.relText == nil {
+					w.relText = map[string]*relGiven{}
+				}
+				w.relText[fc.norm(it.Name)] = rel
+			}
+			f.subject = w.subject
 			f.m.putGiven(fc.sc, it)
 		case *syntax.Move:
 			st.env = f.move(st.env, it, fc)
@@ -1244,6 +1286,9 @@ func (w *walker) condOwner(path []string, fc fctx) string {
 		return ""
 	}
 	if len(path) >= 2 {
+		if w.relText[path[0]] != nil {
+			return w.subject(path[0]) + "は"
+		}
 		text, ok := w.givenText[path[0]]
 		if !ok {
 			// 画面のgiven。トリガーの中のgivenは、読んだときに givenText に入る
@@ -2361,6 +2406,12 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 		return ev
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
+	if v.ref != nil {
+		if to := valueIndex(v.st, refValue(mv.To, fc)); to != absent {
+			ev.label = refMoveText(v, to)
+		}
+		return ev
+	}
 	from := "「" + strings.Join(mv.From, "」か「") + "」"
 	// manyの子の変更は、値のdescribeが全部あれば、describeで書く（「仮の明細の全部が確定した明細になる」）。
 	// 事前条件の件数の言い方と同じく、furumospecの名前を出さない
@@ -2449,6 +2500,9 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		if inAnd {
 			join = "か、"
 		}
+		if _, v := w.f.key(e.Path, fc); v != nil && v.ref != nil {
+			return refValuesText(v, refCondSet(v, e, fc))
+		}
 		if text, _ := w.describeCondJoin(e, fc, join); text != "" {
 			return text
 		}
@@ -2456,17 +2510,11 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		if identity(e, fc.sc) {
 			// givenの説明があれば、説明で書く。前は、furumospecの名前（「前のいつもの」が「届け先」とは別のレコード）が、
 			// テスト仕様書の事前条件にそのまま出た（2026-12-24、ネットショップのE2Eテストの仕様書を読んで見つかった）。
-			other := fc.norm(e.Values[0])
-			if t := w.givenText[fc.norm(e.Path[0])]; t != "" && len(e.Path) == 1 {
-				subject = t
-			}
-			if t := w.givenText[other]; t != "" {
-				other = t
-			}
+			subj, other := w.subject(fc.norm(e.Path[0])), w.subject(fc.norm(e.Values[0]))
 			if e.Not {
-				return "「" + subject + "」が「" + other + "」とは別のレコード"
+				return subj + "が" + other + "とは別のレコード"
 			}
-			return "「" + subject + "」が「" + other + "」と同じレコード"
+			return subj + "が" + other + "と同じレコード"
 		}
 		return pathCond{subject: subject, value: strings.Join(e.Values, " | "), quant: e.Quant}.sentence()
 	case *syntax.Binary:

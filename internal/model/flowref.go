@@ -15,7 +15,7 @@ const otherRecord = "another record"
 
 // 関連端のキーを作る。値の並びは、最初に作った時点で、その位置で見える given から決める。
 // 多重度が * の関連端を通るものは、いまは組み合わせに入れない（読む条件は、どの組み合わせでも成り立つものとして読む）。
-func (f *flow) refVar(prefix string, w walked, fc fctx) (string, *fvar) {
+func (f *flow) refVar(prefix string, path []string, w walked, fc fctx) (string, *fvar) {
 	if w.multi {
 		return "", nil
 	}
@@ -41,8 +41,113 @@ func (f *flow) refVar(prefix string, w walked, fc fctx) (string, *fvar) {
 	}
 	st.Values = append(st.Values, &syntax.Value{Name: otherRecord})
 	v := &fvar{st: st, prefix: prefix, ref: w.ref}
+	if f.subject != nil {
+		v.subj = f.refSubject(path, fc)
+		v.vtext = []string{""}
+		for _, n := range names {
+			v.vtext = append(v.vtext, f.subject(n))
+		}
+		v.vtext = append(v.vtext, "ほかの"+w.ref.target.Name)
+	}
 	f.vars[key] = v
 	return key, v
+}
+
+// 関係をたどる名前（統合元.統合先）の、仕様書の文の主語（「まとめて使わなくする会員」の統合先）。
+// 関連端を通らない名前（given の名前と many）は""。
+func (f *flow) refSubject(path []string, fc fctx) string {
+	if len(path) < 2 || fc.sc.givens[path[0]] == nil {
+		return ""
+	}
+	e := fc.sc.givens[path[0]]
+	out, through := f.subject(fc.norm(path[0])), false
+	for _, seg := range path[1:] {
+		r := f.m.refs[e][seg]
+		if r == nil || r.target == nil {
+			return ""
+		}
+		out += "の" + seg
+		e, through = r.target, true
+	}
+	if !through {
+		return ""
+	}
+	return out
+}
+
+// 関連端の値の集まりを、仕様書の文にする（「まとめて使わなくする会員」の統合先が無い）。
+// 取りうる値の全部なら""（条件にならない）。多重度 1 の関連端は、null を取りうる値に数えない。
+func refValuesText(v *fvar, set map[int]bool) string {
+	subj := v.subj
+	if subj == "" {
+		subj = "「" + strings.TrimSuffix(v.prefix, ".") + "」の" + v.ref.decl.Name
+	}
+	first := 0
+	if v.ref.decl.Mult == "1" {
+		first = 1
+	}
+	all, none := true, true
+	for i := first; i < len(v.st.Values); i++ {
+		all = all && set[i]
+		none = none && !set[i]
+	}
+	if all || none {
+		return ""
+	}
+	var parts []string
+	if set[0] && first == 0 {
+		parts = append(parts, subj+"が無い")
+	}
+	some, every := []string{}, true
+	for i := 1; i < len(v.st.Values); i++ {
+		if !set[i] {
+			every = false
+			continue
+		}
+		t := v.st.Values[i].Name
+		if i < len(v.vtext) {
+			t = v.vtext[i]
+		}
+		some = append(some, t)
+	}
+	switch {
+	case every && len(some) > 0:
+		parts = append(parts, subj+"がある")
+	case len(some) > 0:
+		parts = append(parts, subj+"が"+strings.Join(some, "か"))
+	}
+	return strings.Join(parts, condOr)
+}
+
+// 関連端についての条件（is null、is not 統合先）の、取りうる値の集まり。
+func refCondSet(v *fvar, a *syntax.Atom, fc fctx) map[int]bool {
+	set := map[int]bool{}
+	for i, val := range v.st.Values {
+		match := false
+		for _, x := range a.Values {
+			match = match || refValue(x, fc) == val.Name
+		}
+		if match != a.Not {
+			set[i] = true
+		}
+	}
+	return set
+}
+
+// 関連端を変える move の、仕様書の文（「まとめて使わなくする会員」の統合先が「まとめたあとも使う会員」になる）。
+func refMoveText(v *fvar, to int) string {
+	subj := v.subj
+	if subj == "" {
+		subj = "「" + strings.TrimSuffix(v.prefix, ".") + "」の" + v.ref.decl.Name
+	}
+	if to == 0 {
+		return subj + "が無くなる"
+	}
+	t := v.st.Values[to].Name
+	if to < len(v.vtext) {
+		t = v.vtext[to]
+	}
+	return subj + "が" + t + "になる"
 }
 
 // 関連端の値の名前を、組み合わせの値の名前にする。given の名前は、同じレコードにした代表の名前。

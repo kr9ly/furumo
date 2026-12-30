@@ -1137,9 +1137,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く（2026-12-24）。前は、いつもの届け先を変える
 		// テストケースに「届け先が登録されている」「届け先が登録されていない」が、どちらの届け先かを書かずに並んだ。
-		if text != "" && sameStateGivens(p)[v.st] {
-			name := strings.TrimSuffix(v.prefix, ".")
-			text = "「" + orName(p.givens[name], name) + "」: " + text
+		name := strings.TrimSuffix(v.prefix, ".")
+		if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || p.relSubj[name] != "") {
+			text = p.subjectOf(name) + ": " + text
 		}
 		return text, ok
 	}
@@ -1358,9 +1358,13 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				// 同じstateを持つgivenが2つ以上あれば、どのgivenの値かを書く。事前条件の文と同じ規則（2026-12-29）。
 				// 前は、既定の届け先を替えるテストケースの事後条件に「既定の届け先ではない届け先」「既定の届け先」と、どちらの届け先かを
 				// 書かずに並び、前の既定の届け先が既定でなくなったことが読めなかった
-				if v := p.vars[ev.key]; v != nil && !v.many && v.prefix != "" && sameMoved[v.st] {
+				if v := p.vars[ev.key]; v != nil && !v.many && v.prefix != "" && v.ref == nil {
 					name := strings.TrimSuffix(v.prefix, ".")
-					label = "「" + orName(p.givens[name], name) + "」: " + label
+					if v.subj != "" {
+						label = v.subj + ": " + label
+					} else if sameMoved[v.st] || p.relSubj[name] != "" {
+						label = p.subjectOf(name) + ": " + label
+					}
 				}
 				if !contains(state, label) {
 					last[ev.key] = len(state)
@@ -1662,9 +1666,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if text, ok := originText(key, v, need[key]); ok && text != "" {
 				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の事前条件のデータ（origin）と同じ。
 				// 前は、指したシナリオが要るデータにだけ、付けていなかった（「返品していない注文」とだけ出た）
-				if sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] {
-					name := strings.TrimSuffix(v.prefix, ".")
-					text = "「" + orName(ps.all[0].givens[name], name) + "」: " + text
+				name := strings.TrimSuffix(v.prefix, ".")
+				if v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] || ps.all[0].relSubj[name] != "") {
+					text = ps.all[0].subjectOf(name) + ": " + text
 				}
 				if derived {
 					originRow = 0
@@ -2226,6 +2230,22 @@ func cellItems(cell string) string {
 
 // stateの、事前条件のデータの集合を、条件の文にする。どの値でもよければ""。文にできなければ、2つ目の戻り値がfalse。
 func originText(key string, v *fvar, set map[int]bool) (string, bool) {
+	if v.ref != nil {
+		return refValuesText(v, set), true
+	}
+	text, ok := originTextOf(key, v, set)
+	// 関係をたどった先のレコードの state は、たどった関係を主語にする（「数える会員」の統合元に、…が1件以上ある）
+	if text != "" && v.subj != "" {
+		if v.many {
+			text = v.subj + "に、" + text
+		} else {
+			text = v.subj + ": " + text
+		}
+	}
+	return text, ok
+}
+
+func originTextOf(key string, v *fvar, set map[int]bool) (string, bool) {
 	names := func(idx []int) (plain []string, texts []string) {
 		for _, i := range idx {
 			plain = append(plain, v.st.Values[i].Name)

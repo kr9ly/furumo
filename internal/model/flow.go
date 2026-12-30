@@ -226,8 +226,13 @@ type fvar struct {
 	prefix    string // entityのstateなら「givenの名前.」。screenのstateなら""
 	parent    string // 入れ子のstateなら、親のstateのキー
 	parentIdx int    // 親のstateが、どの値のときに存在するか
-	// 関連端なら、その関連端。st は、指す先を値に持つ、作ったstate（flowref.go の refState）
+	// 関連端なら、その関連端。st は、指す先を値に持つ、作ったstate（flowref.go の refVar）
 	ref *refEnd
+	// 関係をたどった先のレコードのstateと関連端の、仕様書の文の主語（「まとめて使わなくする会員」の統合先）。経路の探索が決める。
+	// ほかは""
+	subj string
+	// 関連端の値ごとの、仕様書の文の言い方（null は""）。経路の探索が決める
+	vtext []string
 }
 
 // フロー解析で分かったことを、furumospecの全部について集めたもの。
@@ -419,6 +424,8 @@ type flow struct {
 	origins bool       // stateごとに、事前条件のデータを持つ。経路ごとに、事前条件のデータの条件を出すのに使う
 	label   string     // 読んでいるトリガーの名前
 	ctx     string     // 同じレコードにしたgivenの組み合わせ。報告に付ける
+	// given の名前から、仕様書の文の主語（「givenの説明」、関係で決めた given は「元の説明」の関連端）。経路の探索だけが持つ
+	subject func(name string) string
 	written map[*syntax.State]bool
 	called  map[*syntax.Entry]bool
 	top     *Screen // 読んでいるトリガーがあるscreenを含む、トップレベルのscreen
@@ -615,7 +622,7 @@ func (f *flow) key(path []string, fc fctx) (string, *fvar) {
 		}
 		if fc.sc.givens[path[0]] != nil {
 			if w, err := f.m.walkPath(&syntax.Node{}, path, fc.sc); err == nil && w.ref != nil {
-				return f.refVar(prefix, w, fc)
+				return f.refVar(prefix, path, w, fc)
 			}
 		}
 	}
@@ -623,7 +630,11 @@ func (f *flow) key(path []string, fc fctx) (string, *fvar) {
 	if st == nil {
 		return "", nil
 	}
-	return f.register(prefix, st, many)
+	key, v := f.register(prefix, st, many)
+	if f.subject != nil && v.subj == "" {
+		v.subj = f.refSubject(path[:len(path)-1], fc)
+	}
+	return key, v
 }
 
 // 事前条件のデータを持つキー。originsのときに、stateのキーごとに、もう1つ持つ。
