@@ -424,6 +424,11 @@ type memberKey struct {
 	all   bool
 }
 
+type memberIfPairKey struct {
+	set  *syntax.Given
+	a, b string
+}
+
 type memberAtKey struct {
 	item int32
 	name string
@@ -1189,6 +1194,21 @@ func (m *Model) memberIfNodes(names map[string]bool) {
 				vl.memberIf = map[memberIfKey]*fNode{}
 			}
 			vl.memberIf[memberIfKey{g, name}] = fOrOf(negNode(cond, vl.all), fAndOf(member, size))
+		}
+		// 2件とも条件を満たすなら、集合は2件以上で、1件目と2件目は別の要素
+		two := vl.sizeNode[sizeKey{parent, 1, 1}]
+		for _, a := range sortedKeys(names) {
+			for _, b := range sortedKeys(names) {
+				ca, cb := vl.ofRecord(q, parent, a), vl.ofRecord(q, parent, b)
+				x, y := vl.memberAt[memberAtKey{parent, a, 1}], vl.memberAt[memberAtKey{parent, b, 2}]
+				if a >= b || ca == nil || cb == nil || x == nil || y == nil || two == nil {
+					continue
+				}
+				if vl.memberIfPair == nil {
+					vl.memberIfPair = map[memberIfPairKey]*fNode{}
+				}
+				vl.memberIfPair[memberIfPairKey{g, a, b}] = fOrOf(negNode(ca, vl.all), negNode(cb, vl.all), fAndOf(x, y, two))
+			}
 		}
 	}
 }

@@ -754,3 +754,63 @@ func TestCalculateSetAfterDeleteAll(t *testing.T) {
 		t.Errorf("エラーが出ない: %v", diags)
 	}
 }
+
+// 値の条件がある集合に2件の given のレコードが両方入るなら、集合は2件以上になる。
+func TestSetGivenValueCondTwoMembers(t *testing.T) {
+	src := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 注文 {
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+  decision 金額を判定する() { result 多い; result 少ない }
+  entry 未出荷の注文をまとめる command by 担当者 {
+    describe "未出荷の注文をまとめる"
+    given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
+    given 古い注文: 注文 "取り下げる注文"
+    given 新しい注文: 注文 "足す注文"
+    when 新しい注文 is not 古い注文 {
+      when 古い注文.出荷 is 出荷済み { result 対象外 }
+      when 古い注文.出荷 is 未出荷 {
+        when 新しい注文.出荷 is 出荷済み { result 対象外 }
+        when 新しい注文.出荷 is 未出荷 {
+          call 金額を判定する() {
+            when result 多い { result 多い }
+            when result 少ない { result 少ない }
+          }
+        }
+      }
+    }
+    when 新しい注文 is 古い注文 { result 対象外 }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "注文の合計"; example 500 }
+  サーバー.金額を判定する is 多い when count 対象 >= 2
+  サーバー.金額を判定する is 少ない when count 対象 < 2 and 古い注文.合計 >= 1000 and 新しい注文.合計 >= 1000
+}
+usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case 新しい注文 is not 古い注文 {
+      case 古い注文.出荷 is 未出荷 {
+        case 新しい注文.出荷 is 未出荷 {
+          case サーバー.金額を判定する is 多い { scenario 多い }
+          case サーバー.金額を判定する is 少ない { scenario 少ない }
+        }
+      }
+    }
+  }
+}
+`
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool {
+		return strings.Contains(d.Msg, `scenario "少ない" has no values that reach it`)
+	}) {
+		t.Errorf("2件のレコードが別の要素になっていない: %v", diags)
+	}
+}

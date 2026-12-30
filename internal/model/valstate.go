@@ -545,6 +545,7 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		return !reads.solveBefore[id] && slices.ContainsFunc(changes, func(c collChange) bool { return c.item == id && !c.add && c.member == record })
 	}
 	members := map[int32][]string{}
+	condMembers := map[*syntax.Given][]string{}
 	for _, ev := range p.trace {
 		for _, x := range ev.rel().members {
 			id, ok := vl.collOf[x.set.Name]
@@ -552,6 +553,17 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			if ok && x.in && vl.setConds[x.set] != nil {
 				if n := vl.memberIf[memberIfKey{x.set, x.record}]; n != nil && !recordAbsent(p, x.record, len(p.trace)) {
 					add(vPin{node: n, hidden: true, readOnly: true})
+					for _, other := range condMembers[x.set] {
+						if same, _ := sameGiven(p.trace, other, x.record); same {
+							continue
+						}
+						if n := vl.memberIfPair[memberIfPairKey{x.set, min(other, x.record), max(other, x.record)}]; n != nil {
+							add(vPin{node: n, hidden: true, readOnly: true})
+						}
+					}
+					if !slices.Contains(condMembers[x.set], x.record) {
+						condMembers[x.set] = append(condMembers[x.set], x.record)
+					}
 				}
 				continue
 			}

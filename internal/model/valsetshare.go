@@ -171,8 +171,8 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			case undecidedPair(p.trace, it.coll) != [2]string{}:
 				pair := undecidedPair(p.trace, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the givens %q and %q are the same record. split with \"when %s is not %s\"", it.coll, pair[0], pair[1], pair[1], pair[0])
-			case m.valueCondMembers(p.trace, it.coll) && (len(setMembers(p.trace, it.coll)) > 1 || removedFrom(trace, it.coll)):
-				hit.why = fmt.Sprintf("reads the set %q, which has a condition on a value item and contains %s. furumo does not yet solve this with two or more records, or after one is deleted. do not read it in values", it.coll, quotedList(setMembers(p.trace, it.coll)))
+			case m.valueCondMembers(p.trace, it.coll) && (len(setMembers(p.trace, it.coll)) > 2 || removedFrom(trace, it.coll)):
+				hit.why = fmt.Sprintf("reads the set %q, which has a condition on a value item and contains %s. furumo does not yet solve this with three or more records, or after one is deleted. do not read it in values", it.coll, quotedList(setMembers(p.trace, it.coll)))
 			case m.unstatedMember(p, it.coll) != "":
 				record := m.unstatedMember(p, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))

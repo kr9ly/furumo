@@ -101,6 +101,8 @@ type vShared struct {
 	memberNode map[memberKey]*fNode
 	// 集合の given の要素 cp 番が、ある名前の given のレコードであることの葉（2件以上が入る集合のピン）
 	memberAt map[memberAtKey]*fNode
+	// 値の条件がある集合に、2件の given のレコードが両方とも入りうるときの条件
+	memberIfPair map[memberIfPairKey]*fNode
 	// 値の項目の条件がある集合の、1件についての条件の葉の木
 	setElems map[*syntax.Given]*fNode
 	// 値の項目の条件がある集合で、ある名前の given のレコードが条件を満たすなら集合にある、という式。解けない条件なら無い
