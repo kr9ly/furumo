@@ -1,0 +1,19 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別の画面で登録する"
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会した会員" }
+  }
+  entry 一覧を見る query by 利用者 {
+    describe "一覧を見る"
+    given 会員: 会員 "ログインしている会員"
+    given 一覧: 会員 [*] { 状態 is 停止 and 名前 is 会員 and any 状態 is 有効 }
+    when 一覧.状態 is 有効 { result 有効 }
+    when any 一覧.状態 is 停止 { result 停止 }
+    when any 一覧 is 会員 { result 含む }
+    when none 一覧 { result 空 }
+  }
+}

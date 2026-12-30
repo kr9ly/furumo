@@ -236,6 +236,8 @@ type Given struct {
 	Mult string `json:"mult,omitempty"`
 	// Where は、条件で選ぶ given の条件（given x: 種類 [0..1] { 会員 is 会員 and 商品 is 商品 }）
 	Where []GivenCond `json:"where,omitempty"`
+	// Set は、集合を受け取る given の条件（given 一覧: 種類 [*] { 状態 is 確定 }）。Mult が "*" で、条件が無ければ nil
+	Set Expr `json:"set,omitempty"`
 	// Created は、create が作った given（furumospec には書いていない）
 	Created bool `json:"-"`
 }

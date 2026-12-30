@@ -555,6 +555,9 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		switch {
 		case p.at(TokPunct, "["):
 			p.pos++
+			if p.at(TokPunct, "*") || p.atKw("*") {
+				return p.setGiven(n, name, typ)
+			}
 			if !p.atMult01() {
 				return nil, p.errAt(p.peek(), "a given takes [0..1] only. found %s", p.describe(p.peek()))
 			}
@@ -1564,6 +1567,29 @@ func (p *parser) givenConds() ([]GivenCond, error) {
 		p.pos++
 	}
 	return out, p.punct("}")
+}
+
+// 「given 名前: 種類 [*] { 条件 }」の、"*" から後ろ。条件は when と同じ式で、左の名前は受け取るレコードのもの。説明は書けない。
+func (p *parser) setGiven(n Node, name string, typ []string) (Item, error) {
+	p.pos++ // *
+	if err := p.punct("]"); err != nil {
+		return nil, err
+	}
+	g := &Given{Node: n, Name: name, Type: typ, Mult: "*"}
+	if p.at(TokString, "") {
+		return nil, p.errAt(p.peek(), "a given of [*] takes no description. write the condition in { }")
+	}
+	if p.at(TokPunct, "{") {
+		p.pos++
+		var err error
+		if g.Set, err = p.orExpr(); err != nil {
+			return nil, err
+		}
+		if err := p.punct("}"); err != nil {
+			return nil, err
+		}
+	}
+	return g, nil
 }
 
 // 角括弧で囲まない多重度が続くか。

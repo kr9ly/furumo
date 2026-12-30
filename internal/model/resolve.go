@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -18,6 +19,8 @@ type scope struct {
 	now       map[string]string
 	stale     bool
 	inProcess bool
+	// 集合を受け取る given（[*]）。名前から entity へ。レコードの given とは別に持つ
+	sets map[string]*syntax.Entity
 }
 
 func (s scope) child() scope {
@@ -31,11 +34,12 @@ func (s scope) child() scope {
 		r[k] = v
 	}
 	s.rels = r
+	s.sets = maps.Clone(s.sets)
 	return s
 }
 
 func (m *Model) resolveSystem(sys *System) {
-	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
+	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]*syntax.Entity{}}
 	for _, name := range sortedKeys(sys.Entries) {
 		e := sys.Entries[name]
 		m.checkBy(e, e.By)
@@ -309,6 +313,10 @@ func (m *Model) addGiven(g *syntax.Given, sc scope) {
 	if err != nil {
 		m.report(err)
 	}
+	if g.Mult == "*" {
+		m.checkSetGiven(g, sc)
+		m.errf(g, "a given of [*] is not supported yet")
+	}
 	if rel != nil {
 		m.relGivens[g] = rel
 	}
@@ -321,8 +329,11 @@ func (m *Model) givenQuiet(g *syntax.Given, sc scope) error {
 
 // given を sc に足す。関係で決める given なら、たどった関係も返す。並行に動く処理からも呼べる（m を変えない）。
 func (m *Model) givenRel(g *syntax.Given, sc scope) (*relGiven, error) {
-	if sc.givens[g.Name] != nil {
+	if sc.givens[g.Name] != nil || sc.sets[g.Name] != nil {
 		return nil, resolveErrf(g, "\"%s\" is duplicate. give given and parameter names different names", g.Name)
+	}
+	if g.Mult == "*" {
+		return nil, m.setGiven(g, sc)
 	}
 	if isRelation(g, sc) {
 		rel, err := m.relationOf(g, sc)
@@ -643,6 +654,10 @@ func (m *Model) resolveExpr(at syntax.Item, e syntax.Expr, sc scope) {
 		m.resolveExpr(at, e.Left, sc)
 		m.resolveExpr(at, e.Right, sc)
 	case *syntax.Atom:
+		if ent := sc.sets[e.Path[0]]; ent != nil {
+			m.resolveSetAtom(at, e, ent, sc)
+			return
+		}
 		if len(e.Values) == 0 {
 			if n := m.normAtom(e, sc); n != e {
 				m.resolveExpr(at, n, sc)
