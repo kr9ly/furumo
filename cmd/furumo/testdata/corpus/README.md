@@ -33,6 +33,8 @@
 | `relations/key` | 店の端末と認証キー（関連端を付け替える操作） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/group` | 会員とグループ（多重度 `*` の `add` と `remove`、右側を書かない `none` と `any`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/membership` | 会員とグループを結ぶだけの所属（作ったかを `state` で書く） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relation-values/key` | `relations/key` に値の条件を足した題材（関係をたどった項目、結果に付く値） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relation-values/group` | `relations/group` に値の条件を足した題材（多重度 `*` の件数と合計、`add` のあとの件数） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state` | 結果に付く値が `state` で決まる（休館中は空の一覧）。`state` をデータ項目に対応づけて、`after` の条件に書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state-cond` | 結果に付く値が `state` で決まる。`after` の条件に `state` の値を直接書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |

@@ -1,0 +1,106 @@
+actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      when any 会員.グループ is 先 { fail 入っている }
+      when none 会員.グループ is 先 {
+        add 先 to 会員.グループ
+        call 定員を判定する() {
+          when result 定員以内 { result 入れた }
+          when fail 定員超え { fail 定員超え }
+        }
+      }
+    }
+  }
+  decision 定員を判定する() {
+    describe "追加後の人数が定員以内かを判定する"
+    result 定員以内
+    fail 定員超え
+  }
+  entry グループを表彰する command by 管理者 {
+    describe "会員のポイントの合計でグループを表彰する"
+    given 対象: グループ "表彰するグループ"
+    call 表彰を判定する() {
+      when result 表彰する { result 表彰した }
+      when fail 表彰しない { fail 表彰の対象外 }
+    }
+  }
+  decision 表彰を判定する() {
+    describe "表彰の対象かを判定する"
+    result 表彰する
+    fail 表彰しない
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+      when none 消す.会員 { move 消す.状態: 有効 to 削除済み; result 消した }
+    }
+  }
+}
+values 定員と表彰 {
+  item 定員: int 1..5 of グループサーバー.グループ { describe "グループに入れる会員の上限"; example 3 }
+  item ポイント: int 0..1000 of グループサーバー.会員 { describe "会員のポイント"; example 50 }
+  グループサーバー.定員を判定する is 定員以内 when count 先.会員 <= 先.定員
+  グループサーバー.定員を判定する is 定員超え when not (count 先.会員 <= 先.定員)
+  グループサーバー.表彰を判定する is 表彰する when sum 対象.会員.ポイント >= 500
+  グループサーバー.表彰を判定する is 表彰しない when not (sum 対象.会員.ポイント >= 500)
+}
+usecase グループを表彰する by 管理者 {
+  from グループサーバー.グループを表彰する {
+    case グループサーバー.表彰を判定する is 表彰する { scenario グループを表彰する }
+    case グループサーバー.表彰を判定する is 表彰しない { scenario 合計が足りないグループは表彰しない }
+  }
+}
+usecase グループに入れる by 管理者 {
+  from グループサーバー.グループに入れる {
+    case 先.状態 is 削除済み { scenario 削除済みのグループには入れられない }
+    case 先.状態 is 有効 {
+      case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+      case none 会員.グループ is 先 {
+        case グループサーバー.定員を判定する is 定員以内 { scenario 会員をグループに入れる }
+        case グループサーバー.定員を判定する is 定員超え { scenario 定員のグループには入れられない }
+      }
+    }
+  }
+}
+usecase グループから外す by 管理者 {
+  from グループサーバー.グループから外す {
+    case none 会員.グループ is 元 { scenario 入っていないグループからは外せない }
+    case any 会員.グループ is 元 { scenario 会員をグループから外す }
+  }
+}
+usecase 会員がいないグループを消す by 管理者 {
+  from グループサーバー.会員がいないグループを消す {
+    case 消す.状態 is 削除済み { scenario 削除済みのグループは消せない }
+    case 消す.状態 is 有効 {
+      case any 消す.会員 { scenario 会員がいるグループは消せない }
+      case none 消す.会員 { scenario 会員のいないグループを消す }
+    }
+  }
+}

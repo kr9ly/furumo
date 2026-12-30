@@ -1,0 +1,112 @@
+actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system サーバー as ネットワーク越し {
+  describe "店の端末を管理するサーバー"
+
+  entity 端末 {
+    state 状態: 未登録 { describe "未登録の端末" }
+              | 登録済み { describe "登録済みの端末" }
+              | 稼働中 { describe "稼働中の端末" }
+              | 失効済み { describe "失効済みの端末" }
+    references いまの認証キー: 認証キー 0..1 "端末がいま使っている認証キー"
+  }
+  entity 認証キー {
+    state 状態: 未発行 { describe "未発行の認証キー" }
+              | 有効 { describe "有効な認証キー" }
+              | 無効 { describe "無効な認証キー" }
+    references 端末: 端末 1 "この認証キーを使う端末"
+  }
+
+  entry 端末を登録する command by 管理者 {
+    given 端末: 端末 "登録する端末"
+    given キー: 認証キー "端末に発行する認証キー"
+    when 端末.状態 is 登録済み | 稼働中 | 失効済み { fail 登録済み }
+    when 端末.状態 is 未登録 {
+      when キー.状態 is 有効 | 無効 { never "発行するのは、未発行の認証キー" }
+      when キー.状態 is 未発行 {
+        move 端末.状態: 未登録 to 登録済み
+        move キー.状態: 未発行 to 有効
+        move キー.端末: null to 端末
+        move 端末.いまの認証キー: null to キー
+        result 登録完了
+      }
+    }
+  }
+
+  entry 認証キーを再発行する command by 管理者 {
+    given 端末: 端末 "認証キーを再発行する端末"
+    given 前のキー: 端末.いまの認証キー
+    given 新しいキー: 認証キー "新しく発行する認証キー"
+    when 端末.状態 is 未登録 | 失効済み { fail 再発行できない }
+    when 端末.状態 is 登録済み | 稼働中 {
+      when 端末.いまの認証キー is null { never "登録した端末は、認証キーを持つ" }
+      when 端末.いまの認証キー is not null {
+        when 前のキー.状態 is 未発行 | 無効 { never "前のキーは、端末がいま使っているキー" }
+        when 前のキー.状態 is 有効 {
+          when 新しいキー.状態 is 有効 | 無効 { never "新しく発行するのは、未発行の認証キー" }
+          when 新しいキー.状態 is 未発行 {
+            move 前のキー.状態: 有効 to 無効
+            move 新しいキー.状態: 未発行 to 有効
+            move 新しいキー.端末: null to 端末
+            move 端末.いまの認証キー: 前のキー to 新しいキー
+            result 再発行完了
+          }
+        }
+      }
+    }
+  }
+
+  entry 商品の一覧を取得する command by 店の端末 {
+    given キー: 認証キー "端末が添えた認証キー"
+    given 端末: キー.端末
+    when キー.状態 is 未発行 | 無効 { fail 認証エラー }
+    when キー.状態 is 有効 {
+      when キー.端末.状態 is 未登録 { never "有効なキーの端末は、登録してある" }
+      when 端末.状態 is 失効済み { fail 認証エラー }
+      when 端末.状態 is 登録済み { call 版を判定する() { when result 一覧取得完了 { move 端末.状態: 登録済み to 稼働中; result 一覧取得完了 } when fail 版が古い { fail 版が古い } } }
+      when 端末.状態 is 稼働中 { call 版を判定する() { when result 一覧取得完了 { result 一覧取得完了 } when fail 版が古い { fail 版が古い } } }
+    }
+  }
+
+  decision 版を判定する() {
+    describe "端末のアプリの版で、一覧を返せるかを判定する"
+    result 一覧取得完了
+    fail 版が古い
+  }
+}
+
+values 端末の版 {
+  item 端末番号: int 1..999999 of サーバー.端末 { describe "端末の番号"; example 101 }
+  item アプリの版: int 1..99 of サーバー.端末 { describe "端末のアプリの版"; example 5 }
+  item 前回の版: int 1..99 of サーバー.端末 { describe "前回取得したときのアプリの版"; example 4 }
+  サーバー.版を判定する is 一覧取得完了 when キー.端末.アプリの版 >= 3 and キー.端末.前回の版 <= キー.端末.アプリの版
+  サーバー.版を判定する is 版が古い when キー.端末.アプリの版 < 3 or キー.端末.前回の版 > キー.端末.アプリの版
+  after サーバー.商品の一覧を取得する is 一覧取得完了 {
+    キー.端末.前回の版 to キー.端末.アプリの版
+  }
+}
+
+usecase 端末を登録する by 管理者 {
+  from サーバー.端末を登録する {
+    case 端末.状態 is 未登録 { scenario 端末を登録する }
+    case 端末.状態 is 登録済み | 稼働中 | 失効済み { scenario 登録済みの端末は登録できない }
+  }
+}
+usecase 認証キーを再発行する by 管理者 {
+  from サーバー.認証キーを再発行する {
+    case 端末.状態 is 登録済み | 稼働中 { scenario 認証キーを再発行する }
+    case 端末.状態 is 未登録 | 失効済み { scenario 使えない端末は再発行できない }
+  }
+}
+usecase 商品の一覧を取得する by 店の端末 {
+  from サーバー.商品の一覧を取得する {
+    case キー.状態 is 未発行 | 無効 { scenario 無効なキーでは取得できない }
+    case キー.状態 is 有効 {
+      case 端末.状態 is 失効済み { scenario 失効した端末は取得できない }
+      case 端末.状態 is 登録済み { scenario 初めて取得すると稼働中になる }
+      case 端末.状態 is 稼働中 { scenario 取得する }
+    }
+  }
+}

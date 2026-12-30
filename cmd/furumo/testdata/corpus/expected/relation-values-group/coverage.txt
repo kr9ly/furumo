@@ -1,0 +1,14 @@
+exit 0
+== stdout
+usecase グループを表彰する / from グループサーバー.グループを表彰する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "グループサーバー": 2 equivalence partition(s), 0 boundary value(s), 2 decision table rule(s). the test data covers all of them
+usecase グループに入れる / from グループサーバー.グループに入れる
+  6 branch(es). 6 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "グループサーバー": 2 equivalence partition(s), 2 boundary value(s), 2 decision table rule(s). the test data covers all of them
+usecase グループから外す / from グループサーバー.グループから外す
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 会員がいないグループを消す / from グループサーバー.会員がいないグループを消す
+  4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
+e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 4 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
+== stderr
