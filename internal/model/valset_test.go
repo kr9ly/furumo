@@ -262,3 +262,39 @@ values 会員の値 {
 	}
 	t.Error("集合に入る given のエラーが出ない")
 }
+
+// 「delete all」のあとに集合を読むとエラー。消す前に読むのはよい。
+func TestReadSetAfterDeleteAll(t *testing.T) {
+	call := `    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+`
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{"    delete all 対象\n" + call, true},
+		{strings.Replace(call, "result 多い }", "delete all 対象; result 多い }", 1), false},
+	} {
+		src := strings.Replace(setGivenSpec, call, c.body, 1) + `usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+`
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		got := false
+		for _, d := range diags {
+			got = got || strings.Contains(d.Msg, `after "delete all"`)
+		}
+		if got != c.want {
+			t.Errorf("%s: エラーが %v（期待は %v）", c.body, got, c.want)
+		}
+	}
+}
