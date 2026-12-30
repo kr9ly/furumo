@@ -163,3 +163,16 @@ func TestReaderWithCall(t *testing.T) {
 		t.Errorf("exit %d\n%s", code, out.String())
 	}
 }
+
+// 「move all 一覧.関連端」は、集合のレコードの関連端をまとめて付け替える。消すレコードを指していた関連端を外せる
+func TestMoveAllReference(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"check", "testdata/move-all-ref"}, &out, &out); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out.String())
+	}
+	out.Reset()
+	run([]string{"views", "scenario-tests", "testdata/move-all-ref", "-system", "サーバー"}, &out, &out)
+	if want := "届け先が「消す届け先」の注文の全部の届け先が無くなる"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q\n%s", want, out.String())
+	}
+}

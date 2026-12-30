@@ -219,7 +219,7 @@ func (f *flow) deleteSet(envs envSet, it *syntax.Delete, set setOfRecords, fc fc
 func (f *flow) moveSet(envs envSet, mv *syntax.Move, set setOfRecords, fc fctx) envSet {
 	st := findState(set.entity.Items, mv.Target[1])
 	if st == nil {
-		return envs
+		return f.moveSetRef(envs, mv, set, fc)
 	}
 	to := valueIndex(st, mv.To)
 	if to == absent {
@@ -293,8 +293,11 @@ func (m *Model) resolveSetMove(mv *syntax.Move, set setOfRecords, sc scope) {
 	case !mv.All:
 		m.errf(mv, "\"%s\" is a set of records. write \"move all\"", mv.Target[0])
 		return
+	case st == nil && len(mv.Target) == 2 && m.refs[e][mv.Target[1]] != nil && m.refs[e][mv.Target[1]].inverseOf == nil && !m.refs[e][mv.Target[1]].multi():
+		m.resolveSetRefMove(mv, set, sc)
+		return
 	case st == nil:
-		m.errf(mv, "\"move all\" on a set of records takes a state of entity \"%s\". \"%s\" is not one", e.Name, name)
+		m.errf(mv, "\"move all\" on a set of records takes a state or a reference of entity \"%s\". \"%s\" is neither", e.Name, name)
 		return
 	case m.owner[e] != sc.sys.Name:
 		m.errf(mv, "\"%s\" is a state of an entity owned by system \"%s\". it cannot be changed from system \"%s\"", name, m.owner[e], sc.sys.Name)
@@ -315,6 +318,26 @@ func (m *Model) resolveSetMove(mv *syntax.Move, set setOfRecords, sc scope) {
 	m.setMoves[mv] = set
 }
 
+// 「move all 一覧.関連端: 遷移元 to 値」を確かめる。遷移元と値は、1件の関連端の move と同じ。
+func (m *Model) resolveSetRefMove(mv *syntax.Move, set setOfRecords, sc scope) {
+	e, name := set.entity, strings.Join(mv.Target, ".")
+	r := m.refs[e][mv.Target[1]]
+	switch {
+	case m.owner[e] != sc.sys.Name:
+		m.errf(mv, "\"%s\" is a reference of an entity owned by system \"%s\". it cannot be changed from system \"%s\"", name, m.owner[e], sc.sys.Name)
+		return
+	case len(mv.FromConds) > 0 || len(mv.Inits) > 0:
+		m.errf(mv, "conditions or values in { } cannot be written for \"move all\" on a set of records")
+		return
+	}
+	m.checkRefValues(mv, mv.Target, r, mv.From, sc, nullInFrom)
+	m.checkRefValues(mv, mv.Target, r, []string{mv.To}, sc, nullInTo)
+	if m.setMoves == nil {
+		m.setMoves = map[*syntax.Move]setOfRecords{}
+	}
+	m.setMoves[mv] = set
+}
+
 // 「delete all 一覧」を確かめる。
 func (m *Model) resolveSetDelete(it *syntax.Delete, set setOfRecords, sc scope) {
 	if m.owner[set.entity] != sc.sys.Name {
@@ -325,4 +348,54 @@ func (m *Model) resolveSetDelete(it *syntax.Delete, set setOfRecords, sc scope) 
 		m.setDeletes = map[*syntax.Delete]setOfRecords{}
 	}
 	m.setDeletes[it] = set
+}
+
+// 集合の件の関連端を付け替える。遷移元に合わない件は、state の move all と同じで、変えない。
+func (f *flow) moveSetRef(envs envSet, mv *syntax.Move, set setOfRecords, fc fctx) envSet {
+	records := f.recordsOf(set.entity, fc)
+	if f.quiet == 0 && len(records) > 0 {
+		f.facts.moveVisited[mv] = true
+		if f.facts.moveFrom[mv] == nil {
+			f.facts.moveFrom[mv] = map[string]bool{}
+		}
+	}
+	for _, inst := range records {
+		ic := itContext(fc, set.entity, inst)
+		in, out := f.splitSet(envs, set, ic)
+		k, v := f.key([]string{itName, mv.Target[1]}, ic)
+		if v == nil || v.ref == nil {
+			return envs
+		}
+		to := f.refIndex(v, refValue(mv.To, ic), ic)
+		if to == absent {
+			return envs
+		}
+		if a := v.ref.anchor(); a != nil {
+			if f.written == nil {
+				f.written = map[*syntax.State]bool{}
+			}
+			f.written[a] = true
+		}
+		for _, e := range f.expand(in, k) {
+			name := v.st.Values[e.val(k)].Name
+			from := ""
+			for _, x := range mv.From {
+				if x != syntax.Others && refValue(x, ic) == name {
+					from = x
+				}
+			}
+			if from == "" && name != syntax.Null && contains(mv.From, syntax.Others) {
+				from = syntax.Others
+			}
+			if from != "" {
+				if f.quiet == 0 {
+					f.facts.moveFrom[mv][from] = true
+				}
+				e = e.with(k, to)
+			}
+			out.add(e)
+		}
+		envs = out
+	}
+	return envs
 }

@@ -1339,13 +1339,19 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				st.env = f.moveSet(st.env, it, set, fc)
 				st.acted = true
 				if w.tracing {
-					to := it.To
+					rest := ""
 					if d := findState(set.entity.Items, it.Target[1]); d != nil {
+						to := it.To
 						if i := valueIndex(d, it.To); i != absent {
 							to = orName(describeOf(d.Values[i]), it.To)
 						}
+						rest = "の全部が" + to + "になる"
+					} else if it.To == syntax.Null {
+						rest = "の全部の" + it.Target[1] + "が無くなる"
+					} else {
+						rest = "の全部の" + it.Target[1] + "が" + w.subject(fc.norm(it.To)) + "になる"
 					}
-					st = st.traced(w, w.setChangeEvent(set, "の全部が"+to+"になる", false, fc))
+					st = st.traced(w, w.setChangeEvent(set, rest, false, fc))
 				}
 				continue
 			}
