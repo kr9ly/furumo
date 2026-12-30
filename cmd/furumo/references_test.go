@@ -67,3 +67,32 @@ func TestReferencesSetSentences(t *testing.T) {
 		}
 	}
 }
+
+// setup のあとの行に、あとの given が setup のどのレコードかを書き（事前条件の欄）、setup が準備した事前条件を消す。
+func TestReferencesSetupCorrespondence(t *testing.T) {
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "会員サーバー", "testdata/references-setup"}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	out := o.String()
+	for _, want := range []string{
+		"「会員証の会員」: 1の「統合元の会員」",
+		"「会員証の会員」の統合先: 1の「統合先の会員」",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q が無い:\n%s", want, out)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "|  |  |") && strings.Contains(line, "2. 会員を返す") {
+			for _, sym := range strings.Split(strings.Split(line, "|")[3], "・") {
+				sym = strings.TrimSpace(sym)
+				for _, l := range strings.Split(out, "\n") {
+					if strings.HasPrefix(l, "| "+sym+" | ") && (strings.Contains(l, "統合先がある") || strings.Contains(l, "統合先: 確定の会員")) {
+						t.Errorf("setup が準備した事前条件が残った: %s", l)
+					}
+				}
+			}
+		}
+	}
+}

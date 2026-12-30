@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -1015,6 +1016,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// setupとmeanwhileで指したscenarioが作る条件は、事前条件に書かない。手順の行が、その状態を作る。
 	// ユースケースのトリガーがあるsystemを見ていないときは、手順に行が入らないので、事前条件のままにする。
 	made := m.madeKeys(sq, p)
+	var corr map[string][]setupRef // あとの given の、setup の given の候補
 	if p.setup != nil {
 		// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースが書いた値を、作ったものとする。
 		made = map[string]bool{}
@@ -1022,6 +1024,41 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if pr.Kind == "meanwhile" && m.performs(sq, pr) {
 				for key := range m.madeBy(pr, p) {
 					made[key] = true
+				}
+			}
+			// 関連端は、レコードのキーで書いた値（recWrites）に無い。指しているか（含むか）で照合した結果を使う（refCanon）
+			if pr.Kind == "setup" && m.performs(sq, pr) {
+				for key := range m.madeBy(pr, p) {
+					if v := p.vars[key]; v != nil && v.ref != nil {
+						made[key] = true
+					}
+				}
+			}
+		}
+		// あとのシナリオの given が、setup のどのレコードかが決まれば、そのレコードの値で照合する（setupCorrespondence）
+		corr = setupCorrespondence(p)
+		for key, set := range p.origin {
+			v := p.vars[key]
+			if v == nil || v.many || v.ref != nil || v.prefix == "" {
+				continue
+			}
+			for _, r := range corr[strings.TrimSuffix(v.prefix, ".")] {
+				rk := r.Given + "." + v.st.Name
+				if w, ok := p.setup[r.Setup].recWrites[rk]; ok {
+					if set[w.i] {
+						made[key] = true
+					}
+					continue
+				}
+				// setup が変えずに残した値（setup のテストケースが、始める前に要った値）も、準備したもの
+				if need, ok := p.setup[r.Setup].recNeed[rk]; ok && len(need) > 0 {
+					all := true
+					for i := range need {
+						all = all && set[i]
+					}
+					if all {
+						made[key] = true
+					}
 				}
 			}
 		}
@@ -1679,6 +1716,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				addPre(key, text)
 				originRow = -1
 			}
+		}
+	}
+	// あとのシナリオの given が、setup のどのレコードか（「会員証の会員」: 1の「統合元の会員」）。
+	for _, g := range sortedKeys(corr) {
+		if t := setupRefText(p, g, corr[g]); t != "" {
+			addPre("setup\x00"+g, t)
 		}
 	}
 	// 条件としては見ていないが、事前条件のデータが決まっているstate。呼び出し先が、遷移元を決めて変えたものなど。
@@ -2794,4 +2837,26 @@ func movedKey(trace []traceEvent, key string) bool {
 		}
 	}
 	return false
+}
+
+// あとのシナリオの given と、setup の given の対応の文。文を作るのは、ここだけ（design-relations.md の4節。場所は事前条件の欄）。
+// 候補が2つ以上なら「1か2の「統合元の会員」」と並べる（furumo は選ばない）。名前が同じで1つなら、書かない（同じレコードと読む）。
+func setupRefText(p keptPath, g string, refs []setupRef) string {
+	if len(refs) == 1 && refs[0].Given == g {
+		return ""
+	}
+	bySubj := map[string][]string{}
+	var order []string
+	for _, r := range refs {
+		subj := p.setup[r.Setup].c.p.subjectOf(r.Given)
+		if bySubj[subj] == nil {
+			order = append(order, subj)
+		}
+		bySubj[subj] = append(bySubj[subj], strconv.Itoa(r.Setup+1))
+	}
+	var parts []string
+	for _, subj := range order {
+		parts = append(parts, strings.Join(bySubj[subj], "か")+"の"+subj)
+	}
+	return p.subjectOf(g) + ": " + strings.Join(parts, "か")
 }

@@ -392,3 +392,54 @@ func refsProduced(p keptPath, made map[*syntax.State]string) {
 		}
 	}
 }
+
+// あとのシナリオの given が、setup で行ったシナリオのどのレコードか（design-relations.md の4節）。
+// 関係の条件で決める: あとのシナリオが「g.関連端」が指していることを要り、setup の経路が「X.関連端」を Y に結んだなら、
+// g は X、g.関連端 で決めた given は Y。setup が2つ以上あり、どれでも条件に合うなら、候補を全部並べる（furumo は選ばない）。
+// 値の層は、この一覧を読んで、候補が2件以上残るときに値で期待結果が変わるかを確かめる。
+type setupRef struct {
+	Setup int    // p.setup の番号（0から）。テスト仕様書の手順の行の番号は、これに1を足したもの
+	Given string // setup で行ったシナリオの given の名前
+}
+
+func setupCorrespondence(p keptPath) map[string][]setupRef {
+	out := map[string][]setupRef{}
+	add := func(g string, r setupRef) {
+		for _, x := range out[g] {
+			if x == r {
+				return
+			}
+		}
+		out[g] = append(out[g], r)
+	}
+	for idx, s := range p.setup {
+		sp := s.c.p
+		for _, ev := range sp.trace {
+			if ev.kind != "move" || ev.key == "" || ev.moved == "" || ev.moved == syntax.Null {
+				continue
+			}
+			sv := sp.vars[ev.key]
+			if sv == nil || sv.ref == nil || sv.member != "" {
+				continue
+			}
+			x := strings.TrimSuffix(sv.prefix, ".")
+			for key, set := range p.origin {
+				lv := p.vars[key]
+				if lv == nil || lv.ref != sv.ref || lv.member != "" {
+					continue
+				}
+				if _, want := refCanon(lv, set); want != "linked" {
+					continue
+				}
+				g := strings.TrimSuffix(lv.prefix, ".")
+				add(g, setupRef{idx, x})
+				for h, k := range p.relKeys {
+					if k == key {
+						add(h, setupRef{idx, ev.moved})
+					}
+				}
+			}
+		}
+	}
+	return out
+}
