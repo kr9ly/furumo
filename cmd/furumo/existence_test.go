@@ -129,3 +129,44 @@ system サーバー as ネットワーク越し {
 		}
 	}
 }
+
+// 削除したレコードを指したまま残る関連端はエラー。名前の付いていないレコードの関連端は、状態のグラフで見つける。
+func TestDeletedRecordStillReferenced(t *testing.T) {
+	const head = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 商品 { state 販売: 販売中 { describe "販売中の商品" } }
+  entity お気に入り { references 商品: 商品 0..1 "お気に入りの商品" }
+
+  entry 商品を登録する command by 利用者 {
+    describe "商品を登録する"
+    create 商品: 商品 "登録する商品"
+    result 登録完了
+  }
+  entry お気に入りに入れる command by 利用者 {
+    describe "お気に入りに入れる"
+    given 商品: 商品 "商品"
+    create お気に入り: お気に入り "お気に入り" { 商品 = 商品 }
+    result 追加完了
+  }
+  entry 商品を削除する command by 利用者 {
+    describe "商品を削除する"
+    given 商品: 商品 "商品"
+    delete 商品
+    result 削除完了
+  }
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(head), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	run([]string{"check", dir}, &o, &e)
+	const want = `"お気に入り.商品" still points at a deleted record when this trigger ends`
+	if out := o.String() + e.String(); !strings.Contains(out, want) {
+		t.Errorf("%q が無い:\n%s", want, out)
+	}
+}

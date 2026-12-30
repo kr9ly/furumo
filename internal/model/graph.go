@@ -213,6 +213,7 @@ type graph struct {
 	nevers map[*syntax.When]map[string]string
 	// それぞれの例を見つけた時点。エラーに、初期の状態からの経路を添える（trail）
 	brokenAt map[*syntax.Invariant]map[string]trailAt
+	dangling map[syntax.Item]map[string]danglingEx // 削除したレコードを指したまま終わるトリガー
 	neverAt  map[*syntax.When]map[string]trailAt
 	idemAt   map[*syntax.Entry]trailAt
 	badAt    map[syntax.Item]map[string]trailAt
@@ -359,6 +360,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 		startBad: map[syntax.Item]map[string]string{},
 		broken:   map[*syntax.Invariant]map[string]string{},
 		brokenAt: map[*syntax.Invariant]map[string]trailAt{},
+		dangling: map[syntax.Item]map[string]danglingEx{},
 		neverAt:  map[*syntax.When]map[string]trailAt{},
 		idemAt:   map[*syntax.Entry]trailAt{},
 		badAt:    map[syntax.Item]map[string]trailAt{},
@@ -2331,6 +2333,9 @@ func (g *graph) link(from int, n gnode, label int32, name string) {
 	if g.dupOnly {
 		return
 	}
+	if len(g.m.existStates) > 0 {
+		g.checkDangling(n, name)
+	}
 	nid, ok := g.resNames[name]
 	if !ok {
 		nid = int32(len(g.resNames))
@@ -2637,6 +2642,19 @@ func (m *Model) reportGraphs() {
 			}
 			m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
 			m.trail(g.trail(g.brokenAt[inv][names[0]]))
+		}
+		for at, msgs := range g.dangling {
+			for _, msg := range sortedKeys(msgs) {
+				if seen[at][msg] {
+					continue
+				}
+				if seen[at] == nil {
+					seen[at] = map[string]bool{}
+				}
+				seen[at][msg] = true
+				m.errf(at, "%s. state at that point: %s", msg, msgs[msg].state)
+				m.trail(g.trail(msgs[msg].at))
+			}
 		}
 		for entry, text := range g.idem {
 			if !done[entry] {
