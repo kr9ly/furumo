@@ -53,6 +53,7 @@ type staleHit struct {
 	point int32 // after なら -1
 	after afterRef
 	path  string // 読んだ集合の名前の並び
+	added bool   // 要素を読んだあとに、add する
 }
 
 // 経路から分岐を読むための表。値のブロックの分岐点と after を、名前から引く。
@@ -939,6 +940,10 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				continue
 			}
 			staleRep[h] = true
+			if h.added {
+				k.errf(at, "%s reads the records of a reference with any or all before an add on the same path. the records before an add cannot be read, only their count. read them after the change, or use count", what)
+				continue
+			}
 			k.errf(at, "%s reads the records of a reference on a path that changes it before the call. this is not supported in this form. when the change is made through another given, write a condition with \"is\" or \"is not\" between the two givens before the change. every change must come before every read", what)
 		}
 	}

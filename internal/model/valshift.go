@@ -17,13 +17,15 @@ type countShift struct {
 	k    int8
 	// その時点の件数を言う語「「X」の追加前の」
 	words string
+	// この読みより後に外すレコードの given の名前（\x00 でつなぐ）。要素を読む分岐だけ
+	removed string
 }
 
 // 並び ss の番号（1から）。
 func (st *subTable) internShifts(ss []countShift) int32 {
 	var b strings.Builder
 	for _, s := range ss {
-		fmt.Fprintf(&b, "%d.%d.%s,", s.item, s.k, s.words)
+		fmt.Fprintf(&b, "%d.%d.%s.%s,", s.item, s.k, s.words, s.removed)
 	}
 	key := b.String()
 	st.mu.Lock()
@@ -142,8 +144,16 @@ func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []in
 				continue
 			}
 			all := changesOf(changes, r.parent)
-			s := countShift{r.parent, netCount(all) - netCount(r.changes), m.earlyWords(all, r.changes)}
-			if s.k != 0 && !slices.Contains(ss, s) {
+			s := countShift{item: r.parent, k: netCount(all) - netCount(r.changes), words: m.earlyWords(all, r.changes)}
+			// 要素を読むなら、あとで外すレコードも、読む時点の集合の中にある
+			if slices.ContainsFunc(early, func(e collRead) bool { return e.before == r.before && e.parent == r.parent && e.elems }) {
+				var names []string
+				for _, c := range all[len(r.changes):] {
+					names = append(names, c.member)
+				}
+				s.removed = strings.Join(names, "\x00")
+			}
+			if (s.k != 0 || s.removed != "") && !slices.Contains(ss, s) {
 				ss = append(ss, s)
 			}
 		}
@@ -153,16 +163,53 @@ func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []in
 	}
 }
 
-// 件数を計算に使わず、件数そのものを比べる式だけか。
-func plainCounts(e *vExpr) bool {
+// 件数や要素を計算に使わず、比べるだけの式か。中の文字列の項目を読む式（中身の分からない条件になる）も除く。
+func (vl *valueLayer) plainReads(e *vExpr) bool {
 	if e == nil {
 		return true
 	}
 	switch e.kind {
 	case exAnd, exOr, exNot:
-		return plainCounts(e.a) && plainCounts(e.b)
+		return vl.plainReads(e.a) && vl.plainReads(e.b)
+	}
+	for _, it := range exprItems(e, nil) {
+		if vl.items[it].parent >= 0 && vl.items[it].kind == vText {
+			return false
+		}
 	}
 	return e.l.arith == nil && e.r.arith == nil
+}
+
+// 集合の中の条件 n を、given の名前 member のレコードの項目の条件にする。
+func (k *vChecker) recordNode(n *fNode, coll int32, member string) *fNode {
+	switch n.op {
+	case fAnd, fOr:
+		ks := make([]*fNode, len(n.kids))
+		for i, c := range n.kids {
+			ks[i] = k.recordNode(c, coll, member)
+		}
+		if n.op == fAnd {
+			return fAndOf(ks...)
+		}
+		return fOrOf(ks...)
+	case fTrue, fFalse:
+		return n
+	}
+	l := n.lit
+	rename := func(r *vref) {
+		if r.item >= 0 && k.vl.items[r.item].parent == coll {
+			r.item = k.vl.changedRecord(r.item, member)
+		}
+	}
+	rename(&l.x)
+	rename(&l.y)
+	if l.kind == lDiff {
+		l.ops = (&compiler{b: k.b}).opsOf(l.x, l.y)
+	}
+	if l.req != nil {
+		l.req = k.recordNode(l.req, coll, member)
+	}
+	return leaf(l)
 }
 
 // 式 n の件数を、ss の分だけ少ない件数にする。葉は x - y <= c なので、x なら c に足し、y なら引く。
@@ -181,6 +228,23 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 		return n
 	}
 	l := n.lit
+	if l.kind == lQuant {
+		// 外す前の集合の any は、外したあとの集合の any か、外すレコード。all は、両方とも
+		for _, s := range ss {
+			if l.many != s.item || s.removed == "" {
+				continue
+			}
+			alts := []*fNode{n}
+			for _, member := range strings.Split(s.removed, "\x00") {
+				alts = append(alts, k.recordNode(l.q, s.item, member))
+			}
+			if l.all {
+				return fAndOf(alts...)
+			}
+			return fOrOf(alts...)
+		}
+		return n
+	}
 	if l.kind != lDiff {
 		return n
 	}

@@ -439,8 +439,10 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 
 // 集合を読む1回。before は読んだ呼び出しの、経路の記録の位置。changes は、そこまでの変化。
 type collRead struct {
-	before  int
-	parent  int32
+	before int
+	parent int32
+	// 集合の中の項目を any か all で読む
+	elems   bool
 	changes []collChange
 }
 
@@ -455,7 +457,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 	firstRead := map[int32][]staleHit{}
 	var parents []int32
 	var reads []collRead
-	// 件数の条件のほかに読んだ集合（中のレコードの値、件数を計算に使う式、after の条件）。前と後の両方では読めない
+	// 件数を計算に使う式と、after の条件と、中の文字列の項目で読んだ集合。前と後の両方では読めない
 	other := map[int32]bool{}
 	read := func(hit staleHit, items []int32, before int, plain bool) {
 		for _, id := range items {
@@ -493,7 +495,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 					}
 				}
 			}
-			if it.parent >= 0 || !plain {
+			if !plain {
 				other[parent] = true
 			}
 			// 変化は経路の順に積むので、読みの変化の並びは、短いほうが長いほうの先頭になる
@@ -511,7 +513,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 				firstRead[parent] = []staleHit{hit}
 				parents = append(parents, parent)
 			}
-			reads = append(reads, collRead{before, parent, cs})
+			reads = append(reads, collRead{before, parent, it.parent >= 0, cs})
 			if !ok {
 				hit.path = it.coll
 				bad = append(bad, hit)
@@ -530,7 +532,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 		} else {
 			for _, row := range vl.points[point].rows {
 				items = exprItems(row.expr, items)
-				plain = plain && plainCounts(row.expr)
+				plain = plain && vl.plainReads(row.expr)
 			}
 		}
 		read(hit, items, before, plain)
@@ -541,10 +543,12 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 	}
 	for _, r := range reads {
 		if len(r.changes) < len(seen[r.parent]) {
+			// 要素を変更の前に読めるのは、あとの変化が remove だけのとき（解くのは外したあとの集合で、足す前の集合は言えない）
+			added := r.elems && slices.ContainsFunc(seen[r.parent][len(r.changes):], func(c collChange) bool { return c.add })
 			// あとの読みで件数のほかを読んでいれば、前の読みより後で分かるので、ここで確かめる
-			if other[r.parent] && len(bad) == 0 {
+			if (other[r.parent] || added) && len(bad) == 0 {
 				c := firstRead[r.parent][0]
-				c.path = sh.items[r.parent].coll
+				c.path, c.added = sh.items[r.parent].coll, added
 				bad = append(bad, c)
 			}
 			early = append(early, r)
@@ -698,7 +702,7 @@ func (m *Model) renamedFor(sq *sequence, p *keptPath, changes []collChange, befo
 	for _, c := range changes {
 		prefix, lead := m.changePrefix(byItem[c.item], "後", "の"), m.changePrefix(byItem[c.item], "後", "に、")
 		if b, ok := before[c.item]; ok {
-			prefix, lead = b, ""
+			prefix, lead = b, strings.TrimSuffix(b, "の")+"に、"
 		}
 		cs = append(cs, modelChange{c, prefix, lead})
 		for i := range sh.items {

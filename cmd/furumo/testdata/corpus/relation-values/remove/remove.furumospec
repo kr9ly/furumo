@@ -1,0 +1,59 @@
+actor 管理者
+shape ネットワーク越し { }
+
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    references グループ: グループ * "会員を追加したグループ"
+  }
+  entity グループ {
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
+  }
+  decision 削除前() {
+    describe "削除の前に、上級の会員がいるかを判定する"
+    result いる
+    result いない
+  }
+  decision 削除後() {
+    describe "削除の後に、上級の会員がいるかを判定する"
+    result 残る
+    result 残らない
+  }
+  entry グループから削除する command by 管理者 {
+    describe "会員をグループから削除する"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
+    when none 会員.グループ is 元 { fail 追加されていない }
+    when any 会員.グループ is 元 {
+      call 削除前() {
+        when result いない { fail 上級の会員がいない }
+        when result いる {
+          remove 元 from 会員.グループ
+          call 削除後() {
+            when result 残る { result 削除した }
+            when result 残らない { result 上級の会員がいなくなった }
+          }
+        }
+      }
+    }
+  }
+}
+values 等級 {
+  item ポイント: int 0..1000 of グループサーバー.会員 { describe "会員のポイント"; example 100 }
+  グループサーバー.削除前 is いる when any 元.会員.ポイント >= 500 and count 元.会員 >= 3
+  グループサーバー.削除前 is いない when not (any 元.会員.ポイント >= 500 and count 元.会員 >= 3)
+  グループサーバー.削除後 is 残る when any 元.会員.ポイント >= 500
+  グループサーバー.削除後 is 残らない when not (any 元.会員.ポイント >= 500)
+}
+usecase グループから削除する by 管理者 {
+  from グループサーバー.グループから削除する {
+    case none 会員.グループ is 元 { scenario 追加していないグループからは削除できない }
+    case any 会員.グループ is 元 {
+      case グループサーバー.削除前 is いない { scenario 上級の会員がいないグループ }
+      case グループサーバー.削除前 is いる {
+        case グループサーバー.削除後 is 残る { scenario 上級の会員が残る }
+        case グループサーバー.削除後 is 残らない { scenario 上級の会員がいなくなる }
+      }
+    }
+  }
+}
