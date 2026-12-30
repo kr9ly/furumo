@@ -188,7 +188,7 @@ func TestSolveLimits(t *testing.T) {
 		var sb strings.Builder
 		sb.WriteString("item 明細: many 0.. of サーバー.カート { item 数: int 0.. }\n")
 		for i := 0; i <= maxCopies; i++ {
-			fmt.Fprintf(&sb, "assume any 明細.数 > %d\n", i)
+			fmt.Fprintf(&sb, "assume any 明細.数 is %d\n", i)
 		}
 		res, _ := solveAssumes(t, sb.String())
 		if res.status != solveUnknown || res.why != whyCopies {

@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -921,6 +922,7 @@ func (s *tsolver) atLeaf(st *tstate) bool {
 			anys = append(anys, q.q)
 		}
 	}
+	anys = dropImplied(anys)
 	cnt := vref{item: many, count: true}
 	atLeast := func(k int) *fNode { return leaf(lit{kind: lDiff, x: zeroRef, y: cnt, c: -int64(k)}) }
 	// 分け方 blocks（any の番号の組）で、写しを作って解く
@@ -1162,4 +1164,64 @@ func (s *tsolver) pick(st *tstate) *vModel {
 		}
 	}
 	return m
+}
+
+// ほかの any の条件から必ず成り立つ any を落とす。「数量が11」のレコードがあれば、「数量が11以上」のレコードはある。
+// 残すと、同じレコードで足りる条件に、別のレコードを1件ずつ作る。
+func dropImplied(anys []*fNode) []*fNode {
+	if len(anys) < 2 {
+		return anys
+	}
+	dropped := make([]bool, len(anys))
+	for i := range anys {
+		for j := range anys {
+			if i != j && !dropped[j] && implies(anys[j], anys[i]) {
+				dropped[i] = true
+				break
+			}
+		}
+	}
+	out := make([]*fNode, 0, len(anys))
+	for i, a := range anys {
+		if !dropped[i] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// a が成り立てば b も成り立つと、式の形から分かるか。解かないので、分からないものは偽。
+func implies(a, b *fNode) bool {
+	switch b.op {
+	case fAnd:
+		return !slices.ContainsFunc(b.kids, func(k *fNode) bool { return !implies(a, k) })
+	case fOr:
+		return slices.ContainsFunc(b.kids, func(k *fNode) bool { return implies(a, k) })
+	case fTrue:
+		return true
+	case fLit:
+		return hasStronger(a, &b.lit)
+	}
+	return false
+}
+
+// a の「かつ」で並ぶ葉に、b より強いか同じものがあるか。
+func hasStronger(a *fNode, b *lit) bool {
+	switch a.op {
+	case fAnd:
+		return slices.ContainsFunc(a.kids, func(k *fNode) bool { return hasStronger(k, b) })
+	case fLit:
+		l := &a.lit
+		if l.kind != b.kind || l.x != b.x || l.req != nil || b.req != nil {
+			return false
+		}
+		switch l.kind {
+		case lDiff:
+			// x - y <= c は、c が小さいほど強い
+			return l.y == b.y && l.c <= b.c
+		case lEnum:
+			return l.set&^b.set == 0
+		}
+	}
+	return false
 }

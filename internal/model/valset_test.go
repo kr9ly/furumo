@@ -1142,3 +1142,61 @@ usecase 在庫を確かめる by 購入者 {
 		t.Errorf("given のレコードの要素の在庫数が違う:\n%s", doc)
 	}
 }
+
+// ほかの any から必ず成り立つ any は、同じレコードで満たす。境界の値（11、99）は落ちない。
+func TestImpliedAnyShares(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    state 注文: 未注文 { describe "未注文の明細" }
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  decision 在庫を引き当てる() { result 引当完了; result 在庫不足 }
+  entry 在庫を確かめる command by 購入者 {
+    describe "カートの在庫を確かめる"
+    given カート: カート "購入者のカート"
+    call 在庫を引き当てる() {
+      when result 引当完了 { result 引当完了 }
+      when result 在庫不足 { result 在庫不足 }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0..1000 of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  サーバー.在庫を引き当てる is 引当完了 when all カート.明細.数量 <= 10
+  サーバー.在庫を引き当てる is 在庫不足 when any カート.明細.数量 > 10
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を引き当てる is 引当完了 { scenario 引当完了 }
+    case サーバー.在庫を引き当てる is 在庫不足 { scenario 在庫不足 }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !strings.Contains(d.Msg, "has no outgoing transition") {
+			t.Fatalf("エラー: %v", d)
+		}
+	}
+	data := renderTestData(t, m)
+	for _, want := range []string{"| (11) |", "| (99) |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+}
