@@ -390,6 +390,9 @@ func (w *condWriter) operand(o vOperand, of *vItem, inList bool) string {
 		s = "「" + *o.str + "」"
 	case o.item >= 0:
 		s = w.name(o, inList)
+		if o.count {
+			s += "の件数"
+		}
 	case of != nil && of.kind == vEnum && of.ordered && indexOf(of.enum, o.lit) < 0:
 		var n int
 		if _, err := fmt.Sscan(o.lit, &n); err == nil && n >= 0 && n < len(of.enum) {

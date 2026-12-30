@@ -1300,15 +1300,15 @@ guide/value-records.md#1	会員サーバー.統合する.確定でない	fc8e41
 guide/value-records.md#1	会員サーバー.統合する.統合完了	d4b30e
 guide/value-records.md#1	入会特典を付ける.特典を付ける	b3102a
 guide/value-records.md#1	入会特典を付ける.統合済みの会員には付けない	431033
-guide/value-records.md#2	グループに追加する.会員をグループに追加する	47dbc8
-guide/value-records.md#2	グループに追加する.定員のグループには追加できない	198435
+guide/value-records.md#2	グループに追加する.会員をグループに追加する	1990cc
+guide/value-records.md#2	グループに追加する.定員のグループには追加できない	de7c9d
 guide/value-records.md#2	グループに追加する.追加済みのグループには追加できない	da0671
 guide/value-records.md#2	グループサーバー.グループに追加する	727cda
 guide/value-records.md#2	グループサーバー.グループに追加する > 定員を判定する	654824
 guide/value-records.md#2	グループサーバー.グループに追加する.定員超過	597dcb
 guide/value-records.md#2	グループサーバー.グループに追加する.追加した	cb4f31
 guide/value-records.md#2	グループサーバー.グループに追加する.追加済み	81b207
-guide/value-records.md#2	グループサーバー.定員を判定する	92229f
+guide/value-records.md#2	グループサーバー.定員を判定する	18bce0
 guide/value-types.md#1	出口を通る.出口を通る	842119
 guide/value-types.md#1	出口を通る.夜間は出られない	82d08a
 guide/value-types.md#1	駐車場.出庫する	fae611
