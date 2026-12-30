@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // after に「項目 is 値 when 条件」だけを書いた操作も、条件ごとに1行を出す（会員の種類ごとに、期限の日が違う）。
@@ -186,5 +188,33 @@ func TestExpectFromPriorStep(t *testing.T) {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
 		}
+	}
+}
+
+// 「項目 is 値 when 条件」の行どうしの重なりは、足す数も比べる。「今日 + 7 day」と「今日 + 14 day」は違う値なので、
+// 条件が重なればエラーにする。同じ値（どちらも「今日 + 7 day」）の行は、重なってもよい。
+func TestAfterIsOverlapWithTerms(t *testing.T) {
+	msgs := func(src string) []string {
+		f, errs := syntax.Parse("refund.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		var out []string
+		for _, d := range diags {
+			if !d.Note {
+				out = append(out, d.Msg)
+			}
+		}
+		return out
+	}
+	overlap := strings.Replace(afterIsDateSpec, "期限の日 is 今日 + 14 day when 種類 is 学生", "期限の日 is 今日 + 14 day when 種類 is 一般 | 学生", 1)
+	want := `the conditions of "期限の日" after "サーバー.用意する" is "用意した" "今日" + 7 day and "今日" + 14 day overlap, for example when "種類" is 一般. narrow the conditions`
+	if got := msgs(overlap); len(got) != 1 || got[0] != want {
+		t.Errorf("値の違う行の重なり: %q", got)
+	}
+	same := strings.Replace(overlap, "今日 + 14 day", "今日 + 7 day", 1)
+	if got := msgs(same); len(got) != 0 {
+		t.Errorf("同じ値の行の重なり: %q", got)
 	}
 }

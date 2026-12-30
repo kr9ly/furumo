@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -184,7 +185,8 @@ func (k *vChecker) afterIs(a *vAfter) {
 			negs = append(negs, negNode(gx.f, b))
 			for y := x + 1; y < len(group); y++ {
 				gy := a.iss[group[y]]
-				if sameOperand(gx.val, gy.val) {
+				// 同じ値の行は、重なってもよい。足す数（「今日 + 7 day」の 7 day）と計算も比べる
+				if reflect.DeepEqual(gx.val, gy.val) {
 					continue
 				}
 				both := []*fNode{gx.f, gy.f}
@@ -217,21 +219,33 @@ func (k *vChecker) afterIs(a *vAfter) {
 	}
 }
 
-func sameOperand(a, b vOperand) bool {
-	if a.item != b.item || a.lit != b.lit || (a.str == nil) != (b.str == nil) {
-		return false
-	}
-	return a.str == nil || *a.str == *b.str
-}
-
 func operandText(b *vBlock, o vOperand) string {
+	var s string
 	switch {
+	case o.item >= 0 && o.count:
+		s = fmt.Sprintf("count %q", b.items[o.item].name)
 	case o.item >= 0:
-		return fmt.Sprintf("%q", b.items[o.item].name)
+		s = fmt.Sprintf("%q", b.items[o.item].name)
 	case o.str != nil:
-		return fmt.Sprintf("%q", *o.str)
+		s = fmt.Sprintf("%q", *o.str)
+	case o.arith != nil && o.arith.rounds():
+		s = roundName(o.arith.op) + "(" + operandText(b, o.arith.l) + ")"
+	case o.arith != nil:
+		s = operandText(b, o.arith.l) + " " + string(o.arith.op) + " " + operandText(b, o.arith.r)
+	default:
+		s = o.lit
 	}
-	return o.lit
+	for _, t := range o.terms {
+		op := "+"
+		if t.Sign < 0 {
+			op = "-"
+		}
+		s += fmt.Sprintf(" %s %d", op, t.N)
+		if t.Unit != "" {
+			s += " " + t.Unit
+		}
+	}
+	return s
 }
 
 // range の検査と、range が仮定に足すもの（下 <= 上。..< なら 下 < 上）。並行でない処理から呼ぶ。
