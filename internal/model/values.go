@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -133,6 +134,8 @@ type vItem struct {
 	// （given の名前か、関係をたどった名前「キー.端末」）。ほかは qual が空。範囲、example、列挙の値は、名前を付けない項目と同じ
 	base int32
 	qual string
+	// 「unique」を書いた位置。書いていなければ nil。given の名前を付けた項目にも、同じものが付く
+	unique syntax.Item
 	// given の名前を付けた項目の、furumospec に書いた名前（「統合先.会員番号」）。name は、文書に出す名前（「「統合先の会員」の会員番号」。
 	// given の説明が決まらなければ、書いた名前のまま）。検査の文は written を使う
 	written string
@@ -347,6 +350,7 @@ func (m *Model) resolveValues() {
 	vl.broken = n1 > n0
 	vl.qualAssumes()
 	m.aliasQuals()
+	m.uniqueAssumes()
 	m.collectValueUses()
 	m.compileValues()
 	vl.joinBlocks()
@@ -543,6 +547,19 @@ func (r *vResolver) addItem(it *syntax.ValueItem, parent int32) {
 			r.addItem(in, id)
 		case *syntax.UntestedAspect:
 			r.b.items[id].untested = append(r.b.items[id].untested, in)
+		case *syntax.ValueUnique:
+			switch d := r.b.items[id].decl; {
+			case r.b.items[id].unique != nil:
+				r.errf(in, "unique is written twice in %q", name)
+			case r.b.items[id].parent >= 0:
+				r.errf(in, "unique cannot be written on an item inside a many yet. %q is inside a many", name)
+			case d.Type.Kind == "many":
+				r.errf(in, "unique is written on a single value. %q is a many", name)
+			case len(d.Of) == 0 || len(d.Of[0]) != 2:
+				r.errf(in, "unique is written on an item of an entity (of system.entity). %q is not one", name)
+			default:
+				r.b.items[id].unique = in
+			}
 		case *syntax.ValueExample:
 			if in.Count && r.b.items[id].decl.Type.Kind != "many" {
 				r.errf(in, "example count is written for a many. %q is not a many", name)
@@ -913,6 +930,57 @@ func (m *Model) aliasQuals() {
 	for _, pt := range vl.points {
 		for i := range pt.rows {
 			pt.rows[i].expr = ex(pt.rows[i].expr)
+		}
+	}
+}
+
+// unique を書いた項目の、同じトリガーの2つの given の値は別である、という assume を足す。トリガーをまたぐ2つの given は、
+// 同じレコードかもしれないので、足さない。名前を付けない項目に置き換えた名前（aliasQuals）は、2件にならないので、足さない。
+func (m *Model) uniqueAssumes() {
+	vl := m.vals
+	sh := vl.vShared
+	if len(sh.qualOf) == 0 {
+		return
+	}
+	var bases []int32
+	for i := range sh.items {
+		if sh.items[i].unique != nil && sh.items[i].qual == "" {
+			bases = append(bases, int32(i))
+		}
+	}
+	done := map[[2]int32]bool{}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			var gs []*syntax.Given
+			for _, it := range sys.Entries[ename].Body {
+				if g, ok := it.(*syntax.Given); ok {
+					gs = append(gs, g)
+				}
+			}
+			for _, base := range bases {
+				for i, g1 := range gs {
+					e1, _ := m.givenEntity(g1, scope{sys: sys})
+					if e1 == nil || !slices.ContainsFunc(sh.items[base].srcRefs, func(r [2]string) bool { return r[0] == sname && sys.Entities[r[1]] == e1 }) {
+						continue
+					}
+					for _, g2 := range gs[i+1:] {
+						e2, _ := m.givenEntity(g2, scope{sys: sys})
+						a, ok1 := sh.qualOf[qualKey{base, g1.Name}]
+						b, ok2 := sh.qualOf[qualKey{base, g2.Name}]
+						if e2 != e1 || !ok1 || !ok2 || sh.aliased[a] || sh.aliased[b] || done[[2]int32{a, b}] || done[[2]int32{b, a}] {
+							continue
+						}
+						done[[2]int32{a, b}] = true
+						c := &vExpr{kind: exCompare, op: "is not", l: vOperand{item: a}, r: vOperand{item: b}}
+						vl.top.assumes = append(vl.top.assumes, c)
+						if sh.assumeAt == nil {
+							sh.assumeAt = map[*vExpr]syntax.Item{}
+						}
+						sh.assumeAt[c] = sh.items[base].unique
+					}
+				}
+			}
 		}
 	}
 }

@@ -100,6 +100,11 @@ type ValueExample struct {
 	Values []*Operand `json:"values"`
 }
 
+// item の { } の「unique」。同じ経路に出る、その項目のどの2件も別の値。
+type ValueUnique struct {
+	Node
+}
+
 // 「assume 条件」。
 type Assume struct {
 	Node
@@ -344,6 +349,8 @@ func (p *parser) valuesKeyword(c ctx, t Token, n Node) (Item, error) {
 		return &Requires{n, call}, err
 	case "example":
 		return p.valueExample(c, n)
+	case "unique":
+		return &ValueUnique{n}, nil
 	case "assume":
 		e, err := p.vImplies()
 		return &Assume{n, e}, err

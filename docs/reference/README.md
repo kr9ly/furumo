@@ -146,7 +146,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `priority` | `values` | `priority 呼び出し: 分岐先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの分岐先の条件が重なるときの順。`external` は、相手が順を決めること |
 | `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に到達した直後の値と、結果に付く値。`is` の条件には `entity.state is 値` も書ける（経路が読んだ値で決める） |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
-| `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点のうち、テストしないもの。整数は `min`、`max`、`under`、`over`。文字列は `min`、`max`（文字の数の端の文字列）、`under`、`over`、`empty`。一覧は `none`、`max`。月は `newyear`、日は `monthend`、`leapday`、`newyear`、時刻は `midnight`、日時は日と時刻の4つ。`under`、`over`、`empty` は入れる値だけ。日付と時刻の観点は、足し引きして比べる項目に付く。ほかの名前はエラー |
+| `untested`、`unique` | `item` | `untested 観点 "理由"`、`unique` | 型ごとの観点のうち、テストしないもの。整数は `min`、`max`、`under`、`over`。文字列は `min`、`max`（文字の数の端の文字列）、`under`、`over`、`empty`。一覧は `none`、`max`。月は `newyear`、日は `monthend`、`leapday`、`newyear`、時刻は `midnight`、日時は日と時刻の4つ。`under`、`over`、`empty` は入れる値だけ。日付と時刻の観点は、足し引きして比べる項目に付く。ほかの名前はエラー。`unique` は、同じ経路に出るその項目のどの2件も別の値だという指定で、エラーは生まない。重複したときのエラーは、操作の側に `fail` で書く |
 
 ### `paths`
 

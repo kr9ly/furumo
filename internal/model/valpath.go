@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -755,15 +756,21 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 	conds := ps.conds
 	keyRes, keyNode, pathRes := ps.keyRes, ps.keyNode, ps.pathRes
 	// 例の値: どれかの成功の経路の条件を満たすか（1本でもあればよい）
-	if ex := k.exampleNode(); ex != nil {
+	plain := k.exampleNode()
+	if plain != nil || k.hasUnique() {
 		ok, unknown, first := false, false, -1
+		var firstEx *fNode
 		for _, i := range idxs {
 			p := &paths[i]
 			if !p.success || keyRes[pathRes[i]].status != solveSat {
 				continue
 			}
+			ex := k.pathExample(plain, keyNode[pathRes[i]])
+			if ex == nil {
+				continue
+			}
 			if first < 0 {
-				first = i
+				first, firstEx = i, ex
 			}
 			res := k.solve(k.withAssumes(fAndOf(nonNil(keyNode[pathRes[i]]), ex)))
 			if res.status == solveSat {
@@ -779,7 +786,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			if unknown {
 				k.notef(at, "could not decide whether the examples of values %q reach a result on a path", b.decl.Name)
 			} else {
-				k.errf(at, "the examples of values %q do not reach a result on any path. on the path from %q, %s. change an example", b.decl.Name, paths[first].from, k.exampleConflict(paths[first].hits, conds, ex))
+				k.errf(at, "the examples of values %q do not reach a result on any path. on the path from %q, %s. change an example", b.decl.Name, paths[first].from, k.exampleConflict(paths[first].hits, conds, firstEx))
 			}
 		}
 	}
@@ -1085,52 +1092,103 @@ func (k *vChecker) hitsText(hits []pathHit) string {
 
 // ブロックの例の値を、項目をその値に決める式にする。例が1つも無ければ nil。
 func (k *vChecker) exampleNode() *fNode {
-	b := k.b
-	p := b.prep
 	var parts []*fNode
-	for _, i := range b.use {
-		it := &b.items[i]
+	for _, i := range k.b.use {
 		// given の名前を付けた項目には当てない。例の値は項目に1つで、2つの given に当てると、同じ値になる
-		if it.qual != "" {
+		if k.b.items[i].qual != "" {
 			continue
 		}
-		ref := vref{item: i}
-		eq := func(r vref, v int64) *fNode {
-			return fAndOf(leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
+		if n := k.exampleOfItem(i); n != nil {
+			parts = append(parts, n)
 		}
-		var n *fNode
-		switch {
-		case it.kind == vMany:
-			if p.cntHas[i] {
-				parts = append(parts, eq(vref{item: int32(i), count: true}, p.cnt[i]))
-			}
-			continue
-		case it.kind == vText:
-			if p.texHas[i] && p.texID[i] >= 0 {
-				n = leaf(lit{kind: lOpaque, key: opaqueKey{kind: 3, a: int32(i), b: p.texID[i]}, pos: true})
-			}
-		case it.kind == vEnum && !it.ordered:
-			if p.exHas[i] {
-				n = leaf(lit{kind: lEnum, x: ref, set: 1 << uint(p.ex[i])})
-			}
-		default:
-			if p.exHas[i] {
-				n = eq(ref, p.ex[i])
-			}
-		}
-		if n == nil {
-			continue
-		}
-		if it.parent >= 0 {
-			// 一覧の中の項目の例は、全部の要素の値
-			n = leaf(lit{kind: lQuant, all: true, q: n, many: it.parent})
-		}
-		parts = append(parts, n)
 	}
 	if len(parts) == 0 {
 		return nil
 	}
 	return fAndOf(parts...)
+}
+
+// 項目1つを、例の値に決める式。例が無ければ nil。
+func (k *vChecker) exampleOfItem(i int32) *fNode {
+	b := k.b
+	p := b.prep
+	it := &b.items[i]
+	ref := vref{item: i}
+	eq := func(r vref, v int64) *fNode {
+		return fAndOf(leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
+	}
+	var n *fNode
+	switch {
+	case it.kind == vMany:
+		if p.cntHas[i] {
+			return eq(vref{item: i, count: true}, p.cnt[i])
+		}
+		return nil
+	case it.kind == vText:
+		if p.texHas[i] && p.texID[i] >= 0 {
+			n = leaf(lit{kind: lOpaque, key: opaqueKey{kind: 3, a: int32(i), b: p.texID[i]}, pos: true})
+		}
+	case it.kind == vEnum && !it.ordered:
+		if p.exHas[i] {
+			n = leaf(lit{kind: lEnum, x: ref, set: 1 << uint(p.ex[i])})
+		}
+	default:
+		if p.exHas[i] {
+			n = eq(ref, p.ex[i])
+		}
+	}
+	if n == nil {
+		return nil
+	}
+	if it.parent >= 0 {
+		// 一覧の中の項目の例は、全部の要素の値
+		n = leaf(lit{kind: lQuant, all: true, q: n, many: it.parent})
+	}
+	return n
+}
+
+// 経路の例の値の式。plain は exampleNode の式。unique の項目は、経路が読む given の名前を付けた項目のどれか1件が例の値で、
+// ほかの件は別の値（uniqueAssumes）。どの件に当てるかは決めない。どちらも無ければ nil。
+func (k *vChecker) pathExample(plain, path *fNode) *fNode {
+	var parts []*fNode
+	if plain != nil {
+		parts = append(parts, plain)
+	}
+	if path != nil && k.hasUnique() {
+		read := nodeItems(path, nil)
+		slices.Sort(read)
+		copies := map[int32][]*fNode{}
+		var bases []int32
+		for _, i := range slices.Compact(read) {
+			it := &k.b.items[i]
+			// 名前を付けない項目を読む経路は、plain が当てている
+			if it.unique == nil || it.qual == "" || containsInt32(read, it.base) {
+				continue
+			}
+			if n := k.exampleOfItem(i); n != nil {
+				if copies[it.base] == nil {
+					bases = append(bases, it.base)
+				}
+				copies[it.base] = append(copies[it.base], n)
+			}
+		}
+		for _, b := range bases {
+			parts = append(parts, fOrOf(copies[b]...))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fAndOf(parts...)
+}
+
+func (k *vChecker) hasUnique() bool {
+	for _, i := range k.b.use {
+		if it := &k.b.items[i]; it.unique != nil && it.qual != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ブロックで宣言した項目に書いた、最初の例の行。無ければブロック。

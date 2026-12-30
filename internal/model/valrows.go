@@ -282,13 +282,25 @@ type rowDeriver struct {
 }
 
 func (d *rowDeriver) solve(f *fNode) solveResult {
+	return d.solveAs(f, nil)
+}
+
+// text が nil でなければ、その項目の文字列を決めて解く。
+func (d *rowDeriver) solveAs(f *fNode, text *tAssign) solveResult {
 	g := d.k.withAssumes(f)
 	if d.fixed != nil {
 		g = fAndOf(g, d.fixed)
 	}
 	var r solveResult
 	if ch := d.chain(); ch != nil {
-		r = d.atTrigger(solveFormulaTimes(d.k.b, fAndOf(g, d.chainF[ch]), maxSolveSteps, &d.k.tc, -1, 0, d.rank, ch.times))
+		g = fAndOf(g, d.chainF[ch])
+		if text != nil {
+			r = d.atTrigger(solveFormulaText(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank, ch.times, *text))
+		} else {
+			r = d.atTrigger(solveFormulaTimes(d.k.b, g, maxSolveSteps, &d.k.tc, -1, 0, d.rank, ch.times))
+		}
+	} else if text != nil {
+		r = solveFormulaText(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank, nil, *text)
 	} else {
 		r = solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank)
 	}

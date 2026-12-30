@@ -361,7 +361,7 @@ func (d *rowDeriver) textRows(ci int, f *fNode, rows []vValRow, success bool) []
 			if g.op == fFalse {
 				continue
 			}
-			r := d.solve(g)
+			r := d.solveAs(g, &tAssign{item: x, s: c.s})
 			if r.status != solveSat {
 				continue
 			}

@@ -288,6 +288,8 @@ type tsolver struct {
 	why   unknownWhy
 	model *vModel
 	tc    *textCache // 文字列の言語の結果の表。nil なら覚えない
+	// 文字列を決めた text の項目（境界値の行）。無ければ nil
+	text *tAssign
 	// 文字の数を決めた text の項目（範囲外の検査）。fixItem が -1 なら無し
 	fixItem int32
 	fixLen  int64
@@ -339,8 +341,21 @@ func solveFormulaOpen(b *vBlock, f *fNode, limit int, tc *textCache, fix int32, 
 	if f.op == fFalse {
 		return solveResult{status: solveUnsat}
 	}
+	return (&tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank, times: times, openItem: open}).solve(f)
+}
+
+// text の項目の文字列を決めて解く。f には、その項目だけについての条件を、文字列の真偽に置き換えたものを渡す。
+// ほかの項目との is と is not は、この文字列との比較になる。
+func solveFormulaText(b *vBlock, f *fNode, limit int, tc *textCache, rank []int32, times *vTimes, text tAssign) solveResult {
+	if f.op == fFalse {
+		return solveResult{status: solveUnsat}
+	}
+	return (&tsolver{b: b, limit: limit, tc: tc, fixItem: -1, rank: rank, times: times, openItem: -1, text: &text}).solve(f)
+}
+
+func (s *tsolver) solve(f *fNode) solveResult {
+	b := s.b
 	groups := b.components(f)
-	s := &tsolver{b: b, limit: limit, tc: tc, fixItem: fix, fixLen: n, rank: rank, times: times, openItem: open}
 	model := &vModel{}
 	unknown := false
 	for _, g := range groups {

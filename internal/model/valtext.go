@@ -204,6 +204,10 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 		if !c.lang.nonempty {
 			return false, nil, nil
 		}
+		// 文字列を決めた項目のまとまりは、その文字列だけ
+		if s.text != nil && containsInt32(c.items, s.text.item) && !s.inClass(c, s.text.s) {
+			return false, nil, nil
+		}
 	}
 	// is not: まとまりに、違う文字列を割り当てられるか
 	adj := make([][]int, len(classes))
@@ -229,6 +233,10 @@ func (s *tsolver) textCheck(st *tstate, pick bool) (bool, []textClass, []string)
 				s.why = whyText
 				return false, nil, nil
 			}
+		}
+		if s.text != nil && containsInt32(c.items, s.text.item) {
+			cands[i] = []string{s.text.s}
+			continue
 		}
 		cands[i] = s.textCandidates(c)
 	}

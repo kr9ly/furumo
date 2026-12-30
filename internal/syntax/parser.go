@@ -116,7 +116,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxGroup:      set("describe", "usecase"),
 	ctxE2E:        set("setup", "case"),
 	ctxValues:     set("describe", "item", "bound", "range", "rule", "assume", "priority", "after", "owner"),
-	ctxItem:       set("describe", "item", "untested", "example"),
+	ctxItem:       set("describe", "item", "untested", "example", "unique"),
 	ctxRule:       set("describe", "requires", "example"),
 	ctxBoundBlock: set("describe", "example"),
 	ctxRange:      set("describe"),
