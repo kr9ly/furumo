@@ -529,6 +529,7 @@ func (f *flow) member(envs envSet, set setOfRecords, ic fctx) (bool, bool) {
 // 同じ作り方。givenText は、条件の相手の given の、仕様書の文の名前。条件を主語にできなければ、2つ目が false。
 // 値の層の列の見出しとテスト条件の文も、これを呼ぶ。
 func (m *Model) setSubject(set setOfRecords, givenText func(name string) string) (string, bool) {
+	// and は「で」、or は「か」でつなぐ。and の中の or は、どこまでが or かが読めないので、主語にしない
 	var parts []string
 	var add func(x syntax.Expr) bool
 	add = func(x syntax.Expr) bool {
@@ -544,13 +545,47 @@ func (m *Model) setSubject(set setOfRecords, givenText func(name string) string)
 		}
 		return false
 	}
-	if !add(set.given.Set) {
+	sep := "で"
+	if b, ok := set.given.Set.(*syntax.Binary); ok && b.Kind == "or" {
+		sep = "か"
+		var or func(x syntax.Expr) bool
+		or = func(x syntax.Expr) bool {
+			if b, ok := x.(*syntax.Binary); ok && b.Kind == "or" {
+				return or(b.Left) && or(b.Right)
+			}
+			c, ok := x.(*syntax.Compare)
+			return ok && add(c)
+		}
+		if !or(b) {
+			return "", false
+		}
+	} else if !add(set.given.Set) {
 		return "", false
 	}
 	if len(parts) == 0 {
 		return set.entity.Name, true
 	}
-	return strings.Join(parts, "で") + "の" + set.entity.Name, true
+	return joinSubject(parts, sep) + set.entity.Name, true
+}
+
+// 条件の文を、entity の名前の前に置く形につなぐ。「より大きい」「ではない」のように「い」で終わる文は、「の」を付けず、
+// 次の条件には「く」でつなぐ。
+func joinSubject(parts []string, sep string) string {
+	out := ""
+	for i, p := range parts {
+		adjective := strings.HasSuffix(p, "い")
+		switch {
+		case i == len(parts)-1 && adjective:
+			out += p
+		case i == len(parts)-1:
+			out += p + "の"
+		case adjective && sep == "で":
+			out += strings.TrimSuffix(p, "い") + "く"
+		default:
+			out += p + sep
+		}
+	}
+	return out
 }
 
 func (m *Model) setSubjectPart(x *syntax.Compare, e *syntax.Entity, givenText func(string) string) (string, bool) {

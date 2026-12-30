@@ -82,3 +82,21 @@ usecase 取り消し by 利用者 {
 		t.Errorf("got:\n%s", strings.Join(lines, "\n"))
 	}
 }
+
+// 集合の主語の、条件のつなぎ方。
+func TestJoinSubject(t *testing.T) {
+	for _, c := range []struct {
+		parts []string
+		sep   string
+		want  string
+	}{
+		{[]string{"進みが「確定」"}, "で", "進みが「確定」の"},
+		{[]string{"合計が10より大きい", "進みが「確定」"}, "で", "合計が10より大きく進みが「確定」の"},
+		{[]string{"進みが「確定」", "合計が10より大きい"}, "で", "進みが「確定」で合計が10より大きい"},
+		{[]string{"合計が1000以上", "点数が3以上"}, "か", "合計が1000以上か点数が3以上の"},
+	} {
+		if got := joinSubject(c.parts, c.sep); got != c.want {
+			t.Errorf("%v: %q", c.parts, got)
+		}
+	}
+}
