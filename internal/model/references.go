@@ -321,11 +321,25 @@ func (m *Model) putGiven(sc scope, g *syntax.Given) {
 // 名前の並びの途中の関係のたどりを、そこで決めた given の名前に置き換える（キー.端末.状態 は 端末.状態）。
 // 置き換えるのは、たどった先をさらに読む所だけ。関連端そのもの（キー.端末）は置き換えない。置き換えなければ path を返す。
 func canonPath(path []string, sc scope) []string {
-	if len(path) < 3 || len(sc.rels) == 0 {
+	if len(path) < 3 || len(sc.rels) == 0 && len(sc.now) == 0 {
 		return path
 	}
+next:
 	for changed := true; changed && len(path) >= 3; {
 		changed = false
+		for n := len(path) - 1; n >= 2 && len(sc.now) > 0; n-- {
+			if to, ok := sc.now[strings.Join(path[:n], ".")]; ok {
+				if to == "" {
+					return path
+				}
+				path = append([]string{to}, path[n:]...)
+				changed = true
+				continue next
+			}
+		}
+		if sc.stale {
+			return path
+		}
 		best, bestLen := "", 0
 		for name, rel := range sc.rels {
 			n := len(rel.ends)
@@ -366,7 +380,7 @@ func refAxisValues(r *refEnd, sc scope) []string {
 // 分岐の when と、囲む when の条件の、関係をたどる名前を、関係で決めた given の名前に置き換えたものを返す。
 // 置き換えるものが無ければ、そのまま返す。
 func (m *Model) canonFork(fork []*syntax.When, outer []syntax.Expr, sc scope) ([]*syntax.When, []syntax.Expr) {
-	if len(sc.rels) == 0 && !hasEmptyAtom(fork) {
+	if len(sc.rels) == 0 && len(sc.now) == 0 && !hasEmptyAtom(fork) {
 		return fork, outer
 	}
 	nf := make([]*syntax.When, len(fork))

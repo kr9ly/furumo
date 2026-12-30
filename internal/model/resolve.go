@@ -13,7 +13,10 @@ type scope struct {
 	screen *Screen
 	givens map[string]*syntax.Entity
 	// 関係で決めた given（given 端末: キー.端末）。名前から、たどった関係へ。nil の scope もある（関係を読まない所）
-	rels      map[string]*relGiven
+	rels map[string]*relGiven
+	// 関連端を move で変えたあと（now。名前から、指す given の名前。"" は分からない）と、ほかの system を待ったあと（stale）。afterStmt
+	now       map[string]string
+	stale     bool
 	inProcess bool
 }
 

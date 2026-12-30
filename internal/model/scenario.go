@@ -1050,6 +1050,11 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 		if w.aborted || f.aborted {
 			return
 		}
+		// 次の文から後の文脈（関連端の move と待ち）
+		nfc := fc
+		if len(f.m.refs) > 0 {
+			nfc.sc = f.m.afterStmt(fc.sc, stmts[i])
+		}
 		switch it := stmts[i].(type) {
 		case *syntax.Fresh:
 			// given を、まだ何もしていない別のレコードに付け替える（2026-12-28）。同じ文の並びの残りと、そこから呼ぶ
@@ -1182,7 +1187,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					label = screenText(fc.sc.sys, it.Screen) + "へ戻る"
 				}
 				st = st.traced(w, traceEvent{from: fc.sc.sys.Name, label: label, kind: "note", went: it})
-				if w.returnCase(st, fc, it, func(s pstate) { w.walk(stmts, i+1, s, fc, fr, k, ret) }) {
+				if w.returnCase(st, fc, it, func(s pstate) { w.walk(stmts, i+1, s, nfc, fr, k, ret) }) {
 					return
 				}
 			default:
@@ -1213,7 +1218,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			st.env = w.f.txSave(st.env, keys, tag)
 			w.walk(statements(it.Body), 0, st, fc, fr, func(s pstate) {
 				s.env = w.f.txEnd(s.env, keys, tag, false)
-				w.walk(stmts, after, s, fc, fr, k, ret)
+				w.walk(stmts, after, s, nfc, fr, k, ret)
 			}, func(name string, s pstate) {
 				s.env = w.f.txEnd(s.env, keys, tag, s.failed)
 				if s.failed {
@@ -1228,6 +1233,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 			fork := forkAt(stmts, i, fc.sc)
 			after := i + len(fork)
+			for _, wn := range fork {
+				nfc.sc = f.m.afterStmt(nfc.sc, wn)
+			}
 			for _, wn := range fork {
 				// 指す先が無いかもしれないレコードを読む組み合わせは、条件を満たさない。状態のグラフでは報告する
 				in := st.env
@@ -1278,7 +1286,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 							}
 							s2, done := w.partEvent(s2, wn, &narrow, part.c, fc, fork[0])
 							if !done {
-								w.walk(statements(wn.Body), 0, s2, fc, fr, func(s3 pstate) { w.walk(stmts, after, s3, fc, fr, k, ret) }, ret)
+								w.walk(statements(wn.Body), 0, s2, fc, fr, func(s3 pstate) { w.walk(stmts, after, s3, nfc, fr, k, ret) }, ret)
 							}
 						}
 						continue
@@ -1297,7 +1305,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					step = func(s pstate, atoms []*syntax.Atom, cond syntax.Expr) {
 						i := w.atomFor(s, atoms, fc)
 						if i < 0 {
-							w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, fc, fr, k, ret) }, ret)
+							w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, nfc, fr, k, ret) }, ret)
 							return
 						}
 						a := atoms[i]
@@ -1330,14 +1338,15 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					step(s, atoms, wn.Cond)
 					continue
 				}
-				w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, fc, fr, k, ret) }, ret)
+				w.walk(statements(wn.Body), 0, s, fc, fr, func(s2 pstate) { w.walk(stmts, after, s2, nfc, fr, k, ret) }, ret)
 			}
 			return
 		case *syntax.Call:
 			after := i + 1
-			w.call(it, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, fc, fr, k, ret) }, ret)
+			w.call(it, st, fc, fr, func(s pstate) { w.walk(stmts, after, s, nfc, fr, k, ret) }, ret)
 			return
 		}
+		fc.sc = nfc.sc
 	}
 	k(st)
 }
@@ -1513,6 +1522,9 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 		return
 	}
 	whens, rest := f.m.splitCall(c, fc.sc)
+	if len(f.m.refs) > 0 && len(c.Target) == 2 && !c.Inline {
+		fc.sc = fc.sc.waited()
+	}
 	target := strings.Join(c.Target, ".")
 	var dec *syntax.Decision
 	if len(c.Target) == 1 && !c.Inline {

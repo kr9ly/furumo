@@ -1184,11 +1184,15 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			}
 			f.waited = anyWaited
 			cur, i = next, i+len(fork)-1
+			for _, w := range fork {
+				fc.sc = f.m.afterStmt(fc.sc, w)
+			}
 		case *syntax.Move:
 			if f.waited {
 				f.noteAfterWait(it, it.Target, fc)
 			}
 			cur = f.move(cur, it, fc)
+			fc.sc = f.m.afterStmt(fc.sc, it)
 		case *syntax.SetChange:
 			cur = f.setChange(cur, it, fc)
 		case *syntax.Exists:
@@ -1199,6 +1203,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			ft, r := f.call(it, cur, fc)
 			cur = ft
 			rets.merge(r)
+			fc.sc = f.m.afterStmt(fc.sc, it)
 		case *syntax.Tx:
 			// 中で fail が起きると、中の遷移は起きなかったものとして読む（シナリオの経路と同じ）。
 			// 始まる時点の値を隠したキーに写しておき、fail で返す組み合わせを、その値に戻す
@@ -1207,6 +1212,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 				ft, r := f.run(it.Body, cur, fc)
 				cur = ft
 				rets.merge(r)
+				fc.sc = f.m.afterStmt(fc.sc, it)
 				break
 			}
 			tag := fmt.Sprintf("%sflow%d\x00", txPrefix, f.txDepth)
@@ -1218,6 +1224,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			for name, set := range r {
 				rets.add(name, f.txEnd(set, keys, tag, fails[name]))
 			}
+			fc.sc = f.m.afterStmt(fc.sc, it)
 		case *syntax.Return:
 			rets.add(it.Name, cur)
 			cur = envSet{}
@@ -1239,6 +1246,9 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 		return envSet{}, rets
 	}
 	whens, rest := f.m.splitCall(c, fc.sc)
+	if len(f.m.refs) > 0 && len(c.Target) == 2 && !c.Inline {
+		fc.sc = fc.sc.waited()
+	}
 	plain := cur
 	branch := func(string) envSet { return cur }
 	switch {

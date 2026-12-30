@@ -71,6 +71,9 @@ func (m *Model) checkBlock(items []syntax.Item, sc scope, kind unitKind, inCall 
 	stmts := statements(items)
 	for i, it := range stmts {
 		last := i == len(stmts)-1
+		if i > 0 {
+			sc = m.afterStmt(sc, stmts[i-1])
+		}
 		switch it := it.(type) {
 		case *syntax.Return:
 			if kind == unitScreen {

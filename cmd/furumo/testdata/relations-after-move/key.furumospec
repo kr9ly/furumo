@@ -1,0 +1,31 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "認証のサーバー"
+
+  entity キー {
+    state 状態: 未発行 { describe "発行していないキー" } | 有効 { describe "使えるキー" } | 無効 { describe "使えないキー" }
+  }
+  entity 端末 {
+    state 登録: 登録済み { describe "登録した端末" }
+    references キー: キー 0..1 "端末のキー"
+  }
+
+  entry キーを再発行する command by 利用者 {
+    describe "端末のキーを再発行する"
+    given 端末: 端末 "再発行する端末"
+    given 前: 端末.キー
+    given 新: キー "新しく発行するキー"
+    when 端末.キー is null { fail キーなし }
+    when 端末.キー is not null {
+      when 新.状態 is 有効 | 無効 { fail 発行済みのキー }
+      when 新.状態 is 未発行 {
+        move 前.状態: 未発行 | 有効 | 無効 to 無効
+        move 端末.キー: 前 to 新
+        move 端末.キー.状態: 未発行 to 有効
+        result 再発行完了
+      }
+    }
+  }
+}

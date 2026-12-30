@@ -285,6 +285,11 @@ func (f *flow) bindRelation(cur envSet, name string, rel *relGiven, fc fctx) env
 	out := envSet{}
 	for _, e := range f.expand(cur, key) {
 		if x := e.val(key); x == idx || x == 0 {
+			// 始めに指していないレコードは、そのあとで関連端を変えても、待っても、無いまま。読む所で guardNull が報告する。
+			// 状態のグラフは、組み合わせに持ち続けない
+			if x == 0 && f.graph == nil {
+				e = e.with(noRecordKey+fc.inst(name), 1)
+			}
 			out.add(e)
 		}
 	}
@@ -304,6 +309,7 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 		return r.decl.Mult == "0..1" || r.decl.Mult == "1" && f.initial
 	}
 	var refs [][]string
+	var given []string // 関係で決めた given で、始めに指していなければ読めないもの
 	var walkRel func(name string)
 	walkRel = func(name string) {
 		rel := fc.sc.rels[name]
@@ -312,9 +318,15 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 		}
 		walkRel(rel.base)
 		p := []string{rel.base}
-		for _, r := range rel.ends {
+		for i, r := range rel.ends {
 			p = append(p, r.decl.Name)
-			if guarded(r) {
+			if !guarded(r) {
+				continue
+			}
+			// 最後の関連端は、bindRelation の印で調べる。途中の関連端と、状態のグラフは、始めの値のままのときだけ調べる
+			if i == len(rel.ends)-1 && f.graph == nil {
+				given = append(given, name)
+			} else if !fc.sc.changed(p) {
 				refs = append(refs, append([]string(nil), p...))
 			}
 		}
@@ -331,6 +343,26 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 		// 状態のグラフが確かめる（reportStartBads）。ここでは候補として出す
 		f.mult1Candidates(at, path, fc)
 	}
+	for _, name := range given {
+		marker := noRecordKey + fc.inst(name)
+		out := envSet{}
+		for k, e := range set {
+			if _, ok := e.get(marker); !ok {
+				out[k] = e
+				continue
+			}
+			if at != nil {
+				rel := fc.sc.rels[name]
+				p := []string{rel.base}
+				for _, r := range rel.ends {
+					p = append(p, r.decl.Name)
+				}
+				f.badEnv, f.badKey = e, ""
+				f.noRecord(at, fc, rel.ends[len(rel.ends)-1], p, path)
+			}
+		}
+		set = out
+	}
 	for _, p := range refs {
 		key, v := f.key(p, fc)
 		if v == nil || v.ref == nil {
@@ -344,16 +376,24 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 			}
 			if at != nil {
 				f.badEnv, f.badKey = e, key
-				if v.ref.decl.Mult == "1" {
-					f.bad(at, fc, mult1Unlinked, strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
-				} else {
-					f.bad(at, fc, "%q may point at no record at this point, and %q reads that record. write when %q is null before reading it", strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
-				}
+				f.noRecord(at, fc, v.ref, p, path)
 			}
 		}
 		set = out
 	}
 	return set
+}
+
+// 関係で決めた given が、始めにレコードを指していない組み合わせの印。名前は state のキーではない。
+const noRecordKey = "no record\x00"
+
+// 指していない関連端 p の先を、path が読むことの報告。
+func (f *flow) noRecord(at syntax.Item, fc fctx, r *refEnd, p, path []string) {
+	if r.decl.Mult == "1" {
+		f.bad(at, fc, mult1Unlinked, strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
+		return
+	}
+	f.bad(at, fc, "%q may point at no record at this point, and %q reads that record. write when %q is null before reading it", strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
 }
 
 // 逆方向の関連端についての条件（any 会員.統合元.状態 is 統合済み、any 会員.統合元 is 元）を読む。
