@@ -64,15 +64,15 @@ system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
 
   entity 会員 {
-    state 状態: 確定 { describe "使える会員" }
-              | 統合済み { describe "ほかの会員にまとめた会員"; @note "統合元は、統合したあとは使わない" }
-              | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
+    state 状態: 確定 { describe "確定した会員" }
+              | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
+              | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
   }
 
   entry 統合する command by 管理者 {
-    describe "同じ人の2つの会員を、1つにまとめる"
-    given 統合元: 会員 "まとめて使わなくする会員"
-    given 統合先: 会員 "まとめたあとも使う会員"
+    describe "同じ人の2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
     when 統合元 is 統合先 { fail 同じ会員 }
     when 統合元 is not 統合先 {
       when 統合元.状態 is 統合済み | 退会済み { fail 統合元が確定でない }
@@ -212,14 +212,14 @@ system 会員サーバー as ネットワーク越し {
     result 足りない
   }
   entry 統合する command by 管理者 {
-    describe "同じ人の2つの会員を、1つにまとめる"
-    given 統合元: 会員 "まとめて使わなくする会員"
-    given 統合先: 会員 "まとめたあとも使う会員"
+    describe "同じ人の2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
     when 統合元 is 統合先 { fail 同じ会員 }
     when 統合元 is not 統合先 { result 統合完了 }
   }
   entry ポイントを使う command by 会員 {
-    describe "まとめた会員のポイントを使う"
+    describe "統合先の会員のポイントを使う"
     given 統合先: 会員 "ポイントを使う会員"
     call ポイントが足りるかを確かめる() {
       when result 足りる { result 使用完了 }
@@ -279,9 +279,9 @@ shape ネットワーク越し { fail 届かない not applied }
 system 注文サーバー as ネットワーク越し {
   describe "注文を管理するサーバー"
   entity 注文 { @note "値のデータソース" }
-  decision まとめられるかを確かめる() {
-    describe "2つの注文の明細を、1つの注文に入れられるかを確かめる"
-    result まとめられる
+  decision 統合できるかを確かめる() {
+    describe "2つの注文を統合できるかを確かめる"
+    result 統合できる
     result 明細が多すぎる
     result 数量が多すぎる
   }
@@ -296,7 +296,7 @@ system 注文サーバー as ネットワーク越し {
     result 小口
   }
   entry 明細を足す command by 店員 {
-    describe "まとめた注文に明細を足す"
+    describe "統合先の注文に明細を足す"
     given 統合先: 注文 "明細を足す注文"
     call 明細を足せるかを確かめる() {
       when result 足せない { fail 明細の上限超え }
@@ -308,14 +308,14 @@ system 注文サーバー as ネットワーク越し {
       }
     }
   }
-  entry 注文をまとめる command by 店員 {
-    describe "同じ客の2つの注文を、1つの注文にまとめる"
-    given 統合元: 注文 "まとめて取り消す注文"
-    given 統合先: 注文 "明細を受け取る注文"
+  entry 注文を統合する command by 店員 {
+    describe "同じ客の2つの注文を統合する"
+    given 統合元: 注文 "統合元の注文"
+    given 統合先: 注文 "統合先の注文"
     when 統合元 is 統合先 { fail 同じ注文 }
     when 統合元 is not 統合先 {
-      call まとめられるかを確かめる() {
-        when result まとめられる { result 統合完了 }
+      call 統合できるかを確かめる() {
+        when result 統合できる { result 統合完了 }
         when result 明細が多すぎる { fail 明細の上限超え }
         when result 数量が多すぎる { fail 数量の上限超え }
       }
@@ -329,9 +329,9 @@ values 明細 {
     item 数量: int 1..99 { describe "明細の数量"; example 2 }
     example count 1
   }
-  注文サーバー.まとめられるかを確かめる is まとめられる when count 統合先.明細 + count 統合元.明細 <= 3 and sum 統合先.明細.数量 + sum 統合元.明細.数量 <= 99
-  注文サーバー.まとめられるかを確かめる is 明細が多すぎる when count 統合先.明細 + count 統合元.明細 > 3
-  注文サーバー.まとめられるかを確かめる is 数量が多すぎる when count 統合先.明細 + count 統合元.明細 <= 3 and sum 統合先.明細.数量 + sum 統合元.明細.数量 > 99
+  注文サーバー.統合できるかを確かめる is 統合できる when count 統合先.明細 + count 統合元.明細 <= 3 and sum 統合先.明細.数量 + sum 統合元.明細.数量 <= 99
+  注文サーバー.統合できるかを確かめる is 明細が多すぎる when count 統合先.明細 + count 統合元.明細 > 3
+  注文サーバー.統合できるかを確かめる is 数量が多すぎる when count 統合先.明細 + count 統合元.明細 <= 3 and sum 統合先.明細.数量 + sum 統合元.明細.数量 > 99
   注文サーバー.明細を足せるかを確かめる is 足せる when count 明細 < 3
   注文サーバー.明細を足せるかを確かめる is 足せない when count 明細 >= 3
   注文サーバー.大口かを確かめる is 大口 when any 統合先.明細.数量 > 50
@@ -348,13 +348,13 @@ usecase 明細を足す by 店員 {
   }
 }
 
-usecase 注文をまとめる by 店員 {
-  from 注文サーバー.注文をまとめる {
-    case 統合元 is 統合先 { scenario 同じ注文はまとめられない }
+usecase 注文を統合する by 店員 {
+  from 注文サーバー.注文を統合する {
+    case 統合元 is 統合先 { scenario 同じ注文は統合できない }
     case 統合元 is not 統合先 {
-      case 注文サーバー.まとめられるかを確かめる is まとめられる { scenario 注文をまとめる }
-      case 注文サーバー.まとめられるかを確かめる is 明細が多すぎる { scenario 明細が多すぎるとまとめられない }
-      case 注文サーバー.まとめられるかを確かめる is 数量が多すぎる { scenario 数量が多すぎるとまとめられない }
+      case 注文サーバー.統合できるかを確かめる is 統合できる { scenario 注文を統合する }
+      case 注文サーバー.統合できるかを確かめる is 明細が多すぎる { scenario 明細が多すぎると統合できない }
+      case 注文サーバー.統合できるかを確かめる is 数量が多すぎる { scenario 数量が多すぎると統合できない }
     }
   }
 }
