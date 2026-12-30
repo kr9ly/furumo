@@ -1,0 +1,50 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別の画面で登録する"; state 状態: 有効 { describe "有効な会員" } }
+  entity 商品 { external "管理画面で登録する"; state 販売: 販売中 { describe "販売中の商品" } }
+  entity お気に入り {
+    references 会員: 会員 [1] "お気に入りに入れた会員"
+    references 商品: 商品 [1] "お気に入りに入れた商品"
+    unique 会員, 商品
+  }
+
+  entry お気に入りに入れる command by 利用者 {
+    describe "お気に入りに入れる"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "お気に入りに入れる商品"
+    given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+    when お気に入り is not null { fail 登録済み }
+    when お気に入り is null {
+      create お気に入り { 会員 = 会員; 商品 = 商品 }
+      result 登録完了
+    }
+  }
+
+  entry お気に入りを解除する command by 利用者 {
+    describe "お気に入りを解除する"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "お気に入りを解除する商品"
+    given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+    when お気に入り is null { fail 該当なし }
+    when お気に入り is not null {
+      delete お気に入り
+      result 解除完了
+    }
+  }
+}
+
+usecase お気に入りの登録 by 利用者 {
+  from サーバー.お気に入りに入れる {
+    case お気に入り is null { scenario お気に入りに入れる { e2e } }
+    case お気に入り is not null { scenario 登録済みの商品は入れられない { e2e } }
+  }
+}
+usecase お気に入りの解除 by 利用者 {
+  from サーバー.お気に入りを解除する {
+    case お気に入り is not null { scenario お気に入りを解除する { e2e } }
+    case お気に入り is null { scenario お気に入りに無い商品は解除できない { e2e } }
+  }
+}

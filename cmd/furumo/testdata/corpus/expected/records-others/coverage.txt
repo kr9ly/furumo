@@ -1,0 +1,6 @@
+exit 0
+== stdout
+usecase ログイン / from サーバー.ログインする
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+e2e: 1 scenario(s) marked e2e. they do not cover 0 of the 1 call(s) and entry(s). not an error
+== stderr

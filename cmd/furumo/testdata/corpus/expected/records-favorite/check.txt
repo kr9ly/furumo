@@ -1,0 +1,8 @@
+exit 0
+== stdout
+no errors. 4 warning(s). 1 file(s), 1 system(s), 0 screen(s), 2 usecase(s)
+== stderr
+testdata/corpus/records/favorite/fav.furumospec:8: warning: "状態" has no outgoing transition from "有効"
+testdata/corpus/records/favorite/fav.furumospec:11: warning: "販売" has no incoming transition into "販売終了", and no external either
+testdata/corpus/records/favorite/fav.furumospec:11: warning: "販売" has no outgoing transition from "販売中"
+testdata/corpus/records/favorite/fav.furumospec:11: warning: "販売" has no outgoing transition from "販売終了"

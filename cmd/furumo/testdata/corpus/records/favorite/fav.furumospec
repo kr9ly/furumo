@@ -1,0 +1,59 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "ネットショップのサーバー"
+
+  entity 会員 {
+    state 状態: 有効 { describe "登録した会員" }
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" }
+  }
+  entity お気に入り {
+    references 会員: 会員 [0..1] "お気に入りに入れた会員"
+    references 商品: 商品 [0..1] "お気に入りに入れた商品"
+  }
+
+  entry お気に入りに登録する command by 利用者 {
+    describe "商品をお気に入りに登録する"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "お気に入りに入れる商品"
+    given お気に入り: お気に入り [0..1] "会員の、この商品のお気に入り"
+    when 商品.販売 is 販売終了 { fail 販売終了 }
+    when 商品.販売 is 販売中 {
+      when お気に入り is not null { fail 登録済み }
+      when お気に入り is null {
+        create お気に入り { 会員 = 会員; 商品 = 商品 }
+        result 登録完了
+      }
+    }
+  }
+
+  entry お気に入りを解除する command by 利用者 {
+    describe "商品をお気に入りから外す"
+    given 会員: 会員 "ログインしている会員"
+    given お気に入り: お気に入り [0..1] "会員の、この商品のお気に入り"
+    when お気に入り is null { result 解除済み }
+    when お気に入り is not null {
+      delete お気に入り
+      result 解除完了
+    }
+  }
+}
+
+usecase お気に入りの登録 by 利用者 {
+  from サーバー.お気に入りに登録する {
+    case 商品.販売 is 販売中 {
+      case お気に入り is null { scenario お気に入りに登録する { e2e } }
+      case お気に入り is not null { scenario 登録済みの商品は登録できない { e2e } }
+    }
+    case 商品.販売 is 販売終了 { scenario 販売を終えた商品は登録できない { e2e } }
+  }
+}
+usecase お気に入りの解除 by 利用者 {
+  from サーバー.お気に入りを解除する {
+    case お気に入り is not null { scenario お気に入りを解除する { e2e } }
+    case お気に入り is null { scenario お気に入りに無い商品を解除する { e2e } }
+  }
+}

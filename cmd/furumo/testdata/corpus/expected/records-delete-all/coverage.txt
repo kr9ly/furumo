@@ -1,0 +1,9 @@
+exit 0
+== stdout
+usecase 退会 / from サーバー.退会する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+e2e: 1 scenario(s) marked e2e. they do not cover 2 of the 3 call(s) and entry(s). not an error
+calls that no scenario covers in the e2e scenario-test spec: 2
+  testdata/corpus/records/delete-all/a.furumospec:22: entry サーバー.登録する, called from 利用者
+  testdata/corpus/records/delete-all/a.furumospec:28: entry サーバー.一覧を見る, called from 利用者
+== stderr

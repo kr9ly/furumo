@@ -1,0 +1,8 @@
+exit 0
+== stdout
+usecase お気に入りの登録 / from サーバー.お気に入りに登録する
+  4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
+usecase お気に入りの解除 / from サーバー.お気に入りを解除する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+e2e: 5 scenario(s) marked e2e. they do not cover 0 of the 2 call(s) and entry(s). not an error
+== stderr

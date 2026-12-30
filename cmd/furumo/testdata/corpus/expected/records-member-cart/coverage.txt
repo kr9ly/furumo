@@ -1,0 +1,10 @@
+exit 0
+== stdout
+usecase 会員を登録する / from サーバー.会員を登録する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 商品をカートに追加する / from サーバー.商品をカートに追加する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+usecase 退会する / from サーバー.退会する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+e2e: 6 scenario(s) marked e2e. they do not cover 0 of the 3 call(s) and entry(s). not an error
+== stderr

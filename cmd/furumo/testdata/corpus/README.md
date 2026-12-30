@@ -47,6 +47,13 @@
 | `relation-values/sum-remove` | `remove` の前と後の両方で、要素の合計を読む | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state` | 結果に付く値が `state` で決まる（休館中は空の一覧）。`state` をデータ項目に対応づけて、`after` の条件に書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state-cond` | 結果に付く値が `state` で決まる。`after` の条件に `state` の値を直接書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/lifecycle` | 会員の登録と退会、お気に入り、まとめて出荷（`create`、`delete`、`unique`、条件で選ぶ `given`、集合の `given`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/delete-all` | `delete all` で関連端の指すレコードを消す | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/others` | 関連端の `move` の遷移元の `others` | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/member-cart` | 会員とカートの生成と削除（`0..1` の関連端の先を読む `given`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/favorite` | 条件で選ぶ `given` でお気に入りを登録し解除する | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/unique` | `unique` を宣言した `entity` の登録と解除（`external` のレコードを指す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/set-bulk` | 集合の `given` のレコードをまとめて変える | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |
 
 期待値は `expected/` にある。`views` は、範囲を付けない仕様書と、`system` ごとの仕様書の両方を置く。

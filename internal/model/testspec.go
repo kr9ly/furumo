@@ -1255,6 +1255,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		if text != "" && v.st.Name == syntax.ExistState {
 			text = existText(p.subjectOf(name), strings.HasSuffix(text, "が存在する"))
+			// 関係で決めた given のレコードは、関連端が指していれば存在する（消したレコードは指せない）。関連端の条件とは別には
+			// 書かない。指していないことがある関連端では、指していなくてもトリガーは実行されるので、事前条件でもない
+			if p.relKeys[name] != "" && strings.HasSuffix(text, "が存在する") {
+				text = ""
+			}
 		} else if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || twins[v.st] || p.relSubj[name] != "") {
 			text = p.subjectOf(name) + ": " + text
 		}
@@ -1862,6 +1867,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				name := strings.TrimSuffix(v.prefix, ".")
 				if v.st.Name == syntax.ExistState {
 					text = existText(ps.all[0].subjectOf(name), strings.HasSuffix(text, "が存在する"))
+					if ps.all[0].relKeys[name] != "" && strings.HasSuffix(text, "が存在する") {
+						continue
+					}
 				} else if v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] || twins[v.st] || ps.all[0].relSubj[name] != "") {
 					text = ps.all[0].subjectOf(name) + ": " + text
 				}

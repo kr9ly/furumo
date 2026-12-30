@@ -1,0 +1,10 @@
+exit 0
+== stdout
+usecase 出荷 / from サーバー.まとめて出荷する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+usecase 消去 / from サーバー.まとめて消す
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+e2e: 2 scenario(s) marked e2e. they do not cover 1 of the 3 call(s) and entry(s). not an error
+calls that no scenario covers in the e2e scenario-test spec: 1
+  testdata/corpus/records/set-bulk/a.furumospec:13: entry サーバー.注文する, called from 利用者
+== stderr

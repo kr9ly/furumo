@@ -59,6 +59,13 @@ func TestCorpus(t *testing.T) {
 		{"relation-values/sum", true, []string{"グループサーバー"}, nil},
 		{"relation-values/sum-remove", true, []string{"グループサーバー"}, nil},
 		{"relation-values/add", true, []string{"グループサーバー"}, nil},
+		{"records/lifecycle", true, []string{"サーバー"}, nil},
+		{"records/delete-all", true, []string{"サーバー"}, nil},
+		{"records/others", true, []string{"サーバー"}, nil},
+		{"records/member-cart", true, []string{"サーバー"}, nil},
+		{"records/favorite", true, []string{"サーバー"}, nil},
+		{"records/unique", true, []string{"サーバー"}, nil},
+		{"records/set-bulk", true, []string{"サーバー"}, nil},
 	}
 	muts, _ := filepath.Glob("testdata/corpus/bike-rental/mutations/*")
 	for _, m := range muts {

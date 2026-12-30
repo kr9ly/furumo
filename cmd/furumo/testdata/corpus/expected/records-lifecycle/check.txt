@@ -1,0 +1,17 @@
+exit 0
+== stdout
+no errors. 7 warning(s). 1 file(s), 1 system(s), 0 screen(s), 5 usecase(s)
+== stderr
+testdata/corpus/records/lifecycle/a.furumospec:8: warning: "中身" has no incoming transition into "商品あり", and no external either
+testdata/corpus/records/lifecycle/a.furumospec:11: warning: "状態" has no outgoing transition from "退会済み"
+testdata/corpus/records/lifecycle/a.furumospec:13: warning: "販売" has no outgoing transition from "販売中"
+testdata/corpus/records/lifecycle/a.furumospec:14: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.会員#1>" exists, "<サーバー.会員#1>.状態" is "退会済み", "<サーバー.商品#1>" exists
+  one path from the initial state (other paths may lead there too):
+    1. "サーバー.会員を登録する [カート=<サーバー.カート#1>, 会員=<サーバー.会員#1>]" runs and ends with "登録完了"
+    2. "サーバー.お気に入りを解除する [お気に入り=<サーバー.お気に入り#1>, 会員=<サーバー.会員#1>, 商品=<サーバー.商品#1>]" runs and ends with "該当なし"
+    3. "サーバー.退会する [カート=<サーバー.カート#1>, 会員=<サーバー.会員#1>]" runs and ends with "退会完了"
+testdata/corpus/records/lifecycle/a.furumospec:19: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: all states are at their initial value
+testdata/corpus/records/lifecycle/a.furumospec:21: warning: "進み" has no outgoing transition from "出荷済み"
+testdata/corpus/records/lifecycle/a.furumospec:21: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.注文#1>.進み" is "出荷済み", "<サーバー.注文#2>.進み" is "出荷済み"
+  one path from the initial state (other paths may lead there too):
+    1. "サーバー.まとめて出荷する" runs and ends with "出荷完了"

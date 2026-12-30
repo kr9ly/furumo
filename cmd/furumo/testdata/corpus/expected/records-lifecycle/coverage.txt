@@ -1,0 +1,24 @@
+exit 0
+== stdout
+usecase 登録 / from サーバー.会員を登録する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/records/lifecycle/a.furumospec:92: scenario 登録する
+    2 path(s) reach it
+usecase お気に入りの登録 / from サーバー.お気に入りに入れる
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/records/lifecycle/a.furumospec:97: scenario お気に入りに入れる
+    3 path(s) reach it
+usecase お気に入りの解除 / from サーバー.お気に入りを解除する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/records/lifecycle/a.furumospec:102: scenario お気に入りを解除する
+    2 path(s) reach it
+usecase 出荷 / from サーバー.まとめて出荷する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/records/lifecycle/a.furumospec:107: scenario まとめて出荷する
+    2 path(s) reach it
+usecase 退会 / from サーバー.退会する
+  0 branch(es). 0 reach a scenario, 0 marked untested, 0 neither
+  testdata/corpus/records/lifecycle/a.furumospec:112: scenario 退会する
+    2 path(s) reach it
+e2e: 5 scenario(s) marked e2e. they do not cover 0 of the 5 call(s) and entry(s). not an error
+== stderr

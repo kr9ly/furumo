@@ -1,0 +1,9 @@
+exit 0
+== stdout
+no errors. 2 warning(s). 1 file(s), 1 system(s), 0 screen(s), 3 usecase(s)
+== stderr
+testdata/corpus/records/member-cart/member.furumospec:8: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.会員#1>" exists, "<サーバー.会員#1>.状態" is "退会済み"
+  one path from the initial state (other paths may lead there too):
+    1. "サーバー.会員を登録する" runs and ends with "登録完了"
+    2. "サーバー.退会する" runs and ends with "退会完了"
+testdata/corpus/records/member-cart/member.furumospec:9: warning: "状態" has no outgoing transition from "退会済み"
