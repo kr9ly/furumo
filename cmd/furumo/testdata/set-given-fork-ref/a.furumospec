@@ -20,7 +20,7 @@ system サーバー as ネットワーク越し {
   entry 残りを見る query by 利用者 {
     describe "残りを見る"
     given 会員: 会員 "ログインしている会員"
-    given 一覧: 注文 [*] { 会員 is 会員 and 進み is 確定 }
+    given 一覧: 注文 [*] { 進み is 確定 }
     when any 一覧.会員 is 会員 { result 残りあり }
     when none 一覧 { result 残りなし }
   }

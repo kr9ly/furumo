@@ -269,14 +269,14 @@ func (g *graph) widenForSets() {
 
 // 集合の中の件の種類。when の検査は、集合を、含む種類の組として数える。
 type setKind struct {
-	// 件についての条件が言う state の名前から、その件の値へ
+	// 件についての条件が言う state と関連端の名前から、その件の値へ。関連端の値は、null、given の名前、ほかのレコード
 	states map[string]string
 	// 条件に書いた given の名前（any 一覧 is 会員）。どの given でもなければ ""
 	given string
 }
 
 // 1つの分岐の条件が、集合 name について区別する、件の種類。state でないものを言う条件があるか、種類が多すぎれば nil。
-func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom) []setKind {
+func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom, sc scope) []setKind {
 	e := set.entity
 	kinds := []setKind{{states: map[string]string{}}}
 	var givens []string
@@ -292,18 +292,28 @@ func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom) []se
 			}
 			continue
 		}
-		st := findState(e.Items, a.Path[1])
-		if st == nil || len(a.Path) > 2 {
+		field := a.Path[1]
+		var values []string
+		if st := findState(e.Items, field); st != nil {
+			for _, v := range st.Values {
+				values = append(values, v.Name)
+			}
+		} else if r := m.refs[e][field]; r != nil && !r.multi() {
+			values = refAxisValues(r, sc)
+		} else {
 			return nil
 		}
-		if _, ok := kinds[0].states[st.Name]; ok {
+		if len(a.Path) > 2 {
+			return nil
+		}
+		if _, ok := kinds[0].states[field]; ok {
 			continue
 		}
 		var next []setKind
 		for _, k := range kinds {
-			for _, v := range st.Values {
+			for _, v := range values {
 				states := maps.Clone(k.states)
-				states[st.Name] = v.Name
+				states[field] = v
 				next = append(next, setKind{states: states})
 			}
 		}
