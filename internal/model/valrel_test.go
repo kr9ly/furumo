@@ -67,23 +67,58 @@ func TestRelationItem(t *testing.T) {
 	}
 }
 
-// given の無い関係をたどれるのは、多重度 1 の関連端だけ。
+// 多重度 0..1 の関連端は、指していると決める条件の無い経路では、given が無いとたどれない。
 func TestRelationItemOptional(t *testing.T) {
 	src := strings.ReplaceAll(relSpec, "持ち主.番号", "キー.端末.番号")
 	src = strings.Replace(src, "    given 持ち主: キー.端末\n", "", 1)
 	src = strings.Replace(src, `端末 1 "キーの端末"`, `端末 0..1 "キーの端末"`, 1)
+	// 指していると決める条件の無い経路
+	i := strings.Index(src, "    when キー.端末 is 指定 {")
+	j := strings.Index(src, "values 番号 {")
+	src = src[:i] + `    call 確かめる() {
+      when result 通る { result 通った }
+      when result 通らない { fail 通らなかった }
+    }
+  }
+}
+
+` + src[j:]
 	var got []string
 	for _, d := range build(t, src) {
 		if !d.Note {
 			got = append(got, d.Msg)
 		}
 	}
-	want := `"キー.端末" cannot be followed there. "キー.端末.番号" reads it. only a reference of multiplicity 1 from a given of the path can be followed. write a given for the record, as "given 名前: キー.端末"`
+	want := `"キー.端末" cannot be followed there. "キー.端末.番号" reads it. from a given of the path, only a reference of multiplicity 1, or one of multiplicity 0..1 after a condition says that it points at a record ("is not null"), can be followed. write a given for the record, as "given 名前: キー.端末"`
 	found := false
 	for _, g := range got {
 		found = found || strings.HasSuffix(g, want)
 	}
 	if !found {
 		t.Errorf("got %q", got)
+	}
+}
+
+// 多重度 0..1 の関連端は、指していると条件が決めた経路では、given が無くてもたどれる。
+func TestRelationItemLinked(t *testing.T) {
+	src := strings.ReplaceAll(relSpec, "持ち主.番号", "キー.端末.番号")
+	src = strings.Replace(src, "    given 持ち主: キー.端末\n", "", 1)
+	src = strings.Replace(src, `端末 1 "キーの端末"`, `端末 0..1 "キーの端末"`, 1)
+	i := strings.Index(src, "    when キー.端末 is 指定 {")
+	j := strings.Index(src, "values 番号 {")
+	src = src[:i] + `    when キー.端末 is null { fail 端末の無いキー }
+    when キー.端末 is not null {
+      call 確かめる() {
+        when result 通る { result 通った }
+        when result 通らない { fail 通らなかった }
+      }
+    }
+  }
+}
+
+` + src[j:]
+	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
+	if !strings.Contains(doc, "| 「添えたキー」の端末の番号 | 「指定した端末」の番号 |") {
+		t.Errorf("たどった値の列が無い:\n%s", doc)
 	}
 }

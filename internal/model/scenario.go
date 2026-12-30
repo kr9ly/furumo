@@ -677,7 +677,9 @@ type traceEvent struct {
 	fail     bool   // 返ってきたのがfail
 	key      string // "move"と"given"で、対象のstate。1つに決まらなければ""
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
-	same    [2]string
+	same [2]string
+	// "given"で、関連端がレコードを指しているという条件（「会員.統合先 is not null」）のとき、その名前の並び
+	linked  string
 	moved   string // "move"で、変えた先の値
 	inner   bool   // 呼び出したentryの中で起きたこと
 	many    bool   // "move"と"given"で、対象がmanyのstate
@@ -2528,6 +2530,9 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 				name = names[0]
 			}
 			ev.same = [2]string{name, a.Values[0]}
+		}
+		if len(a.Path) > 1 && a.Not && a.Quant == "" && len(a.Values) == 1 && a.Values[0] == syntax.Null {
+			ev.linked = strings.Join(a.Path, ".")
 		}
 		var v *fvar
 		if ev.key, v = w.f.key(a.Path, fc); v != nil {
