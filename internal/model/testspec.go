@@ -1025,13 +1025,27 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 		written := map[*syntax.State]int{}
+		recWritten, tracked := map[string]int{}, map[*syntax.State]bool{}
 		for _, s := range p.setup {
 			for st, i := range s.writes {
 				written[st] = i
 			}
+			for key, w := range s.recWrites {
+				recWritten[key], tracked[w.st] = w.i, true
+			}
 		}
 		for key, set := range p.origin {
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" {
+				// サーバーの entity の state は、件のキーで書いたものを読む（名前の違う given は、別のレコード）
+				if i, ok := recWritten[key]; ok {
+					if set[i] {
+						made[key] = true
+					}
+					continue
+				}
+				if m.recordStates[v.st] && tracked[v.st] {
+					continue
+				}
 				if i, ok := written[v.st]; ok && set[i] {
 					made[key] = true
 				}
@@ -1582,11 +1596,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// E2Eテストでsetupを手順の一部として読むときは、選んだテストケースの事前条件を、そのsetupの行に書く。
 	// 前のsetupが書いたstateについての条件は、書かない。
 	setupWritten := map[*syntax.State]bool{}
-	startConds := map[int]startCond{} // 始める前のデータの条件（pre の添字ごと）。重なりで1つにする（narrowStartConds）
+	setupRecWritten := map[string]bool{} // サーバーの entity の state は、件のキーで
+	startConds := map[int]startCond{}    // 始める前のデータの条件（pre の添字ごと）。重なりで1つにする（narrowStartConds）
 	for k, s := range p.setup {
 		for _, c := range s.c.conds {
 			v := s.c.p.vars[c.about]
-			if v != nil && setupWritten[v.st] {
+			if v != nil && (m.recordStates[v.st] && v.prefix != "" && setupRecWritten[c.about] || !(m.recordStates[v.st] && v.prefix != "") && setupWritten[v.st]) {
 				continue
 			}
 			originRow = setupFirst[k]
@@ -1609,6 +1624,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		for st := range s.writes {
 			setupWritten[st] = true
+		}
+		for key := range s.recWrites {
+			setupRecWritten[key] = true
 		}
 	}
 	for _, pr := range sq.scen.Priors {
@@ -1686,7 +1704,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	if len(p.setup) > 0 {
-		pre = narrowStartConds(pre, p, startConds)
+		pre = narrowStartConds(pre, p, startConds, m.recordStates)
 	}
 	// 外からの呼び出しごとに行を分けたときは、事後条件も、その呼び出しの中で起きた変化を、その行に書く（splitState。2026-12-29）。
 	// 前は、テストケース全体の事後条件を最後の行に置いていて、1行目の呼び出しが変えたものが、2行目に出ていた。
@@ -2448,7 +2466,7 @@ type startCond struct {
 // ユースケースのトリガーの経路が読む条件）を、両方に入る値の1つの条件にする（2026-12-27）。前は、2つの条件が並び、実行できるデータ
 // （両方に入る値）が、どこにも書かれなかった。テストケースの数は変えない（重ならない組は、setup の組を選ぶときに外してある）。
 // 1つにした条件は、いちばん前の行に置く。setups は、setup の行の条件（pre の添字ごと）。トリガーの経路の条件は、p.origin から引く。
-func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond) []preCond {
+func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond, rec map[*syntax.State]bool) []preCond {
 	conds := map[int]startCond{}
 	for i, c := range setups {
 		conds[i] = c
@@ -2466,9 +2484,15 @@ func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond) []pre
 		}
 		conds[i] = startCond{v, p.origin[c.about]}
 	}
-	byState := map[*syntax.State][]int{}
+	// 同じレコードの同じ state の条件をまとめる。サーバーの entity の state は、件のキー（given の名前）でまとめる。
+	// 同じ種類の2件（統合元と統合先）を1つにすると、片方の条件が消える
+	byState := map[string][]int{}
 	for i, c := range conds {
-		byState[c.v.st] = append(byState[c.v.st], i)
+		k := fmt.Sprintf("%p", c.v.st)
+		if rec[c.v.st] {
+			k += "\x00" + pre[i].about
+		}
+		byState[k] = append(byState[k], i)
 	}
 	drop := map[int]bool{}
 	for _, idx := range byState {

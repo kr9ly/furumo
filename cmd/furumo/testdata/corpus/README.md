@@ -20,6 +20,7 @@
 | `qr-payment/spec` | コード決済 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `input-field/spec` | 入力欄の手順の再現 | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `photo-upload/spec` | 写真の保存（`tx` を使う） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `member-merge/spec` | 会員の統合（同じ種類の `entity` の `given` を2つ持つ `entry` と、それを `setup` で行うシナリオ） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-enum` | `entry` の結果に付く値を、`after` の `項目 is 値 when 条件` に列挙の値で書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-int` | `entry` の結果に付く値を、`after` の `項目 is 値 when 条件` に整数で書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/app-call` | アプリの画面が、結果に付く値のある `entry` を呼ぶ（範囲ごとの置き場） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |

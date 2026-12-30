@@ -32,6 +32,7 @@ func TestCorpus(t *testing.T) {
 		{"qr-payment/spec", true, []string{"アプリ", "サーバー"}, nil},
 		{"input-field/spec", true, []string{"アプリ", "サーバー"}, nil},
 		{"photo-upload/spec", true, []string{"アプリ", "サーバー"}, nil},
+		{"member-merge/spec", true, []string{"会員サーバー"}, nil},
 		{"same-result/after-enum", true, []string{"サーバー"}, nil},
 		{"same-result/after-int", true, []string{"サーバー"}, nil},
 		{"same-result/app-call", true, []string{"アプリ", "サーバー"}, nil},

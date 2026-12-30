@@ -35,7 +35,13 @@ type setupCase struct {
 	num    int                            // 指したシナリオのテストケースの中での番号。区別に使う
 	writes map[*syntax.State]int          // テストケースが終わったときに、変えてあるstateの値（手順の中で書いたものを含む）
 	need   map[*syntax.State]map[int]bool // テストケースが、始める前に要る値。自分の手順の中で書くものは除く
-	end    *stepState                     // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
+	// サーバーの entity の state（recordStates）について、トリガーの経路が書いた値と、始める前に要る値を、件のキー
+	// （「given の名前.state」）で持つ。同じ種類の2件を、writes と need は1つにまとめる。組み合わせの選び方と、
+	// 事前条件の文と、setup が作る条件は、こちらで件を区別する。行うシナリオの given と、あとのシナリオの given は、
+	// 名前が同じなら同じレコード、違えば別のレコードとして読む。手順の中で書いた値は、件が分からないので writes にだけある
+	recWrites map[string]recWrite
+	recNeed   map[string]map[int]bool
+	end       *stepState // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
 	// テストケースの手順が終わったあとに、見えるもの。テストケースが、応答を待つあいだの操作で終わったときの、その応答の続き
 	// （setupEnd）。setupの行の期待結果に書く
 	shows  []string
@@ -161,19 +167,49 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 	// 始める前のデータのまま、トリガーの時点まで変わらない。setupが要る値と、トリガーの経路の事前条件のデータが重ならなければ、
 	// 1つのデータでは両方を満たせない
 	var out [][]setupCase
-	var walk func(k int, chosen []setupCase, written map[*syntax.State]int, required map[*syntax.State]map[int]bool)
-	walk = func(k int, chosen []setupCase, written map[*syntax.State]int, required map[*syntax.State]map[int]bool) {
+	// recWritten と recRequired は、サーバーの entity の state（recordStates）を、件のキーで持つ。written と required は、
+	// そのほかの state と、手順の中で書いた（件の分からない）サーバーの state
+	type acc struct {
+		written     map[*syntax.State]int
+		required    map[*syntax.State]map[int]bool
+		recWritten  map[string]recWrite
+		recRequired map[string]map[int]bool
+		tracked     map[*syntax.State]bool // recWritten にキーのある state。件で書いたので、written では引かない
+	}
+	// 件のキー key（state st）の値を、前の setup が書いていれば返す
+	wrote := func(a acc, key string, st *syntax.State) (int, bool) {
+		if w, ok := a.recWritten[key]; ok {
+			return w.i, true
+		}
+		if a.tracked[st] {
+			return 0, false
+		}
+		i, ok := a.written[st]
+		return i, ok
+	}
+	var walk func(k int, chosen []setupCase, a acc)
+	walk = func(k int, chosen []setupCase, a acc) {
 		if k == len(cands) {
 			for key, set := range p.origin {
 				v := p.vars[key]
 				if v == nil || v.many || v.prefix == "" {
 					continue
 				}
-				if i, ok := written[v.st]; ok {
+				if m.recordStates[v.st] {
+					if i, ok := wrote(a, key, v.st); ok {
+						if !set[i] {
+							return
+						}
+					} else if req, ok := a.recRequired[key]; ok && !overlaps(req, set) {
+						return
+					}
+					continue
+				}
+				if i, ok := a.written[v.st]; ok {
 					if !set[i] {
 						return
 					}
-				} else if req, ok := required[v.st]; ok && !overlaps(req, set) {
+				} else if req, ok := a.required[v.st]; ok && !overlaps(req, set) {
 					return
 				}
 			}
@@ -184,52 +220,102 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 			if expandSetups && k > 0 {
 				c = m.expandSetup(c, chosen)
 			}
+			// 要る値と、前の setup が書いた値か、ほかの setup が要る値が、重なるか。重なりを、次の要る値にする
+			narrow := func(have map[int]bool, need map[int]bool) map[int]bool {
+				if have == nil {
+					return need
+				}
+				both := map[int]bool{}
+				for i := range need {
+					if have[i] {
+						both[i] = true
+					}
+				}
+				return both
+			}
 			fits := true
-			nextReq, copied := required, false
+			next := acc{written: a.written, required: a.required, recWritten: a.recWritten, recRequired: a.recRequired, tracked: a.tracked}
+			req, rreq := map[*syntax.State]map[int]bool{}, map[string]map[int]bool{}
 			for st, need := range c.need {
-				if i, ok := written[st]; ok {
+				if m.recordStates[st] {
+					continue
+				}
+				if i, ok := a.written[st]; ok {
 					if !need[i] {
 						fits = false
 						break
 					}
 					continue
 				}
-				both := need
-				if req, ok := nextReq[st]; ok {
-					both = map[int]bool{}
-					for i := range need {
-						if req[i] {
-							both[i] = true
-						}
-					}
-				}
-				if len(both) == 0 {
+				if both := narrow(a.required[st], need); len(both) > 0 {
+					req[st] = both
+				} else {
 					fits = false
 					break
 				}
-				if !copied {
-					copied = true
-					nextReq = make(map[*syntax.State]map[int]bool, len(required)+len(c.need))
-					for st, set := range required {
-						nextReq[st] = set
-					}
+			}
+			for key, need := range c.recNeed {
+				if !fits {
+					break
 				}
-				nextReq[st] = both
+				if i, ok := wrote(a, key, c.recState(key)); ok {
+					if !need[i] {
+						fits = false
+					}
+					continue
+				}
+				if both := narrow(a.recRequired[key], need); len(both) > 0 {
+					rreq[key] = both
+				} else {
+					fits = false
+				}
 			}
 			if !fits {
 				continue
 			}
-			next := make(map[*syntax.State]int, len(written)+len(c.writes))
-			for st, i := range written {
-				next[st] = i
+			if len(req) > 0 {
+				next.required = make(map[*syntax.State]map[int]bool, len(a.required)+len(req))
+				for st, set := range a.required {
+					next.required[st] = set
+				}
+				for st, set := range req {
+					next.required[st] = set
+				}
+			}
+			if len(rreq) > 0 {
+				next.recRequired = make(map[string]map[int]bool, len(a.recRequired)+len(rreq))
+				for key, set := range a.recRequired {
+					next.recRequired[key] = set
+				}
+				for key, set := range rreq {
+					next.recRequired[key] = set
+				}
+			}
+			next.written = make(map[*syntax.State]int, len(a.written)+len(c.writes))
+			for st, i := range a.written {
+				next.written[st] = i
 			}
 			for st, i := range c.writes {
-				next[st] = i
+				next.written[st] = i
 			}
-			walk(k+1, append(chosen, c), next, nextReq)
+			if len(c.recWrites) > 0 {
+				next.recWritten = make(map[string]recWrite, len(a.recWritten)+len(c.recWrites))
+				next.tracked = make(map[*syntax.State]bool, len(a.tracked)+len(c.recWrites))
+				for key, w := range a.recWritten {
+					next.recWritten[key] = w
+				}
+				for st := range a.tracked {
+					next.tracked[st] = true
+				}
+				for key, w := range c.recWrites {
+					next.recWritten[key] = w
+					next.tracked[w.st] = true
+				}
+			}
+			walk(k+1, append(chosen, c), next)
 		}
 	}
-	walk(0, nil, map[*syntax.State]int{}, nil)
+	walk(0, nil, acc{written: map[*syntax.State]int{}})
 	return out
 }
 
@@ -294,8 +380,9 @@ func (m *Model) setupCaseOf(ps *sequence, i int, c caseOf, p keptPath, sr stepRe
 				need[st] = set
 			}
 		}
+		recWrites, recNeed := m.recordWritesNeeds(p)
 		end, shows := m.setupEnd(*ps, p, sr)
-		return setupCase{ps: ps, c: caseOf{p: p, conds: c.conds, cells: c.cells, trig: c.trig, pick: c.pick, rowAt: c.rowAt, rowTrace: c.rowTrace, dos: c.dos, renum: c.renum, inputs: c.inputs}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
+		return setupCase{recWrites: recWrites, recNeed: recNeed, ps: ps, c: caseOf{p: p, conds: c.conds, cells: c.cells, trig: c.trig, pick: c.pick, rowAt: c.rowAt, rowTrace: c.rowTrace, dos: c.dos, renum: c.renum, inputs: c.inputs}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
 	}
 }
 
@@ -332,7 +419,7 @@ func (m *Model) expandSetup(c setupCase, chosen []setupCase) setupCase {
 			out.pr = c.pr
 			// 要る値は、起動から行ったときのまま。前の setup が書いた値と合わない組を、いままでどおり外す（setup の組の選び方を変えない）。
 			// 導き直した経路で求めると、前の setup が書いた state を、要る値から外してしまい、合わない組まで選ぶ
-			out.need = c.need
+			out.need, out.recNeed = c.need, c.recNeed
 			out.expanded, out.steps, out.path = true, sr2, p2
 		} else if c.pr != nil {
 			// 導けなければ、いまの1行のまま。check が警告する（checkUnexpandedSetups）
@@ -522,4 +609,93 @@ func sortedPriors(set map[*syntax.Prior]string) []*syntax.Prior {
 		return li < lj
 	})
 	return out
+}
+
+// サーバーの entity の state に、件のキーで書いた値。
+type recWrite struct {
+	st *syntax.State
+	i  int
+}
+
+// 件のキーの state。要る値のキーは、書いた値か、経路の変数から引く。
+func (c setupCase) recState(key string) *syntax.State {
+	if w, ok := c.recWrites[key]; ok {
+		return w.st
+	}
+	if v := c.c.p.vars[key]; v != nil {
+		return v.st
+	}
+	return nil
+}
+
+// 経路が書いた値と、始める前に要る値のうち、サーバーの entity の state（recordStates）のものを、件のキーで返す。
+// 書いた値は、トリガーの経路と、経路の setup が書いたもの。要る値は、経路の事前条件のデータから、経路の setup が書いたものを除いたもの
+func (m *Model) recordWritesNeeds(p keptPath) (map[string]recWrite, map[string]map[int]bool) {
+	var writes map[string]recWrite
+	put := func(key string, st *syntax.State, i int) {
+		if writes == nil {
+			writes = map[string]recWrite{}
+		}
+		writes[key] = recWrite{st, i}
+	}
+	// 要る値から外すのは、経路の setup が書いた値だけ（writes と need と同じ。トリガーの経路が書く値は、始める前に要る値に残る）
+	ownSetup := map[string]bool{}
+	for _, s := range p.setup {
+		for key, w := range s.recWrites {
+			put(key, w.st, w.i)
+			ownSetup[key] = true
+		}
+	}
+	for _, ev := range p.trace {
+		if ev.kind != "move" || ev.many || ev.key == "" {
+			continue
+		}
+		v := p.vars[ev.key]
+		if v == nil || v.many || !m.recordStates[v.st] {
+			continue
+		}
+		if i := valueIndex(v.st, ev.moved); i != absent {
+			put(ev.key, v.st, i)
+		}
+	}
+	var need map[string]map[int]bool
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if v == nil || v.many || v.prefix == "" || !m.recordStates[v.st] {
+			continue
+		}
+		if ownSetup[key] {
+			continue
+		}
+		if need == nil {
+			need = map[string]map[int]bool{}
+		}
+		need[key] = set
+	}
+	return writes, need
+}
+
+// 画面を持たない system の entity の state を集める（値の中の state を含む）。
+func (m *Model) collectRecordStates() {
+	m.recordStates = map[*syntax.State]bool{}
+	var walk func(items []syntax.Item)
+	walk = func(items []syntax.Item) {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.State:
+				m.recordStates[it] = true
+				for _, v := range it.Values {
+					walk(v.Items)
+				}
+			}
+		}
+	}
+	for _, sys := range m.Systems {
+		if len(sys.Screens) > 0 {
+			continue
+		}
+		for _, e := range sys.Entities {
+			walk(e.Items)
+		}
+	}
 }

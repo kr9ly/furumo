@@ -15,6 +15,9 @@ type Model struct {
 	// fresh の文ごとの、付け替えたレコードのキーの印（freshSuffix）から、その given の名前へ。drift の項目の文とハッシュで、
 	// キーに入っているファイルと行を外すのに使う（freshNames）。名前の解決で作る
 	freshSuffixes map[string]string
+	// 画面を持たない system の entity の state（値の中の state を含む）。同じ種類の2件を、given の名前で区別して読む
+	// （setup の組み合わせと、事前条件の文）。アプリの entity は、いままでどおり種類ごとに1件として読む
+	recordStates map[*syntax.State]bool
 	// 判断の結果の when の本体の never に入った経路（walker.neverEnds）。usecase ごとの経路の探索で集める
 	neverEnds []neverEnd
 	// 値の条件で、どの経路も届かないと解けた never（checkNeverValues）。coverage が、テストデータの無い同値パーティションの理由に使う
@@ -264,6 +267,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkApplied()
 	m.checkFailStates()
 	m.checkUnseen()
+	m.collectRecordStates()
 	for _, u := range m.Usecases {
 		m.resolveUsecase(u)
 		m.checkUsecase(u)
