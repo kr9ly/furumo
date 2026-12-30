@@ -312,6 +312,8 @@ type Init struct {
 	Value string `json:"value"`
 	// 値が文字列の定数なら、その中身。Value は、引用符つきの書き方
 	Str *string `json:"str,omitempty"`
+	// 右辺が、名前か定数1つで終わらない式なら、その式（create の値の項目）。Value は、書いたとおりの文字の並び
+	Operand *Operand `json:"operand,omitempty"`
 	// その値の中のstateに決めた値（{ 商品の有無 = あり { 注文可否 = 注文不可 } }）。定義と同じ入れ子に書く
 	Inner []Init `json:"inner,omitempty"`
 }

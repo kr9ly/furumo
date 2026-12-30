@@ -1115,8 +1115,20 @@ func (p *parser) inits() ([]Init, error) {
 			return nil, err
 		}
 		in := Init{Name: name}
-		if err := p.initValue(&in); err != nil {
-			return nil, err
+		start := p.pos
+		if err := p.initValue(&in); err != nil || !p.initEnds() {
+			// 名前か定数1つで終わらない右辺は、値の層の式として読み直す
+			p.pos = start
+			op, err := p.operand()
+			if err != nil {
+				return nil, err
+			}
+			var words []string
+			for _, t := range p.toks[start:p.pos] {
+				words = append(words, t.Text)
+			}
+			text := strings.ReplaceAll(strings.Join(words, " "), " . ", ".")
+			in = Init{Name: name, Value: text, Operand: op}
 		}
 		if p.at(TokPunct, "{") {
 			if in.Inner, err = p.inits(); err != nil {
@@ -1130,6 +1142,15 @@ func (p *parser) inits() ([]Init, error) {
 	}
 	p.pos++ // }
 	return out, nil
+}
+
+// { 名前 = 値 } の値が、ここで終わるか。区切り、閉じ括弧、中の値の { }、改行、区切りを省いた次の「名前 =」。
+func (p *parser) initEnds() bool {
+	t := p.peek()
+	if t.NL || t.Kind == TokEOF || p.at(TokPunct, ";") || p.at(TokPunct, ",") || p.at(TokPunct, "}") || p.at(TokPunct, "{") {
+		return true
+	}
+	return t.Kind == TokIdent && p.toks[p.pos+1].Text == "="
 }
 
 // { 名前 = 値 } の値。名前か数のほかに、時刻（23:59）と文字列の定数を書ける（create の値の項目）。

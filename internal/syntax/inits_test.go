@@ -49,3 +49,53 @@ system サーバー as ネットワーク越し {
 		t.Errorf("%s\nwant %s", s, want)
 	}
 }
+
+// create の { } の右辺が名前か定数1つで終わらなければ、式として読む。
+func TestInitOperands(t *testing.T) {
+	const src = `actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  entity 明細 { state 状態: 受付 { describe "受付" } }
+  entry 追加する command by 利用者 {
+    describe "追加する"
+    create 明細: 明細 "明細" { 行番号 = 入力の行番号 + 1; 元 = 注文.行番号; 数 = 2 状態 = 受付, 名前 = 入力の名前
+      値 = 1 - 1 }
+    result 追加完了
+  }
+}
+`
+	f, errs := Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	var got []string
+	for _, d := range f.Items {
+		sys, ok := d.(*System)
+		if !ok {
+			continue
+		}
+		for _, it := range sys.Items {
+			trigger, ok := it.(*Entry)
+			if !ok {
+				continue
+			}
+			for _, s := range trigger.Body {
+				c, ok := s.(*Create)
+				if !ok {
+					continue
+				}
+				for _, in := range c.Inits {
+					v := in.Name + "=" + in.Value
+					if in.Operand != nil {
+						v += " (式)"
+					}
+					got = append(got, v)
+				}
+			}
+		}
+	}
+	want := "行番号=入力の行番号 + 1 (式), 元=注文.行番号 (式), 数=2, 状態=受付, 名前=入力の名前, 値=1 - 1 (式)"
+	if g := strings.Join(got, ", "); g != want {
+		t.Errorf("got %s", g)
+	}
+}
