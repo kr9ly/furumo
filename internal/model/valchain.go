@@ -103,26 +103,8 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 	ops := 0 // 振った操作の番号の最大
 	// 手順の名前は、手順の行に書いた setup のシナリオ（中の setup の名前ではない）。
 	// setup 1つは、テスト仕様書の first 行目から last 行目。導いた手順に展開した setup（setupRows）は2行以上
-	// id は、s の組の中のレコードの番号を、テストケースの通しの番号にする
-	var add func(s *setupCase, first, last int, label string, id func(string) string)
-	add = func(s *setupCase, first, last int, label string, id func(string) string) {
-		// 指したシナリオの中の setup は、その前に行う。展開した setup の path.setup は前の setup の組なので、たどらない
-		for i := range s.c.p.setup {
-			// 内側の組の番号は、s のシナリオの given の名前を通して、s の番号にする。どの given にも結ばれないレコードは、別のレコード
-			outer := map[string]string{}
-			for g, inner := range s.c.p.setup[0].final {
-				if r, ok := s.rec[g]; ok {
-					outer[inner] = id(r)
-				}
-			}
-			prefix := fmt.Sprintf("%d/%s/", first, label)
-			add(&s.c.p.setup[i], first, first, label, func(r string) string {
-				if x, ok := outer[r]; ok {
-					return x
-				}
-				return id(prefix + r)
-			})
-		}
+	// 入れ子の setup は、外側の手順として先に並んでいる（setup.go）。
+	add := func(s *setupCase, first, last int, label string) {
 		base := ops
 		if s.expanded {
 			// 展開した setup の導いた手順は、展開した行ごとの番号
@@ -154,8 +136,8 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 		refs := m.givenRefs(s.ps, s.c.p.trace)
 		for g, r := range s.rec {
 			if ref, ok := refs[g]; ok {
-				recs[ref] = append(recs[ref], id(r))
-				named[g] = id(r)
+				recs[ref] = append(recs[ref], r)
+				named[g] = r
 			}
 		}
 		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace), recs: recs, named: named})
@@ -163,7 +145,7 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 	rowsOf := setupRows(p.setup)
 	setupLines := 0
 	for i := range p.setup {
-		add(&p.setup[i], setupLines+1, setupLines+rowsOf[i], p.setup[i].pr.Scenario, func(r string) string { return r })
+		add(&p.setup[i], setupLines+1, setupLines+rowsOf[i], p.setup[i].pr.Scenario)
 		setupLines += rowsOf[i]
 	}
 	// このシナリオの導いた手順。行の番号は、setup の行のあとから数える
