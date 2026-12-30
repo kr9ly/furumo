@@ -50,12 +50,24 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			}
 		}
 	}
+	// process の本体では、引数の名前からも entity を引く
+	params := map[*[]syntax.Item][]syntax.Param{}
+	for _, it := range sys.Items {
+		if p, ok := it.(*syntax.Process); ok {
+			params[&p.Body] = p.Params
+		}
+	}
 	names := make([]map[string]*syntax.Entity, len(bodies))
 	for i, b := range bodies {
 		names[i] = map[string]*syntax.Entity{}
 		if p := parents[i]; p >= 0 {
 			for name, e := range names[p] {
 				names[i][name] = e
+			}
+		}
+		for _, p := range params[b] {
+			if len(p.Type) == 1 && ents[p.Type[0]] != nil {
+				names[i][p.Name] = ents[p.Type[0]]
 			}
 		}
 		walkLowerItems(*b, func(it syntax.Item) {

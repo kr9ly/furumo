@@ -1,0 +1,24 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 届け先 { state 種類: a { describe "a" } | b { describe "b" } }
+  process 始める(届け先: 届け先) {
+    when 届け先 is null { fail 無し }
+    when 届け先 is not null {
+      when 届け先.種類 is a { result 甲 }
+      when 届け先.種類 is b { result 乙 }
+    }
+  }
+  entry 確定する command by 利用者 {
+    describe "確定する"
+    given 届け先: 届け先 [0..1] "届け先"
+    call 始める(届け先) { when result 甲 { result 甲 } when result 乙 { result 乙 } when fail 無し { fail 無し } }
+  }
+  entry 捨てる command by 利用者 {
+    describe "捨てる"
+    given 届け先: 届け先 [0..1] "届け先"
+    when 届け先 is null { result 無し }
+    when 届け先 is not null { delete 届け先; result 捨てた }
+  }
+}

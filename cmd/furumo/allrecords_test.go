@@ -193,3 +193,11 @@ func TestRelationGivenExists(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out.String())
 	}
 }
+
+// process の引数にも「名前 is null」が書ける。呼び出し元の given が、存在しないかもしれないレコードのときに要る
+func TestProcessParamNull(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"check", "testdata/process-param-null"}, &out, &out); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out.String())
+	}
+}
