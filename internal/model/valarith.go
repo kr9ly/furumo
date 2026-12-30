@@ -1515,6 +1515,25 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 		}
 	}
 	// 件数の上限まで見て無かった。any の条件が、全部の件の条件を満たす1件に当てはまらなければ、何件でも無い
+	// 足す値が全部0以上なら、合計は0以上。それで矛盾するなら、何件でも無い
+	{
+		next := st.clone()
+		var ag []*fNode
+		for _, ln := range sums {
+			nonneg := ln.c >= 0
+			for _, t := range ln.ts {
+				it := s.b.items[t.ref.item]
+				nonneg = nonneg && t.k > 0 && it.low != nil && it.low.item < 0 && !strings.HasPrefix(it.low.lit, "-")
+			}
+			if nonneg {
+				ag = append(ag, leaf(lit{kind: lDiff, x: zeroRef, y: vref{item: ln.res}, c: 0}))
+			}
+		}
+		if len(ag) > 0 && !s.run(next, ag, nil) && s.why == whyNone {
+			return false
+		}
+		s.why = whyNone
+	}
 	if hi > int64(maxCopies) && !slices.ContainsFunc(anys, func(a *fNode) bool { return s.noElement(st, many, alls, a) }) {
 		s.why = whySum
 		s.unb = []int32{many}

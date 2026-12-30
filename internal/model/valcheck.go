@@ -428,6 +428,10 @@ func (k *vChecker) whyText(w unknownWhy) string {
 func (k *vChecker) whyOf(res solveResult) string {
 	if res.why == whySum && len(res.unb) == 1 {
 		name := k.b.items[res.unb[0]].name
+		// 集合には、範囲を書く場所が無い
+		if k.b.items[res.unb[0]].coll != "" {
+			return fmt.Sprintf("the condition sums many %q. nothing was found with up to %d records, and more records were not looked at", name, maxCopies)
+		}
 		return fmt.Sprintf("the condition sums many %q, and only counts up to %d were looked at. give %q an upper end of %d or less in its range", name, maxCopies, name, maxCopies)
 	}
 	if res.why != whyUnbounded || len(res.unb) == 0 {

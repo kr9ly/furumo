@@ -1893,3 +1893,128 @@ usecase 件数 by 担当者 {
 		t.Errorf("1つの経路が2つの操作を通るのに、エラーが無い")
 	}
 }
+
+// 集合の合計と定数の比較は、足す値が0以上なら、件数の上限なしで覆っていると決まる。負になりうる項目は、決まらない警告のまま。
+// 負の項目の合計は、0より大きくならないが、この形では決めない。
+func TestSetSumCoverage(t *testing.T) {
+	warnings := func(src string) (out []string) {
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		for _, d := range diags {
+			if strings.Contains(d.Msg, "could not decide whether") {
+				out = append(out, d.Msg)
+			}
+		}
+		return out
+	}
+	src := `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 会員 {
+    references お気に入り: お気に入り [*] inverse 会員 "会員のお気に入り"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" }
+  }
+  entity お気に入り {
+    references 会員: 会員 [1] "お気に入りの持ち主"
+    references 商品: 商品 [1] "お気に入りの商品"
+    unique 会員, 商品
+  }
+  entity 注文 {
+    state 返品: なし { describe "返品を申し込んでいない注文" } | 集荷待ち { describe "返品の集荷を待っている注文" }
+    references 明細: 注文明細 [*] inverse 注文 "注文の明細"
+  }
+  entity 注文明細 {
+    references 注文: 注文 [1] "この明細の注文"
+  }
+  decision 残りを確かめる() { result ある; result 無い }
+  decision 返金額を確かめる() { result 返金する; result 返金しない }
+
+  entry 登録する command by 購入者 {
+    describe "商品をお気に入りに登録する"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "お気に入りに入れる商品"
+    given 登録済み: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+    when 登録済み is not null { result 登録完了 }
+    when 登録済み is null {
+      create 新しいお気に入り: お気に入り "登録したお気に入り" { 会員 = 会員; 商品 = 商品 }
+      result 登録完了
+    }
+  }
+  entry 解除する command by 購入者 {
+    describe "商品のお気に入りを解除する"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "解除する商品"
+    given 対象: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+    given 一覧: お気に入り [*] { 会員 is 会員 }
+    when 対象 is null { result 解除完了 }
+    when 対象 is not null {
+      delete 対象
+      call 残りを確かめる() {
+        when result ある { result お気に入りあり }
+        when result 無い { result お気に入りなし }
+      }
+    }
+  }
+  entry 返品を申し込む command by 購入者 {
+    describe "届いた注文の返品を申し込む"
+    given 注文: 注文 "返品する注文"
+    given 中身: 注文明細 [*] { 注文 is 注文 }
+    when 注文.返品 is 集荷待ち { result 申込済み }
+    when 注文.返品 is なし {
+      call 返金額を確かめる() {
+        when result 返金する {
+          move 注文.返品: なし to 集荷待ち
+          result 申込完了
+        }
+        when result 返金しない { result 返品不可 }
+      }
+    }
+  }
+}
+values 注文の値 {
+  item 金額: int 0.. of サーバー.注文明細 { describe "明細の金額"; example 300 }
+  サーバー.残りを確かめる is ある when count 一覧 >= 1
+  サーバー.残りを確かめる is 無い when count 一覧 is 0
+  サーバー.返金額を確かめる is 返金する when sum 中身.金額 >= 1
+  サーバー.返金額を確かめる is 返金しない when sum 中身.金額 is 0
+}
+usecase 登録 by 購入者 {
+  from サーバー.登録する {
+    case 登録済み is null { scenario 新しく登録 }
+    case 登録済み is not null { scenario 登録済みのお気に入り }
+  }
+}
+usecase 解除 by 購入者 {
+  from サーバー.解除する {
+    case 対象 is null { scenario 登録していない商品の解除 }
+    case 対象 is not null {
+      case サーバー.残りを確かめる is ある { scenario ほかが残る }
+      case サーバー.残りを確かめる is 無い { scenario 最後の1件 }
+    }
+  }
+}
+usecase 返品 by 購入者 {
+  from サーバー.返品を申し込む {
+    case 注文.返品 is 集荷待ち { scenario 申込済み }
+    case 注文.返品 is なし {
+      case サーバー.返金額を確かめる is 返金する { scenario 返品の申し込み }
+      case サーバー.返金額を確かめる is 返金しない { scenario 返金の無い返品 }
+    }
+  }
+}
+`
+	if got := warnings(src); len(got) > 0 {
+		t.Errorf("0以上の項目の合計: %v", got)
+	}
+	got := warnings(strings.NewReplacer("item 金額: int 0..", "item 金額: int -5..0", "sum 中身.金額 >= 1", "sum 中身.金額 <= -1").Replace(src))
+	want := "nothing was found with up to 8 records, and more records were not looked at"
+	if !slices.ContainsFunc(got, func(m string) bool { return strings.Contains(m, want) }) {
+		t.Errorf("負になりうる項目の合計: %q が無い: %v", want, got)
+	}
+}
