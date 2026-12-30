@@ -13,6 +13,7 @@ import (
 // 条件が、同じ state の違う値を言う given どうしは、同じレコードにならないので、エラーにしない。
 func (m *Model) checkSharedSetGivens() {
 	vl := m.vals
+	used := map[string]bool{} // 値が読む集合の given の名前で、前のトリガーにあったもの
 	for _, tr := range m.allTriggers() {
 		body, _, sc, ok := m.trigger(tr)
 		if !ok {
@@ -31,6 +32,11 @@ func (m *Model) checkSharedSetGivens() {
 			if _, read := vl.collOf[set.Name]; !read {
 				continue
 			}
+			// 一覧の項目は名前で1つなので、手順をまたぐと、2つの操作の集合が同じ件数と値になる
+			if used[set.Name] {
+				m.errf(set, "the set name %q is used in two operations, and values treat both as one set. give each set its own name", set.Name)
+			}
+			used[set.Name] = true
 			e, _ := m.entityQuiet(set.Type, sc)
 			for j, other := range givens {
 				// 集合どうしは、1回だけ言う
@@ -43,6 +49,31 @@ func (m *Model) checkSharedSetGivens() {
 					continue
 				}
 				m.errf(other, "values read the set %q, and the given %q has the same entity. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as a record that is missing from a set it belongs to. give the two conditions different values of one state, or do not read the set in values", set.Name, other.Name)
+			}
+		}
+		m.checkMemberGivens(givens, sc)
+	}
+}
+
+// 値が関連端の集合「元.会員」を読むのに、その集合に入ると決まる given がある操作は、エラーにする。会員の「グループ」が 元 だと
+// 条件で言う形と、元 を「一件.グループ」と決める形。件数と合計が、その1件を含まない値で解かれる。
+func (m *Model) checkMemberGivens(givens []*syntax.Given, sc scope) {
+	for _, x := range givens {
+		e, _ := m.givenEntity(x, sc)
+		for _, rel := range sortedKeys(m.refs[e]) {
+			r := m.refs[e][rel]
+			if _, read := m.vals.collOf[x.Name+"."+rel]; !read || r.inverseOf == nil {
+				continue
+			}
+			field := r.inverseOf.decl.Name
+			for _, g := range givens {
+				in := len(x.Type) == 2 && x.Type[0] == g.Name && x.Type[1] == field
+				for _, c := range g.Where {
+					in = in || c.Field == field && c.Name == x.Name
+				}
+				if in {
+					m.errf(g, "values read %q, and the given %q is one of its records. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as an empty %q. do not read it in values", x.Name+"."+rel, g.Name, x.Name+"."+rel)
+				}
 			}
 		}
 	}

@@ -195,3 +195,70 @@ func TestSetGivenSharedEntity(t *testing.T) {
 		}
 	}
 }
+
+// 値が読む集合の名前を2つの操作で使うのと、関連端の集合に入ると決まる given があるのは、エラー。
+func TestSetGivenSharedName(t *testing.T) {
+	src := strings.Replace(setGivenSpec, "  decision 金額を判定する", `  entry 集め直す command by 担当者 {
+    describe "集め直す"
+    given 対象: 注文 [*] { 出荷 is 出荷済み }
+    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+  decision 金額を判定する`, 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "is used in two operations") {
+			return
+		}
+	}
+	t.Error("同じ名前の集合を2つの操作で使うエラーが出ない")
+}
+
+func TestMemberOfReadCollection(t *testing.T) {
+	src := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity グループ {
+    state 状態: 有効 { describe "使っているグループ" }
+    references 会員: 会員 [*] inverse グループ "グループの会員"
+  }
+  entity 会員 {
+    state 状態: 有効 { describe "登録した会員" }
+    references グループ: グループ [1] "会員が入っているグループ"
+  }
+  decision 人数を判定する() { result 多い; result 少ない }
+  entry 人数を調べる command by 担当者 {
+    describe "人数を調べる"
+    given 一件: 会員 "調べる会員"
+    given 元: 一件.グループ
+    call 人数を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+}
+values 会員の値 {
+  item ポイント: int 0..1000 of サーバー.会員 { describe "会員のポイント"; example 10 }
+  サーバー.人数を判定する is 多い when count 元.会員 >= 2
+  サーバー.人数を判定する is 少ない when count 元.会員 < 2
+}
+`
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "is one of its records") {
+			return
+		}
+	}
+	t.Error("集合に入る given のエラーが出ない")
+}
