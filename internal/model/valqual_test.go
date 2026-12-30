@@ -683,3 +683,121 @@ func TestSetupBoundRecordValuesChained(t *testing.T) {
 		t.Errorf("つながっていないか、識別子が出ている:\n%s", doc)
 	}
 }
+
+// boundRecordSpec の values のブロックを block に差し替えた furumospec のテストデータ。
+func boundRecordData(t *testing.T, block string, edits ...string) string {
+	t.Helper()
+	i := strings.Index(boundRecordSpec, "values ポイント {")
+	j := strings.Index(boundRecordSpec, "usecase 入会特典を付ける")
+	src := boundRecordSpec[:i] + "values ポイント {\n" + block + "\n}\n\n" + boundRecordSpec[j:]
+	// 状態を作らない setup の後続のユースケースは、after を書かないと検査のエラーになるので、外す
+	src = strings.NewReplacer(edits...).Replace(src[:strings.Index(src, "usecase 会員の一覧を取得する")])
+	return renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
+}
+
+// 前の手順が書いた列挙の値と、番号が一意の項目の値を、同じレコードを指すあとの手順の given につなぐ。
+func TestSetupBoundRecordEnumAndUniqueChained(t *testing.T) {
+	cases := []struct{ name, block, want string }{
+		{"入れる値を写す", `  item 申し込んだ種類: 一般 | 学生 by 管理者 { describe "申し込んだ種類" }
+  item 種類: 一般 | 学生 of 会員サーバー.会員 { describe "会員の種類" }
+  after 会員サーバー.入会特典を付ける is 付与完了 { 会員.種類 to 申し込んだ種類 }
+  会員サーバー.合算 is 上限内 when 統合元.種類 is 一般
+  会員サーバー.合算 is 上限超え when 統合元.種類 is 学生`, "| 4 | 4-a |  | 一般 | 一般 |"},
+		{"条件で値を決める", `  item 申し込んだ種類: 一般 | 学生 by 管理者 { describe "申し込んだ種類" }
+  item 種類: 一般 | 学生 of 会員サーバー.会員 { describe "会員の種類" }
+  after 会員サーバー.入会特典を付ける is 付与完了 {
+    会員.種類 is 学生 when 申し込んだ種類 is 学生
+    会員.種類 is 一般 when 申し込んだ種類 is 一般
+  }
+  会員サーバー.合算 is 上限内 when 統合元.種類 is 一般
+  会員サーバー.合算 is 上限超え when 統合元.種類 is 学生`, "| 4 | 4-a |  | 一般 | 一般 |"},
+		{"番号が一意の項目", `  item 番号: int 1..99999999 of 会員サーバー.会員 { describe "会員番号"; example 1001; unique }
+  after 会員サーバー.入会特典を付ける is 付与完了 { 会員.番号 to 7 }
+  会員サーバー.合算 is 上限内 when 統合元.番号 <= 統合先.番号
+  会員サーバー.合算 is 上限超え when 統合元.番号 > 統合先.番号`, "| 99999999 | 7 | 7 |"},
+	}
+	for _, c := range cases {
+		doc := boundRecordData(t, c.block)
+		if !strings.Contains(doc, "手順1のあと: 「統合元の会員」の") || !strings.Contains(doc, c.want) {
+			t.Errorf("%s: つながっていない:\n%s", c.name, doc)
+		}
+		if strings.Contains(doc, "つないでいない") || strings.Contains(doc, "つなげていない") {
+			t.Errorf("%s: つながない注がある:\n%s", c.name, doc)
+		}
+	}
+}
+
+// 前の手順の分岐が会員の項目を読むように、入会特典に判断「確認」を足す置き換え。
+var confirmMember = []string{
+	"  decision 合算() {", `  decision 確認() {
+    describe "会員の項目が合うか"
+    result 合う
+    result 合わない
+  }
+
+  decision 合算() {`,
+	"    when 会員.状態 is 確定 { result 付与完了 }", `    when 会員.状態 is 確定 {
+      call 確認() {
+        when result 合う { result 付与完了 }
+        when result 合わない { fail 合わない }
+      }
+    }`,
+	"    case 会員.状態 is 確定 { scenario 特典を付ける }", `    case 会員.状態 is 確定 {
+      case 会員サーバー.確認 is 合う { scenario 特典を付ける }
+      case 会員サーバー.確認 is 合わない { scenario 合わない会員には付けない }
+    }`,
+}
+
+// 前の手順の分岐が読んだ文字列の値を、あとの手順の given につなぐ。
+func TestSetupBoundRecordTextChained(t *testing.T) {
+	doc := boundRecordData(t, `  item 名前: text 0..20 of 会員サーバー.会員 { describe "会員の名前"; example "山田" }
+  会員サーバー.確認 is 合う when 会員.名前 is "佐藤"
+  会員サーバー.確認 is 合わない when not (会員.名前 is "佐藤")
+  会員サーバー.合算 is 上限内 when 統合元.名前 is "佐藤"
+  会員サーバー.合算 is 上限超え when not (統合元.名前 is "佐藤")`, confirmMember...)
+	for _, want := range []string{"最初: 「統合元の会員」の名前", `| 4 | 4-a |  | "佐藤" |`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("行が無い: %s\n%s", want, doc)
+		}
+	}
+}
+
+// 一覧はつながないので、表の下の文が、一覧であることを理由に書く。
+func TestSetupBoundRecordListNotChained(t *testing.T) {
+	doc := boundRecordData(t, `  item 明細: many 0..3 of 会員サーバー.会員 { describe "会員の明細"; item 金額: int 0..1000 { describe "金額"; example 100 } }
+  会員サーバー.確認 is 合う when any 会員.明細.金額 >= 500
+  会員サーバー.確認 is 合わない when not (any 会員.明細.金額 >= 500)
+  会員サーバー.合算 is 上限内 when all 統合元.明細.金額 < 500
+  会員サーバー.合算 is 上限超え when not (all 統合元.明細.金額 < 500)`, confirmMember...)
+	if want := "「統合元の会員」の明細は一覧なので、前の手順の値とつないでいない"; !strings.Contains(doc, want) {
+		t.Errorf("文が無い: %s\n%s", want, doc)
+	}
+}
+
+// 前の手順が文字列の欄に書いた値を、あとの手順で読む。書く前にも読むときは、つながずに理由を書く。
+func TestSetupWrittenTextChained(t *testing.T) {
+	block := `  item 入力した名前: text by 管理者 { describe "入力した名前"; example "佐藤" }
+  item 名前: text of 会員サーバー.会員 { describe "会員の名前"; example "山田" }
+  after 会員サーバー.入会特典を付ける is 付与完了 { 会員.名前 to 入力した名前 }
+  会員サーバー.合算 is 上限内 when 統合元.名前 is "佐藤"
+  会員サーバー.合算 is 上限超え when not (統合元.名前 is "佐藤")`
+	doc := boundRecordData(t, block)
+	for _, want := range []string{"手順1: 入力した名前 | 手順1のあと: 「統合元の会員」の名前", `| "佐藤" | "佐藤" |`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("行が無い: %s\n%s", want, doc)
+		}
+	}
+	// 定数を書く
+	doc = boundRecordData(t, strings.Replace(block, "会員.名前 to 入力した名前", `会員.名前 to "佐藤"`, 1))
+	if want := `| "佐藤" |`; !strings.Contains(doc, "手順1のあと: 「統合元の会員」の名前") || !strings.Contains(doc, want) {
+		t.Errorf("定数がつながっていない:\n%s", doc)
+	}
+	doc = boundRecordData(t, block+`
+  会員サーバー.確認 is 合う when 会員.名前 is "山田"
+  会員サーバー.確認 is 合わない when not (会員.名前 is "山田")`, confirmMember...)
+	for _, want := range []string{"名前は、手順が書き換える文字列なので、前の手順の値とつないでいない"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("文が無い: %s\n%s", want, doc)
+		}
+	}
+}

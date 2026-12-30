@@ -26,6 +26,11 @@ func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 				c.errf("%q is a many. after cannot change a many or its count. keep the count in an int item, and change that item", it.name)
 				continue
 			}
+			// 範囲（長さ）のある文字列は、書いた値が範囲を出るかを、まだ調べられない
+			if it.kind == vText && (it.low != nil || it.high != nil) {
+				c.errf("%q is a text item. after cannot write a text item that has a length range yet", it.name)
+				continue
+			}
 			unit := ""
 			switch it.kind {
 			case vMonth:

@@ -128,6 +128,16 @@ func (vl *valueLayer) textLinks() []textLink {
 			for _, x := range a.iss {
 				out = textLinks(x.f, out)
 			}
+			// 文字列の項目に書く値は、書いた項目と同じまとまりにする（前の手順の値をつなぐ式が比べる）
+			for _, t := range a.tos {
+				switch v := t.val; {
+				case vl.items[t.item].kind != vText || v.count || v.arith != nil || len(v.terms) > 0:
+				case v.item >= 0:
+					out = append(out, textLink{a: t.item, b: v.item})
+				case v.str != nil:
+					out = append(out, textLink{a: t.item, b: vl.top.internConst(*v.str), str: true})
+				}
+			}
 		}
 	}
 	if p := vl.prep; p != nil {

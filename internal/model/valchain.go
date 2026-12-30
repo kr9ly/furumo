@@ -225,6 +225,12 @@ func (vl *valueLayer) stepItemsUsed(hits []pathHit, afters []afterRef) []int32 {
 			out = appendUnique(out, x)
 		}
 	}
+	// 一覧の中の項目は、一覧の項目にする（データソースは、一覧にある）
+	for n, i := range out {
+		if i >= 0 && vl.items[i].aux == 0 && vl.items[i].parent >= 0 {
+			out[n] = vl.items[i].parent
+		}
+	}
 	return slices.DeleteFunc(out, func(i int32) bool { return i < 0 || len(vl.items[i].srcRefs) == 0 })
 }
 
@@ -324,6 +330,8 @@ type vChain struct {
 	broken bool
 	// 同じレコードの項目の対応
 	same chainSame
+	// 前の手順が書いた値をつなぐ文字列の項目
+	copied map[int32]textCopy
 	// 前の手順の条件と after の式が読む変数（時点つき）。表の最初の値の列は、読む値だけを出す。
 	// つなぐ式を作るとき（行の導出。まとまりごとに1つの処理）に書く
 	reads map[vref]bool
@@ -407,6 +415,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		var steps []chainStep
 		writes := false
 		used := map[*stepPath][]int32{}
+		wrote := map[int32]bool{}
 		for _, r := range rs {
 			// 表の前の文は、setup で行うシナリオだけを書く。導いた手順の行の文は、どのテストケースも行う手順の1つで、
 			// 表を分ける見出しにならない（どの手順の値かは、列の見出しにある）
@@ -426,6 +435,15 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 				continue
 			}
 			used[r.sp] = vl.stepItemsUsed(st.hits, st.afters)
+			for _, ar := range st.afters {
+				a := vl.blocks[ar.block].afters[ar.idx]
+				for _, t := range a.tos {
+					wrote[t.item] = true
+				}
+				for _, is := range a.iss {
+					wrote[is.item] = true
+				}
+			}
 			steps = append(steps, st)
 		}
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
@@ -454,17 +472,29 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 		}
 		g := vl.groups[gi]
-		ch.same = m.sameRecordItems(used, &cs.trigger)
+		// 文字列は、書いた値をつなげる項目のほかは、書き換える項目どうしを対応させない
+		ch.copied = vl.textCopies(steps)
+		for i := range ch.copied {
+			delete(wrote, i)
+		}
+		ch.same = m.sameRecordItems(used, wrote, &cs.trigger)
 		for _, it := range g.use {
 			item := &vl.items[it]
 			for _, ref := range item.srcRefs {
-				if item.src == srcEntity && (multi[ref] || several[ref]) && !ch.same.entities[ref] && !tm.stepItems[it] {
+				if item.src == srcEntity && (multi[ref] || several[ref]) && (!ch.same.entities[ref] || item.kind == vMany) && !tm.stepItems[it] {
 					tm.stepItems[it] = true
 					format := "%sは、手順のあいだで同じ%sの値か決まらないので、前の手順の値とつないでいない"
 					if !multi[ref] {
 						format = "%sは、手順で使う%sが1件ではないので、前の手順の値とつないでいない"
 					}
-					ch.notes = append(ch.notes, fmt.Sprintf(format, written(it), ref[1]))
+					note := fmt.Sprintf(format, written(it), ref[1])
+					if _, ok := ch.copied[it]; !ok && item.kind == vText && wrote[it] {
+						note = fmt.Sprintf("%sは、手順が書き換える文字列なので、前の手順の値とつないでいない", written(it))
+					}
+					if item.kind == vMany {
+						note = fmt.Sprintf("%sは一覧なので、前の手順の値とつないでいない", written(it))
+					}
+					ch.notes = append(ch.notes, note)
 				}
 			}
 		}
@@ -475,13 +505,20 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					if tm.kind(g, t.item) != timeState {
 						continue
 					}
+					if _, ok := ch.copied[t.item]; ok {
+						continue
+					}
 					item := t.item
 					if p := vl.items[item].parent; p >= 0 {
 						item = p
 					}
-					if !t.eqOK || vl.items[t.item].parent >= 0 {
+					if !t.eqOK && tm.afterEnumNode(g, t.item, t.val, st.at) == nil || vl.items[t.item].parent >= 0 {
 						ch.broken = true
-						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[item].name))
+						note := fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[item].name)
+						if vl.items[item].kind == vText {
+							note += "（文字列は、書き換える前と後の値を分けて扱えない）"
+						}
+						ch.notes = append(ch.notes, note)
 						continue
 					}
 					tm.ends[item] = append(tm.ends[item], st.at)
@@ -490,7 +527,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					if tm.kind(g, t.item) != timeState {
 						continue
 					}
-					if !t.eqOK || t.f == nil || vl.items[t.item].parent >= 0 {
+					if !t.eqOK && tm.afterEnumNode(g, t.item, t.val, st.at) == nil || t.f == nil || vl.items[t.item].parent >= 0 {
 						ch.broken = true
 						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[t.item].name))
 						continue
@@ -500,7 +537,11 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 		}
 		// 同じレコードの項目は、区間を合わせる（どちらに書いても、両方の値が変わる）
-		if pairs := ch.same.pairs(); len(pairs) > 0 {
+		if len(ch.same.eqs) > 0 {
+			var pairs [][2]int32
+			for _, e := range ch.same.eqs {
+				pairs = append(pairs, [2]int32{e.a, e.b})
+			}
 			joined := map[int32][]int8{}
 			for _, p := range pairs {
 				if _, ok := joined[p[1]]; !ok {
@@ -628,7 +669,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 			// 「項目 is 値 when 条件」: 条件が成り立てば、あとの値は、その値（条件どうしの重なりと漏れは、検査がエラーにする）
 			for i := range a.iss {
 				is := &a.iss[i]
-				if is.f == nil || !is.eqOK || tm.kind(b, is.item) != timeState {
+				if is.f == nil || tm.kind(b, is.item) != timeState || !is.eqOK && tm.afterEnumNode(b, is.item, is.val, st.at) == nil {
 					continue
 				}
 				parts = append(parts, mentionIsItems(b, d.k.vl, is)...)
@@ -638,7 +679,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 						ch.reads[tm.ref(b, vref{item: o.item}, st.at)] = true
 					}
 				})
-				t := &vAfterTo{item: is.item, eqRef: is.eqRef, eqC: is.eqC, eqOK: true}
+				t := &vAfterTo{item: is.item, val: is.val, eqRef: is.eqRef, eqC: is.eqC, eqOK: is.eqOK}
 				eq := tm.afterEqNode(b, t, st.at)
 				cond := tm.shiftNode(b, is.f, st.at)
 				// 条件が成り立たないか、値が等しい
@@ -651,15 +692,24 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 		all = append(all, eqs...)
 	}
 	// 同じレコードの項目は、全部の区間で値が同じ
-	for _, p := range ch.same.pairs() {
-		ends := tm.ends[p[1]]
-		if len(ends) == 0 {
-			ends = []int8{0}
+	for _, e := range ch.same.eqs {
+		ends := tm.ends[e.b]
+		if !e.timed || len(ends) == 0 {
+			all = append(all, e.f)
+			continue
 		}
-		for _, e := range ends {
-			x, y := tm.ref(b, vref{item: p[0]}, e), tm.ref(b, vref{item: p[1]}, e)
-			ops := (&compiler{b: b}).opsOf(x, y)
-			all = append(all, leaf(lit{kind: lDiff, x: x, y: y, ops: ops}), leaf(lit{kind: lDiff, x: y, y: x, ops: ops}))
+		for _, at := range ends {
+			all = append(all, tm.shiftNode(b, e.f, at))
+		}
+	}
+	// 前の手順が書いた文字列は、書いた値と等しい（書く前の値は、どの条件も読まない）
+	for _, st := range ch.steps {
+		for _, ar := range st.afters {
+			for _, t := range d.k.vl.blocks[ar.block].afters[ar.idx].tos {
+				if c, ok := ch.copied[t.item]; ok {
+					all = append(all, (&compiler{b: b}).textCompare("is", vOperand{item: t.item}, c.from))
+				}
+			}
 		}
 	}
 	return fAndOf(all...)

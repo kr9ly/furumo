@@ -9,6 +9,14 @@ type chainSame struct {
 	canon map[int32]int32
 	// レコードごとに項目を対応させた entity。この entity の項目は、given やレコードが2つ以上あっても、つなぐ
 	entities map[[2]string]bool
+	// 対応させた2つの項目が等しいことの式。timed なら、区間ごとに置く
+	eqs []sameEq
+}
+
+type sameEq struct {
+	a, b  int32
+	f     *fNode
+	timed bool
 }
 
 // 手順の given のレコード。item が指すレコードが分からなければ ""。
@@ -27,7 +35,7 @@ func (vl *valueLayer) recordOfItem(sp *stepPath, item int32) string {
 
 // 項目を読み書きする経路が、全部、どのレコードの項目かを決められる entity について、同じレコードの項目を対応させる。
 // used は、手順ごとの、読み書きする項目。
-func (m *Model) sameRecordItems(used map[*stepPath][]int32, trigger *stepPath) chainSame {
+func (m *Model) sameRecordItems(used map[*stepPath][]int32, written map[int32]bool, trigger *stepPath) chainSame {
 	vl := m.vals
 	out := chainSame{canon: map[int32]int32{}, entities: map[[2]string]bool{}}
 	recOf := map[int32]string{}
@@ -41,12 +49,13 @@ func (m *Model) sameRecordItems(used map[*stepPath][]int32, trigger *stepPath) c
 	for _, sp := range steps {
 		for _, i := range used[sp] {
 			it := &vl.items[i]
-			if it.src != srcEntity {
+			// 一覧は対応させない（等しいことを置いても、any と all の要素に効かない）。entity のほかの項目は対応させる
+			if it.src != srcEntity || it.kind == vMany {
 				continue
 			}
 			ref := it.srcRefs[0]
-			// 数として比べる、1つの値の項目だけを対応させる
-			if len(it.srcRefs) != 1 || it.parent >= 0 || it.aux > 0 || it.unique != nil || it.kind == vText || it.kind == vEnum || it.kind == vMany {
+			// 関連端の先の一覧と、補助の項目と、データソースが2つ以上の項目は、対応させない
+			if len(it.srcRefs) != 1 || it.aux > 0 || it.coll != "" {
 				for _, r := range it.srcRefs {
 					bad[r] = true
 				}
@@ -67,12 +76,7 @@ func (m *Model) sameRecordItems(used map[*stepPath][]int32, trigger *stepPath) c
 		rec  string
 	}
 	canon := map[field]int32{}
-	base := func(i int32) int32 {
-		if vl.items[i].qual != "" {
-			return vl.items[i].base
-		}
-		return i
-	}
+	base := vl.unqualified
 	// トリガーの given の項目を、列にする項目にする。トリガーに無いレコードは、given の名前を付けた項目にする（呼び方が分かる）
 	slices.SortFunc(items, func(a, b int32) int {
 		if qa, qb := vl.items[a].qual != "", vl.items[b].qual != ""; qa != qb {
@@ -118,6 +122,13 @@ func (m *Model) sameRecordItems(used map[*stepPath][]int32, trigger *stepPath) c
 			bad[ref] = true
 		}
 	}
+	// 文字列の等式は、時点を持たない。前の手順が書くなら、対応させない
+	for _, i := range items {
+		it := &vl.items[i]
+		if it.kind == vText && (written[i] || written[canon[field{base(i), recOf[i]}]]) {
+			bad[it.srcRefs[0]] = true
+		}
+	}
 	for _, i := range items {
 		ref := vl.items[i].srcRefs[0]
 		// トリガーの given のレコードが分からなければ、対応させない
@@ -126,20 +137,24 @@ func (m *Model) sameRecordItems(used map[*stepPath][]int32, trigger *stepPath) c
 		}
 		out.entities[ref] = true
 		if t := canon[field{base(i), recOf[i]}]; t != i {
+			f := vl.sameItems(i, t)
+			if f == nil {
+				continue
+			}
 			out.canon[i] = t
+			out.eqs = append(out.eqs, sameEq{a: i, b: t, f: f, timed: vl.items[i].kind != vText})
 		}
 	}
 	return out
 }
 
-// 対応させた項目の組を、番号の順に返す。
-func (cs chainSame) pairs() [][2]int32 {
-	var out [][2]int32
-	for i, t := range cs.canon {
-		out = append(out, [2]int32{i, t})
+// 同じレコードの項目 a と b（一覧でない）が等しいことの式。並行でない処理から呼ぶ。
+func (vl *valueLayer) sameItems(a, b int32) *fNode {
+	// given の名前を付けた2件は、unique の行を当てないための目印を持つ式を使う
+	if f := vl.samePair[[2]int32{min(a, b), max(a, b)}]; f != nil {
+		return f
 	}
-	slices.SortFunc(out, func(a, b [2]int32) int { return int(a[0] - b[0]) })
-	return out
+	return vl.itemEq(a, b, 0)
 }
 
 // 列にする項目。
@@ -148,4 +163,61 @@ func (cs chainSame) of(i int32) int32 {
 		return t
 	}
 	return i
+}
+
+// given の名前を付けた項目なら、名前を付けない元の項目。
+func (vl *valueLayer) unqualified(i int32) int32 {
+	if vl.items[i].qual != "" {
+		return vl.items[i].base
+	}
+	return i
+}
+
+// 前の手順が文字列の項目に書いた値。
+type textCopy struct {
+	num  int // 書く手順の番号
+	at   int8
+	from vOperand
+}
+
+// 前の手順が書き換える文字列のうち、書いた値をあとの手順につなげられる項目。文字列の理論は、時点を持たない。
+// つなぐのは、書くのが1回で、書く値が文字列の項目か定数で、書く手順までの分岐の条件が、その項目を（別の名前でも）読まないときだけ。
+func (vl *valueLayer) textCopies(steps []chainStep) map[int32]textCopy {
+	out := map[int32]textCopy{}
+	writes := map[int32]int{}
+	for i, st := range steps {
+		for _, ar := range st.afters {
+			a := vl.blocks[ar.block].afters[ar.idx]
+			for _, t := range a.tos {
+				if vl.items[t.item].kind != vText {
+					continue
+				}
+				writes[vl.unqualified(t.item)]++
+				v := t.val
+				if v.count || v.arith != nil || len(v.terms) > 0 || v.item < 0 && v.str == nil {
+					continue
+				}
+				out[t.item] = textCopy{num: st.num, at: int8(i), from: v}
+			}
+			for _, is := range a.iss {
+				if vl.items[is.item].kind == vText {
+					writes[vl.unqualified(is.item)] += 2
+				}
+			}
+		}
+	}
+	for item, c := range out {
+		ok := writes[vl.unqualified(item)] == 1
+		for i := 0; ok && i <= int(c.at); i++ {
+			for _, x := range vl.stepItemsUsed(steps[i].hits, nil) {
+				if vl.unqualified(x) == vl.unqualified(item) {
+					ok = false
+				}
+			}
+		}
+		if !ok {
+			delete(out, item)
+		}
+	}
+	return out
 }

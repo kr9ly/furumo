@@ -157,12 +157,27 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			}
 			addCol(c)
 		}
+		// 文字列は時点の無い値の組なので、前の手順が書く値の列は、ここで足す
+		for i, c := range ch.copied {
+			to := i
+			if t := ch.same.of(i); t != i && near[t] {
+				to = t
+			}
+			if !reads[to] || !ok(to) {
+				continue
+			}
+			if from := c.from.item; from >= 0 && tm.input(b, from) && ok(from) {
+				addCol(vCol{kind: colStep, item: from, num: c.num})
+			}
+		}
 		// トリガーの時点で読む、前の手順が書いた値
 		for i := range reads {
 			if !ok(i) || tm.kind(b, i) != timeState {
 				continue
 			}
-			if tm.derived(b, vref{item: i}) {
+			if c, copied := ch.copiedText(i); copied {
+				addCol(vCol{kind: colAfter, item: i, num: c.num})
+			} else if tm.derived(b, vref{item: i}) {
 				addCol(vCol{kind: colAfter, item: i, num: lastWrite(i)})
 			} else {
 				addCol(vCol{kind: colInit, item: i})
@@ -403,6 +418,15 @@ func chainStepsText(ch *vChain) string {
 func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, entered map[int32]bool) string {
 	if r.model == nil || c.kind == colExpect {
 		return "-"
+	}
+	// 文字列は時点を持たないので、行の値をそのまま書く。書く値は、書いたあとの値と同じ
+	if vl.items[c.item].kind == vText {
+		switch {
+		case c.kind == colStep && c.num != r.chain.trig && r.chain.copiedFrom(c.item, c.num):
+			return modelValue(vl, r.model, c.item, nil)
+		case c.kind == colInit || c.kind == colAfter:
+			return modelValue(vl, r.model, c.item, nil)
+		}
 	}
 	tm := r.chain.times
 	at := int8(0)
@@ -651,4 +675,24 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 		}
 	}
 	return out
+}
+
+// 項目 item（か、同じレコードの項目）に、前の手順が書いた文字列。
+func (ch *vChain) copiedText(item int32) (textCopy, bool) {
+	for i, c := range ch.copied {
+		if i == item || ch.same.of(i) == item {
+			return c, true
+		}
+	}
+	return textCopy{}, false
+}
+
+// 手順 num が、項目 from の値を、文字列の項目に書くか。
+func (ch *vChain) copiedFrom(from int32, num int) bool {
+	for _, c := range ch.copied {
+		if c.from.item == from && c.num == num {
+			return true
+		}
+	}
+	return false
 }

@@ -203,6 +203,9 @@ func (s *tsolver) timeRanges(st *tstate, r vref, l lit) bool {
 
 // 時点 at の手順が着いた after の「項目 to 式」を、時点 at+1 の項目の値との等式にする。等式にできない式は nil。
 func (tm *vTimes) afterEqNode(b *vBlock, t *vAfterTo, at int8) *fNode {
+	if b.items[t.item].kind == vEnum {
+		return tm.afterEnumNode(b, t.item, t.val, at)
+	}
 	if !t.eqOK {
 		return nil
 	}
@@ -210,4 +213,37 @@ func (tm *vTimes) afterEqNode(b *vBlock, t *vAfterTo, at int8) *fNode {
 	v := tm.ref(b, t.eqRef, at)
 	ops := (&compiler{b: b}).opsOf(x, v)
 	return fAndOf(leaf(lit{kind: lDiff, x: x, y: v, c: t.eqC, ops: ops}), leaf(lit{kind: lDiff, x: v, y: x, c: -t.eqC, ops: ops}))
+}
+
+// 列挙の項目 item の、結果のあとの値が val（値の名前か、ほかの列挙の項目）であることの式。ほかの形なら nil。
+// 列挙の等式は、値の代入（valsubst.go）には使わないので、eqOK は偽のままにしてある。
+func (tm *vTimes) afterEnumNode(b *vBlock, item int32, val vOperand, at int8) *fNode {
+	it := &b.items[item]
+	if val.count || val.arith != nil || len(val.terms) > 0 {
+		return nil
+	}
+	x := tm.ref(b, vref{item: item}, at+1)
+	value := func(r vref, v int) *fNode { return leaf(lit{kind: lEnum, x: r, set: 1 << uint(v)}) }
+	if val.item < 0 {
+		v := indexOf(it.enum, val.lit)
+		if v < 0 {
+			return nil
+		}
+		return value(x, v)
+	}
+	src := &b.items[val.item]
+	if src.kind != vEnum {
+		return nil
+	}
+	y := tm.ref(b, vref{item: val.item}, at)
+	var parts []*fNode
+	// 書く値の名前ごとに、「書く値がその名前なら、あとの値もその名前」。書く値は、必ずどれか1つになる
+	for j, name := range src.enum {
+		v := indexOf(it.enum, name)
+		if v < 0 {
+			return nil
+		}
+		parts = append(parts, fOrOf(negNode(value(y, j), b), value(x, v)))
+	}
+	return fAndOf(parts...)
 }
