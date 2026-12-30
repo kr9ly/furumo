@@ -56,7 +56,7 @@ func (m *Model) checkSharedSetGivens() {
 					}
 					continue
 				}
-				m.errf(other, "values read the set %q, and the given %q has the same entity. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as a record that is missing from a set it belongs to. give the two conditions different values of one state, or do not read the set in values", set.Name, other.Name)
+				m.errf(other, "values read the set %q, and the given %q has the same entity. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as a record that is missing from a set it belongs to. give the two conditions different values of one state, or do not read the set in values. to read both, split the records into sets whose state conditions do not overlap, and add or subtract their counts (\"furumo guide value-records\")", set.Name, other.Name)
 			}
 		}
 		m.checkMemberGivens(givens, sc)
