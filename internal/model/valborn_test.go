@@ -168,3 +168,16 @@ func TestCreateFromExpression(t *testing.T) {
 		t.Errorf("範囲の外の式がエラーでない: %v", diags)
 	}
 }
+
+// create が値を代入した項目を読む条件は、事前条件では、作成の値に置き換える。条件で値が変わる代入を通ったあとだけ、
+// 「（作成のあと）」を添える。
+func TestPreconditionReplacesBornValue(t *testing.T) {
+	src := strings.Replace(bornSpec, `given 会員: 会員 [0..1] "登録する会員"`, `given 会員: 会員 [0..1] "登録する会員"
+    given 紹介者: 会員 "紹介した会員"`, 1)
+	src = strings.Replace(src, "会員.ポイント >= 100", "紹介者.ポイント > 会員.ポイント", 1)
+	src = strings.Replace(src, "会員.ポイント < 100", "紹介者.ポイント <= 会員.ポイント", 1)
+	got := renderScoped(t, src, "サーバー", (*Model).testsDoc)
+	if !strings.Contains(got, "「紹介した会員」のポイントが1以上") || strings.Contains(got, "「登録する会員」のポイントより大きい") {
+		t.Errorf("作成の値に置き換わっていない:\n%s", got)
+	}
+}

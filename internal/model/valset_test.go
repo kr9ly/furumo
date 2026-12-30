@@ -96,7 +96,7 @@ usecase 未出荷の注文をまとめる by 担当者 {
 	}
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "対象が0件") {
+	if !strings.Contains(doc, "出荷が「未出荷」の注文（合計）") || strings.Contains(doc, "注文が0件") {
 		t.Errorf("any を通る経路に0件の行がある:\n%s", doc)
 	}
 }
@@ -116,7 +116,7 @@ func TestSetGivenValueCondition(t *testing.T) {
 	}
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "(0)") {
+	if !strings.Contains(doc, "出荷が「未出荷」で合計が1000以上の注文（合計）") || strings.Contains(doc, "(0)") {
 		t.Errorf("条件に合わない件を準備している:\n%s", doc)
 	}
 }
@@ -163,7 +163,7 @@ func TestSumUnsatElementIsNotLimit(t *testing.T) {
 	}
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "上限で止まった") {
+	if !strings.Contains(doc, "合計が1000以上の注文（合計）") || strings.Contains(doc, "上限で止まった") {
 		t.Errorf("ありえない行を、上限で打ち切ったことにしている:\n%s", doc)
 	}
 }

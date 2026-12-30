@@ -220,6 +220,41 @@ func (r *vResolver) collItem(path string, ref [2]string, text string) int32 {
 	return id
 }
 
+// 集合を受け取る given の名前 name を、文書に出すときの主語（「出荷が「未出荷」の注文」）。仕様書の文の主語と同じもの。
+// 同じ名前の given が違う主語になるときと、主語にできないとき（条件が or を持つ）は、ok が偽（名前のまま書く）。
+func (m *Model) setName(name string) (string, bool) {
+	out := ""
+	for _, set := range m.starSets {
+		if set.given.Name != name {
+			continue
+		}
+		s, ok := m.setSubject(set, m.givenName)
+		if !ok || out != "" && s != out {
+			return "", false
+		}
+		out = s
+	}
+	return out, out != ""
+}
+
+// 条件の相手の given の、仕様書の文の名前。
+func (m *Model) givenName(name string) string {
+	for _, tr := range m.allTriggers() {
+		body, _, _, found := m.trigger(tr)
+		if !found {
+			continue
+		}
+		for _, it := range body {
+			if g, ok := it.(*syntax.Given); ok && g.Name == name {
+				if p := m.givenPhrase(body, g, 0); p != "" {
+					return p
+				}
+			}
+		}
+	}
+	return "「" + name + "」"
+}
+
 // 名前を付けない項目 base の、集合の中の項目の番号。base が、集合の entity の値でなければ ok が偽。
 func (r *vResolver) collChild(path string, base int32) (int32, bool) {
 	ref, text, ok := r.m.relCollectionOf(path)
@@ -247,7 +282,8 @@ func (vl *valueLayer) addCollChild(path string, parent, base int32) int32 {
 		return id
 	}
 	it := sh.items[base]
-	it.name = path + "." + it.name
+	it.written = path + "." + it.name
+	it.name = sh.items[parent].name + "." + it.name
 	it.written = it.name
 	it.parent, it.base, it.coll, it.unique = parent, base, path, nil
 	it.src, it.srcRefs = srcParent, nil
@@ -322,6 +358,15 @@ func (m *Model) collLabels(triggers map[string]bool) map[int32]string {
 			}
 		}
 		out[id] = path
+		if len(segs) == 1 {
+			// 集合を受け取る given は、仕様書の文の主語で呼ぶ
+			if s, ok := m.setName(path); ok {
+				out[id] = s
+			} else if len(texts) == 1 {
+				out[id] = "「" + texts[0] + "」"
+			}
+			continue
+		}
 		if len(texts) == 1 {
 			out[id] = "「" + texts[0] + "」の" + strings.Join(segs[1:], "の")
 		}
