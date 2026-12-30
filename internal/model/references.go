@@ -258,6 +258,9 @@ func (m *Model) checkRefValues(at syntax.Item, path []string, r *refEnd, values 
 			}
 			continue
 		}
+		if v == syntax.Others && where == nullInFrom {
+			continue
+		}
 		g := sc.givens[v]
 		switch {
 		case g == nil:

@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -751,7 +752,12 @@ func (m *Model) resolveMove(mv *syntax.Move, sc scope) {
 	if !many && mv.All {
 		m.errf(mv, "\"%s\" is not a many state. all cannot be written", strings.Join(mv.Target, "."))
 	}
-	m.checkValueNames(mv, st, mv.From)
+	from := mv.From
+	if i := slices.Index(from, syntax.Others); i >= 0 && valueIndex(st, syntax.Others) == absent {
+		m.errf(mv, "\"%s\" can be written only as a source value of a move of a reference. list the values of \"%s\"", syntax.Others, st.Name)
+		from = slices.Delete(slices.Clone(from), i, i+1)
+	}
+	m.checkValueNames(mv, st, from)
 	m.checkValueNames(mv, st, []string{mv.To})
 	for _, fc := range mv.FromConds {
 		if i := valueIndex(st, fc.Value); i != absent {

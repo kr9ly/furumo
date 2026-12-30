@@ -940,7 +940,7 @@ system S as 越し {
 		for _, d := range build(t, src(c.from, c.given)) {
 			if strings.HasPrefix(d.Msg, `"注文.届け先"`) && strings.Contains(d.Msg, "which is not written as a source value") {
 				found = true
-				if !strings.Contains(d.Msg, "a reference cannot list another record as a source value. "+c.want) {
+				if !strings.Contains(d.Msg, "to change it from any record, add \"others\" to the source values. "+c.want) {
 					t.Errorf("遷移元 %s: 書き方が添えられていない: %s", c.from, d.Msg)
 				}
 			}

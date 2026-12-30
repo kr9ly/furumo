@@ -1,0 +1,24 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別の画面で登録する"
+    state 状態: 有効 { describe "有効な会員" }
+  }
+  entity セッション {
+    external "別の画面で作る"
+    references 会員: 会員 [0..1] "ログインしている会員"
+  }
+  entry ログインする command by 利用者 {
+    describe "ログインする"
+    given セッション: セッション "この端末のセッション"
+    given 会員: 会員 "ログインする会員"
+    move セッション.会員: null | others to 会員
+    result ログイン完了
+  }
+}
+usecase ログイン by 利用者 {
+  from サーバー.ログインする
+  scenario ログインする { e2e }
+}

@@ -82,3 +82,18 @@ func TestCutLines(t *testing.T) {
 		}
 	}
 }
+
+// 関連端の move の遷移元の others は、並べたもののほかの、どのレコードでも。state の move には書けない。
+func TestOthersSource(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/others"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "no errors.") {
+		t.Errorf("%s", got)
+	}
+	out.Reset()
+	run([]string{"check", "testdata/others-bad"}, &out, &out)
+	want := `"others" can be written only as a source value of a move of a reference. list the values of "状態"`
+	if got := out.String(); !strings.Contains(got, want) {
+		t.Errorf("%s", got)
+	}
+}

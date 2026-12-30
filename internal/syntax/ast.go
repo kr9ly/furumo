@@ -104,6 +104,9 @@ type SetChange struct {
 // 関連端が指すレコードが無いことを表す値（move の遷移元と遷移先、条件の値）。
 const Null = "null"
 
+// 関連端の move の遷移元に書く「並べたもののほかの、どのレコードでも」。
+const Others = "others"
+
 type Many struct {
 	Node
 	Name  string `json:"name"`

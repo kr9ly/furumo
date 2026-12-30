@@ -202,7 +202,9 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 		set = f.guardExist(set, mv, []string{mv.To}, fc)
 	}
 	for _, from := range mv.From {
-		f.refIndex(v, refValue(from, fc), fc)
+		if from != syntax.Others {
+			f.refIndex(v, refValue(from, fc), fc)
+		}
 	}
 	if f.quiet == 0 {
 		f.facts.moveVisited[mv] = true
@@ -247,6 +249,13 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 				}
 			}
 		}
+		// others は、並べたもののほかの、どのレコードでも。指していないこと（null）は、含まない
+		if !ok && name != syntax.Null && contains(mv.From, syntax.Others) {
+			ok = true
+			if f.quiet == 0 {
+				f.facts.moveFrom[mv][syntax.Others] = true
+			}
+		}
 		if !ok {
 			f.badEnv, f.badKey = e, key
 			if f.waited && f.graph == nil {
@@ -267,7 +276,7 @@ func refMoveHint(target string, from []string) string {
 	for _, x := range from {
 		not = append(not, target+" is not "+x)
 	}
-	return fmt.Sprintf("a reference cannot list another record as a source value. if it cannot happen, write \"when %s { never \"...\" }\" before this move, or \"when %s is %s\" to split", strings.Join(not, " and "), target, from[0])
+	return fmt.Sprintf("to change it from any record, add \"others\" to the source values. if it cannot happen, write \"when %s { never \"...\" }\" before this move, or \"when %s is %s\" to split", strings.Join(not, " and "), target, from[0])
 }
 
 // 関係で決める given（given 端末: キー.端末）を読んだ所。関連端の値を、その given にする。
