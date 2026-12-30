@@ -371,6 +371,7 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	}
 	sh := m.vals.vShared
 	pm := m.newPathMaps()
+	read := map[string]staleHit{} // この経路で読む集合ごとの、読む所
 	pm.onRead = func(point int32, ar *afterRef, before int) {
 		var items []int32
 		hit := staleHit{point: point}
@@ -395,6 +396,7 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 				parent = it.parent
 			}
 			trace := p.trace[:before]
+			read[it.coll] = hit
 			switch {
 			// 一覧の項目は名前で1つなので、2つの操作の集合が、同じ件数と値になる
 			case twice[it.coll]:
@@ -431,7 +433,69 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			return
 		}
 	}
-	m.pathHitsOf(pm, sq, p)
+	hits, _, _ := m.pathHitsOf(pm, sq, p)
+	// state の事前条件の分岐は、onRead を通らない
+	for _, h := range hits {
+		for _, row := range m.vals.points[h.point].rows {
+			for _, id := range exprItems(row.expr, nil) {
+				if id >= 0 && sh.items[id].coll != "" {
+					if _, ok := read[sh.items[id].coll]; !ok {
+						read[sh.items[id].coll] = staleHit{point: h.point}
+					}
+				}
+			}
+		}
+	}
+	return append(bad, m.setTwoWays(sq, p, read)...)
+}
+
+// 同じレコードを、[*] の given（「カート is カート」の条件）と、関連端の集合（「カート.明細」）の両方で読む経路。
+// 値の層は2つを別の集合にするので、片方にだけレコードがある、起きない値を準備する。
+func (m *Model) setTwoWays(sq *sequence, p *keptPath, read map[string]staleHit) (bad []staleHit) {
+	if sq == nil || len(read) < 2 {
+		return nil
+	}
+	for _, tr := range pathTriggers(sq, p) {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			g, ok := it.(*syntax.Given)
+			if !ok || g.Mult != "*" {
+				return
+			}
+			hit, ok := read[g.Name]
+			if !ok {
+				return
+			}
+			e, _ := m.givenEntity(g, sc)
+			for _, c := range andParts(g.Set) {
+				cmp, ok := c.(*syntax.Compare)
+				if !ok || cmp.Left == nil || len(cmp.Left.Path) != 1 || cmp.Op != "is" {
+					continue
+				}
+				owner := ""
+				switch {
+				case cmp.Right != nil && len(cmp.Right.Path) == 1:
+					owner = cmp.Right.Path[0]
+				case len(cmp.Values) == 1:
+					owner = cmp.Values[0]
+				default:
+					continue
+				}
+				r := m.refs[e][cmp.Left.Path[0]]
+				if r == nil || r.inverse == nil {
+					continue
+				}
+				path := owner + "." + r.inverse.decl.Name
+				if _, ok := read[path]; ok {
+					hit.why = fmt.Sprintf("reads the records of %q both as the set %q and through the given %q of [*]. values treat them as two sets, so it could prepare values that cannot happen. write every values row with one of the two", path, path, g.Name)
+					bad = append(bad, hit)
+				}
+			}
+		})
+	}
 	return bad
 }
 
