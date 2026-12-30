@@ -202,7 +202,9 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 	success = true
 	// 分岐ごとの、値を読んだ呼び出しの位置。集合を変える経路でだけ持つ（shiftHits が使う）
 	var readAt []int
-	changing := pm.onRead == nil && len(vl.collOf) > 0 && slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().changed != nil })
+	changing := pm.onRead == nil && len(vl.collOf) > 0 && slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
+		return ev.rel().changed != nil || ev.rel().cleared != "" || ev.rel().bulkDelete
+	})
 	if changing {
 		for range hits {
 			readAt = append(readAt, -1)

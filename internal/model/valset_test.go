@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -307,7 +308,7 @@ func TestReadSetAfterDeleteAll(t *testing.T) {
 		_, diags := Build([]*syntax.File{f})
 		got := false
 		for _, d := range diags {
-			got = got || strings.Contains(d.Msg, `after "delete all"`)
+			got = got || strings.Contains(d.Msg, `scenario "多い" has no values that reach it`)
 		}
 		if got != c.want {
 			t.Errorf("%s: エラーが %v（期待は %v）", c.body, got, c.want)
@@ -315,7 +316,7 @@ func TestReadSetAfterDeleteAll(t *testing.T) {
 	}
 }
 
-// 「delete all 名前.関連端」のあとに、その集合を読むとエラー。消す前に読むのはよい。
+// 「delete all 名前.関連端」のあとは、その集合を0件として解く。消す前に読むのは、いまの件数。
 func TestReadRelationAfterDeleteAll(t *testing.T) {
 	spec := `actor 担当者
 shape 内部 { fail 失敗 not applied }
@@ -364,7 +365,7 @@ usecase 人数を調べる by 担当者 {
 		_, diags := Build([]*syntax.File{f})
 		got := false
 		for _, d := range diags {
-			got = got || strings.Contains(d.Msg, `after "delete all"`)
+			got = got || strings.Contains(d.Msg, `scenario "多い" has no values that reach it`)
 		}
 		if got != c.want {
 			t.Errorf("%s: エラーが %v（期待は %v）: %v", c.body, got, c.want, diags)
@@ -687,5 +688,25 @@ usecase 調べる by 担当者 {
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
 	if !strings.Contains(doc, "(1000) (1000) (1000)") || strings.Contains(doc, "(500)") {
 		t.Errorf("一覧の要素が、集合の条件に合わない:\n%s", doc)
+	}
+}
+
+// 「delete all」のあとの件数を計算に使う式は、0件として解けないのでエラー。
+func TestCalculateSetAfterDeleteAll(t *testing.T) {
+	src := strings.Replace(setGivenSpec, "    call 金額を判定する() {", "    delete all 対象\n    call 金額を判定する() {", 1)
+	src = strings.Replace(src, "sum 対象.合計 > 1000", "sum 対象.合計 + count 対象 > 1000", 1) + `usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+`
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, `after "delete all"`) }) {
+		t.Errorf("エラーが出ない: %v", diags)
 	}
 }

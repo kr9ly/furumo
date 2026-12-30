@@ -165,8 +165,9 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			}
 			trace := p.trace[:before]
 			switch {
-			case m.clearedRead(trace, it.coll, sh.collEnd[parent]):
-				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records. furumo does not yet count the set as empty there. read the set before \"delete all\"", it.coll)
+			// 分岐点は、集合を空にして解く（shiftHits）。計算に使う式と、after の条件は、まだ置き換えない
+			case (ar != nil || !m.plainPoint(point)) && m.clearedRead(trace, it.coll, sh.collEnd[parent]):
+				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records, in a calculation or in the condition of an \"after\". furumo does not yet count the set as empty there. compare the count or the sum alone", it.coll)
 			case undecidedPair(p.trace, it.coll) != [2]string{}:
 				pair := undecidedPair(p.trace, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the givens %q and %q are the same record. split with \"when %s is not %s\"", it.coll, pair[0], pair[1], pair[1], pair[0])
@@ -339,4 +340,9 @@ func removedFrom(trace []traceEvent, set string) bool {
 	return slices.ContainsFunc(trace, func(ev traceEvent) bool {
 		return ev.rel().record != "" && slices.ContainsFunc(ev.rel().from, func(g *syntax.Given) bool { return g.Name == set })
 	})
+}
+
+// 分岐点 point の行の全部が、件数と合計を計算に使わないか。
+func (m *Model) plainPoint(point int32) bool {
+	return !slices.ContainsFunc(m.vals.points[point].rows, func(r vRow) bool { return !emptiable(r.expr) })
 }

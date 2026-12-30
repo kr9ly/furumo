@@ -19,13 +19,15 @@ type countShift struct {
 	words string
 	// 解く集合に無くて、この読みの時点の集合にあるレコードの given の名前（\x00 でつなぐ）。要素を読む分岐だけ
 	extra string
+	// 「delete all」のあとに読む。件数と合計は0、any は偽、all は真
+	emptied bool
 }
 
 // 並び ss の番号（1から）。
 func (st *subTable) internShifts(ss []countShift) int32 {
 	var b strings.Builder
 	for _, s := range ss {
-		fmt.Fprintf(&b, "%d.%d.%s.%s,", s.item, s.k, s.words, s.extra)
+		fmt.Fprintf(&b, "%d.%d.%s.%s.%t,", s.item, s.k, s.words, s.extra, s.emptied)
 	}
 	key := b.String()
 	st.mu.Lock()
@@ -98,10 +100,29 @@ func (m *Model) earlyModels(sq *sequence, p *keptPath) map[int]*Model {
 	}
 	c := m.collReads(sq, p)
 	changes, early := c.changes, c.early
-	if len(early) == 0 {
+	words := map[int]map[int32]string{}
+	// 「delete all」のあとの読みは、条件の文に「削除後の」を付ける
+	if slices.ContainsFunc(p.trace, func(ev traceEvent) bool { r := ev.rel(); return r.cleared != "" || r.bulkDelete }) {
+		for i, ev := range p.trace {
+			if ev.kind != "call" && ev.kind != "decision" {
+				continue
+			}
+			for _, parent := range sortedIDs(m.collParents()) {
+				if m.clearedRead(p.trace[:i], m.vals.items[parent].coll, m.vals.collEnd[parent]) {
+					if words[i] == nil {
+						words[i] = map[int32]string{}
+					}
+					words[i][parent] = "削除後の"
+					if !slices.ContainsFunc(changes, func(ch collChange) bool { return ch.item == parent }) {
+						changes = append(changes, collChange{item: parent})
+					}
+				}
+			}
+		}
+	}
+	if len(early) == 0 && len(words) == 0 {
 		return nil
 	}
-	words := map[int]map[int32]string{}
 	for _, r := range early {
 		if words[r.before] == nil {
 			words[r.before] = map[int32]string{}
@@ -135,11 +156,18 @@ func (m *Model) earlyModels(sq *sequence, p *keptPath) map[int]*Model {
 // 経路の分岐 hits に、件数のずれを付ける。readAt は、分岐ごとの、値を読んだ呼び出しの、経路の記録の位置。
 func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []int) {
 	c := m.collReads(sq, p)
-	if len(c.early) == 0 {
+	emptied := slices.ContainsFunc(p.trace, func(ev traceEvent) bool { r := ev.rel(); return r.cleared != "" || r.bulkDelete })
+	if len(c.early) == 0 && !emptied {
 		return
 	}
 	for i := range hits {
 		var ss []countShift
+		if emptied {
+			for _, parent := range m.emptiedColls(p.trace[:readAt[i]], hits[i].point) {
+				ss = append(ss, countShift{item: parent, words: "削除後の", emptied: true})
+				hits[i].moved = true
+			}
+		}
 		for _, r := range c.reads {
 			if r.before != readAt[i] {
 				continue
@@ -330,6 +358,12 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 	if l.kind == lQuant {
 		// 外す前の集合の any は、外したあとの集合の any か、外すレコード。all は、両方とも
 		for _, s := range ss {
+			if l.many == s.item && s.emptied {
+				if l.all {
+					return nTrue
+				}
+				return nFalse
+			}
 			if l.many != s.item || s.extra == "" {
 				continue
 			}
@@ -355,6 +389,14 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 	c, words, by := l.c, "", int8(0)
 	x, y := l.x, l.y
 	for _, s := range ss {
+		if s.emptied {
+			for _, r := range []*vref{&x, &y} {
+				if k.vl.readsColl(*r, s.item) {
+					*r, words, by = zeroRef, s.words, -1
+				}
+			}
+			continue
+		}
 		if n := k.vl.countCoef(l.x, s.item); n != 0 {
 			c, words, by = c+n*int64(s.k), s.words, s.k
 		}
@@ -380,6 +422,13 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 		l.subAt = -100 - int32(by)
 	}
 	l.c = c
+	if x == zeroRef && y == zeroRef {
+		// 両辺が定数になった式は、値で決まる（0 - 0 <= c）
+		if c >= 0 {
+			return nTrue
+		}
+		return nFalse
+	}
 	if x != l.x || y != l.y {
 		l.x, l.y = x, y
 		l.ops = (&compiler{b: k.b}).opsOf(x, y)
@@ -423,4 +472,62 @@ func (rw *rowWriter) rowItems(a vAtom) []int32 {
 		return nil
 	}
 	return []int32{a.l.x.item, a.l.y.item}
+}
+
+// r が、集合 coll の件数か、要素の合計か。
+func (vl *valueLayer) readsColl(r vref, coll int32) bool {
+	if r.item < 0 {
+		return false
+	}
+	if r.count {
+		return r.item == coll
+	}
+	aux := vl.items[r.item].aux
+	return aux > 0 && vl.links[aux-1].kind == linkListSum && vl.links[aux-1].many == coll
+}
+
+// 分岐点 point の行が読む集合のうち、trace の「delete all」で空になるもの。
+func (m *Model) emptiedColls(trace []traceEvent, point int32) (out []int32) {
+	sh := m.vals.vShared
+	var items []int32
+	for _, row := range m.vals.points[point].rows {
+		items = exprItems(row.expr, items)
+	}
+	for _, id := range items {
+		if id < 0 || sh.items[id].coll == "" {
+			continue
+		}
+		parent := id
+		if p := sh.items[id].parent; p >= 0 {
+			parent = p
+		}
+		if m.clearedRead(trace, sh.items[id].coll, sh.collEnd[parent]) && !slices.Contains(out, parent) {
+			out = append(out, parent)
+		}
+	}
+	return out
+}
+
+// 式の件数と合計が、計算に使われていないか。空になる集合の値を、0に置き換えられる形。
+func emptiable(e *vExpr) bool {
+	if e == nil {
+		return true
+	}
+	switch e.kind {
+	case exAnd, exOr, exNot, exImplies:
+		return emptiable(e.a) && emptiable(e.b)
+	}
+	bare := func(o vOperand) bool {
+		return o.arith == nil || o.arith.op == 's' && o.arith.l.arith == nil
+	}
+	return bare(e.l) && bare(e.r)
+}
+
+// 値が読む集合の一覧の項目。
+func (m *Model) collParents() map[int32]bool {
+	out := map[int32]bool{}
+	for _, id := range m.vals.collOf {
+		out[id] = true
+	}
+	return out
 }
