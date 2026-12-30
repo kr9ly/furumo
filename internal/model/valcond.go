@@ -338,6 +338,8 @@ func walkOperands(vl *valueLayer, x *vExpr, f func(vOperand)) {
 // 文を作る。
 type condWriter struct {
 	vl *valueLayer
+	// 呼び出しの前の値として名前を書く項目（事後条件の文。afterTo が、1文ごとに決める）
+	prior map[int32]bool
 }
 
 // 式が、操作で入れる値（by）の項目を含むか。
@@ -367,6 +369,12 @@ func (w *condWriter) name(o vOperand, inList bool) string {
 	it := &w.vl.items[o.item]
 	if it.parent >= 0 && inList {
 		return strings.TrimPrefix(it.name, w.vl.items[it.parent].name+".")
+	}
+	if w.prior[o.item] {
+		if it.prior != "" {
+			return it.prior
+		}
+		return "前の" + it.name
 	}
 	return it.name
 }

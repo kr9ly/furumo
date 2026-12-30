@@ -137,7 +137,7 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 				put(t.item, w.resultValue([]vAfterIs{{item: t.item, val: t.val}}))
 				continue
 			}
-			put(t.item, w.afterTo(t))
+			put(t.item, w.afterTo(t, a))
 		}
 		for i := 0; i < len(a.iss); i++ {
 			item := a.iss[i].item
@@ -290,10 +290,17 @@ func (m *Model) afterItems(sq *sequence, trace []traceEvent) []int32 {
 	return out
 }
 
-// 「項目 to 式」の文。「使った回数が1増える」「カートの数が0になる」「カートの数が、新しい数になる」。
-func (w *condWriter) afterTo(t vAfterTo) string {
+// 「項目 to 式」の文。「使った回数が1増える」「カートの数が0になる」。右側が呼び出しの前の値で、読み手が変えたあとの値と
+// 取り違える場合は、「前の」を付けて、主語のあとに読点を打つ（「「統合先の会員」の会員番号が、「統合元の会員」の前の会員番号になる」）。
+func (w *condWriter) afterTo(t vAfterTo, a *vAfter) string {
 	it := &w.vl.items[t.item]
 	v := t.val
+	w.prior = w.priorItems(t, a)
+	defer func() { w.prior = nil }()
+	ga := "が"
+	if w.prior != nil {
+		ga = "が、"
+	}
 	// 自分に定数を足し引きする式は、増える、減る
 	if v.item == t.item && len(v.terms) == 1 && v.terms[0].Unit == "" {
 		n := v.terms[0].N
@@ -308,13 +315,33 @@ func (w *condWriter) afterTo(t vAfterTo) string {
 		if a.op == '-' {
 			dir = "減る"
 		}
-		return it.name + "が" + w.operand(a.r, it, false) + "だけ" + dir
+		return it.name + ga + w.operand(a.r, it, false) + "だけ" + dir
 	}
-	val := w.operand(v, it, false)
-	if v.item >= 0 || len(v.terms) > 0 || v.arith != nil {
-		return it.name + "が" + val + "になる"
+	return it.name + ga + w.operand(v, it, false) + "になる"
+}
+
+// t の右側の項目のうち、「前の」を付けるもの。別のレコードの値（given の名前が違う）と、同じ after が、左側の値を使って
+// 書きかえる項目（2つの項目の入れ替え）。無ければ nil。
+func (w *condWriter) priorItems(t vAfterTo, a *vAfter) map[int32]bool {
+	var out map[int32]bool
+	qual := w.vl.items[t.item].qual
+	for _, x := range operandItems(t.val, nil) {
+		if x == t.item {
+			continue
+		}
+		q := w.vl.items[x].qual
+		swapped := false
+		for _, u := range a.tos {
+			swapped = swapped || u.item == x && containsInt32(operandItems(u.val, nil), t.item)
+		}
+		if swapped || q != "" && qual != "" && q != qual {
+			if out == nil {
+				out = map[int32]bool{}
+			}
+			out[x] = true
+		}
 	}
-	return it.name + "が" + val + "になる"
+	return out
 }
 
 // 同じ項目の「項目 is 定数 when 条件」の行を1つにした文。「返却までの日数が、会員の種類が学生なら21、一般なら14」。

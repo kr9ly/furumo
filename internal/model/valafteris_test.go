@@ -257,6 +257,30 @@ values ポイント {
 usecase ポイントを消す by 会員 { from 会員サーバー.ポイントを消す { scenario ポイントを消す } }
 `
 
+// 経路が state を読まないときは、行が残る。条件の state は、state の値の describe で書く。
+func TestAfterIsStateDescribe(t *testing.T) {
+	i := strings.Index(closeSpec, "    when 図書館.休館 is 開館中 {")
+	j := strings.Index(closeSpec, "values 一覧 {")
+	k := strings.Index(closeSpec, "usecase 臨時休館にする")
+	src := closeSpec[:i] + `    call 検索.一覧を作る() {
+      when result 作成完了 { result 休館完了 }
+      when fail 届かない { fail 検索に届かない }
+    }
+  }
+}
+
+` + closeSpec[j:k] + "usecase 臨時休館にする by 司書 { from サーバー.臨時休館にする { scenario 臨時休館にする } }\n"
+	m := loadRefundWith(t, src)
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := renderDoc(m, "scenario-tests")
+	want := "「開館している図書館」で状態が貸出可なら「載っている」"
+	if !strings.Contains(doc, want) || strings.Contains(doc, "図書館.休館") {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
+
 // after の「項目 is 値 when 条件」の条件の state は、呼び出しの前の値で読む。同じ経路で、呼び出しより前の move が変えた
 // 値を読む（休館中にしてから一覧を作るので、一覧の本は「載っていない」）。前は、経路の始まりの値（開館中）で読んだ。
 func TestAfterIsStateBeforeCall(t *testing.T) {

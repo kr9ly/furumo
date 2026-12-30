@@ -78,7 +78,7 @@ func (m *Model) afterValueLines(target [2]string, result string) []string {
 				continue
 			}
 			for _, t := range a.tos {
-				out = append(out, "after: "+w.afterTo(t))
+				out = append(out, "after: "+w.afterTo(t, a))
 			}
 			// 同じ項目の行は、1つの文にする（テスト仕様書の事後条件と同じ）
 			var order []int32

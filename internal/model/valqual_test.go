@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 // given の名前を前に付けた項目（「統合先.会員番号」）は、レコードごとの値として読む。テストデータは、レコードごとの列と期待値の列になる。
@@ -472,4 +474,24 @@ func TestQualifiedItemDesignOnSingleGiven(t *testing.T) {
 func TestQualifiedItemExampleNotChecked(t *testing.T) {
 	src := strings.Replace(mergeSpec, "  after 会員サーバー.統合する", "  assume 統合先.会員番号 is not 統合元.会員番号\n  after 会員サーバー.統合する", 1)
 	loadRefundWith(t, src)
+}
+
+// 別のレコードの値を書く事後条件は、「前の」を付けて、呼び出しの前の値だと分かるようにする。
+func TestAfterTextPriorValue(t *testing.T) {
+	m := loadRefundWith(t, mergeSpec)
+	if err := m.SetScope([]string{"会員サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.testsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"「統合先の会員」の会員番号が、「統合元の会員」の前の会員番号になる",
+		"「統合元の会員」の会員番号が、「統合先の会員」の前の会員番号になる",
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
 }

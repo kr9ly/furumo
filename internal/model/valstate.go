@@ -77,7 +77,12 @@ func (r *vResolver) stateItem(st *syntax.State, name string) int32 {
 	decl := &syntax.ValueItem{Name: name, Type: &syntax.ValueType{Kind: "enum"}}
 	for _, v := range st.Values {
 		it.enum = append(it.enum, v.Name)
-		decl.Type.Enum = append(decl.Type.Enum, &syntax.EnumValue{Name: v.Name})
+		ev := &syntax.EnumValue{Name: v.Name}
+		// 条件の文は、state の値の describe で書く（事前条件と同じ言い方）
+		if text := describeOf(v); text != "" {
+			ev.Items = append(ev.Items, &syntax.Describe{Text: text})
+		}
+		decl.Type.Enum = append(decl.Type.Enum, ev)
 	}
 	it.enum = append(it.enum, stateHidden)
 	it.decl = decl

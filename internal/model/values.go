@@ -134,6 +134,8 @@ type vItem struct {
 	// （given の名前か、関係をたどった名前「キー.端末」）。ほかは qual が空。範囲、example、列挙の値は、名前を付けない項目と同じ
 	base int32
 	qual string
+	// 呼び出しの前の値を言う名前。given の名前を付けた項目だけ（labelQuals）
+	prior string
 	// 「unique」を書いた位置。書いていなければ nil。given の名前を付けた項目にも、同じものが付く
 	unique syntax.Item
 	// given の名前を付けた項目の、furumospec に書いた名前（「統合先.会員番号」）。name は、文書に出す名前（「「統合先の会員」の会員番号」。
@@ -1025,6 +1027,16 @@ func (m *Model) labelQuals() {
 			it.written = it.name
 		}
 		it.name = names[id]
+	}
+	// 事後条件の文で、呼び出しの前の値を言う名前。「「統合元の会員」の前の会員番号」
+	for k, id := range sh.qualOf {
+		it := &sh.items[id]
+		if it.name == it.written {
+			it.prior = "前の" + it.name
+			continue
+		}
+		i := len(it.name) - len(sh.items[k.base].name)
+		it.prior = it.name[:i] + "前の" + it.name[i:]
 	}
 }
 
