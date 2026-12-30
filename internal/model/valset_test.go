@@ -145,3 +145,25 @@ func TestSetGivenValueConditionOr(t *testing.T) {
 		t.Errorf("条件に合わない件を準備している:\n%s", doc)
 	}
 }
+
+// 合計を読む一覧で、値の条件に合う件がありえないとき（全部の件が1000以上で、合計が0の件）は、件数の上限で打ち切ったことにしない。
+func TestSumUnsatElementIsNotLimit(t *testing.T) {
+	src := strings.Replace(setGivenSpec, "{ 出荷 is 未出荷 }", "{ 合計 >= 1000 }", 1)
+	src = strings.Replace(src, "when count 対象 >= 2 and sum 対象.合計 > 1000", "when sum 対象.合計 > 1000", 1)
+	src = strings.Replace(src, "when count 対象 < 2 or sum 対象.合計 <= 1000", "when sum 対象.合計 <= 1000", 1)
+	f, errs := syntax.Parse("g.furumospec", src+`usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDataScope(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "上限で止まった") {
+		t.Errorf("ありえない行を、上限で打ち切ったことにしている:\n%s", doc)
+	}
+}

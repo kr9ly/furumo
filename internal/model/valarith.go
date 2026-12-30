@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"math/bits"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -1513,9 +1514,30 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 			return false
 		}
 	}
-	if hi > int64(maxCopies) {
+	// 件数の上限まで見て無かった。any の条件が、全部の件の条件を満たす1件に当てはまらなければ、何件でも無い
+	if hi > int64(maxCopies) && !slices.ContainsFunc(anys, func(a *fNode) bool { return s.noElement(st, many, alls, a) }) {
 		s.why = whySum
 		s.unb = []int32{many}
 	}
 	return false
+}
+
+// 全部の件の条件 alls と a の両方を満たす件が、ありえないか。件の中だけの条件で解く（ほかの条件を足しても、ありえないまま）。
+func (s *tsolver) noElement(st *tstate, many int32, alls []*fNode, a *fNode) bool {
+	next := st.clone()
+	next.copies++
+	cp := next.copies
+	ag := []*fNode{instNode(a, many, cp, s.b)}
+	for _, x := range alls {
+		ag = append(ag, instNode(x, many, cp, s.b))
+	}
+	next.links, next.quants = nil, nil
+	if s.run(next, ag, nil) {
+		return false
+	}
+	if s.why != whyNone {
+		s.why = whyNone
+		return false
+	}
+	return true
 }
