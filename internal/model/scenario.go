@@ -723,8 +723,13 @@ type traceRel struct {
 	// "move"がレコードの削除なら、消した件が入っていた、集合を受け取る given。関連端の先を全部消すときは、どの件かが
 	// 決まらないので、その entity の集合の given の全部
 	from []*syntax.Given
-	// "move"が「move all 一覧.状態」か「delete all 一覧」なら、その集合を受け取る given
-	bulk *syntax.Given
+	// "move"が「move all 一覧.状態」か「delete all 一覧」なら、その集合を受け取る given。bulkDelete は delete all
+	bulk       *syntax.Given
+	bulkDelete bool
+	// "move"が、from の付く削除のとき、消した件の given の名前
+	record string
+	// "member"（文書に出さない記録）の、1件の given が集合に入るか。state、関連端、存在の条件の分だけで決める
+	members []setMember
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
 	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
@@ -1059,6 +1064,9 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 			for _, g := range ev.rel().from {
 				fmt.Fprintf(&b, "|%p", g)
 			}
+			for _, x := range ev.rel().members {
+				fmt.Fprintf(&b, "|%p %s %t", x.set, x.record, x.in)
+			}
 		}
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
@@ -1179,11 +1187,17 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if it.Mult == "*" {
 				f.m.putSet(fc.sc, it)
 				st.env = f.bindSet(st.env, it.Name, fc)
+				if w.tracing && w.splitMembers(stmts, i, st, fc, fr, k, ret) {
+					return
+				}
 				continue
 			}
 			if len(f.m.starSets) > 0 {
 				f.m.putGiven(fc.sc, it)
 				st.env = f.bindLaterGiven(st.env, it.Name, fc)
+				if w.tracing && w.splitMembers(stmts, i, st, fc, fr, k, ret) {
+					return
+				}
 			}
 			// 主語の材料は、名前で引く。ほかのトリガーの同じ名前の given のものを残さない
 			delete(w.relText, fc.norm(it.Name))
@@ -1280,7 +1294,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				st.env = f.deleteSet(st.env, it, set, fc)
 				st.acted = true
 				if w.tracing {
-					st = st.traced(w, w.setChangeEvent(set, "が全部削除される", fc))
+					st = st.traced(w, w.setChangeEvent(set, "が全部削除される", true, fc))
 				}
 			} else if it.All && f.m.deleteAlls[it] != nil {
 				st.env = f.deleteAll(st.env, it, fc)
@@ -1317,7 +1331,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 							to = orName(describeOf(d.Values[i]), it.To)
 						}
 					}
-					st = st.traced(w, w.setChangeEvent(set, "の全部が"+to+"になる", fc))
+					st = st.traced(w, w.setChangeEvent(set, "の全部が"+to+"になる", false, fc))
 				}
 				continue
 			}
@@ -1349,7 +1363,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if w.tracing {
 				ev := w.moveEvent(it, fc)
 				if len(from) > 0 {
-					ev.relw().from = from
+					ev.relw().from, ev.relw().record = from, fc.norm(it.Target[0])
 				}
 				st = st.traced(w, ev)
 				if k, _ := f.key(it.Target, fc); k != "" && !contains(st.moved, k) {
@@ -4133,12 +4147,72 @@ func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
 }
 
 // 集合のレコードをまとめて消すか変える文の、経路の記録。どの件かは決まらないので、その entity の集合は、出入りが決まらないとする。
-func (w *walker) setChangeEvent(set setOfRecords, rest string, fc fctx) traceEvent {
+func (w *walker) setChangeEvent(set setOfRecords, rest string, deletes bool, fc fctx) traceEvent {
 	subj, ok := w.f.m.setSubject(set, func(name string) string { return w.subject(fc.norm(name)) })
 	if !ok {
 		subj = set.given.Name
 	}
 	ev := traceEvent{from: fc.sc.sys.Name, label: subj + rest, kind: "move"}
-	ev.relw().bulk = set.given
+	ev.relw().bulk, ev.relw().bulkDelete = set.given, deletes
 	return ev
+}
+
+// 1件の given が集合に入るかの、1つ分。
+type setMember struct {
+	set    *syntax.Given
+	record string
+	in     bool
+}
+
+// まだ記録していない、集合と1件の given の組があれば、入るかで経路を分けて、記録を足し、同じ文を読み直す。読み直したら true。
+func (w *walker) splitMembers(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame, k func(pstate), ret func(string, pstate)) bool {
+	recorded := map[setMember]bool{}
+	for _, ev := range st.trace {
+		for _, x := range ev.rel().members {
+			recorded[setMember{set: x.set, record: x.record}] = true
+		}
+	}
+	var pairs []setMember
+	var keys []string
+	for _, name := range sortedKeys(fc.sc.sets) {
+		set := fc.sc.sets[name]
+		for _, record := range sortedKeys(fc.sc.givens) {
+			pair := setMember{set: set.given, record: fc.norm(record)}
+			if fc.sc.givens[record] != set.entity || recorded[pair] {
+				continue
+			}
+			key := fc.inst(record) + "." + set.flag.Name
+			if !slices.ContainsFunc(sortedKeys(st.env), func(e string) bool { _, ok := st.env[e].get(key); return !ok }) {
+				pairs, keys = append(pairs, pair), append(keys, key)
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		return false
+	}
+	var order []string
+	groups := map[string]envSet{}
+	ins := map[string][]setMember{}
+	for _, e := range sortedKeys(st.env) {
+		x := st.env[e]
+		sig := ""
+		members := slices.Clone(pairs)
+		for j, key := range keys {
+			v, _ := x.get(key)
+			members[j].in = v == 1
+			sig += strconv.FormatBool(v == 1)
+		}
+		if groups[sig] == nil {
+			groups[sig], ins[sig], order = envSet{}, members, append(order, sig)
+		}
+		groups[sig].add(x)
+	}
+	for _, sig := range order {
+		s := st
+		s.env = groups[sig]
+		ev := traceEvent{from: fc.sc.sys.Name, kind: "member"}
+		ev.relw().members = ins[sig]
+		w.walk(stmts, i, s.traced(w, ev), fc, fr, k, ret)
+	}
+	return true
 }

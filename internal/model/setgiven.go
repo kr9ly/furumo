@@ -222,12 +222,8 @@ func (f *flow) bindSet(envs envSet, name string, fc fctx) envSet {
 	if !ok || set.entity == nil {
 		return envs
 	}
-	// 1つのトリガーの解析では、削除しうる entity の集合だけを決める（消した件が入っていたかを、経路の記録に残すため）
-	if f.graph == nil && !f.m.existTracked[f.m.existStates[set.entity]] {
-		return envs
-	}
 	for _, inst := range f.recordsOf(set.entity, fc) {
-		envs = f.bindMember(envs, set, inst, fc, true)
+		envs = f.bindMember(envs, set, inst, fc, f.graph != nil)
 	}
 	return envs
 }
@@ -235,6 +231,10 @@ func (f *flow) bindSet(envs envSet, name string, fc fctx) envSet {
 // exist なら、存在する件だけが入る。given の件は、存在する件なので、見ない（存在するかの分岐は、このあとで読む）。
 func (f *flow) bindMember(envs envSet, set setOfRecords, inst string, fc fctx, exist bool) envSet {
 	key, _ := f.register(inst+".", set.flag, false)
+	// 1つのトリガーの解析は、値の項目の条件を見ない（値の層が解く）
+	if f.graph == nil {
+		set.byItem = false
+	}
 	in, out := f.splitByCondition(envs, set, itContext(fc, set.entity, inst), exist)
 	envs = envSet{}
 	for _, e := range in {
@@ -250,7 +250,7 @@ func (f *flow) bindMember(envs envSet, set setOfRecords, inst string, fc fctx, e
 // 全部の件を決めてある。
 func (f *flow) bindLaterGiven(envs envSet, name string, fc fctx) envSet {
 	e := fc.sc.givens[name]
-	if f.graph != nil || e == nil || len(fc.sc.sets) == 0 || !f.m.existTracked[f.m.existStates[e]] {
+	if f.graph != nil || e == nil || len(fc.sc.sets) == 0 {
 		return envs
 	}
 	for _, set := range sortedKeys(fc.sc.sets) {

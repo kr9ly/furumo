@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +69,9 @@ usecase 取り消し by 利用者 {
 				for _, g := range p.trace[i].rel().from {
 					names = append(names, g.Name)
 				}
+				if r := p.trace[i].rel().record; (len(names) > 0) != (r == "注文") {
+					t.Errorf("record %q, from %q", r, names)
+				}
 				got[strings.Join(names, ",")] = true
 			}
 		}
@@ -97,5 +101,48 @@ func TestJoinSubject(t *testing.T) {
 		if got := joinSubject(c.parts, c.sep); got != c.want {
 			t.Errorf("%v: %q", c.parts, got)
 		}
+	}
+}
+
+// 集合と同じ entity の1件の given は、集合に入るかを経路の記録に残す。入る場合と入らない場合は、別の経路になる。
+func TestSetMemberRecordInTrace(t *testing.T) {
+	m := buildModel(t, `actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別の画面で登録する"
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会した会員" }
+  }
+  entry 退会する command by 利用者 {
+    describe "退会する"
+    given 会員: 会員 "ログインしている会員"
+    given 一覧: 会員 [*] { 状態 is 有効 }
+    move 会員.状態: 有効 | 退会済み to 退会済み
+    result 退会完了
+  }
+}
+usecase 退会 by 利用者 {
+  from サーバー.退会する
+  scenario 退会する
+}
+`)
+	got := map[string]bool{}
+	for _, sq := range m.seqs {
+		for _, p := range m.casePaths(sq) {
+			for i := range p.trace {
+				for _, x := range p.trace[i].rel().members {
+					got[fmt.Sprintf("%s %s %t", x.set.Name, x.record, x.in)] = true
+				}
+			}
+		}
+	}
+	var lines []string
+	for l := range got {
+		lines = append(lines, l)
+	}
+	slices.Sort(lines)
+	if strings.Join(lines, "/") != "一覧 会員 false/一覧 会員 true" {
+		t.Errorf("got: %q", lines)
 	}
 }
