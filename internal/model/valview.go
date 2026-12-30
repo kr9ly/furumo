@@ -466,7 +466,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
 			for _, a := range r.afters {
-				if m.afterShown(a.item, calls, near) {
+				// 後で消すレコードには、期待値が無い
+				if tc := &s.cases[r.tcase]; m.afterShown(a.item, calls, near) && !m.itemAbsent(tc.sq, &tc.path, a.item, len(tc.path.trace)) {
 					hasAfter[a.item] = true
 				}
 			}
@@ -546,10 +547,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			v := "-"
 			for _, a := range r.afters {
 				if a.item == c {
-					v = a.cell(&vl.items[c])
-					// 後で消すレコードには、期待値が無い
-					if tc := &s.cases[r.tcase]; m.itemAbsent(tc.sq, &tc.path, c, len(tc.path.trace)) {
-						v = absentCell
+					if tc := &s.cases[r.tcase]; !m.itemAbsent(tc.sq, &tc.path, c, len(tc.path.trace)) {
+						v = a.cell(&vl.items[c])
 					}
 				}
 			}

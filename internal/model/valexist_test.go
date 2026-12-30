@@ -99,7 +99,7 @@ func TestAbsentRecordInTestData(t *testing.T) {
 	}
 	scope := []string{"サーバー"}
 	data := renderTestDataScope(t, m, scope)
-	for _, want := range []string{"| 1 | 存在しない |", "| 100 | 存在しない |", "| - | 100 | 0 |"} {
+	for _, want := range []string{"| 1 | 存在しない |", "| - | 100 | 0 |", "| ID | テスト条件 | ポイント |\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("%q が無い:\n%s", want, data)
 		}
