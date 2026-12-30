@@ -226,7 +226,54 @@ type Given struct {
 	Name string   `json:"name"`
 	Type []string `json:"type"`
 	Text string   `json:"text"`
+	// 多重度。"" は、行が1件ある（テストする人が用意する）。"0..1" は、無いかもしれない（読む前に is null の分岐を書く）
+	Mult string `json:"mult,omitempty"`
+	// Created は、create が作った given（furumospec には書いていない）
+	Created bool `json:"-"`
 }
+
+// レコードを作る文。「create 名前: 種類 "説明" { state = 値; 関連端 = 名前 }」。
+// 受け取ったキーで作るときは、given の名前に「create 名前 { … }」と書く（Type が空）。
+type Create struct {
+	Node
+	Name  string   `json:"name"`
+	Type  []string `json:"type,omitempty"`
+	Text  string   `json:"text,omitempty"`
+	Inits []Init   `json:"inits,omitempty"`
+	// Lowered は、model がこの文を、隠れた state の move に置き換えたか（Build を2回呼んでも、1回だけ置き換える）
+	Lowered bool `json:"-"`
+}
+
+// レコードを消す文。「delete 名前」。All は「delete all 名前.関連端」（その関係の全部を消す）。
+type Delete struct {
+	Node
+	All    bool     `json:"all,omitempty"`
+	Target []string `json:"target"`
+	// Lowered は、Create と同じ
+	Lowered bool `json:"-"`
+}
+
+// 以下の2つは、furumospec に書く文ではない。名前の解決の前に、model が create、delete、given から作る。
+
+// レコードが存在するか（Yes）、存在しないかの経路だけを残す。存在するかは、隠れた state（ExistState）の値。
+type Exists struct {
+	Node
+	Given string `json:"given"`
+	Yes   bool   `json:"yes"`
+}
+
+// レコードの値（存在するかのほかの、state と関連端）を全部外す。外したあとは、初期値と null に戻る。delete が作る。
+type Forget struct {
+	Node
+	Target string `json:"target"`
+}
+
+// レコードが存在するかを表す、隠れた state の名前と値。名前に、書く人が使えない文字を入れる。
+const (
+	ExistState = "\x07存在"
+	ExistNo    = "\x07無"
+	ExistYes   = "\x07有"
+)
 
 type Invariant struct {
 	Node

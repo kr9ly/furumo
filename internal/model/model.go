@@ -52,23 +52,26 @@ type Model struct {
 	nest      map[*syntax.State]slot // 入れ子のstateが、どのstateのどの値の中にあるか
 	// 入れ子のscreenへのgoが、親のstateを移すmove。外側の親から順。名前の解決のときに作る。
 	// フロー解析は、goのところで、これをmoveとして読む。furumospecに書いたmoveではないので、遷移元の警告には数えない。
-	goMoves     map[*syntax.Go][]*syntax.Move
-	goMove      map[*syntax.Move]*syntax.State // そのmoveが移す、親のstate
-	flow        flowFacts
-	states      []*syntax.State // furumospecの全部のstate。書いた順
-	units       []*unit         // トリガーごとの、読むstateと変えるstate
-	infos       map[*syntax.State]stateInfo
-	trans       transDecls // 遷移の扱いに使う、宣言だけで決まる表（transdecl.go）
-	sliceCache  []*slice
-	undescribed map[*syntax.Value]bool          // describeが無いことを、すでに警告した値
-	files       []*syntax.File                  // 読み込んだファイル。アノテーションを集めるのに使う
-	seqs        []sequence                      // scenarioごとの経路。usecaseの検査が集める
-	steps       map[*syntax.Scenario]stepResult // scenarioごとの、起動からの手順。求めたものを持っておく
-	stepIgnore  map[*System]map[string]bool     // 手順の探索のキーに入れない画面のstate（stepkey.go）。手順を求める前に作る
-	scope       map[string]bool                 // シナリオテスト仕様書で、見ているsystem。nilなら、全部
-	cover       []Coverage                      // ユースケースのトリガーごとの、scenarioのカバレッジ。usecaseの検査が集める
-	entryTraces map[string][]traceEvent
-	retCases    map[*syntax.Case]*Screen // 別の画面から戻る経路のcaseと、その画面（returnCases）
+	goMoves map[*syntax.Go][]*syntax.Move
+	// レコードが存在するかを表す、entity ごとの隠れた state（exist.go）。existTracked は、その entity を create か delete するトリガーがあるか
+	existStates  map[*syntax.Entity]*syntax.State
+	existTracked map[*syntax.Entity]bool
+	goMove       map[*syntax.Move]*syntax.State // そのmoveが移す、親のstate
+	flow         flowFacts
+	states       []*syntax.State // furumospecの全部のstate。書いた順
+	units        []*unit         // トリガーごとの、読むstateと変えるstate
+	infos        map[*syntax.State]stateInfo
+	trans        transDecls // 遷移の扱いに使う、宣言だけで決まる表（transdecl.go）
+	sliceCache   []*slice
+	undescribed  map[*syntax.Value]bool          // describeが無いことを、すでに警告した値
+	files        []*syntax.File                  // 読み込んだファイル。アノテーションを集めるのに使う
+	seqs         []sequence                      // scenarioごとの経路。usecaseの検査が集める
+	steps        map[*syntax.Scenario]stepResult // scenarioごとの、起動からの手順。求めたものを持っておく
+	stepIgnore   map[*System]map[string]bool     // 手順の探索のキーに入れない画面のstate（stepkey.go）。手順を求める前に作る
+	scope        map[string]bool                 // シナリオテスト仕様書で、見ているsystem。nilなら、全部
+	cover        []Coverage                      // ユースケースのトリガーごとの、scenarioのカバレッジ。usecaseの検査が集める
+	entryTraces  map[string][]traceEvent
+	retCases     map[*syntax.Case]*Screen // 別の画面から戻る経路のcaseと、その画面（returnCases）
 	// E2Eテストのために読んだ、entryを通る経路の全部（entryPaths）と、テストケースごとに導き直した手順（caseSteps）
 	entryPathCache map[string][]entryPath
 	e2eSteps       map[string]stepResult
@@ -215,6 +218,7 @@ func newModel() *Model {
 
 func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.files = files
+	m.lowerExistence(files)
 	var refs []screenRef
 	for _, f := range files {
 		for _, it := range f.Items {

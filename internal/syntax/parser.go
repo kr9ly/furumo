@@ -103,14 +103,14 @@ var allowed = map[ctx]map[string]bool{
 	ctxShape:      set("fail"),
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "decision", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
-	ctxEntity:     set("state", "many", "references"),
+	ctxEntity:     set("state", "many", "references", "external"),
 	ctxValue:      set("state", "screen", "show", "external", "transient", "describe", "leave"),
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show", KwInput),
 	ctxOperation:  set("result", "fail", "describe"),
 	ctxDecision:   set("result", "fail", "describe"),
 	ctxOutcome:    set("move", "add", "remove"),
 	ctxPolicy:     set("when"),
-	ctxBody: set("given", "invariant", "when", "move", "add", "remove", "call", "send", "cancel", "policy",
+	ctxBody: set("given", "invariant", "when", "move", "add", "remove", "create", "delete", "call", "send", "cancel", "policy",
 		"result", "fail", "tx", "show", "go", "ignore", "never", "describe", KwFresh),
 	ctxUsecase:    set("from", "case", "scenario", "untested"),
 	ctxScenario:   set("manual", "setup", "meanwhile", "e2e", "given", KwNew),
@@ -548,12 +548,21 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		if err != nil {
 			return nil, err
 		}
+		mult := ""
+		if p.atMult01() {
+			mult = "0..1"
+			p.pos += 4
+		}
 		// 関係で決める given（given 端末: キー.端末）は、説明を書かない。書くかどうかは、名前の解決が確かめる
 		text := ""
 		if p.at(TokString, "") {
 			text, _ = p.str("the description")
 		}
-		return &Given{n, name, typ, text}, nil
+		return &Given{Node: n, Name: name, Type: typ, Text: text, Mult: mult}, nil
+	case "create":
+		return p.create(n)
+	case "delete":
+		return p.deleteStmt(n)
 	case "invariant":
 		e, err := p.impliesExpr()
 		return &Invariant{n, e}, err
@@ -1420,7 +1429,7 @@ func (p *parser) reference(n Node) (Item, error) {
 	case t.Kind == TokIdent && (t.Text == "1" || t.Text == "*"):
 		r.Mult = t.Text
 		p.pos++
-	case t.Kind == TokIdent && t.Text == "0" && p.pos+3 < len(p.toks) && p.toks[p.pos+1].Text == "." && p.toks[p.pos+2].Text == "." && p.toks[p.pos+3].Text == "1":
+	case p.atMult01():
 		r.Mult = "0..1"
 		p.pos += 4
 	default:
@@ -1437,6 +1446,49 @@ func (p *parser) reference(n Node) (Item, error) {
 	}
 	r.Text, _ = p.str("the description")
 	return r, nil
+}
+
+// 多重度の「0..1」が続くか。
+func (p *parser) atMult01() bool {
+	t := p.peek()
+	return t.Kind == TokIdent && t.Text == "0" && p.pos+3 < len(p.toks) && p.toks[p.pos+1].Text == "." && p.toks[p.pos+2].Text == "." && p.toks[p.pos+3].Text == "1"
+}
+
+// 「create 名前: 種類 "説明" { … }」か「create 名前 { … }」（受け取った given の名前で作る）。
+func (p *parser) create(n Node) (Item, error) {
+	c := &Create{Node: n}
+	var err error
+	if c.Name, err = p.name("the name of the record to create"); err != nil {
+		return nil, err
+	}
+	if p.at(TokPunct, ":") {
+		p.pos++
+		if c.Type, err = p.dotted("the entity's name"); err != nil {
+			return nil, err
+		}
+		if !p.at(TokString, "") {
+			return nil, p.errAt(p.peek(), "create needs a description, in quotes, of the record it creates")
+		}
+		c.Text, _ = p.str("the description")
+	}
+	if p.hasBlock() {
+		if c.Inits, err = p.inits(); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// 「delete 名前」か「delete all 名前.関連端」。
+func (p *parser) deleteStmt(n Node) (Item, error) {
+	d := &Delete{Node: n}
+	if p.atKw("all") {
+		p.pos++
+		d.All = true
+	}
+	var err error
+	d.Target, err = p.dotted("the record to delete")
+	return d, err
 }
 
 // 「add 1件 to 名前.関連端」か「remove 1件 from 名前.関連端」。
