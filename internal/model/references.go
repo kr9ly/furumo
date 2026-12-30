@@ -20,6 +20,9 @@ type refEnd struct {
 	inverseOf *refEnd
 	// もとの方向なら、逆方向として宣言した関連端。無ければ nil
 	inverse *refEnd
+	// setup の照合（prior.go）で、この関連端の値を比べるための、固定の state。値は「null」と「linked」。
+	// 多重度 * なら、値は「含まない」と「含む」（相手ごとの変数を、まとめて1つの state として比べる）
+	canon *syntax.State
 }
 
 // 多重度が * か（いくつものレコードを指す）。
@@ -70,7 +73,11 @@ func (m *Model) addRefs(e *syntax.Entity) {
 		if m.refs[e] == nil {
 			m.refs[e] = map[string]*refEnd{}
 		}
-		m.refs[e][r.Name] = &refEnd{decl: r, from: e}
+		canon := &syntax.State{Name: r.Name, Values: []*syntax.Value{{Name: syntax.Null}, {Name: "linked"}}}
+		if r.Mult == "*" {
+			canon = &syntax.State{Name: r.Name, Values: []*syntax.Value{{Name: "含まない"}, {Name: "含む"}}}
+		}
+		m.refs[e][r.Name] = &refEnd{decl: r, from: e, canon: canon}
 	}
 }
 

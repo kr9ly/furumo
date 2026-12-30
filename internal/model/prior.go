@@ -111,6 +111,7 @@ func producedBy(paths []keptPath) map[*syntax.State]string {
 		for st, i := range traceWrites(p.trace, p.vars) {
 			made[st] = st.Values[i].Name
 		}
+		refsProduced(p, made)
 		if out == nil {
 			out = made
 			continue
@@ -139,6 +140,12 @@ func madeFrom(made map[*syntax.State]string, p keptPath) map[string]bool {
 	out := map[string]bool{}
 	for key, set := range p.origin {
 		v := p.vars[key]
+		if v != nil && v.ref != nil {
+			if st, want := refCanon(v, set); st != nil && made[st] == want {
+				out[key] = true
+			}
+			continue
+		}
 		if v == nil || v.many || v.prefix == "" || len(set) == len(v.st.Values) {
 			continue
 		}
@@ -330,4 +337,58 @@ func (m *Model) priorMakesValues(pr *syntax.Prior) bool {
 		}
 	}
 	return false
+}
+
+// 関連端の値の集まりを、setup の照合で比べる固定の state と値にする（refEnd.canon）。どちらとも決まらなければ nil。
+// 関連端の値は、解析ごとに作る state で、値の名前も given の名前なので、シナリオをまたいで比べられない。
+// 比べるのは、指しているか（多重度 * は、含むか）だけ。
+func refCanon(v *fvar, set map[int]bool) (*syntax.State, string) {
+	st := v.ref.canon
+	if st == nil || len(set) == 0 {
+		return nil, ""
+	}
+	if v.member != "" {
+		switch {
+		case set[1] && !set[0]:
+			return st, "含む"
+		case set[0] && !set[1]:
+			return st, "含まない"
+		}
+		return nil, ""
+	}
+	if set[0] {
+		if len(set) == 1 {
+			return st, syntax.Null
+		}
+		return nil, ""
+	}
+	return st, "linked"
+}
+
+// 経路が終わったときの関連端の値を、made に足す（固定の state と値）。始まりの値に、経路が変えた値を重ねる。
+func refsProduced(p keptPath, made map[*syntax.State]string) {
+	for key, set := range p.origin {
+		if v := p.vars[key]; v != nil && v.ref != nil {
+			if st, val := refCanon(v, set); st != nil {
+				made[st] = val
+			}
+		}
+	}
+	for _, ev := range p.trace {
+		if ev.kind != "move" || ev.key == "" {
+			continue
+		}
+		v := p.vars[ev.key]
+		if v == nil || v.ref == nil || v.ref.canon == nil {
+			continue
+		}
+		switch {
+		case v.member != "":
+			made[v.ref.canon] = ev.moved
+		case ev.moved == syntax.Null:
+			made[v.ref.canon] = syntax.Null
+		default:
+			made[v.ref.canon] = "linked"
+		}
+	}
 }
