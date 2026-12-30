@@ -917,6 +917,7 @@ type rowsAt struct {
 // ユースケースのトリガーの行から後ろだけ。導いた手順と setup の行は -1。値の層が、判断を含む行の期待結果を引くのに使う
 // （外からの呼び出しごとに行を分けたとき、1つのテストケースに、行ごとに違う期待結果がある）。
 func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond, []string, int, rowsAt) {
+	whole := m
 	m = m.withChangedNames(&sq, &p)
 	twins := m.twinStates(sq)
 	// scenarioに到達したあとの続きは、ユースケースのトリガーを受けたsystemが、自分で始める処理（遷移した先の読み込み）。
@@ -934,6 +935,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	sr.cancelPick = pick
 	p = m.pickTailWith(sq, p, sr)
 	trace := p.trace
+	early := whole.earlyModels(&sq, &p)
 	var pre []preCond
 	var state, action []string
 	// E2Eテストで、起動からの手順があるテストケースでは、事前条件のデータ（stateの条件）を、手順の1行目に書く。
@@ -1307,6 +1309,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// 外からの呼び出しごとに行を分けたときの、事後条件の文ごとの行（トリガーの行から数えて何番目か。len(ops)）
 	var stateAt, outwardAt []int
 	lastShown := map[*syntax.State]string{} // stateごとに、期待結果でいちばん最後に見えた文（addShown）
+	var decidedIn []int                     // 判断の記録の位置
 	sameMoved := sameStateGivensMoved(p, trace)
 	cancelReturned := false // 待つのをやめた呼び出しの結果（cancelled のreturn）を読んだ。キャンセルする操作の行で戻す
 	for i, ev := range trace {
@@ -1317,6 +1320,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		case "decision":
 			decided = append(decided, ev)
 			decidedAt = append(decidedAt, len(ops))
+			decidedIn = append(decidedIn, i)
 		case "given":
 			// stateの全部の値を並べた条件（when 注文.出荷依頼 is まだ | 頼んだ）は、どの値でも成り立つ。事前条件ではない。
 			// 前は、経路の途中で作ったstate（支払い済みに入って決まる出荷依頼）を見る条件が、事前条件のデータに直せず、
@@ -1618,7 +1622,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			originRow = trigRow(o.row)
 		}
 		// values のブロックに条件があれば、結果の代わりに、その結果に入るテスト条件を書く（成功の結果も）
-		if texts, ok := m.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
+		by := m
+		if em := early[o.at]; em != nil {
+			by = em
+		}
+		if texts, ok := by.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
 			for _, t := range texts {
 				if t.step {
 					valueSteps = uniq(valueSteps, afterStep(t))
@@ -1671,7 +1679,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		case len(ops) > 0:
 			originRow = trigRow(decidedAt[di])
 		}
-		texts, ok := m.decisionTexts(ev.from, ev.callee, ev.label)
+		by := m
+		if em := early[decidedIn[di]]; em != nil {
+			by = em
+		}
+		texts, ok := by.decisionTexts(ev.from, ev.callee, ev.label)
 		if !ok {
 			continue
 		}

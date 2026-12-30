@@ -43,7 +43,9 @@ type litProv struct {
 	x, y  vref
 	c     int64
 	after afterRef
-	point int32 // 代入した条件の分岐点（同値パーティションと突き合わせるとき、別の判断の点と分ける）
+	// 空でなければ、after の代入でなく、集合を変える前の件数の葉。件数の名前の前に付ける語
+	before string
+	point  int32 // 代入した条件の分岐点（同値パーティションと突き合わせるとき、別の判断の点と分ける）
 }
 
 func (st *subTable) addProv(p litProv) int32 {
@@ -178,7 +180,7 @@ func (k *vChecker) substHit(h pathHit, f *fNode, row bool) *fNode {
 		g, _ = k.substAftersAt(f, st.at(h.sub), h.point)
 	}
 	if h.shift != 0 {
-		g = k.shiftCounts(g, st.shiftsAt(h.shift))
+		g = k.shiftCounts(g, st.shiftsAt(h.shift), h.point)
 	}
 	st.mu.Lock()
 	if st.done == nil {
@@ -378,6 +380,14 @@ func (k *vChecker) substTos(n *fNode, a *vAfter, ar afterRef, point int32, ok *b
 
 // 代入した葉の比べる式の点 a（x - y = c）を、代入の前の葉の点にする。after は、値を変えた after。代入していなければ ok が偽。
 // 代入は x を r + e に置き換えるだけなので、点のずれ（c と葉の定数の差）は、前の葉でも同じ。
+// before が空でなければ、after の代入でなく、集合を変える前の件数の葉で、after は無い。
+func (vl *valueLayer) origAtomBefore(a vAtom) string {
+	if a.l.sub == 0 || vl.subs == nil {
+		return ""
+	}
+	return vl.subs.prov(a.l.sub).before
+}
+
 func (vl *valueLayer) origAtom(a vAtom, c int64) (vAtom, int64, afterRef, bool) {
 	if a.l.sub == 0 || vl.subs == nil {
 		return a, c, afterRef{}, false

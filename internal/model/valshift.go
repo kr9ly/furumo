@@ -15,13 +15,15 @@ import (
 type countShift struct {
 	item int32
 	k    int8
+	// その時点の件数を言う語「「X」の追加前の」
+	words string
 }
 
 // 並び ss の番号（1から）。
 func (st *subTable) internShifts(ss []countShift) int32 {
 	var b strings.Builder
 	for _, s := range ss {
-		fmt.Fprintf(&b, "%d.%d,", s.item, s.k)
+		fmt.Fprintf(&b, "%d.%d.%s,", s.item, s.k, s.words)
 	}
 	key := b.String()
 	st.mu.Lock()
@@ -56,6 +58,77 @@ func netCount(cs []collChange) (n int8) {
 	return n
 }
 
+func changesOf(changes []collChange, item int32) (out []collChange) {
+	for _, c := range changes {
+		if c.item == item {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// 集合の名前に、読む時点の語を付けた値の層。vl に付いている語（「追加後の」）は、ss の集合だけ替える。
+func (vl *valueLayer) earlyLayer(ss []countShift) *valueLayer {
+	plain := vl
+	if vl.unrenamed != nil {
+		plain = vl.unrenamed
+	}
+	var cs []modelChange
+	for _, s := range ss {
+		cs = append(cs, modelChange{collChange{item: s.item}, s.words, ""})
+	}
+	return plain.renamed(cs)
+}
+
+// 経路の全部の変化が all の集合を、変化が done まで進んだ時点で読むときの語。
+func (m *Model) earlyWords(all, done []collChange) string {
+	if len(done) == 0 {
+		return m.changePrefix(all, "前", "の")
+	}
+	return m.changePrefix(done, "後", "の")
+}
+
+// 経路の、後の読みより前の時点で読む呼び出しと判断の位置ごとの、項目をその時点の語で呼ぶ Model。呼び出しの結果が返った位置にも置く。
+// 無ければ nil。
+func (m *Model) earlyModels(sq *sequence, p *keptPath) map[int]*Model {
+	if m.vals == nil || len(m.vals.collOf) == 0 {
+		return nil
+	}
+	changes, _, early := m.collReads(sq, p)
+	if len(early) == 0 {
+		return nil
+	}
+	words := map[int]map[int32]string{}
+	for _, r := range early {
+		if words[r.before] == nil {
+			words[r.before] = map[int32]string{}
+		}
+		words[r.before][r.parent] = m.earlyWords(changesOf(changes, r.parent), r.changes)
+	}
+	out := map[int]*Model{}
+	for at, w := range words {
+		out[at] = m.renamedFor(sq, p, changes, w)
+	}
+	var calls []int
+	for i, e := range p.trace {
+		switch e.kind {
+		case "call":
+			calls = append(calls, i)
+		case "return":
+			for j := len(calls) - 1; j >= 0; j-- {
+				if p.trace[calls[j]].to == e.from {
+					if em := out[calls[j]]; em != nil {
+						out[i] = em
+					}
+					calls = calls[:j]
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
 // 経路の分岐 hits に、件数のずれを付ける。readAt は、分岐ごとの、値を読んだ呼び出しの、経路の記録の位置。
 func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []int) {
 	changes, _, early := m.collReads(sq, p)
@@ -68,13 +141,8 @@ func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []in
 			if r.before != readAt[i] {
 				continue
 			}
-			var all []collChange
-			for _, c := range changes {
-				if c.item == r.parent {
-					all = append(all, c)
-				}
-			}
-			s := countShift{r.parent, netCount(all) - netCount(r.changes)}
+			all := changesOf(changes, r.parent)
+			s := countShift{r.parent, netCount(all) - netCount(r.changes), m.earlyWords(all, r.changes)}
 			if s.k != 0 && !slices.Contains(ss, s) {
 				ss = append(ss, s)
 			}
@@ -98,12 +166,12 @@ func plainCounts(e *vExpr) bool {
 }
 
 // 式 n の件数を、ss の分だけ少ない件数にする。葉は x - y <= c なので、x なら c に足し、y なら引く。
-func (k *vChecker) shiftCounts(n *fNode, ss []countShift) *fNode {
+func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 	switch n.op {
 	case fAnd, fOr:
 		ks := make([]*fNode, len(n.kids))
 		for i, c := range n.kids {
-			ks[i] = k.shiftCounts(c, ss)
+			ks[i] = k.shiftCounts(c, ss, point)
 		}
 		if n.op == fAnd {
 			return fAndOf(ks...)
@@ -116,17 +184,25 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift) *fNode {
 	if l.kind != lDiff {
 		return n
 	}
-	c := l.c
+	c, words, by := l.c, "", int8(0)
 	for _, s := range ss {
 		if l.x.count && l.x.item == s.item {
-			c += int64(s.k)
+			c, words, by = c+int64(s.k), s.words, s.k
 		}
 		if l.y.count && l.y.item == s.item {
-			c -= int64(s.k)
+			c, words, by = c-int64(s.k), s.words, s.k
 		}
 	}
 	if c == l.c {
 		return n
+	}
+	// 文は、ずらす前の葉（読む時点の件数）で書く（origAtom）
+	if l.sub == 0 {
+		l.sub = k.vl.subs.addProv(litProv{x: l.x, y: l.y, c: l.c, point: point, before: words})
+	}
+	// 同じ件数の点でも、前の読みの点と後の読みの点は、別の境界値
+	if l.subAt == 0 {
+		l.subAt = -100 - int32(by)
 	}
 	l.c = c
 	return leaf(l)

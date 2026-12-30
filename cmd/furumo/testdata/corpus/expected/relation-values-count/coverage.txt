@@ -1,0 +1,14 @@
+exit 0
+== stdout
+usecase グループに追加する / from グループサーバー.グループに追加する
+  8 branch(es). 7 reach a scenario, 1 marked untested, 0 neither
+  test conditions for the tests of "グループサーバー": 4 equivalence partition(s), 4 boundary value(s), 2 decision table rule(s). the test data covers all of them
+usecase 所属を確かめる / from グループサーバー.所属を確かめる
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+  test conditions for the tests of "グループサーバー": 2 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers all of them
+usecase グループから削除する / from グループサーバー.グループから削除する
+  6 branch(es). 5 reach a scenario, 1 marked untested, 0 neither
+  test conditions for the tests of "グループサーバー": 4 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers 3, 2 and 0
+  testdata/corpus/relation-values/count/count.furumospec:107: untested "初めての追加より前のグループは削除できない". not covered: equivalence partition EP1 "「削除する会員」のグループが0件以下"
+e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 3 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
+== stderr

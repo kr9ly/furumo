@@ -1,0 +1,114 @@
+actor 管理者
+shape ネットワーク越し { }
+
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    references グループ: グループ * "会員を追加したグループ"
+  }
+  entity グループ {
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
+  }
+  decision 初回() {
+    describe "初回の追加かを判定する"
+    result 初回
+    result 二回目以降
+  }
+  decision 上限() {
+    describe "所属の上限を超えたかを判定する"
+    result 上限内
+    result 超過
+  }
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
+    when any 会員.グループ is 先 { fail 追加済み }
+    when none 会員.グループ is 先 {
+      call 初回() {
+        when result 初回 {
+          add 先 to 会員.グループ
+          call 上限() {
+            when result 上限内 { result 1つ目に追加した }
+            when result 超過 { fail 上限超え }
+          }
+        }
+        when result 二回目以降 {
+          add 先 to 会員.グループ
+          call 上限() {
+            when result 上限内 { result 追加した }
+            when result 超過 { fail 上限超え }
+          }
+        }
+      }
+    }
+  }
+  entry 所属を確かめる query by 管理者 {
+    describe "会員の所属が上限内かを確かめる"
+    given 会員: 会員 "確かめる会員"
+    call 上限() {
+      when result 上限内 { result 上限内だった }
+      when result 超過 { result 超えていた }
+    }
+  }
+  entry グループから削除する command by 管理者 {
+    describe "会員をグループから削除する"
+    given 会員: 会員 "削除する会員"
+    given 先: グループ "削除するグループ"
+    when none 会員.グループ is 先 { fail 追加されていない }
+    when any 会員.グループ is 先 {
+      call 初回() {
+        when result 初回 {
+          remove 先 from 会員.グループ
+          result 削除した
+        }
+        when result 二回目以降 {
+          remove 先 from 会員.グループ
+          call 上限() {
+            when result 上限内 { result 残りは上限内 }
+            when result 超過 { result 残りは上限超え }
+          }
+        }
+      }
+    }
+  }
+}
+values 所属の上限 {
+  グループサーバー.初回 is 初回 when count 会員.グループ <= 0
+  グループサーバー.初回 is 二回目以降 when count 会員.グループ > 0
+  グループサーバー.上限 is 上限内 when count 会員.グループ <= 2
+  グループサーバー.上限 is 超過 when count 会員.グループ > 2
+}
+usecase グループに追加する by 管理者 {
+  from グループサーバー.グループに追加する {
+    case any 会員.グループ is 先 { scenario 追加済みのグループには追加できない }
+    case none 会員.グループ is 先 {
+      case グループサーバー.初回 is 初回 {
+        case グループサーバー.上限 is 上限内 { scenario 初めて追加する }
+        case グループサーバー.上限 is 超過 { untested "初めての追加では上限を超えない" }
+      }
+      case グループサーバー.初回 is 二回目以降 {
+        case グループサーバー.上限 is 上限内 { scenario 追加する }
+        case グループサーバー.上限 is 超過 { scenario 上限を超えて追加できない }
+      }
+    }
+  }
+}
+usecase 所属を確かめる by 管理者 {
+  from グループサーバー.所属を確かめる {
+    case グループサーバー.上限 is 上限内 { scenario 上限内を確かめる }
+    case グループサーバー.上限 is 超過 { scenario 超過を確かめる }
+  }
+}
+usecase グループから削除する by 管理者 {
+  from グループサーバー.グループから削除する {
+    case none 会員.グループ is 先 { scenario 追加していないグループからは削除できない }
+    case any 会員.グループ is 先 {
+      case グループサーバー.初回 is 初回 { untested "初めての追加より前のグループは削除できない" }
+      case グループサーバー.初回 is 二回目以降 {
+        case グループサーバー.上限 is 上限内 { scenario 削除する }
+        case グループサーバー.上限 is 超過 { scenario 削除しても上限超え }
+      }
+    }
+  }
+}

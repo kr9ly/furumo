@@ -1118,7 +1118,11 @@ func (m *Model) unreachableTextOf(hits []pathHit, pins []vPin, p *keptPath) stri
 		if x == nil {
 			continue
 		}
-		texts = append(texts, w.sentence(x, false))
+		hw := w
+		if h.shift != 0 {
+			hw = &condWriter{vl: vl.earlyLayer(vl.subs.shiftsAt(h.shift))}
+		}
+		texts = append(texts, hw.sentence(x, false))
 	}
 	why := ""
 	if bad != nil {

@@ -565,7 +565,8 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 // 集合の変化を言う語。add は「追加」、remove は「削除」。tail が "の" なら件数の条件の項目の名前の前に付ける
 // 「「追加先のグループ」の追加後の」、"に、" なら要素を読む条件の文の先頭に置く「「追加先のグループ」の追加後に、」
 // （名前に付けると、要素の条件が、足すレコードにかかるように読める）。
-func (m *Model) changePrefix(changes []collChange, tail string) string {
+// time は、読む時点が変化の "後" か "前" か。
+func (m *Model) changePrefix(changes []collChange, time, tail string) string {
 	var parts []string
 	for _, c := range changes {
 		verb := "削除"
@@ -575,11 +576,14 @@ func (m *Model) changePrefix(changes []collChange, tail string) string {
 		parts = append(parts, "「"+m.givenText(c.member)+"」の"+verb)
 	}
 	// 2回以上は、「後」が最後の1つだけにかかって読めるので、まとめて「のあと」で受ける
-	after := "後"
+	word := time
 	if len(parts) > 1 {
-		after = "のあと"
+		word = "の" + time
+		if time == "後" {
+			word = "のあと"
+		}
 	}
-	return strings.Join(parts, "と") + after + tail
+	return strings.Join(parts, "と") + word + tail
 }
 
 // given の説明。トリガーによって違うか、無ければ、given の名前。
@@ -628,7 +632,7 @@ func (m *Model) withChanges(md *vModel, pins []vPin) *vModel {
 	out := *md
 	out.changes = nil
 	for _, c := range cs {
-		out.changes = append(out.changes, modelChange{c, m.changePrefix(byItem[c.item], "の"), m.changePrefix(byItem[c.item], "に、")})
+		out.changes = append(out.changes, modelChange{c, m.changePrefix(byItem[c.item], "後", "の"), m.changePrefix(byItem[c.item], "後", "に、")})
 	}
 	return &out
 }
@@ -672,6 +676,11 @@ func (m *Model) withChangedNames(sq *sequence, p *keptPath) *Model {
 	if len(changes) == 0 {
 		return m
 	}
+	return m.renamedFor(sq, p, changes, nil)
+}
+
+// changes の集合の項目の名前に、変化を言う語を付けた Model。before にある集合は、その語にする。
+func (m *Model) renamedFor(sq *sequence, p *keptPath, changes []collChange, before map[int32]string) *Model {
 	triggers := map[string]bool{}
 	for _, tr := range pathTriggers(sq, p) {
 		triggers[triggerName(tr)] = true
@@ -687,7 +696,11 @@ func (m *Model) withChangedNames(sq *sequence, p *keptPath) *Model {
 	base.vShared = &sh
 	var cs []modelChange
 	for _, c := range changes {
-		cs = append(cs, modelChange{c, m.changePrefix(byItem[c.item], "の"), m.changePrefix(byItem[c.item], "に、")})
+		prefix, lead := m.changePrefix(byItem[c.item], "後", "の"), m.changePrefix(byItem[c.item], "後", "に、")
+		if b, ok := before[c.item]; ok {
+			prefix, lead = b, ""
+		}
+		cs = append(cs, modelChange{c, prefix, lead})
 		for i := range sh.items {
 			if it := &sh.items[i]; it.parent == c.item {
 				it.name = labels[c.item] + "." + sh.items[it.base].name

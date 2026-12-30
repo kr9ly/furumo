@@ -235,6 +235,18 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	vl := rw.vl
 	// 同じ操作の中で after が変えた値の条件は、判断から見た値（代入の前の点）で書き、どの呼び出しのあとかを添える
 	if o, oc, ar, ok := vl.origAtom(a, c); ok {
+		if words := vl.origAtomBefore(a); words != "" {
+			// 集合を変える前の件数。名前に付けた「追加後の」を、この葉の語に替える
+			item := o.l.x.item
+			if item < 0 || !o.l.x.count {
+				item = o.l.y.item
+			}
+			old := rw.vl
+			rw.vl = vl.earlyLayer([]countShift{{item: item, words: words}})
+			rw.w.vl = rw.vl
+			defer func() { rw.vl, rw.w.vl = old, old }()
+			return rw.atomSentence(o, oc)
+		}
 		return "（「" + vl.blocks[ar.block].afters[ar.idx].label + "」のあと）" + rw.atomSentence(o, oc)
 	}
 	x, y := a.l.x, a.l.y
