@@ -111,3 +111,12 @@ func TestCreateSetsTextAndTime(t *testing.T) {
 		}
 	}
 }
+
+// 作ったレコードの項目を after で足し引きすると、作る前の値が無いので、足し引きした値を書く。
+func TestPostconditionAfterCreate(t *testing.T) {
+	src := strings.Replace(bornSpec, "values 会員の値 {", "values 会員の値 {\n  after サーバー.特典を判定する is 対象外 { 会員.ポイント to 会員.ポイント + 100 }", 1)
+	got := renderScoped(t, src, "サーバー", (*Model).testsDoc)
+	if !strings.Contains(got, "ポイントが100になる") || strings.Contains(got, "ポイントが100増える") {
+		t.Errorf("作成のあとの値になっていない:\n%s", got)
+	}
+}

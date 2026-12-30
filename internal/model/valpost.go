@@ -117,6 +117,33 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 		}
 		return k.solve(k.withAssumes(fAndOf(g, f))).status != solveUnsat
 	}
+	// create の { } で決めた定数。作ったレコードには作る前の値が無いので、定数を足し引きする after は、足し引きした値で書く
+	born, bornNow := map[int32]string{}, map[int32]bool{} // bornNow は、この経路で作ったレコードの項目
+	fold := func(item int32, v vOperand) (vOperand, bool) {
+		c, ok := born[item]
+		if !ok {
+			return v, false
+		}
+		// 0に項目を足した値は、その項目
+		if a := v.arith; a != nil && a.op == '+' && a.l.item == item && a.l.arith == nil && len(a.l.terms) == 0 && !a.l.count && len(v.terms) == 0 && c == "0" {
+			return a.r, true
+		}
+		if v.item != item || v.count || v.arith != nil || len(v.terms) == 0 {
+			return v, false
+		}
+		it := &vl.items[item]
+		n, msg := parseConst(c, it.kind, it.unit)
+		if msg != "" {
+			return v, false
+		}
+		for _, tm := range v.terms {
+			if tm.Unit != "" {
+				return v, false
+			}
+			n += int64(tm.Sign) * int64(tm.N)
+		}
+		return vOperand{item: -1, lit: formatValue(it, n)}, true
+	}
 	m.walkAftersSpan(sq, trace, func(a *vAfter, from, ei int) {
 		at, start = ei, from
 		if near == nil {
@@ -138,6 +165,18 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 				put(t.item, w.resultValue([]vAfterIs{{item: t.item, val: t.val}}))
 				continue
 			}
+			if v, ok := fold(t.item, t.val); ok {
+				t.val = v
+			}
+			if a.born == nil {
+				delete(born, t.item)
+			}
+			if t.val.item < 0 && t.val.str == nil && t.val.arith == nil && len(t.val.terms) == 0 && t.val.lit != "" {
+				if a.born != nil || bornNow[t.item] {
+					born[t.item] = t.val.lit
+					bornNow[t.item] = true
+				}
+			}
 			put(t.item, w.afterTo(t, a))
 		}
 		for i := 0; i < len(a.iss); i++ {
@@ -153,6 +192,9 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 			var rows []vAfterIs
 			for _, r := range a.iss[i : k+1] {
 				if fits(r.f) {
+					if v, ok := fold(item, r.val); ok {
+						r.val = v
+					}
 					rows = append(rows, r)
 				}
 			}
@@ -170,6 +212,7 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 			case len(rows) == 0:
 				rows = a.iss[i : k+1]
 			}
+			delete(born, item)
 			if vl.items[item].src == srcCall {
 				put(item, w.resultValue(rows))
 			} else {
