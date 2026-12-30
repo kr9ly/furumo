@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -128,12 +129,12 @@ func givenValues(g *syntax.Given) map[string][]string {
 	return out
 }
 
-// 経路で、値の層がまだ解けない読み方をするもの。「delete all」で全部消した集合と、レコードを消した集合は、始めの件数のまま
+// 経路で、値の層がまだ解けない読み方をするもの。「delete all」で全部消した集合は、始めの件数のまま
 // 解くので、起きない値を準備する。2件以上の given のレコードが入る集合の中の項目は、1件の値で2件分を満たすことがある。
 func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
 		r := ev.rel()
-		return r.cleared != "" || r.bulkDelete || r.record != "" || len(r.members) > 0
+		return r.cleared != "" || r.bulkDelete || len(r.members) > 0
 	}) {
 		return nil
 	}
@@ -166,10 +167,9 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			switch {
 			case m.clearedRead(trace, it.coll, sh.collEnd[parent]):
 				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records. furumo does not yet count the set as empty there. read the set before \"delete all\"", it.coll)
-			case removedFrom(trace, it.coll):
-				hit.why = fmt.Sprintf("reads the set %q after one of its records is deleted. furumo does not yet remove it from the set there. read the set before \"delete\"", it.coll)
 			case m.unstatedMember(p, it.coll) != "":
-				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with \"when\" on the state that the condition of the set reads", it.coll, m.unstatedMember(p, it.coll))
+				record := m.unstatedMember(p, it.coll)
+				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))
 			case it.parent >= 0 && len(setMembers(p.trace, it.coll)) > 1:
 				hit.why = fmt.Sprintf("reads the items of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(setMembers(p.trace, it.coll)))
 			default:
@@ -204,13 +204,6 @@ func setMembers(trace []traceEvent, set string) (names []string) {
 		}
 	}
 	return names
-}
-
-// trace の削除が、集合 set に入っていたレコードを消したか。
-func removedFrom(trace []traceEvent, set string) bool {
-	return slices.ContainsFunc(trace, func(ev traceEvent) bool {
-		return ev.rel().record != "" && slices.ContainsFunc(ev.rel().from, func(g *syntax.Given) bool { return g.Name == set })
-	})
 }
 
 // trace の「delete all」が、集合 coll のレコードを消したかもしれないか。関連端の集合は、同じ端で、持ち主が別のレコードだと
@@ -292,4 +285,23 @@ func isAndOfValues(x syntax.Expr) bool {
 		return x.Op == "is" && x.Left != nil && len(x.Left.Path) == 1
 	}
 	return false
+}
+
+// 書く人の直し方の例（"when 古い注文.出荷 is …"）。集合の条件の項目ごとに1つ。
+func setSplitExample(p *keptPath, set, record string) string {
+	var parts []string
+	for _, ev := range p.trace {
+		for _, x := range ev.rel().members {
+			if x.set.Name != set || x.record != record {
+				continue
+			}
+			for _, field := range slices.Sorted(maps.Keys(givenValues(x.set))) {
+				parts = append(parts, fmt.Sprintf("\"when %s.%s is …\"", record, field))
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, " and ")
+			}
+		}
+	}
+	return "\"when\""
 }

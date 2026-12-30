@@ -517,27 +517,34 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			out = append(out, pin)
 		}
 	}
-	// 集合に入る1件の given: 集合にはそのレコードがあり、件数は入るレコードの数より少なくない
-	members := map[int32]int8{}
-	for _, ev := range p.trace {
-		for _, x := range ev.rel().members {
-			id, ok := vl.collOf[x.set.Name]
-			if !ok || !x.in || recordAbsent(p, x.record, len(p.trace)) {
-				continue
-			}
-			add(vPin{item: id, member: x.record})
-			members[id] = int8(min(len(setMembers(p.trace, x.set.Name)), maxChanges+2))
-		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(members)) {
-		add(vPin{item: id, size: 1, delta: members[id] - 1})
-	}
 	var reads collPath
 	if sq != nil {
 		reads = m.collReads(sq, p)
 	}
 	changes := reads.changes
 	delta := map[int32]int8{}
+	// 集合に入る1件の given: 集合にはそのレコードがあり、件数は入るレコードの数より少なくない。delete したレコードは、
+	// 消したあとの集合を解くなら、無い
+	removed := func(id int32, record string) bool {
+		return !reads.solveBefore[id] && slices.ContainsFunc(changes, func(c collChange) bool { return c.item == id && !c.add && c.member == record })
+	}
+	members := map[int32][]string{}
+	for _, ev := range p.trace {
+		for _, x := range ev.rel().members {
+			id, ok := vl.collOf[x.set.Name]
+			if !ok || !x.in || recordAbsent(p, x.record, len(p.trace)) && !removed(id, x.record) || removed(id, x.record) {
+				continue
+			}
+			add(vPin{item: id, member: x.record})
+			same := func(n string) bool { same, _ := sameGiven(p.trace, n, x.record); return same }
+			if !slices.ContainsFunc(members[id], same) {
+				members[id] = append(members[id], x.record)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(members)) {
+		add(vPin{item: id, size: 1, delta: int8(min(len(members[id]), maxChanges+2)) - 1})
+	}
 	for _, c := range changes {
 		pin := vPin{item: c.item, member: c.member, change: -1, solveBefore: reads.solveBefore[c.item]}
 		if c.add {
@@ -559,12 +566,18 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		}
 	}
 	// 経路が通った、集合を受け取る given についての条件。any は1件以上、none は0件。all は、0件でも成り立つ
-	for _, ev := range p.trace {
+	for i, ev := range p.trace {
 		a := ev.rel().set
 		if a == nil {
 			continue
 		}
 		if id, ok := vl.collOf[a.Path[0]]; ok {
+			// このあとで delete するレコードがあれば、ここでの件数は、解く件数より多い。ピンは足さない
+			if !reads.solveBefore[id] && slices.ContainsFunc(p.trace[i:], func(ev traceEvent) bool {
+				return ev.rel().record != "" && slices.ContainsFunc(ev.rel().from, func(g *syntax.Given) bool { return g.Name == a.Path[0] })
+			}) {
+				continue
+			}
 			switch a.Quant {
 			case "any":
 				add(vPin{item: id, size: 1})

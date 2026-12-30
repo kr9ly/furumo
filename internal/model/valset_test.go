@@ -427,3 +427,53 @@ when 一件.出荷 is 未出荷 {`, "}", "case 一件.出荷 is 出荷済み { s
 		}
 	}
 }
+
+// delete したレコードは、消したあとの集合の件数と合計に入らない。
+func TestSetGivenCountsAfterDelete(t *testing.T) {
+	spec := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  decision 件数を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    given 一件: 注文 "取り下げる注文"
+    when 一件.出荷 is 出荷済み { result 対象外 }
+    when 一件.出荷 is 未出荷 {
+      delete 一件
+      call 件数を判定する() {
+        when result 多い { result 多い }
+        when result 少ない { result 少ない }
+      }
+    }
+  }
+}
+values 注文の値 {
+  サーバー.件数を判定する is 多い when count 対象 >= 1
+  サーバー.件数を判定する is 少ない when count 対象 < 1
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+    case 一件.出荷 is 出荷済み { scenario 対象外 }
+    case 一件.出荷 is 未出荷 {
+      case サーバー.件数を判定する is 多い { scenario 多い }
+      case サーバー.件数を判定する is 少ない { scenario 少ない }
+    }
+  }
+}
+`
+	f, errs := syntax.Parse("g.furumospec", spec)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if !d.Note {
+			t.Fatalf("エラーか警告が出た: %v", d)
+		}
+	}
+	doc := renderTestDataScope(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "削除後の出荷が「未出荷」の注文が0件") {
+		t.Errorf("削除後の0件の行が無い:\n%s", doc)
+	}
+}

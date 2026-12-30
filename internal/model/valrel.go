@@ -566,7 +566,7 @@ func (c *collPath) offset(r collRead) (k int8, extra []string) {
 func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 	vl := m.vals
 	sh := vl.vShared
-	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().changed != nil }) {
+	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().changed != nil || ev.rel().record != "" }) {
 		return
 	}
 	var changes []collChange
@@ -590,32 +590,38 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 				parent = it.parent
 			}
 			end := sh.collEnd[parent]
-			// 集合の given は、経路の中で件が変わることを、まだ読まない
-			if !strings.Contains(it.coll, ".") {
-				continue
-			}
-			base := it.coll[:strings.LastIndexByte(it.coll, '.')]
 			cs := []collChange{}
-			// 名前が3つ以上の集合は、途中の関連端が指すレコードが変わると、別のレコードの集合になる。それは読めない
-			ok := end == nil || !slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {
-				return ev.rel().changed != nil && m.onCollPath(it.coll, ev.rel().changed)
-			})
-			for _, ev := range p.trace[:before] {
-				c := ev.rel().changed
-				if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
-					continue
+			ok := true
+			if !strings.Contains(it.coll, ".") {
+				// 集合の given は、トリガーの始めで決まる。件が変わるのは、入っていたレコードを delete したときだけ
+				for _, ev := range p.trace[:before] {
+					if r := ev.rel(); r.record != "" && slices.ContainsFunc(r.from, func(g *syntax.Given) bool { return g.Name == it.coll }) {
+						cs = append(cs, collChange{parent, false, r.record})
+					}
 				}
-				subs, known := changedMembers(ev, end)
-				if !known {
-					ok = false
-					continue
-				}
-				for _, sub := range subs {
-					switch same, decided := sameGiven(p.trace[:before], sub.owner, base); {
-					case !decided:
+			} else {
+				base := it.coll[:strings.LastIndexByte(it.coll, '.')]
+				// 名前が3つ以上の集合は、途中の関連端が指すレコードが変わると、別のレコードの集合になる。それは読めない
+				ok = end == nil || !slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {
+					return ev.rel().changed != nil && m.onCollPath(it.coll, ev.rel().changed)
+				})
+				for _, ev := range p.trace[:before] {
+					c := ev.rel().changed
+					if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
+						continue
+					}
+					subs, known := changedMembers(ev, end)
+					if !known {
 						ok = false
-					case same:
-						cs = append(cs, collChange{parent, sub.add, sub.elem})
+						continue
+					}
+					for _, sub := range subs {
+						switch same, decided := sameGiven(p.trace[:before], sub.owner, base); {
+						case !decided:
+							ok = false
+						case same:
+							cs = append(cs, collChange{parent, sub.add, sub.elem})
+						}
 					}
 				}
 			}
