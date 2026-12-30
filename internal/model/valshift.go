@@ -77,7 +77,7 @@ func (vl *valueLayer) earlyLayer(ss []countShift) *valueLayer {
 	}
 	var cs []modelChange
 	for _, s := range ss {
-		cs = append(cs, modelChange{collChange{item: s.item}, s.words, ""})
+		cs = append(cs, modelChange{collChange{item: s.item}, s.words, strings.TrimSuffix(s.words, "の") + "に、"})
 	}
 	return plain.renamed(cs)
 }
@@ -180,6 +180,30 @@ func (vl *valueLayer) plainReads(e *vExpr) bool {
 	return e.l.arith == nil && e.r.arith == nil
 }
 
+// 集合の中の条件 n の葉に、変更の前の条件の葉であることを覚えさせる。
+func (k *vChecker) beforeNode(n *fNode, s countShift, point int32) *fNode {
+	switch n.op {
+	case fAnd, fOr:
+		ks := make([]*fNode, len(n.kids))
+		for i, c := range n.kids {
+			ks[i] = k.beforeNode(c, s, point)
+		}
+		if n.op == fAnd {
+			return fAndOf(ks...)
+		}
+		return fOrOf(ks...)
+	case fTrue, fFalse:
+		return n
+	}
+	l := n.lit
+	if l.kind == lDiff && l.sub == 0 {
+		l.sub = k.vl.subs.addProv(litProv{x: l.x, y: l.y, c: l.c, point: point, before: s.words, coll: s.item + 1})
+		// 同じ値の点でも、変える前の条件の点と後の条件の点は、別の境界値
+		l.subAt = -200 - s.item
+	}
+	return leaf(l)
+}
+
 // 集合の中の条件 n を、given の名前 member のレコードの項目の条件にする。
 func (k *vChecker) recordNode(n *fNode, coll int32, member string) *fNode {
 	switch n.op {
@@ -234,9 +258,14 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 			if l.many != s.item || s.removed == "" {
 				continue
 			}
-			alts := []*fNode{n}
+			// 文は、集合を変える前の条件として書く（どちらで成り立たせたかは、解き方で、条件ではない）。
+			// 両方の葉が、元の条件の葉を覚える（origAtom）
+			q := k.beforeNode(l.q, s, point)
+			in := l
+			in.q = q
+			alts := []*fNode{leaf(in)}
 			for _, member := range strings.Split(s.removed, "\x00") {
-				alts = append(alts, k.recordNode(l.q, s.item, member))
+				alts = append(alts, k.recordNode(q, s.item, member))
 			}
 			if l.all {
 				return fAndOf(alts...)
@@ -282,4 +311,12 @@ func (rw *rowWriter) atRow(md *vModel, items []int32, write func() string) strin
 	rw.vl, rw.w.vl = by, by
 	defer func() { rw.vl, rw.w.vl = old, old }()
 	return lead + write()
+}
+
+// atRow に渡す、葉が読む項目。変える前の条件の葉は、atomSentence が語を付けるので、渡さない。
+func (rw *rowWriter) rowItems(a vAtom) []int32 {
+	if rw.vl.origAtomBefore(a) != "" {
+		return nil
+	}
+	return []int32{a.l.x.item, a.l.y.item}
 }

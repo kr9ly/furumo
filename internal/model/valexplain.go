@@ -88,6 +88,10 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 	atomItems := func(as ...vAtom) []int32 {
 		var out []int32
 		for _, a := range as {
+			// 変える前の条件の文は、atomSentence が語を付ける
+			if rw.vl.origAtomBefore(a) != "" {
+				continue
+			}
 			out = append(out, a.l.x.item, a.l.y.item)
 		}
 		return out
@@ -237,15 +241,18 @@ func (rw *rowWriter) atomSentence(a vAtom, c int64) string {
 	if o, oc, ar, ok := vl.origAtom(a, c); ok {
 		if words := vl.origAtomBefore(a); words != "" {
 			// 集合を変える前の件数。名前に付けた「追加後の」を、この葉の語に替える
-			item := o.l.x.item
-			if item < 0 || !o.l.x.count {
-				item = o.l.y.item
+			item := o.quant
+			if item < 0 {
+				item = o.l.x.item
+				if item < 0 || !o.l.x.count {
+					item = o.l.y.item
+				}
 			}
 			old := rw.vl
-			rw.vl = vl.earlyLayer([]countShift{{item: item, words: words}})
-			rw.w.vl = rw.vl
+			by, lead := vl.earlyLayer([]countShift{{item: item, words: words}}).writerFor([]int32{o.l.x.item, o.l.y.item})
+			rw.vl, rw.w.vl = by, by
 			defer func() { rw.vl, rw.w.vl = old, old }()
-			return rw.atomSentence(o, oc)
+			return lead + rw.atomSentence(o, oc)
 		}
 		return "（「" + vl.blocks[ar.block].afters[ar.idx].label + "」のあと）" + rw.atomSentence(o, oc)
 	}

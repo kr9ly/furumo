@@ -45,7 +45,9 @@ type litProv struct {
 	after afterRef
 	// 空でなければ、after の代入でなく、集合を変える前の件数の葉。件数の名前の前に付ける語
 	before string
-	point  int32 // 代入した条件の分岐点（同値パーティションと突き合わせるとき、別の判断の点と分ける）
+	// before の葉が集合の中の条件なら、その集合の項目の番号に1を足したもの。そうでなければ0
+	coll  int32
+	point int32 // 代入した条件の分岐点（同値パーティションと突き合わせるとき、別の判断の点と分ける）
 }
 
 func (st *subTable) addProv(p litProv) int32 {
@@ -395,6 +397,9 @@ func (vl *valueLayer) origAtom(a vAtom, c int64) (vAtom, int64, afterRef, bool) 
 	p := vl.subs.prov(a.l.sub)
 	o := a
 	o.l = lit{kind: lDiff, x: p.x, y: p.y, c: p.c}
+	if p.coll != 0 {
+		o.quant = p.coll - 1
+	}
 	return o, p.c + (c - a.l.c), p.after, true
 }
 

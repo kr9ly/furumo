@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -269,6 +270,8 @@ type vAtomKey struct {
 	quant int32
 	end   bool
 	subAt int32 // 同じ操作の中の after を代入した点（lit.subAt）。代入しない点と分ける
+	// 要素を変更の前にも読む経路の、変更のあとの要素の点。変えない経路の点とは、行を分ける
+	changed bool
 }
 
 type rowDeriver struct {
@@ -764,8 +767,10 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			d.atomContexts(p, nil, nil, ctxs, only)
 		}
 		var boundRows []int
+		changed := slices.ContainsFunc(atoms, func(a vAtom) bool { return a.l.subAt <= -200 })
 		for _, a := range atoms {
 			key := atomKey(a, false)
+			key.changed = changed && a.quant >= 0 && a.l.subAt == 0
 			if d.seen[key] {
 				continue
 			}
