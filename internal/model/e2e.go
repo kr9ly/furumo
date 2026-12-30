@@ -1454,7 +1454,26 @@ func (m *Model) checkDroppedE2E() {
 		} else if exhausted {
 			search = " no steps agree with the data."
 		}
-		m.notefE2E(sq.scen, sq.scen, 0, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger reads entity %q state %q as %s, but the steps %s. the e2e test spec leaves out %d test case(s) like this.%s to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, m.entityNameOf(d.st), d.st.Name, names(d.read), left, len(drops), search)
+		entity := m.entityNameOf(d.st)
+		reads := fmt.Sprintf("reads entity %q state %q as %s, but the steps %s", entity, d.st.Name, names(d.read), left)
+		if d.st.Name == syntax.ExistState {
+			// 存在するかは、隠れた state の名前を出さない
+			exists := func(i int) string {
+				if d.st.Values[i].Name == syntax.ExistYes {
+					return "existing"
+				}
+				return "not existing"
+			}
+			read, after := "", "read it differently before the trigger, and do not change it"
+			for i := range d.read {
+				read = exists(i)
+			}
+			if d.left >= 0 {
+				after = "leave it " + exists(d.left)
+			}
+			reads = fmt.Sprintf("reads the record of entity %q as %s, but the steps %s", entity, read, after)
+		}
+		m.notefE2E(sq.scen, sq.scen, 0, "scenario %q: the steps derived for it and its path disagree. on the path, the trigger %s. the e2e test spec leaves out %d test case(s) like this.%s to test these paths end to end, write the operation of another actor that makes the value with meanwhile. if they are tested only in the app and server specs, write the reason with @note in the scenario", sq.scen.Name, reads, len(drops), search)
 	}
 }
 

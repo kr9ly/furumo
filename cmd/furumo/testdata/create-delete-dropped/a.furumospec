@@ -1,0 +1,70 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { state 状態: 有効 { describe "有効な会員" } }
+
+  entry 会員を登録する command by アプリ {
+    describe "会員を登録する"
+    given 会員: 会員 [0..1] "この端末の会員"
+    when 会員 is not null { fail 登録済み }
+    when 会員 is null {
+      create 会員 { 状態 = 有効 }
+      result 登録完了
+    }
+  }
+
+  entry 退会する command by アプリ {
+    describe "退会する"
+    given 会員: 会員 [0..1] "この端末の会員"
+    when 会員 is null { fail 該当なし }
+    when 会員 is not null {
+      delete 会員
+      result 退会完了
+    }
+  }
+}
+
+system アプリ as ネットワーク越し {
+  describe "アプリ"
+
+  on 起動する by 利用者 {
+    describe "アプリを起動する"
+    go replace 会員画面
+  }
+  screen 会員画面 {
+    describe "会員画面"
+    state 表示: 未登録 {
+      describe "登録していない表示"
+      show "登録ボタンを表示する"
+    } | 登録済み {
+      describe "登録した表示"
+      show "退会ボタンを表示する"
+    }
+
+    on 登録ボタンを押す by 利用者 {
+      when 表示 is 未登録 {
+        call サーバー.会員を登録する() {
+          when result 登録完了 { move 表示: 未登録 to 登録済み }
+          when fail 登録済み { move 表示: 未登録 to 登録済み }
+        }
+      }
+    }
+
+    on 退会ボタンを押す by 利用者 {
+      when 表示 is 登録済み {
+        call サーバー.退会する() {
+          when result 退会完了 { move 表示: 登録済み to 未登録 }
+          when fail 該当なし { move 表示: 登録済み to 未登録 }
+        }
+      }
+    }
+  }
+}
+
+usecase 退会 by 利用者 {
+  from アプリ.会員画面.退会ボタンを押す
+  case サーバー.退会する is 退会完了 { scenario 退会する { e2e } }
+  case サーバー.退会する is 該当なし { scenario 退会済みだった { e2e } }
+}

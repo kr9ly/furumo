@@ -131,3 +131,16 @@ func TestCreateDeleteRows(t *testing.T) {
 		}
 	}
 }
+
+// 手順と合わずに載せないテストケースの警告は、存在するかの隠れた state の名前を出さない。
+func TestDroppedExistenceWarning(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/create-delete-dropped"}, &out, &out)
+	got := out.String()
+	if want := `the trigger reads the record of entity "会員" as not existing, but the steps leave it existing.`; !strings.Contains(got, want) {
+		t.Errorf("%s", got)
+	}
+	if strings.Contains(got, "\a") {
+		t.Errorf("%q", got)
+	}
+}
