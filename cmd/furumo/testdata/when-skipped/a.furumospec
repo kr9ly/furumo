@@ -1,0 +1,16 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    external "別で登録"
+    many 明細 {
+      state 状況: v0 { describe "値0"; external "増える" } | v1 { describe "値1" } | v2 { describe "値2" } | v3 { describe "値3" } | v4 { describe "値4" } | v5 { describe "値5" } | v6 { describe "値6" } | v7 { describe "値7" } | v8 { describe "値8" } | v9 { describe "値9" } | v10 { describe "値10" } | v11 { describe "値11" } | v12 { describe "値12" }
+    }
+  }
+  entry 見る query by 利用者 {
+    describe "見る"
+    given 注文: 注文 "注文"
+    when any 注文.明細.状況 is v0 { result 有り }
+  }
+}

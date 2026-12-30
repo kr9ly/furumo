@@ -487,6 +487,11 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 	var axes []axis
 	total := 1
 	var all []*syntax.Atom
+	// 数えられない形は、調べなかったことを知らせる
+	skip := func(format string, args ...any) {
+		m.notef(fork[0], format+", so the check of this when for gaps and overlaps was skipped", args...)
+	}
+	tooMany := func() { skip("its conditions make more than %d combinations", maxCombos) }
 	for _, w := range fork {
 		all = append(all, atoms(w.Cond)...)
 	}
@@ -503,6 +508,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 			}
 			ax := axis{path: a.Path[0], outer: -1, kinds: kinds, points: 1 << len(kinds)}
 			if total *= ax.points; total > maxCombos {
+				tooMany()
 				return
 			}
 			axes = append(axes, ax)
@@ -532,9 +538,11 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 					ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), many: true, ref: true, outer: -1, values: setAxisValues(all, path)}
 					ax.points = 1 << len(ax.values)
 					if len(ax.values) > 12 {
+						skip("the conditions on %q name more than 12 records", path)
 						return
 					}
 					if total *= ax.points; total > maxCombos {
+						tooMany()
 						return
 					}
 					axes = append(axes, ax)
@@ -543,6 +551,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 				ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), ref: true, outer: -1, values: refAxisValues(w.ref, sc)}
 				ax.points = len(ax.values)
 				if total *= ax.points; total > maxCombos {
+					tooMany()
 					return
 				}
 				axes = append(axes, ax)
@@ -551,6 +560,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 		}
 		st, many, _ := m.stateQuiet(a.Path, sc)
 		if st == nil {
+			skip("%q is not a state or a reference that can be counted", path)
 			return
 		}
 		ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), st: st, many: many, points: len(st.Values), outer: -1}
@@ -559,11 +569,13 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 		}
 		if many {
 			if len(ax.values) > 12 {
+				skip("%q is a many state with more than 12 values", path)
 				return
 			}
 			ax.points = 1 << len(ax.values)
 		}
 		if total *= ax.points; total > maxCombos {
+			tooMany()
 			return
 		}
 		axes = append(axes, ax)

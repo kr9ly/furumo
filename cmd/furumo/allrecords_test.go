@@ -24,3 +24,13 @@ func TestDeleteAll(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// when の検査が数えられない形は、黙って通さず、調べなかったことを知らせる。
+func TestForkCheckSkipped(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/when-skipped"}, &out, &out)
+	want := `"注文.明細.状況" is a many state with more than 12 values, so the check of this when for gaps and overlaps was skipped`
+	if got := out.String(); !strings.Contains(got, want) {
+		t.Errorf("%s", got)
+	}
+}
