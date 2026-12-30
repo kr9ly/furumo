@@ -112,8 +112,9 @@ func (m *Model) linkedOn(p *keptPath, need []string) bool {
 // entity の system と名前、関連端の説明。
 func (m *Model) relCollectionOf(path string) (ref [2]string, text string, ok bool) {
 	segs := strings.Split(path, ".")
-	if len(segs) < 2 {
-		return ref, "", false
+	if len(segs) == 1 {
+		ref, ok = m.setGivenOf(path)
+		return ref, "", ok
 	}
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
@@ -152,6 +153,36 @@ func (m *Model) relCollectionOf(path string) (ref [2]string, text string, ok boo
 		}
 	}
 	return ref, text, ok
+}
+
+// name が、集合を受け取る given（[*]）の名前なら、その entity の system と名前。同じ名前が、違う entity の集合か、
+// レコードの given のトリガーもあれば、どの集合か決まらないので偽。
+func (m *Model) setGivenOf(name string) (ref [2]string, ok bool) {
+	for _, tr := range m.allTriggers() {
+		body, _, sc, found := m.trigger(tr)
+		if !found {
+			continue
+		}
+		for _, it := range body {
+			g, isGiven := it.(*syntax.Given)
+			if !isGiven || g.Name != name {
+				continue
+			}
+			if g.Mult != "*" {
+				return [2]string{}, false
+			}
+			e, _ := m.entityQuiet(g.Type, sc)
+			if e == nil {
+				continue
+			}
+			at := [2]string{m.owner[e], e.Name}
+			if ok && ref != at {
+				return [2]string{}, false
+			}
+			ref, ok = at, true
+		}
+	}
+	return ref, ok
 }
 
 // path の集合の、一覧の項目の番号。無ければ足す。
@@ -501,8 +532,12 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 			if it.parent >= 0 {
 				parent = it.parent
 			}
-			base := it.coll[:strings.LastIndexByte(it.coll, '.')]
 			end := sh.collEnd[parent]
+			// 集合の given は、経路の中で件が変わることを、まだ読まない
+			if !strings.Contains(it.coll, ".") {
+				continue
+			}
+			base := it.coll[:strings.LastIndexByte(it.coll, '.')]
 			cs := []collChange{}
 			// 名前が3つ以上の集合は、途中の関連端が指すレコードが変わると、別のレコードの集合になる。それは読めない
 			ok := end == nil || !slices.ContainsFunc(p.trace[:before], func(ev traceEvent) bool {

@@ -768,7 +768,7 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			return out
 		}
 	}
-	if !ok && o.Count && len(o.Path) >= 2 {
+	if !ok && o.Count {
 		if ref, text, good := r.m.relCollectionOf(name); good {
 			id, ok = r.collItem(name, ref, text), true
 		}
