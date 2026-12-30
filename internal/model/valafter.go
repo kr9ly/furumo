@@ -187,7 +187,11 @@ func (k *vChecker) afterIs(a *vAfter) {
 				if sameOperand(gx.val, gy.val) {
 					continue
 				}
-				res := k.solve(k.withAssumes(fAndOf(gx.f, gy.f)))
+				both := []*fNode{gx.f, gy.f}
+				if sr := stateRead(b.items, gx.f, gy.f); sr != nil {
+					both = append(both, sr)
+				}
+				res := k.solve(k.withAssumes(fAndOf(both...)))
 				switch res.status {
 				case solveSat:
 					k.errf(gy.decl, "the conditions of %s %s and %s overlap, for example when %s. narrow the conditions", label, operandText(b, gx.val), operandText(b, gy.val), k.modelText(res.model))
@@ -195,6 +199,13 @@ func (k *vChecker) afterIs(a *vAfter) {
 					k.notef(gy.decl, "could not decide whether the conditions of %s overlap: %s", label, k.whyOf(res))
 				}
 			}
+		}
+		var rowsF []*fNode
+		for _, g := range group {
+			rowsF = append(rowsF, a.iss[g].f)
+		}
+		if sr := stateRead(b.items, rowsF...); sr != nil {
+			negs = append(negs, sr)
 		}
 		res := k.solve(k.withAssumes(fAndOf(negs...)))
 		switch res.status {

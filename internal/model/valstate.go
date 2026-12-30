@@ -17,7 +17,7 @@ import (
 // 読んでいない経路では効かない。隠れた値が無いと、値が1つだけの state（貸し出し中）は、読んでいない経路でもその値に決まる。
 // 値のブロックに分岐の行の無い state も読む。分岐点（vl.points）とは別の表にする。分岐点にすると、行の無い分岐点として、
 // 漏れと重なりの検査に掛かる。
-// state は assume にだけ書ける。分岐の条件（when）と after に書いたら、エラーにする。
+// state は assume と、after の「項目 is 値 when 条件」の条件にだけ書ける（2026-12-30）。分岐の条件の行に書いたら、エラーにする。
 
 // 経路が読んだ state の値。項目 item（srcState）が、集合 set のどれか。
 type vPin struct {
@@ -284,4 +284,38 @@ func (vl *valueLayer) pinnedAssumeItems(pins []vPin) []int32 {
 		}
 	}
 	return out
+}
+
+// 経路が読んだ state の値の全部を固める葉（pinNode と違い、assume に出るかで選ばない）。after の条件に書いた state を、
+// 経路が読んだ値で決めるのに使う（2026-12-30）。
+func allPins(pins []vPin) *fNode {
+	var parts []*fNode
+	for _, p := range pins {
+		parts = append(parts, leaf(lit{kind: lEnum, x: vref{item: p.item}, set: p.set}))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fAndOf(parts...)
+}
+
+// 式 fs に出る state の項目を、隠れた値を除いた値に固める葉。after の行どうしの重なりと漏れは、その after に着く経路が
+// state を読む値で解く（2026-12-30）。読まない経路（隠れた値）を、覆うべき組に数えない。
+func stateRead(items []vItem, fs ...*fNode) *fNode {
+	seen := map[int32]bool{}
+	var parts []*fNode
+	for _, f := range fs {
+		for _, it := range nodeItems(f, nil) {
+			if seen[it] || items[it].src != srcState {
+				continue
+			}
+			seen[it] = true
+			set := uint64(1)<<uint(len(items[it].enum)-1) - 1
+			parts = append(parts, leaf(lit{kind: lEnum, x: vref{item: it}, set: set}))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fAndOf(parts...)
 }

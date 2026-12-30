@@ -355,6 +355,8 @@ type vResolver struct {
 	params map[string]int32
 	// assume を読んでいるあいだ。state の値を書ける
 	inAssume bool
+	// after の「項目 is 値 when 条件」の条件を読んでいる。state を書ける（分岐を決めない行。2026-12-30）
+	inAfterIs bool
 }
 
 func (r *vResolver) errf(at syntax.Item, format string, args ...any) {
@@ -658,9 +660,9 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 	id, ok := r.lookup(name, itemNames)
 	if !ok && !o.Count && len(o.Terms) == 0 {
 		if st, isState := r.findStateRef(at, o.Path); isState {
-			if !r.inAssume {
-				r.errf(at, "%q is a state. a state can be written only in assume. a values row decides a branch from values; branch on the state in the behavior layer", name)
-			} else if r.top != nil {
+			if !r.inAssume && !r.inAfterIs {
+				r.errf(at, "%q is a state. a state can be written only in assume and in the conditions of after rows. a values row decides a branch from values; branch on the state in the behavior layer", name)
+			} else if r.inAssume && r.top != nil {
 				// state と項目の関係は、ブロックに属さない。どのブロックの経路でも、その state を読めば効く
 				r.errf(at, "an assume with state %q must be written at the top level, not inside values %q. it holds on every path that reads the state", name, r.b.decl.Name)
 			}
@@ -1029,7 +1031,10 @@ func (r *vResolver) resolveAfter(a *syntax.After) {
 			} else if it.Value != nil {
 				v = r.operand(it, it.Value)
 			}
+			// 条件には state の値も書ける。経路が読んだ state の値のもとで効く（assume と同じ読み方）。結果に付く値は、分岐を決めない
+			r.inAfterIs = true
 			e := r.expr(it, it.Expr)
+			r.inAfterIs = false
 			if x.item >= 0 && r.m.errCount() == n {
 				va.iss = append(va.iss, vAfterIs{decl: it, item: x.item, val: v, expr: e})
 			}

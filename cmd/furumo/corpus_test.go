@@ -41,6 +41,7 @@ func TestCorpus(t *testing.T) {
 		{"same-result/repeated-dest", true, []string{"サーバー"}, nil},
 		{"same-result/expect-post-pairs", true, []string{"サーバー"}, nil},
 		{"same-result/after-state", true, []string{"サーバー"}, nil},
+		{"same-result/after-state-cond", true, []string{"サーバー"}, nil},
 	}
 	muts, _ := filepath.Glob("testdata/corpus/bike-rental/mutations/*")
 	for _, m := range muts {

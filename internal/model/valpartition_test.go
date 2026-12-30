@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -196,5 +197,44 @@ func TestAfterRowsNarrowedByState(t *testing.T) {
 	}
 	if strings.Contains(doc, "なら「載っている」") {
 		t.Errorf("条件の文のままの期待結果がある:\n%s", doc)
+	}
+}
+
+// after の「項目 is 値 when 条件」の条件には、state の値を書ける（2026-12-30）。経路が読んだ state の値で行を絞る。
+// 行どうしの重なりと漏れは、経路が state を読む値で解く。判断の行に state を書くと、いままでどおりエラー
+func TestAfterStateCond(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/after-state-cond/spec.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, errs := syntax.Parse("a.furumospec", string(src))
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	if _, diags := Build([]*syntax.File{f}); len(diags) > 0 {
+		t.Errorf("重ならない行と、漏れの無い行に、報告がある: %v", diags)
+	}
+	doc := renderScoped(t, string(src), "サーバー", (*Model).testsDoc)
+	for _, want := range []string{
+		"| 1 | 休館中は空の一覧を取得する | 休館している図書館 | 1. 図書館の検索用の端末が貸出できる本の一覧を求める。端末の版はなしか前の版 | 「取得完了」を返す。一覧の本は「載っていない」 |",
+		"「取得完了」を返す。一覧の本は「載っている」",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	// 開館中の条件を外すと、休館中に本が貸出可のときに重なる
+	over := strings.Replace(string(src), "一覧の本 is 載っている when 図書館.休館 is 開館中 and ", "一覧の本 is 載っている when ", 1)
+	f, _ = syntax.Parse("a.furumospec", over)
+	_, diags := Build([]*syntax.File{f})
+	if !strings.Contains(fmt.Sprint(diags), "overlap") {
+		t.Errorf("重なる行を報告しない: %v", diags)
+	}
+	// 判断の行に state を書くと、エラー
+	bad := strings.Replace(string(src), "サーバー.版を照合する is 変更なし when 端末の版 is 今の版", "サーバー.版を照合する is 変更なし when 図書館.休館 is 休館中", 1)
+	f, _ = syntax.Parse("a.furumospec", bad)
+	_, diags = Build([]*syntax.File{f})
+	if !strings.Contains(fmt.Sprint(diags), "a state can be written only in assume and in the conditions of after rows") {
+		t.Errorf("判断の行の state をエラーにしない: %v", diags)
 	}
 }

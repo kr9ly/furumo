@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -97,6 +98,10 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 				}
 			}
 			pathF = k.pathFormula(hits, conds)
+			// after の条件に書いた state は、経路が読んだ state の値で決める（2026-12-30）
+			if pn := allPins(m.statePins(&p)); pn != nil {
+				pathF = fAndOf(nonNil(pathF), pn)
+			}
 		}
 		if pathF == nil || f == nil {
 			return true
@@ -142,8 +147,14 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 					rows = append(rows, r)
 				}
 			}
+			// 残った行の値が全部同じなら、値は1つに決まる（2026-12-30。休館中なら、本の条件によらず「載っていない」）
+			same := len(rows) > 1
+			for k := 1; same && k < len(rows); k++ {
+				// 足す数（terms）まで比べる（「今日 + 7 day」と「今日 + 14 day」は違う値）
+				same = reflect.DeepEqual(rows[k].val, rows[0].val)
+			}
 			switch {
-			case len(rows) == 1:
+			case len(rows) == 1 || same:
 				one := rows[0]
 				one.expr = nil
 				rows = []vAfterIs{one}

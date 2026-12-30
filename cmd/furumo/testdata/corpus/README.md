@@ -29,6 +29,7 @@
 | `same-result/repeated-dest` | 同じ分岐先の条件の行が2つあり、テストケースが通る分岐先は1つの判断（知らせない） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/expect-post-pairs` | 期待結果の集合が同じで、期待結果と事後条件の組が違う判断（同値分割に出す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `same-result/after-state` | 結果に付く値が `state` で決まる（休館中は空の一覧）。`state` をデータ項目に対応づけて、`after` の条件に書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `same-result/after-state-cond` | 結果に付く値が `state` で決まる。`after` の条件に `state` の値を直接書く | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |
 
 期待値は `expected/` にある。`views` は、範囲を付けない仕様書と、`system` ごとの仕様書の両方を置く。

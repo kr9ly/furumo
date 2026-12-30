@@ -141,9 +141,9 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `rule` | トップレベル、`values` | `rule 名前(引数: 型, …) { 式 }`、`rule 名前(引数: 型) { describe "…"; example 値; example not 値 }` | 名前を付けた条件。中身の式を書かなければ、中身の分からない条件。そのときは、値の条件が満たす側で読むなら `example`、満たさない側で読むなら `example not` が要る |
 | `requires` | `rule` | `requires 名前(引数)` | 前提の条件。この条件を満たすなら、前提も満たす |
 | `example` | `item`、`bound`、`rule` | `example 値`、`example count 数`、`example not 値` | `item` では代表値（`many` は `example count 数` で件数）。`bound` では境界の値の例。`rule` では満たす値と満たさない値 |
-| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は検査しない。`entity.state is 値` も書ける（経路が読んだ値のもとで効く） |
+| `assume` | トップレベル、`values` | `assume 条件` | 項目のあいだの制約。書く側の仮定で、道具は検査しない。`entity.state is 値` も書ける（経路が読んだ値のもとで効く。値から分岐を決める条件の行には書けない） |
 | `priority` | `values` | `priority 呼び出し: 分岐先, …`、`priority 呼び出し: external "理由"` | 1つの呼び出しの分岐先の条件が重なるときの順。`external` は、相手が順を決めること |
-| `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に到達した直後の値と、結果に付く値 |
+| `after` | `values` | `after 呼び出し is 結果 { 項目 to 式; 項目 is 定数 when 条件 }` | 結果に到達した直後の値と、結果に付く値。`is` の条件には `entity.state is 値` も書ける（経路が読んだ値で決める） |
 | `owner` | `values` | `owner system.entity: 呼び出し` | その `entity` の持ち主を確かめる呼び出し |
 | `untested` | `item` | `untested 観点 "理由"` | 型ごとの観点のうち、テストしないもの。整数は `min`、`max`、`under`、`over`。文字列は `min`、`max`（文字の数の端の文字列）、`under`、`over`、`empty`。一覧は `none`、`max`。月は `newyear`、日は `monthend`、`leapday`、`newyear`、時刻は `midnight`、日時は日と時刻の4つ。`under`、`over`、`empty` は入れる値だけ。日付と時刻の観点は、足し引きして比べる項目に付く。ほかの名前はエラー |
 
