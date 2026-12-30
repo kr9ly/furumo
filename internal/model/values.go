@@ -80,7 +80,9 @@ type vShared struct {
 	// given の名前を前に付けた項目の番号。鍵は、名前を付けない項目の番号と、前に付けた名前（vResolver.qualItem）
 	qualOf map[qualKey]int32
 	// 多重度 * の関連端の集合の一覧の項目と、その中の項目（valrel.go）
-	collOf      map[string]int32
+	collOf map[string]int32
+	// delete する given から関連端をたどった先の名前が、ほかの given と同じレコードのときの、その given の名前
+	hopQualOf   map[hopRecKey]string
 	collChildOf map[qualKey]int32
 	// 集合の一覧の項目ごとの、その中身を持つ関連端
 	collEnd map[int32]*refEnd
@@ -412,6 +414,7 @@ func (m *Model) resolveValues() {
 		m.checkDecisions()
 	}
 	vl.broken = n1 > n0
+	m.addHopRecords()
 	vl.qualAssumes()
 	m.checkCollAssumes()
 	m.movedVariants()
@@ -1138,6 +1141,12 @@ func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
 					multi[ent][c.Name] = true
 				}
 			})
+			// delete するレコードの先の値は、同じ entity の given の値と別に持つ
+			for _, h := range m.hopRecs[sys.Entries[ename]] {
+				if len(byEnt[h.ent]) > 0 && !slices.Contains(byEnt[h.ent], h.path) {
+					byEnt[h.ent] = append(byEnt[h.ent], h.path)
+				}
+			}
 			for ent, names := range byEnt {
 				if len(names) < 2 {
 					continue
@@ -1269,6 +1278,21 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 					}
 				}
 			})
+			// delete するレコードの先の値は、「（given の名前か説明）」の（references の名前）
+			for _, h := range m.hopRecs[sys.Entries[ename]] {
+				for k, id := range sh.qualOf {
+					if k.qual == h.path && !sh.aliased[id] {
+						text := h.given.Text
+						if text == "" {
+							text = h.given.Name
+						}
+						if desc[k] == nil {
+							desc[k] = map[string]bool{}
+						}
+						desc[k]["「"+text+"」の"+strings.ReplaceAll(h.hop, ".", "の")] = true
+					}
+				}
+			}
 			members := collMembers(sys.Entries[ename].Body)
 			for _, it := range sys.Entries[ename].Body {
 				g, ok := it.(*syntax.Given)

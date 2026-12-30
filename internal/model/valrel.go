@@ -999,6 +999,9 @@ func (vl *valueLayer) changedReads(out []int32, md *vModel, reads []int32) []int
 // 集合の中の項目 k について、given の名前 member のレコードの値を持つ項目。
 func (vl *valueLayer) changedRecord(k int32, member string) int32 {
 	base := vl.items[k].base
+	if hop := vl.items[k].hop; hop != "" {
+		member = vl.hopQual(member, hop)
+	}
 	if q, ok := vl.qualOf[qualKey{base, member}]; ok && !vl.aliased[q] {
 		return q
 	}
@@ -1330,7 +1333,7 @@ func (vl *valueLayer) hopItems(path, name string) (out []struct{ child, other in
 		if it.coll != path || it.hop == "" || it.kind == vText {
 			continue
 		}
-		if q, ok := vl.qualOf[qualKey{it.base, name + "." + it.hop}]; ok {
+		if q, ok := vl.qualOf[qualKey{it.base, vl.hopQual(name, it.hop)}]; ok {
 			// その entity の given が1つなら、名前を付けない項目にまとめてある
 			if vl.aliased[q] {
 				q = it.base

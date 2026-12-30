@@ -94,6 +94,8 @@ type Model struct {
 	// シナリオと範囲ごとの、テスト仕様書に載るテストケース（casesWithPaths）
 	// 値の層を作り直した Model で、名前を付けない項目に置き換える項目の番号（withSection）。ほかは nil
 	sectionAlias map[int32]bool
+	// delete する given の、集合の項目が読む関連端の先（addHopRecords）
+	hopRecs map[*syntax.Entry][]hopRec
 	// 節の値の層で、given の説明を取るトリガー（triggerName）。ほかは nil（全部のトリガー）
 	sectionTriggers map[string]bool
 	casesCache      map[casesKey]keptCases

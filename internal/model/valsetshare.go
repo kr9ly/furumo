@@ -166,8 +166,11 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			trace := p.trace[:before]
 			switch {
 			// 足す、外すレコードの、たどった先の値は、まだ解けない
-			case it.hop != "" && slices.ContainsFunc(m.collReads(sq, p).changes, func(c collChange) bool { return c.item == parent }):
-				hit.why = fmt.Sprintf("reads %q from each record of a set on a path that adds or removes its records. values cannot yet read it from the added or removed record", it.written)
+			case it.hop != "" && slices.ContainsFunc(m.collReads(sq, p).changes, func(c collChange) bool {
+				_, ok := m.vals.qualOf[qualKey{it.base, m.vals.hopQual(c.member, it.hop)}]
+				return c.item == parent && !ok
+			}):
+				hit.why = fmt.Sprintf("reads %q from each record of a set on a path that adds a record to the set. values cannot yet read it from the added record", it.written)
 			case it.hop != "" && m.writtenBefore(sq, p, before, it.base):
 				hit.why = fmt.Sprintf("reads %q from each record of a set, and an \"after\" earlier on the path changes that item. values cannot yet read it from each record after the change", it.written)
 			// 分岐点は、集合を空にして解く（shiftHits）。計算に使う式と、after の条件は、まだ置き換えない
