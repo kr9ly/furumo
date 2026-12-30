@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -125,7 +126,7 @@ func givenValues(g *syntax.Given) map[string][]string {
 // 経路で、「delete all」で全部消したあとの集合を読むもの。値の層は、集合を始めの件数のまま解くので、起きない値を準備する。
 // 消す前に読む分岐は、そのまま解ける。
 func (m *Model) deletedSetBad(sq *sequence, p *keptPath) (bad []staleHit) {
-	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().bulk != nil && m.deletesAll(ev.rel().bulk) }) {
+	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().cleared != "" || ev.rel().bulkDelete }) {
 		return nil
 	}
 	sh := m.vals.vShared
@@ -145,13 +146,18 @@ func (m *Model) deletedSetBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			if id < 0 {
 				continue
 			}
-			coll := sh.items[id].coll
-			for _, ev := range p.trace[:before] {
-				if g := ev.rel().bulk; g != nil && g.Name == coll && m.deletesAll(g) {
-					hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records. furumo does not yet count the set as empty there. read the set before \"delete all\"", coll)
-					bad = append(bad, hit)
-					return
-				}
+			it := &sh.items[id]
+			if it.coll == "" {
+				continue
+			}
+			parent := id
+			if it.parent >= 0 {
+				parent = it.parent
+			}
+			if m.clearedRead(p.trace[:before], it.coll, sh.collEnd[parent]) {
+				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records. furumo does not yet count the set as empty there. read the set before \"delete all\"", it.coll)
+				bad = append(bad, hit)
+				return
 			}
 		}
 	}
@@ -159,27 +165,37 @@ func (m *Model) deletedSetBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	return bad
 }
 
-// 集合の given に「delete all」を当てるトリガーか。経路の記録は、まとめて変える文と消す文を区別しないので、文から調べる。
-// 同じ集合に「move all」もあるトリガーは、どちらの記録も、消したものとして扱う。
-func (m *Model) deletesAll(set *syntax.Given) bool {
-	for _, tr := range m.allTriggers() {
-		body, _, _, ok := m.trigger(tr)
-		if !ok {
+// trace の「delete all」が、集合 coll のレコードを消したかもしれないか。関連端の集合は、同じ端で、持ち主が別のレコードだと
+// 決まらなければ、消したとする。
+func (m *Model) clearedRead(trace []traceEvent, coll string, end *refEnd) bool {
+	owner, _, isEnd := cutLast(coll)
+	for _, ev := range trace {
+		r := ev.rel()
+		if r.bulkDelete && r.bulk.Name == coll {
+			return true
+		}
+		c := r.cleared
+		if c == "" {
 			continue
 		}
-		here, deletes := false, false
-		walkLowerItems(body, func(it syntax.Item) {
-			switch it := it.(type) {
-			case *syntax.Given:
-				here = here || it == set
-			case *syntax.Delete:
-				s, ok := m.setDeletes[it]
-				deletes = deletes || ok && s.given == set
-			}
-		})
-		if here {
-			return deletes
+		if !isEnd && slices.ContainsFunc(r.from, func(g *syntax.Given) bool { return g.Name == coll }) {
+			return true
+		}
+		from, _, ok := cutLast(c)
+		if !ok || !isEnd || end == nil || m.collEnd(c) != end {
+			continue
+		}
+		if same, decided := sameGiven(trace, from, owner); same || !decided {
+			return true
 		}
 	}
 	return false
+}
+
+func cutLast(path string) (head, last string, ok bool) {
+	i := strings.LastIndexByte(path, '.')
+	if i < 0 {
+		return "", path, false
+	}
+	return path[:i], path[i+1:], true
 }

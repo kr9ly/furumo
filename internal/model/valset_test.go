@@ -298,3 +298,60 @@ func TestReadSetAfterDeleteAll(t *testing.T) {
 		}
 	}
 }
+
+// 「delete all 名前.関連端」のあとに、その集合を読むとエラー。消す前に読むのはよい。
+func TestReadRelationAfterDeleteAll(t *testing.T) {
+	spec := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity グループ {
+    state 状態: 有効
+    references 会員: 会員 [*] inverse グループ "グループの会員"
+  }
+  entity 会員 {
+    state 状態: 有効
+    references グループ: グループ [1] "会員のグループ"
+  }
+  decision 人数を判定する() { result 多い; result 少ない }
+  entry 人数を調べる command by 担当者 {
+    given 元: グループ "調べるグループ"
+BODY
+  }
+}
+values 会員の値 {
+  サーバー.人数を判定する is 多い when count 元.会員 >= 3
+  サーバー.人数を判定する is 少ない when count 元.会員 < 3
+}
+usecase 人数を調べる by 担当者 {
+  from サーバー.人数を調べる {
+    case サーバー.人数を判定する is 多い { scenario 多い }
+    case サーバー.人数を判定する is 少ない { scenario 少ない }
+  }
+}
+`
+	call := `    call 人数を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }`
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{"    delete all 元.会員\n" + call, true},
+		{strings.Replace(call, "result 多い }", "delete all 元.会員; result 多い }", 1), false},
+	} {
+		f, errs := syntax.Parse("g.furumospec", strings.Replace(spec, "BODY", c.body, 1))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		got := false
+		for _, d := range diags {
+			got = got || strings.Contains(d.Msg, `after "delete all"`)
+		}
+		if got != c.want {
+			t.Errorf("%s: エラーが %v（期待は %v）: %v", c.body, got, c.want, diags)
+		}
+	}
+}

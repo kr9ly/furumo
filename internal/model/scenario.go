@@ -730,6 +730,8 @@ type traceRel struct {
 	record string
 	// "member"（文書に出さない記録）の、1件の given が集合に入るか。state、関連端、存在の条件の分だけで決める
 	members []setMember
+	// "move"が「delete all 名前.関連端」なら、空になる集合の名前
+	cleared string
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
 	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
@@ -1301,6 +1303,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				if w.tracing {
 					label := w.subject(fc.norm(it.Target[0])) + "の" + it.Target[1] + "が全部削除される"
 					ev := traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
+					ev.relw().cleared = fc.norm(it.Target[0]) + "." + it.Target[1]
 					// どの件が消えるかは決まらないので、その entity の集合は、抜けた件が決まらないとする
 					for _, set := range f.m.starSets {
 						if set.entity == f.m.deleteAlls[it].target {
