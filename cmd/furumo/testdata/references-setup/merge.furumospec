@@ -78,7 +78,7 @@ usecase 会員を取得する by 店の端末 {
 
 usecase まとめた会員を数える by 店の端末 {
   from 会員サーバー.まとめた会員を数える {
-    case any 会員.統合元.状態 is 統合済み { scenario まとめた会員がいる }
+    case any 会員.統合元.状態 is 統合済み { scenario まとめた会員がいる { setup 会員を統合する } }
     case none 会員.統合元.状態 is 統合済み { scenario まとめた会員がいない }
   }
 }

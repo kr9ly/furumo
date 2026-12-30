@@ -432,6 +432,22 @@ func setupCorrespondence(p keptPath) map[string][]setupRef {
 					continue
 				}
 				g := strings.TrimSuffix(lv.prefix, ".")
+				if g == "*" {
+					// 逆方向の候補の、どれでもないレコード（any 数える会員.統合元 の統合元）。その関連端が指す given が、
+					// 逆方向の持ち主。対応は「持ち主の逆方向の名前」で書く（anonRef）、持ち主は setup の結んだ先
+					self := ""
+					for i := range set {
+						if i > 0 && i < len(lv.st.Values) && lv.st.Values[i].Name != otherRecord {
+							self = lv.st.Values[i].Name
+						}
+					}
+					if self == "" || lv.ref.inverse == nil {
+						continue
+					}
+					add(anonRef(self, lv.ref.inverse.decl.Name), setupRef{idx, x})
+					add(self, setupRef{idx, ev.moved})
+					continue
+				}
 				add(g, setupRef{idx, x})
 				for h, k := range p.relKeys {
 					if k == key {
@@ -443,3 +459,6 @@ func setupCorrespondence(p keptPath) map[string][]setupRef {
 	}
 	return out
 }
+
+// 逆方向の、名前の無いレコード（「数える会員」の統合元）の、対応の一覧のキー。
+func anonRef(owner, inverse string) string { return "\x06" + owner + "\x00" + inverse }

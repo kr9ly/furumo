@@ -370,7 +370,13 @@ func (f *flow) inverseOf(a *syntax.Atom, fc fctx) *inverseRead {
 		}
 	}
 	// 件は、グラフでは件の全部。グラフでない解析では、その位置で見える given と、どれでもないレコード（"*"）
+	self := fc.inst(a.Path[0])
 	for _, x := range f.memberList(inv, fc) {
+		if f.graph == nil && x == self {
+			// グラフでない解析は、自分自身を逆方向の候補にしない（自分を自分の統合元に持つ形）。候補にすると、どちらが
+			// 満たすかで組み合わせが分かれ、経路の事前条件のデータが和になって、setup の照合が読めない。グラフは全部の件を読む
+			continue
+		}
 		var key string
 		var v *fvar
 		if orig.multi() {

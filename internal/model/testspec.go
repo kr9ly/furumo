@@ -2858,5 +2858,11 @@ func setupRefText(p keptPath, g string, refs []setupRef) string {
 	for _, subj := range order {
 		parts = append(parts, strings.Join(bySubj[subj], "か")+"の"+subj)
 	}
-	return p.subjectOf(g) + ": " + strings.Join(parts, "か")
+	subj := ""
+	if owner, inv, ok := strings.Cut(strings.TrimPrefix(g, "\x06"), "\x00"); ok && strings.HasPrefix(g, "\x06") {
+		subj = p.subjectOf(owner) + "の" + inv
+	} else {
+		subj = p.subjectOf(g)
+	}
+	return subj + ": " + strings.Join(parts, "か")
 }

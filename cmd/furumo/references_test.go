@@ -78,6 +78,8 @@ func TestReferencesSetupCorrespondence(t *testing.T) {
 	for _, want := range []string{
 		"「会員証の会員」: 1の「統合元の会員」",
 		"「会員証の会員」の統合先: 1の「統合先の会員」",
+		"「数える会員」の統合元: 1の「統合元の会員」",
+		"「数える会員」: 1の「統合先の会員」",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q が無い:\n%s", want, out)
