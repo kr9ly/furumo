@@ -322,6 +322,7 @@ func (m *Model) valuePaths() []valuePath {
 		for pi := range paths {
 			_, stale := m.collChanges(sq, &paths[pi])
 			stale = append(stale, m.movedBad(sq, &paths[pi])...)
+			stale = append(stale, m.absentBad(sq, &paths[pi])...)
 			hits, reached, success := m.pathHitsOf(pm, sq, &paths[pi])
 			if len(hits) == 0 && len(reached) == 0 {
 				continue

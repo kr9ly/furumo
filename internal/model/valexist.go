@@ -1,0 +1,88 @@
+package model
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 値の層の、存在しないレコード。
+//
+// 0..1 の given、create の前、delete のあとのレコードには、項目の値が無い。値の層の項目は経路によらず式に入るので、
+// そのまま解くと、存在しないレコードの値が条件に出る。読む経路はエラーにする。
+
+// 経路の記録の位置 before で、given の名前 name のレコードが存在しないと決まっているか。
+func recordAbsent(p *keptPath, name string, before int) bool {
+	for key, v := range p.vars {
+		if v.st.Name != syntax.ExistState || v.prefix != name+"." {
+			continue
+		}
+		set := movedOrigin(*p, before)[key]
+		yes := slices.IndexFunc(v.st.Values, func(x *syntax.Value) bool { return x.Name == syntax.ExistYes })
+		return len(set) > 0 && !set[yes]
+	}
+	return false
+}
+
+// 項目の値を持つレコードの、経路の given の名前。決まらなければ空。
+func (m *Model) itemGiven(id int32, gs []twoGivens) string {
+	it := &m.vals.items[id]
+	if it.coll != "" {
+		return ""
+	}
+	if it.qual != "" {
+		name, _, _ := strings.Cut(it.qual, ".")
+		return name
+	}
+	for _, r := range m.vals.rootOf(id).srcRefs {
+		sys := m.Systems[r[0]]
+		if sys == nil {
+			continue
+		}
+		for _, g := range gs {
+			if g.ent == sys.Entities[r[1]] && len(g.names) == 1 {
+				return g.names[0]
+			}
+		}
+	}
+	return ""
+}
+
+// 経路で、存在しないレコードの項目を読むもの。
+func (m *Model) absentBad(sq *sequence, p *keptPath) (bad []staleHit) {
+	if m.vals == nil || len(m.existStates) == 0 {
+		return nil
+	}
+	var gs []twoGivens
+	pm := m.newPathMaps()
+	pm.onRead = func(point int32, ar *afterRef, before int) {
+		var items []int32
+		hit := staleHit{point: point}
+		if ar != nil {
+			hit = staleHit{point: -1, after: *ar}
+			items = afterReads(m.vals.blocks[ar.block].afters[ar.idx])
+		} else {
+			for _, row := range m.vals.points[point].rows {
+				items = exprItems(row.expr, items)
+			}
+		}
+		if gs == nil {
+			gs = m.pathGivens(sq, p)
+		}
+		for _, id := range items {
+			if id < 0 {
+				continue
+			}
+			name := m.itemGiven(id, gs)
+			if name != "" && recordAbsent(p, name, before) {
+				hit.why = fmt.Sprintf("reads %q where %q does not exist. read it only on a branch where the record exists (\"is not null\"), or after it is created", m.vals.items[id].name, name)
+				bad = append(bad, hit)
+				return
+			}
+		}
+	}
+	m.pathHitsOf(pm, sq, p)
+	return bad
+}
