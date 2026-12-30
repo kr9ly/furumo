@@ -59,11 +59,11 @@ usecase 届け先を変える by 会員本人 {
 }
 `
 
-// 関連端を move したあとに、関係をたどる名前で読むと、付け替える前のレコードの値になるので、エラーにする。
-// given の名前で書けば読める。
+// 関連端を move したあとに、関係をたどる名前で読むと、遷移先の given の項目として読む。
+// 同じ関係で given を決めていると読み分けられないので、エラーにする。
 func TestReadAfterReferenceMove(t *testing.T) {
 	for src, wantError := range map[string]bool{
-		movedRefSpec: true,
+		movedRefSpec: false,
 		// 同じ関係で決めた given があると、名前のままの項目は、書く時点でエラー
 		strings.Replace(movedRefSpec, `given 元の住所: 住所 "いまの届け先の住所"`, `given 元の住所: 会員.届け先`, 1): true,
 		strings.ReplaceAll(movedRefSpec, "会員.届け先.距離", "新しい住所.距離"):                            false,
@@ -83,8 +83,8 @@ func TestReadAfterReferenceMove(t *testing.T) {
 	}
 }
 
-// 名前が3つ以上の途中の関連端の move と、process の中（入れ子を含む）の move も検出する。
-// 付け替える操作がどこにも無ければ、外の system を呼んだあとに読んでもエラーにしない。
+// 名前が3つ以上の名前の最後の関連端の move と、process の中（入れ子を含む）の move は、読み替える。
+// 途中の関連端を付け替えたあとと、付け替える操作があるときの呼び出しのあとは、読み替えられないのでエラーにする。
 func TestReadAfterReferenceMoveForms(t *testing.T) {
 	remote := strings.Replace(movedRefSpec, "system 注文サーバー as ネットワーク越し {", "system 倉庫 as ネットワーク越し {\n  entry 数える command by 注文サーバー { result 数えた }\n}\nsystem 注文サーバー as ネットワーク越し {", 1)
 	remote = strings.Replace(remote, "      move 会員.届け先: 元の住所 to 新しい住所\n", "      call 倉庫.数える() { when result 数えた { }; when fail 通信エラー { fail 通信エラー } }\n", 1)
@@ -93,9 +93,13 @@ func TestReadAfterReferenceMoveForms(t *testing.T) {
 		src  string
 		want bool
 	}{
-		"途中の関連端の move":              {movedRefMidSpec, true},
-		"process の中の move":          {movedRefProcSpec, true},
-		"入れ子の process の中の move":     {movedRefNestedSpec, true},
+		"途中の関連端の move":          {movedRefMidSpec, false},
+		"process の中の move":      {movedRefProcSpec, false},
+		"入れ子の process の中の move": {movedRefNestedSpec, false},
+		"途中の関連端を付け替えたあとに読む": {strings.NewReplacer(
+			"  entity 住所 {\n", "  entity 地域 {\n    state 状態: 登録済み { describe \"登録した地域\" }\n  }\n  entity 住所 {\n    references 地域: 地域 1 \"住所の地域\"\n",
+			"of 注文サーバー.住所 {", "of 注文サーバー.地域 {",
+			"会員.届け先.距離", "会員.届け先.地域.距離").Replace(movedRefSpec), true},
 		"付け替えの無い呼び出し":               {remote, false},
 		"別の entity の同じ名前の関連端を付け替える": {other, false},
 		// 対照: 同じ呼び出しのあとで読み、付け替える操作がある
@@ -111,7 +115,7 @@ func TestReadAfterReferenceMoveForms(t *testing.T) {
 			reported = reported || strings.Contains(d.Msg, "after the path moves")
 		}
 		if reported != c.want {
-			t.Errorf("%s: エラーの有無 %v（期待 %v）: %v", name, reported, c.want, diags)
+			t.Errorf("%s: エラーの有無 %v（期待 %v）:%s", name, reported, c.want, errorsOnly(diags))
 		}
 	}
 }
@@ -299,9 +303,7 @@ usecase 届け先を変える by 会員本人 {
 
 // 読み替えた分岐点では、付け替えたあとの値を、遷移先の given の項目として読む。
 func TestReadAfterReferenceMoveRewritten(t *testing.T) {
-	rewriteMovedReads = true
-	defer func() { rewriteMovedReads = false }()
-	for name, src := range map[string]string{"名前2つ": movedRefSpec, "名前3つ": movedRefMidSpec, "process の中": movedRefProcSpec} {
+	for name, src := range map[string]string{"名前2つ": movedRefSpec, "名前3つ": movedRefMidSpec, "process の中": movedRefProcSpec, "入れ子の process の中": movedRefNestedSpec} {
 		f, errs := syntax.Parse("g.furumospec", src)
 		if len(errs) > 0 {
 			t.Fatalf("%s: 構文のエラー: %v", name, errs[0])
@@ -322,8 +324,6 @@ func TestReadAfterReferenceMoveRewritten(t *testing.T) {
 
 // setup で書き換えた値は、付け替えたあとに読む遷移先の given の項目につながる。
 func TestReadAfterReferenceMoveChained(t *testing.T) {
-	rewriteMovedReads = true
-	defer func() { rewriteMovedReads = false }()
 	f, errs := syntax.Parse("g.furumospec", movedRefSetupSpec)
 	if len(errs) > 0 {
 		t.Fatalf("構文のエラー: %v", errs[0])
@@ -508,3 +508,31 @@ usecase 距離を測り直す by 会員本人 {
   }
 }
 `
+
+func errorsOnly(diags []*syntax.Error) (out string) {
+	for _, d := range diags {
+		if s := d.Error(); !strings.Contains(s, "warning:") {
+			out += "\n" + s
+		}
+	}
+	return out
+}
+
+// 付け替えたあとの after は、遷移先の given の項目を変える。
+func TestAfterRewritesMovedReference(t *testing.T) {
+	src := strings.Replace(movedRefSpec, "  注文サーバー.送料 is 無料", "  after 注文サーバー.送料 is 無料 { 会員.届け先.距離 to 会員.届け先.距離 + 1 }\n  注文サーバー.送料 is 無料", 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	if out := errorsOnly(diags); out != "" {
+		t.Fatalf("エラー:%s", out)
+	}
+	data := renderTestDataScope(t, m, []string{"注文サーバー"})
+	for _, want := range []string{"期待値: 「新しい届け先の住所」の距離", "| 30 | 31 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+}

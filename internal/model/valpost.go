@@ -220,10 +220,11 @@ func (m *Model) walkAftersSpan(sq *sequence, trace []traceEvent, f func(a *vAfte
 				}
 				top := stack[j]
 				stack = stack[:j]
-				for _, b := range vl.blocks {
-					for _, a := range b.afters {
-						if a.call[0] == top.sys && a.call[1] == top.callee && a.result == e.label {
-							f(a, top.at, ei)
+				for bi, b := range vl.blocks {
+					for ai, a := range b.afters {
+						if !a.variant && a.call[0] == top.sys && a.call[1] == top.callee && a.result == e.label {
+							ar := m.afterVariantAt(sq, &keptPath{trace: trace}, afterRef{int32(bi), int32(ai)}, ei)
+							f(b.afters[ar.idx], top.at, ei)
 						}
 					}
 				}

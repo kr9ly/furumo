@@ -52,7 +52,8 @@ type valueLayer struct {
 type vShared struct {
 	items []vItem
 	// 項目を読み替えて複製した分岐点（valmove.go）
-	variants map[variantKey]int32
+	variants      map[variantKey]int32
+	afterVariants map[afterVariantKey]int32
 	// 集合を変える前と後の両方で読む合計の、解く集合に無いレコードを足した合計の項目（sumAfterItems）
 	sumAfter map[sumKey]int32
 	rules    []*vRule
@@ -293,6 +294,8 @@ type vAfter struct {
 	tos    []vAfterTo
 	iss    []vAfterIs
 	quals  []int32 // 書いた、given の名前を付けた項目（vRow.quals と同じ）
+	// 同じ after を、項目を読み替えて複製したもの（valmove.go）
+	variant bool
 }
 
 // 「項目 to 式」。範囲外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
@@ -380,9 +383,7 @@ func (m *Model) resolveValues() {
 	vl.broken = n1 > n0
 	vl.qualAssumes()
 	m.checkCollAssumes()
-	if rewriteMovedReads {
-		m.movedVariants()
-	}
+	m.movedVariants()
 	m.aliasQuals()
 	m.uniqueAssumes()
 	m.collectValueUses()
@@ -946,7 +947,8 @@ func (m *Model) aliasQuals() {
 	defer m.labelQuals()
 	alias := map[int32]int32{}
 	for k, id := range sh.qualOf {
-		keep := false
+		// 付け替える関連端をたどる名前は、位置で指す先が変わるので、名前が1つでも置き換えない
+		keep := strings.Contains(k.qual, ".") && m.pathMayMove(k.qual)
 		for _, r := range sh.rootOf(id).srcRefs {
 			if m.sectionAlias[id] {
 				break

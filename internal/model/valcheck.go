@@ -213,7 +213,10 @@ func checkValueBlock(vl *valueLayer, b *vBlock) []vDiag {
 	k.requiresNotes()
 	k.ruleExamples()
 	for _, a := range k.b.afters {
-		k.afterIs(a)
+		// 読み替えた複製は、条件がもとと同じなので調べない
+		if !a.variant {
+			k.afterIs(a)
+		}
 	}
 	return k.out
 }

@@ -176,9 +176,6 @@ func (m *Model) movedBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	return bad
 }
 
-// 偽なら、読み替えた分岐点を作らない。読み替えは、まだ一部の形だけなので、テストでだけ真にする。
-var rewriteMovedReads = false
-
 // 読み替えた分岐点の鍵。path の項目を、given の項目にしたもの。
 type variantKey struct {
 	point int32
@@ -214,9 +211,18 @@ func (m *Model) targetsOf(path string) (out []string) {
 	return out
 }
 
-// 関係をたどる名前を1つ読む分岐点を、遷移先の given ごとに複製し、項目をその given の項目にする。
+// 読み替えた after の鍵。
+type afterVariantKey struct {
+	after afterRef
+	given string
+}
+
+// 関係をたどる名前を1つ読む分岐点と after を、遷移先の given ごとに複製し、項目をその given の項目にする。
 func (m *Model) movedVariants() {
 	vl := m.vals
+	if len(m.movedRefs()) == 0 {
+		return
+	}
 	n := len(vl.points)
 	for i := 0; i < n; i++ {
 		pt := vl.points[i]
@@ -228,12 +234,7 @@ func (m *Model) movedVariants() {
 			continue
 		}
 		for _, g := range m.targetsOf(paths[0]) {
-			item := func(id int32) int32 {
-				if id >= 0 && vl.items[id].qual == paths[0] {
-					return vl.addQual(vl.items[id].base, g)
-				}
-				return id
-			}
+			item := vl.itemOfGiven(paths[0], g)
 			c := *pt
 			c.variant = true
 			c.rows = slices.Clone(pt.rows)
@@ -254,6 +255,69 @@ func (m *Model) movedVariants() {
 			vl.variants[variantKey{int32(i), g}] = j
 		}
 	}
+	for bi, b := range vl.blocks {
+		n := len(b.afters)
+		for ai := 0; ai < n; ai++ {
+			m.afterVariants(afterRef{int32(bi), int32(ai)})
+		}
+	}
+}
+
+// 項目の番号を、path の項目なら given g の項目にする。
+func (vl *valueLayer) itemOfGiven(path, g string) func(int32) int32 {
+	return func(id int32) int32 {
+		if id >= 0 && vl.items[id].qual == path {
+			return vl.addQual(vl.items[id].base, g)
+		}
+		return id
+	}
+}
+
+func (m *Model) movedPathsOfAfter(a *vAfter) (paths []string) {
+	for _, id := range afterReads(a) {
+		if id < 0 {
+			continue
+		}
+		if q := m.vals.items[id].qual; strings.Contains(q, ".") && !slices.Contains(paths, q) {
+			paths = append(paths, q)
+		}
+	}
+	return paths
+}
+
+func (m *Model) afterVariants(ar afterRef) {
+	vl := m.vals
+	b := vl.blocks[ar.block]
+	a := b.afters[ar.idx]
+	paths := m.movedPathsOfAfter(a)
+	if len(paths) != 1 {
+		return
+	}
+	for _, g := range m.targetsOf(paths[0]) {
+		item := vl.itemOfGiven(paths[0], g)
+		c := *a
+		c.variant = true
+		c.tos = slices.Clone(a.tos)
+		for i := range c.tos {
+			c.tos[i].item = item(c.tos[i].item)
+			c.tos[i].val = rewriteOperand(c.tos[i].val, item)
+		}
+		c.iss = slices.Clone(a.iss)
+		for i := range c.iss {
+			c.iss[i].item = item(c.iss[i].item)
+			c.iss[i].val = rewriteOperand(c.iss[i].val, item)
+			c.iss[i].expr = rewriteItems(c.iss[i].expr, item)
+		}
+		c.quals = slices.Clone(a.quals)
+		for k, q := range c.quals {
+			c.quals[k] = item(q)
+		}
+		if vl.afterVariants == nil {
+			vl.afterVariants = map[afterVariantKey]int32{}
+		}
+		vl.afterVariants[afterVariantKey{ar, g}] = int32(len(b.afters))
+		b.afters = append(b.afters, &c)
+	}
 }
 
 // 式の項目を item で置き換えた写し。
@@ -262,23 +326,23 @@ func rewriteItems(e *vExpr, item func(int32) int32) *vExpr {
 		return nil
 	}
 	c := *e
-	var operand func(o vOperand) vOperand
-	operand = func(o vOperand) vOperand {
-		if o.arith != nil {
-			a := *o.arith
-			a.l, a.r = operand(a.l), operand(a.r)
-			o.arith = &a
-		}
-		o.item = item(o.item)
-		return o
-	}
 	c.a, c.b = rewriteItems(e.a, item), rewriteItems(e.b, item)
-	c.l, c.r = operand(e.l), operand(e.r)
+	c.l, c.r = rewriteOperand(e.l, item), rewriteOperand(e.r, item)
 	c.args = slices.Clone(e.args)
 	for i := range c.args {
-		c.args[i] = operand(c.args[i])
+		c.args[i] = rewriteOperand(c.args[i], item)
 	}
 	return &c
+}
+
+func rewriteOperand(o vOperand, item func(int32) int32) vOperand {
+	if o.arith != nil {
+		a := *o.arith
+		a.l, a.r = rewriteOperand(a.l, item), rewriteOperand(a.r, item)
+		o.arith = &a
+	}
+	o.item = item(o.item)
+	return o
 }
 
 // 経路の記録の位置 before で読む分岐点 pi の、読み替えた分岐点。読み替えなければ pi。
@@ -291,20 +355,81 @@ func (m *Model) variantAt(sq *sequence, p *keptPath, pi int32, before int) int32
 	if len(paths) != 1 {
 		return pi
 	}
-	ends := m.pathEnds(sq, p, paths[0])
+	if given, ok := m.givenAt(sq, p, paths[0], before); ok {
+		if j, ok := vl.variants[variantKey{pi, given}]; ok {
+			return j
+		}
+	}
+	return pi
+}
+
+// 経路の記録の位置 before で path が指しているレコードの given の名前。分からなければ偽。
+func (m *Model) givenAt(sq *sequence, p *keptPath, path string, before int) (string, bool) {
+	ends := m.pathEnds(sq, p, path)
 	given := ""
 	for _, ev := range p.trace[:before] {
 		switch {
 		case ev.kind == "call" && ev.callee != "" && ev.from != ev.to:
-			return pi
+			return "", false
 		case ev.changed != nil && len(ends) > 0 && ev.changed == ends[len(ends)-1]:
 			given = ev.changeItem
 		case ev.changed != nil && slices.Contains(ends, ev.changed):
-			return pi
+			return "", false
 		}
 	}
-	if j, ok := vl.variants[variantKey{pi, given}]; ok {
-		return j
+	return given, given != ""
+}
+
+// 経路の after ar が読み書きする、読み替えた after。読み替えなければ ar。位置は movedBad と同じで、呼び出しの結果の after は返ったあと。
+func (m *Model) afterVariantAt(sq *sequence, p *keptPath, ar afterRef, before int) afterRef {
+	vl := m.vals
+	if len(vl.afterVariants) == 0 || sq == nil {
+		return ar
 	}
-	return pi
+	paths := m.movedPathsOfAfter(vl.blocks[ar.block].afters[ar.idx])
+	if len(paths) != 1 {
+		return ar
+	}
+	if p.trace[before].kind == "call" {
+		before++
+	}
+	if given, ok := m.givenAt(sq, p, paths[0], before); ok {
+		if j, ok := vl.afterVariants[afterVariantKey{ar, given}]; ok {
+			ar.idx = j
+		}
+	}
+	return ar
+}
+
+// 関係をたどる名前 path が、付け替えることのある関連端をたどるか。
+func (m *Model) pathMayMove(path string) bool {
+	moved := m.movedEnds()
+	if len(moved) == 0 {
+		return false
+	}
+	segs := strings.Split(path, ".")
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			sc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
+			for _, it := range sys.Entries[ename].Body {
+				g, ok := it.(*syntax.Given)
+				if !ok || g.Name != segs[0] {
+					continue
+				}
+				ent, _ := m.givenEntity(g, sc)
+				for _, s := range segs[1:] {
+					r := m.refs[ent][s]
+					if r == nil {
+						break
+					}
+					if moved[r] {
+						return true
+					}
+					ent = r.target
+				}
+			}
+		}
+	}
+	return false
 }

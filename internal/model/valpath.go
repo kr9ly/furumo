@@ -89,6 +89,9 @@ func (m *Model) newPathMaps() *pathMaps {
 	}
 	for bi, b := range vl.blocks {
 		for ai, a := range b.afters {
+			if a.variant {
+				continue
+			}
 			key := a.call[0] + "\x00" + a.call[1]
 			pm.afterAt[key] = append(pm.afterAt[key], afterRef{int32(bi), int32(ai)})
 		}
@@ -232,6 +235,7 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 			}
 			for _, ar := range pm.afterAt[key] {
 				if vl.blocks[ar.block].afters[ar.idx].result == e.label {
+					ar = m.afterVariantAt(sq, p, ar, ei)
 					reached = append(reached, ar)
 					afterPos = append(afterPos, len(hits))
 					if pm.onRead != nil {
@@ -268,6 +272,7 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 				}
 				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
 					if vl.blocks[ar.block].afters[ar.idx].result == e.label {
+						ar = m.afterVariantAt(sq, p, ar, ei)
 						reached = append(reached, ar)
 						afterPos = append(afterPos, len(hits))
 						if pm.onRead != nil {

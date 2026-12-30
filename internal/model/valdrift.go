@@ -74,7 +74,7 @@ func (m *Model) afterValueLines(target [2]string, result string) []string {
 	var out []string
 	for _, b := range vl.blocks {
 		for _, a := range b.afters {
-			if a.call != target || a.result != result {
+			if a.variant || a.call != target || a.result != result {
 				continue
 			}
 			for _, t := range a.tos {
