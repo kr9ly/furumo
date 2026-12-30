@@ -1250,7 +1250,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く（2026-12-24）。前は、いつもの届け先を変える
 		// テストケースに「届け先が登録されている」「届け先が登録されていない」が、どちらの届け先かを書かずに並んだ。
 		name := strings.TrimSuffix(v.prefix, ".")
-		if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || twins[v.st] || p.relSubj[name] != "") {
+		if text != "" && v.st.Name == syntax.ExistState {
+			text = existText(p.subjectOf(name), strings.HasSuffix(text, "が存在する"))
+		} else if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || twins[v.st] || p.relSubj[name] != "") {
 			text = p.subjectOf(name) + ": " + text
 		}
 		return text, ok
@@ -1472,7 +1474,13 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				// 同じstateを持つgivenが2つ以上あれば、どのgivenの値かを書く。事前条件の文と同じ規則（2026-12-29）。
 				// 前は、既定の届け先を替えるテストケースの事後条件に「既定の届け先ではない届け先」「既定の届け先」と、どちらの届け先かを
 				// 書かずに並び、前の既定の届け先が既定でなくなったことが読めなかった
-				if v := p.vars[ev.key]; v != nil && !v.many && v.prefix != "" && v.ref == nil {
+				if v := p.vars[ev.key]; v != nil && v.st.Name == syntax.ExistState {
+					// 存在するかの文は、主語を含む。関係で決めた given の関連端を変えたあとは、主語を「…だった…」にする
+					name := strings.TrimSuffix(v.prefix, ".")
+					if was := p.relWas[name]; was != "" && movedKey(trace, p.relKeys[name]) {
+						label = was + strings.TrimPrefix(label, p.subjectOf(name))
+					}
+				} else if v != nil && !v.many && v.prefix != "" && v.ref == nil {
 					name := strings.TrimSuffix(v.prefix, ".")
 					if v.subj != "" {
 						label = v.subj + ": " + label
@@ -1806,7 +1814,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の事前条件のデータ（origin）と同じ。
 				// 前は、指したシナリオが要るデータにだけ、付けていなかった（「返品していない注文」とだけ出た）
 				name := strings.TrimSuffix(v.prefix, ".")
-				if v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] || twins[v.st] || ps.all[0].relSubj[name] != "") {
+				if v.st.Name == syntax.ExistState {
+					text = existText(ps.all[0].subjectOf(name), strings.HasSuffix(text, "が存在する"))
+				} else if v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || sameStateGivens(ps.all[0])[v.st] || twins[v.st] || ps.all[0].relSubj[name] != "") {
 					text = ps.all[0].subjectOf(name) + ": " + text
 				}
 				if derived {

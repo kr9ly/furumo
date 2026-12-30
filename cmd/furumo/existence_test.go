@@ -211,3 +211,23 @@ system サーバー as ネットワーク越し {
 		}
 	}
 }
+
+// 生成する文書は、存在するかの隠れたstateの名前を出さない。
+func TestExistenceWordsInViews(t *testing.T) {
+	for kind, wants := range map[string][]string{
+		"scenario-tests": {"「登録するメールアドレスの会員」が存在しない", "「新しいカート」が作成される", "が削除される"},
+		"sequences":      {"「登録するメールアドレスの会員」が存在する"},
+	} {
+		var o, e bytes.Buffer
+		run([]string{"views", kind, "-system", "サーバー", "testdata/existence/member"}, &o, &e)
+		out := o.String()
+		if strings.Contains(out, "\a") {
+			t.Errorf("%s: 隠れた名前が出ている:\n%s", kind, out)
+		}
+		for _, want := range wants {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: %q が無い:\n%s%s", kind, want, out, e.String())
+			}
+		}
+	}
+}

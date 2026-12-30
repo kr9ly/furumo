@@ -826,8 +826,19 @@ type pathCond struct {
 	quant          string // manyについての条件のnone、any、all
 }
 
+// 存在するかの条件の文。subject は、「」で囲んだレコードの言い方。
+func existText(subject string, exists bool) string {
+	if exists {
+		return subject + "が存在する"
+	}
+	return subject + "が存在しない"
+}
+
 // 条件を、人が読む文にする。
 func (c pathCond) sentence() string {
+	if name, ok := strings.CutSuffix(c.subject, "."+syntax.ExistState); ok && !c.call && c.text == "" {
+		return existText("「"+name+"」", c.value == syntax.ExistYes)
+	}
 	switch {
 	case c.text != "":
 		return c.text
@@ -1374,7 +1385,12 @@ func (w *walker) atomEvent(s pstate, wn *syntax.When, a *syntax.Atom, fc fctx, a
 	}
 	text, missing := w.describeCond(a, fc)
 	w.missingDesc, w.curSys, w.curQuant, w.curAt = missing, fc.sc.sys.Name, a.Quant, at
-	if w.tracing {
+	// 存在するかの条件の文は、主語を含むので、頭に持ち主を付けない
+	exist := len(path) == 2 && path[1] == syntax.ExistState && len(a.Values) == 1
+	if exist {
+		text = existText(w.subject(path[0]), (a.Values[0] == syntax.ExistYes) != a.Not)
+	}
+	if w.tracing && !exist {
 		w.curOwner = w.condOwner(path, fc)
 		defer func() { w.curOwner = "" }()
 	}
@@ -2520,6 +2536,13 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 		return ev
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
+	if v.st.Name == syntax.ExistState {
+		ev.label = w.subject(fc.norm(mv.Target[0])) + "が作成される"
+		if mv.To == syntax.ExistNo {
+			ev.label = w.subject(fc.norm(mv.Target[0])) + "が削除される"
+		}
+		return ev
+	}
 	if v.ref != nil {
 		ev.changed = v.ref
 		if path := canonPath(mv.Target, fc.sc); len(path) == 2 {
@@ -2653,6 +2676,9 @@ func (w *walker) condTextIn(e syntax.Expr, fc fctx, inAnd bool) string {
 		join := condOr
 		if inAnd {
 			join = "か、"
+		}
+		if len(e.Path) == 2 && e.Path[1] == syntax.ExistState && len(e.Values) == 1 {
+			return existText(w.subject(fc.norm(e.Path[0])), (e.Values[0] == syntax.ExistYes) != e.Not)
 		}
 		if t := w.setCondText(e, fc); t != "" {
 			return t
