@@ -861,7 +861,7 @@ func (m *Model) aliasQuals() {
 			byEnt := map[*syntax.Entity][]string{}
 			for _, it := range sys.Entries[ename].Body {
 				if g, ok := it.(*syntax.Given); ok {
-					if ent, _ := m.entityQuiet(g.Type, scope{sys: sys}); ent != nil {
+					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
 						byEnt[ent] = append(byEnt[ent], g.Name)
 					}
 				}

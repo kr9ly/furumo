@@ -327,7 +327,7 @@ func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
 			if !ok {
 				continue
 			}
-			ent, _ := m.entityQuiet(g.Type, sc)
+			ent, _ := m.givenEntity(g, sc)
 			if ent == nil {
 				continue
 			}
