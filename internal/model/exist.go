@@ -88,7 +88,14 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			case *syntax.Delete:
 				switch {
 				case it.All:
-					m.errf(it, "\"delete all\" is not supported yet")
+					// 消すレコードの entity は、逆方向の関連端の指す先。書けない形は、名前の解決が報告する
+					if len(it.Target) == 2 && names[i][it.Target[0]] != nil {
+						if r, ok := entityItem(names[i][it.Target[0]], it.Target[1]).(*syntax.Reference); ok && r.Inverse != "" && len(r.Type) == 1 {
+							if e := ents[r.Type[0]]; e != nil {
+								need[e], tracked[e] = true, true
+							}
+						}
+					}
 				case len(it.Target) != 1 || names[i][it.Target[0]] == nil:
 					m.errf(it, "\"delete\" takes the name of a given or a created record. %q is not one", strings.Join(it.Target, "."))
 				default:

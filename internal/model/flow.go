@@ -1252,6 +1252,10 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 				f.checkCreateUnique(cur, it, fc)
 			}
 			cur = f.exists(cur, it, fc)
+		case *syntax.Delete:
+			if it.All {
+				cur = f.deleteAll(cur, it, fc)
+			}
 		case *syntax.Forget:
 			cur = f.markDeleted(f.forget(cur, it, fc), it.Target, fc)
 		case *syntax.Call:
@@ -2076,6 +2080,14 @@ func (f *flow) moved(items []syntax.Item, fc fctx, fn func(key string, v *fvar))
 			}
 		case *syntax.When:
 			f.moved(it.Body, fc, fn)
+		case *syntax.Delete:
+			if r := f.m.deleteAlls[it]; r != nil {
+				for _, inst := range f.recordsOf(r.target, fc) {
+					if key, v := f.key([]string{itName, syntax.ExistState}, itContext(fc, r.target, inst)); v != nil {
+						fn(key, v)
+					}
+				}
+			}
 		case *syntax.Forget:
 			for _, k := range f.recordKeys(it.Target, fc) {
 				if k.v.ref == nil && !k.v.many {

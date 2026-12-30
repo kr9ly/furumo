@@ -1263,6 +1263,22 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					w.walk(stmts, i+1, full, over, fr, k, ret)
 				}
 			}
+		case *syntax.Delete:
+			if it.All && f.m.deleteAlls[it] != nil {
+				st.env = f.deleteAll(st.env, it, fc)
+				st.acted = true
+				if w.tracing {
+					label := w.subject(fc.norm(it.Target[0])) + "の" + it.Target[1] + "が全部削除される"
+					ev := traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
+					// どの件が消えるかは決まらないので、その entity の集合は、抜けた件が決まらないとする
+					for _, set := range f.m.starSets {
+						if set.entity == f.m.deleteAlls[it].target {
+							ev.relw().entered = append(ev.relw().entered, setMember{set: set.given, unknown: true})
+						}
+					}
+					st = st.traced(w, ev)
+				}
+			}
 		case *syntax.Forget:
 			st.env = f.forget(st.env, it, fc)
 			st.acted = true

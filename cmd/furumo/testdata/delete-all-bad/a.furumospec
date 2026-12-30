@@ -1,0 +1,23 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別の画面で登録する"
+    references お気に入り: お気に入り [*] "お気に入り"
+    state 状態: 有効 { describe "有効" } | 停止 { describe "停止" }
+  }
+  entity お気に入り {
+    external "別の画面で登録する"
+    references 会員2: 会員 [1] "持ち主"
+    state 表示: 表示中 { describe "表示中" }
+  }
+
+  entry 退会する command by 利用者 {
+    describe "退会する"
+    given 会員: 会員 "会員"
+    delete all 会員.お気に入り
+    result 退会完了
+  }
+}

@@ -486,6 +486,23 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			if !it.All {
 				m.resolveCancel(it, sc)
 			}
+		case *syntax.Delete:
+			if !it.All {
+				continue
+			}
+			var e *syntax.Entity
+			if len(it.Target) == 2 {
+				e = sc.givens[it.Target[0]]
+			}
+			r, msg := m.deleteAllTarget(e, it.Target)
+			if msg != "" {
+				m.errf(it, "%s", msg)
+				continue
+			}
+			if m.deleteAlls == nil {
+				m.deleteAlls = map[*syntax.Delete]*refEnd{}
+			}
+			m.deleteAlls[it] = r
 		case *syntax.Fresh:
 			if m.freshSuffixes == nil {
 				m.freshSuffixes = map[string]string{}

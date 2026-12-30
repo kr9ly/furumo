@@ -51,6 +51,8 @@ type Model struct {
 	setAtoms map[*syntax.Atom]setOfRecords
 	// furumospec の、集合を受け取る given の全部
 	starSets []setOfRecords
+	// 「delete all」の文から、消す関係の関連端へ
+	deleteAlls map[*syntax.Delete]*refEnd
 	// move する1件を指す関連端の名前（movedRefs）
 	movedRefsMemo map[string][]string
 	// move で付け替えることのある関連端（movedEnds）
