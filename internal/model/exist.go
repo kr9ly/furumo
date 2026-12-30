@@ -105,6 +105,22 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 	if len(need) == 0 {
 		return
 	}
+	// 外で作られるレコードが、多重度 1 の関連端で、始めに存在しないレコードを指すなら、そのレコードも始めは存在しない。
+	// 指す先ができたあとに、外で作られる（多重度 1 の関連端は、存在するあいだ必ず指している）
+	for changed := true; changed; {
+		changed = false
+		for _, e := range ents {
+			if tracked[e] || externalOf(e) == nil {
+				continue
+			}
+			for _, it := range e.Items {
+				if r, ok := it.(*syntax.Reference); ok && r.Inverse == "" && r.Mult == "1" && len(r.Type) == 1 && tracked[ents[r.Type[0]]] {
+					need[e], tracked[e], changed = true, true, true
+					break
+				}
+			}
+		}
+	}
 	if m.existStates == nil {
 		m.existStates, m.existTracked = map[*syntax.Entity]*syntax.State{}, map[*syntax.State]bool{}
 	}

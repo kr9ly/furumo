@@ -17,3 +17,13 @@ func TestExternalRecordsFromStartHaveReferences(t *testing.T) {
 		}
 	}
 }
+
+// 指す先が create だけの entity なら、多重度 1 で指すレコードは、始めは存在せず、指す先ができたあとに外で作られる。
+func TestExternalRecordWaitsForItsTarget(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/external-refs/target-create"}, &out, &out)
+	got := out.String()
+	if !strings.Contains(got, "no errors") || !strings.Contains(got, `outside the furumospec, "<サーバー.お気に入り#1>" is created`) {
+		t.Error(got)
+	}
+}
