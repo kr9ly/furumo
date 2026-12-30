@@ -1,0 +1,37 @@
+actor 利用者
+shape 内部 { }
+
+system データベース as 内部 {
+  describe "データベース"
+  operation 書き込む command {
+    describe "変更を書き込む"
+    result 書き込み完了
+  }
+}
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "グループのサーバー"
+
+  entity 会員 {
+    state 状態: 有効 { describe "登録した会員" }
+  }
+  entity グループ {
+    state 状態: 募集中 { describe "参加を受け付けるグループ" } | 締切 { describe "参加を締め切ったグループ" }
+  }
+  entity 所属 {
+    references 会員: 会員 0..1 "グループに入った会員"
+    references グループ: グループ 0..1 "会員が入ったグループ"
+  }
+
+  entry グループを作る command by 利用者 {
+    describe "グループを作る"
+    call データベース.書き込む() { when result 書き込み完了 { } }
+    create グループ: グループ "新しいグループ"
+    result 作成完了
+  }
+
+
+
+}
+

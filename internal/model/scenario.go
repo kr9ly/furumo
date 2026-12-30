@@ -1095,7 +1095,18 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				st.env = f.bindRelation(st.env, it.Name, rel, fc)
 			}
 		case *syntax.Exists:
+			before := st.env
 			st.env = f.exists(st.env, it, fc)
+			// 作るレコードは、トリガーの始めに決める。状態のグラフで、待ったあとに作る時点で、そのレコードがもう存在する
+			// （同じ create がほかに先に進んだ）組み合わせは、作れないので、そこでトリガーを終える。終えないと、呼び出しが
+			// 待ったままのノードが残り、同時に進める呼び出しの数を使い続ける
+			if !it.Yes && f.graph != nil && f.graph.resumed {
+				full := st
+				full.env = f.exists(before, &syntax.Exists{Node: it.Node, Given: it.Given, Yes: true}, fc)
+				if len(full.env) > 0 {
+					w.end(full)
+				}
+			}
 		case *syntax.Forget:
 			st.env = f.forget(st.env, it, fc)
 			st.acted = true
