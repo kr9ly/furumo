@@ -54,6 +54,7 @@
 | `records/favorite` | 条件で選ぶ `given` でお気に入りを登録し解除する | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `records/unique` | `unique` を宣言した `entity` の登録と解除（`external` のレコードを指す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `records/set-bulk` | 集合の `given` のレコードをまとめて変える | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `records/move-all-ref` | 集合の `given` のレコードの関連端を `move all` で外してから消す | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |
 
 期待値は `expected/` にある。`views` は、範囲を付けない仕様書と、`system` ごとの仕様書の両方を置く。

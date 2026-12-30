@@ -66,6 +66,7 @@ func TestCorpus(t *testing.T) {
 		{"records/favorite", true, []string{"サーバー"}, nil},
 		{"records/unique", true, []string{"サーバー"}, nil},
 		{"records/set-bulk", true, []string{"サーバー"}, nil},
+		{"records/move-all-ref", true, []string{"サーバー"}, nil},
 	}
 	muts, _ := filepath.Glob("testdata/corpus/bike-rental/mutations/*")
 	for _, m := range muts {

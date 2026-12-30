@@ -1,0 +1,9 @@
+exit 0
+== stdout
+usecase 削除する / from サーバー.削除する
+  2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
+e2e: 1 scenario(s) marked e2e. they do not cover 2 of the 3 call(s) and entry(s). not an error
+calls that no scenario covers in the e2e scenario-test spec: 2
+  testdata/corpus/records/move-all-ref/a.furumospec:11: entry サーバー.注文に届け先を付ける, called from 利用者
+  testdata/corpus/records/move-all-ref/a.furumospec:19: entry サーバー.追加する, called from 利用者
+== stderr
