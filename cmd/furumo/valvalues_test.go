@@ -38,3 +38,14 @@ func TestRelationSetNameWithoutText(t *testing.T) {
 		t.Errorf("集合の名前が「カートの明細」でない:\n%s", all)
 	}
 }
+
+// 無いかもしれない given は、経路が有ると言わなければ、集合に数えない。集合が0件の分岐は通れる。
+func TestAbsentRecordNotInSet(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/absent-set-member"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if all := out.String(); strings.Contains(all, "実行不可能") {
+		t.Errorf("通れる分岐が実行不可能になる:\n%s", all)
+	}
+}

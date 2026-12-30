@@ -138,6 +138,10 @@ func (m *Model) relationMembers(sq *sequence, p *keptPath, set string) (out []re
 			if ent, _ := m.givenEntity(g, sc); ent != r.target || recordAbsent(p, g.Name, len(p.trace)) && !deleted() {
 				continue
 			}
+			// 無いかもしれないレコードは、経路が有ると言うまで、入らない
+			if g.Mult == "0..1" && !recordPresent(p, g.Name) && !deleted() {
+				continue
+			}
 			y := ""
 			if len(g.Type) == 2 && g.Type[1] == field {
 				y = g.Type[0]

@@ -1,0 +1,48 @@
+actor 担当者
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 箱 {
+    external "別の仕様で作る"
+    state 中身: 空 { describe "空" }
+              | あり { describe "あり" }
+    references 明細: 明細 [*] inverse 箱 "箱の明細"
+  }
+  entity 商品 {
+    external "別の仕様で作る"
+    state 販売: 販売中 { describe "販売中" }
+  }
+  entity 明細 {
+    external "別の仕様で作る"
+    references 箱: 箱 [1] "明細が入っている箱"
+    references 商品: 商品 [1] "明細の商品"
+    unique 箱, 商品
+  }
+  entry 片付ける command by 担当者 {
+    describe "明細を片付ける"
+    given 箱: 箱 "箱"
+    given 商品: 商品 "片付ける商品"
+    given 対象: 明細 [0..1] { 箱 is 箱 and 商品 is 商品 }
+    when 箱.中身 is 空 { result 片付いている }
+    when 箱.中身 is あり {
+      when 対象 is not null { delete 対象; result 片付けた }
+      when 対象 is null { result 見つからない }
+    }
+  }
+}
+shape ネットワーク越し { }
+
+values 片付ける {
+  item 目印: int 0.. of サーバー.明細 { describe "目印"; example 1 }
+  箱.中身 is 空 when count 箱.明細 is 0
+  箱.中身 is あり when count 箱.明細 >= 1
+}
+
+usecase 片付ける by 担当者 {
+  from サーバー.片付ける {
+    case 箱.中身 is 空 { scenario もう空 }
+    case 箱.中身 is あり {
+      case 対象 is not null { scenario 片付ける }
+      case 対象 is null { scenario 無い }
+    }
+  }
+}
