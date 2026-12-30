@@ -44,6 +44,8 @@ type vPin struct {
 	solveBefore bool
 	// size のピンの件数のずれ（変化の分）
 	delta int8
+	// hidden のピンで、条件の文は出さないが、node が読む項目の列は出す
+	readOnly bool
 	// memberAll のピンで、呼び出しより前に集合に足したレコードの given の名前（\x00 でつなぐ）
 	added string
 	// node があれば、ほかの欄は使わず、この葉が成り立つ（条件で選んだ given の、項目の条件）
@@ -549,7 +551,7 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			// 値の項目の条件がある集合は、レコードが条件を満たすときだけ、集合にある
 			if ok && x.in && vl.setConds[x.set] != nil {
 				if n := vl.memberIf[memberIfKey{x.set, x.record}]; n != nil && !recordAbsent(p, x.record, len(p.trace)) {
-					add(vPin{node: n, hidden: true})
+					add(vPin{node: n, hidden: true, readOnly: true})
 				}
 				continue
 			}

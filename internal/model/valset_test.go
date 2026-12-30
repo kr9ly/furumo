@@ -633,8 +633,8 @@ usecase 調べる by 担当者 {
 		// 0件を読む行は、レコードの合計が1000より小さいときだけ
 		{"and 一件.合計 >= 1000", "has no values that reach it"},
 		{"and 一件.合計 >= 0", ""},
-		// 値がレコードの合計を読まないと、入るかが決まらない
-		{"", "has a condition on a value item"},
+		// 値がレコードの合計を読まなくても、入るかは合計で決まるので、足して解く
+		{"", ""},
 	} {
 		f, errs := syntax.Parse("g.furumospec", strings.ReplaceAll(spec, "ROW", c.row))
 		if len(errs) > 0 {
@@ -650,6 +650,50 @@ usecase 調べる by 担当者 {
 		if c.want == "" && len(got) > 0 || c.want != "" && !strings.Contains(strings.Join(got, "\n"), c.want) {
 			t.Errorf("%q: エラーが %q（期待は %q）", c.row, got, c.want)
 		}
+	}
+}
+
+// 値が1件の given の項目を読まなくても、集合の条件が読む項目は、準備する列にする。
+func TestSetGivenValueCondColumn(t *testing.T) {
+	src := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  decision 件数を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
+    given 一件: 注文 "取り下げる注文"
+    when 一件.出荷 is 出荷済み { result 対象外 }
+    when 一件.出荷 is 未出荷 {
+      call 件数を判定する() {
+        when result 多い { result 多い }
+        when result 少ない { result 少ない }
+      }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { example 500 }
+  サーバー.件数を判定する is 多い when count 対象 >= 3
+  サーバー.件数を判定する is 少ない when count 対象 < 3
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+    case 一件.出荷 is 出荷済み { scenario 対象外 }
+    case 一件.出荷 is 未出荷 {
+      case サーバー.件数を判定する is 多い { scenario 多い }
+      case サーバー.件数を判定する is 少ない { scenario 少ない }
+    }
+  }
+}
+`
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if doc := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(doc, "「取り下げる注文」の合計") {
+		t.Errorf("準備する列が出ない:\n%s", doc)
 	}
 }
 

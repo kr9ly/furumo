@@ -52,7 +52,7 @@ func (m *Model) checkSharedSetGivens() {
 				}
 				if other.Mult != "*" {
 					if vl.setConds[set] != nil && vl.memberIf[memberIfKey{set, other.Name}] == nil {
-						m.errf(other, "values read the set %q, and the given %q has the same entity. the set has a condition on a value item, and furumo can tell whether that record meets it only when values read that item of %q and the condition only compares. do not read the set in values", set.Name, other.Name, other.Name)
+						m.errf(other, "values read the set %q, and the given %q has the same entity. the set has a condition on a value item, and furumo can tell whether that record meets it only when the condition only compares. do not read the set in values", set.Name, other.Name)
 					}
 					continue
 				}

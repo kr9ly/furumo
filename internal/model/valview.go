@@ -337,8 +337,13 @@ func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 			})
 		}
 	}
+	// 値の条件がある集合に入るかを決める、1件の given の項目
+	nodes := m.givenCondNodes()
+	for _, f := range vl.memberIf {
+		nodes = append(nodes, f)
+	}
 	// 条件で選んだレコードの項目と、比べる相手
-	for _, f := range m.givenCondNodes() {
+	for _, f := range nodes {
 		for _, i := range nodeItems(f, nil) {
 			if p := vl.items[i].parent; p >= 0 {
 				i = p

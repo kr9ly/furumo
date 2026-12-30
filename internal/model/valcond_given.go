@@ -432,6 +432,7 @@ func (m *Model) resolveGivenCondItems(resolvers []*vResolver) {
 // 集合を受け取る given の条件のうち、値の項目の比較を、その集合の中の項目の式にする。名前の解決の中で呼ぶ
 // （使う項目を作る）。state と関連端の比較は、状態のグラフが読むので飛ばす。
 func (m *Model) resolveSetConds(resolvers []*vResolver) {
+	defer m.qualifySetCondItems()
 	for _, tr := range m.allTriggers() {
 		body, _, sc, ok := m.trigger(tr)
 		if !ok || len(resolvers) == 0 {
@@ -483,6 +484,41 @@ func (m *Model) resolveSetConds(resolvers []*vResolver) {
 				m.vals.setConds[g] = resolvers[bi].expr(g, x)
 			}
 		})
+	}
+}
+
+// 値の条件がある集合と同じ種類の1件の given には、条件が読む項目を、値が読まなくても足す。
+// そのレコードが集合に入るかは、この項目の値で決まるので、テストする人が準備する列にする。
+func (m *Model) qualifySetCondItems() {
+	vl := m.vals
+	for _, tr := range m.allTriggers() {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		var givens []*syntax.Given
+		walkLowerItems(body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				givens = append(givens, g)
+			}
+		})
+		for _, set := range givens {
+			x := vl.setConds[set]
+			if x == nil {
+				continue
+			}
+			e, _ := m.entityQuiet(set.Type, sc)
+			for _, other := range givens {
+				if o, _ := m.entityQuiet(other.Type, sc); o != e || other.Mult == "*" {
+					continue
+				}
+				for _, id := range exprItems(x, nil) {
+					if id >= 0 && vl.items[id].parent >= 0 {
+						vl.addQual(vl.items[id].base, other.Name)
+					}
+				}
+			}
+		}
 	}
 }
 

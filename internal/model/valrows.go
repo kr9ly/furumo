@@ -636,7 +636,8 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 		for _, p := range pins {
 			if p.node != nil && !slices.Contains(eqs, p.node) {
 				eqs = append(eqs, p.node)
-				if !p.hidden {
+				// readOnly は、条件の文は出さないが、読む項目の列は出す
+				if !p.hidden || p.readOnly {
 					shown = append(shown, p.node)
 				}
 			}
