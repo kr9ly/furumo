@@ -71,3 +71,54 @@ func TestSetupBindAmbiguous(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, strings.Join(got, "\n"))
 	}
 }
+
+// state を持たない entity の given（経路が state を読まない given）も、名前の規則と結ぶ行の対象になる。
+func TestSetupBindStatelessGiven(t *testing.T) {
+	src := func(final string) string {
+		return `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 会員 { state 状態: 未登録 { describe "未登録の会員" } | 登録済み { describe "登録済みの会員" } }
+  entity メモ { }
+  entry 登録する command by 管理者 {
+    describe "会員を登録する"
+    given 会員: 会員 "登録する会員"
+    given メモ: メモ "添えるメモ"
+    when 会員.状態 is 登録済み { fail 登録済み }
+    when 会員.状態 is 未登録 { move 会員.状態: 未登録 to 登録済み; result 登録完了 }
+  }
+  entry 読む query by 管理者 {
+    describe "会員とメモを読む"
+    given 会員: 会員 "読む会員"
+    given 紙: メモ "読むメモ"
+    when 会員.状態 is 未登録 { fail 未登録 }
+    when 会員.状態 is 登録済み { result 読めた }
+  }
+}
+usecase 登録する by 管理者 { from S.登録する {
+  case 会員.状態 is 登録済み { scenario 登録済みは登録できない }
+  case 会員.状態 is 未登録 { scenario 会員を登録する }
+} }
+usecase 読む by 管理者 { from S.読む {
+  case 会員.状態 is 未登録 { scenario 未登録は読めない }
+  case 会員.状態 is 登録済み { scenario 登録した会員を読む { setup 会員を登録する` + final + ` } }
+} }
+`
+	}
+	msgs := func(s string) string {
+		var got []string
+		for _, d := range build(t, s) {
+			got = append(got, d.Msg)
+		}
+		return strings.Join(got, "\n")
+	}
+	want := `given "紙" of scenario "読む.登録した会員を読む" has the same entity as given "メモ" of the setups before it`
+	if got := msgs(src("")); !strings.Contains(got, want) {
+		t.Errorf("%q が無い:\n%s", want, got)
+	}
+	for _, final := range []string{"; new 紙", "; given 紙 is メモ"} {
+		if got := msgs(src(final)); strings.Contains(got, "same entity") || strings.Contains(got, "no setup") {
+			t.Errorf("%s: エラーが出た:\n%s", final, got)
+		}
+	}
+}

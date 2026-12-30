@@ -353,6 +353,7 @@ type walker struct {
 	tailAlts map[*syntax.Scenario]map[string][]keptPath
 	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じレコードかどうかの条件を、furumospecの名前を出さずに書くのに使う
 	givenText map[string]string
+	givenEnts map[string]*syntax.Entity // 経路が通った、画面を持たない system の entity の given（関係で決まるものを除く）
 	// 読んだ、関係で決めた given（given 端末: キー.端末）。名前（fc.normで直したもの）から
 	relText map[string]*relGiven
 	// 関係で決めた given の、その関係の関連端のキー。名前（fc.normで直したもの）から
@@ -874,6 +875,8 @@ type keptPath struct {
 	relKeys map[string]string
 	// 同じレコードにして探索した given の組（given の名前から代表の名前）。経路の条件に「元 is 先」が無くても、この経路は同じレコードのときだけ通る
 	same map[string]string
+	// 経路が通った、画面を持たない system の entity の given（名前から entity）。setup の given の結び方が使う
+	givenEnts map[string]*syntax.Entity
 }
 
 // 関係で決めた given の、操作がその関係を変えたあとの主語（「（もとの given の説明）の（references の名前）だった（指す先の
@@ -960,7 +963,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same, givenEnts: w.givenEnts}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -1061,6 +1064,12 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					w.givenText = map[string]string{}
 				}
 				w.givenText[fc.norm(it.Name)] = it.Text
+			}
+			if e, _ := f.m.givenEntity(it, fc.sc); e != nil && f.m.recordEntities[e] && f.m.relGivens[it] == nil {
+				if w.givenEnts == nil {
+					w.givenEnts = map[string]*syntax.Entity{}
+				}
+				w.givenEnts[fc.norm(it.Name)] = e
 			}
 			if rel := f.m.relGivens[it]; rel != nil {
 				if w.relText == nil {

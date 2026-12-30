@@ -1010,6 +1010,12 @@ func (m *Model) collectRecordStates() {
 // 経路の、サーバーの entity の state を持つ given（名前から entity）。割り当てるもの。
 func recordGivens(p keptPath, rs map[*syntax.State]bool, infos map[*syntax.State]stateInfo) map[string]*syntax.Entity {
 	out := map[string]*syntax.Entity{}
+	// 経路が値の条件でだけ読む given と、state を持たない entity の given も、同じ entity の given として結ぶ
+	for g, e := range p.givenEnts {
+		if _, rel := p.relKeys[g]; !rel {
+			out[g] = e
+		}
+	}
 	for key := range p.origin {
 		v := p.vars[key]
 		// 逆方向の候補の、どれでもないレコード（「*.」）は、given ではないので割り当てない
@@ -1050,6 +1056,11 @@ func recordGivens(p keptPath, rs map[*syntax.State]bool, infos map[*syntax.State
 // setup のテストケースの、件のキーを持つ given（名前から entity）。
 func recordGivensOf(c setupCase, rs map[*syntax.State]bool, infos map[*syntax.State]stateInfo) map[string]*syntax.Entity {
 	out := map[string]*syntax.Entity{}
+	for g, e := range c.c.p.givenEnts {
+		if _, rel := c.c.p.relKeys[g]; !rel {
+			out[g] = e
+		}
+	}
 	add := func(key string) {
 		st := c.recState(key)
 		if st == nil {
@@ -1420,4 +1431,18 @@ func (l setupLinks) recordsOf(k int, written map[string]recWrite) (map[string]st
 		seen[r] = true
 	}
 	return asg, true
+}
+
+// 画面を持たない system の entity を集める（setup の given の結び方が、state を読まない given も対象にする）。
+// 経路の探索は、state を集める前にも行うので、画面を置いた直後に集める。
+func (m *Model) collectRecordEntities() {
+	m.recordEntities = map[*syntax.Entity]bool{}
+	for _, sys := range m.Systems {
+		if len(sys.Screens) > 0 {
+			continue
+		}
+		for _, e := range sys.Entities {
+			m.recordEntities[e] = true
+		}
+	}
 }

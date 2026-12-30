@@ -18,6 +18,8 @@ type Model struct {
 	// 画面を持たない system の entity の state（値の中の state を含む）。同じ種類の2件を、given の名前で区別して読む
 	// （setup の組み合わせと、事前条件の文）。アプリの entity は、いままでどおり種類ごとに1件として読む
 	recordStates map[*syntax.State]bool
+	// 画面を持たない system の entity（setup の given の結び方が、state を読まない given も対象にする）
+	recordEntities map[*syntax.Entity]bool
 	// 判断の結果の when の本体の never に入った経路（walker.neverEnds）。usecase ごとの経路の探索で集める
 	neverEnds []neverEnd
 	// 値の条件で、どの経路も届かないと解けた never（checkNeverValues）。coverage が、テストデータの無い同値パーティションの理由に使う
@@ -244,6 +246,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkGroups()
 	m.placeScreens(refs)
 	m.resolveRefs()
+	m.collectRecordEntities()
 	for _, name := range sortedKeys(m.Systems) {
 		sys := m.Systems[name]
 		m.checkShadowing(sys)
