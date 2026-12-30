@@ -49,6 +49,8 @@ type Model struct {
 	relGivens map[*syntax.Given]*relGiven
 	// 集合についての条件（any 一覧）から、その集合の given へ
 	setAtoms map[*syntax.Atom]setOfRecords
+	// furumospec の、集合を受け取る given の全部
+	starSets []setOfRecords
 	// move する1件を指す関連端の名前（movedRefs）
 	movedRefsMemo map[string][]string
 	// move で付け替えることのある関連端（movedEnds）

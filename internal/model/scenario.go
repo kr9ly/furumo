@@ -720,6 +720,8 @@ type traceRel struct {
 	// "given"で、集合を受け取る given についての条件（none 一覧、all 一覧.状態 is 確定）。経路は、この条件が成り立つ側を通る。
 	// 条件の Path の先頭が given の名前
 	set *syntax.Atom
+	// "move"で、集合を受け取る given の集合に、入った件と抜けた件
+	entered []setMember
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
 	same [2]string
 	// 「社員.本人 is not 会員」のように、関係をたどった先と given が別のレコードだという条件の、2つの名前
@@ -1275,13 +1277,20 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if f.graph != nil && f.movesUnique(it, fc) != nil {
 				st.pinned = append(slices.Clip(st.pinned), fc.norm(it.Target[0]))
 			}
+			before := st.env
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
 
 			// stateの変更は、検査のための内部のモデル。文書の流れには書かない。
 			// 変更した先の値にshowがあれば、その時点で見えるものが変わるので、それを記録する。
 			if w.tracing {
-				st = st.traced(w, w.moveEvent(it, fc))
+				ev := w.moveEvent(it, fc)
+				if len(f.m.starSets) > 0 {
+					if changed := f.setChanges(before, st.env, it, fc); len(changed) > 0 {
+						ev.relw().entered = changed
+					}
+				}
+				st = st.traced(w, ev)
 				if k, _ := f.key(it.Target, fc); k != "" && !contains(st.moved, k) {
 					st.moved = append(st.moved[:len(st.moved):len(st.moved)], k)
 				}
@@ -4012,6 +4021,9 @@ func (w *walker) setEvent(c *syntax.SetChange, fc fctx) traceEvent {
 //   - 含むか: 「追加する会員」のグループに「追加先のグループ」が含まれる、含まれない
 func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
 	m := w.f.m
+	if set, ok := m.setAtoms[a]; ok {
+		return w.givenSetText(a, set, fc)
+	}
 	if len(m.refs) == 0 || len(a.Path) < 2 || len(a.Path) > 3 || a.Quant == "" || fc.sc.givens[a.Path[0]] == nil {
 		return ""
 	}

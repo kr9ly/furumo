@@ -14,6 +14,8 @@ type setOfRecords struct {
 	entity *syntax.Entity
 	// given の条件のうち、state と関連端の条件。無ければ nil
 	cond syntax.Expr
+	// given の条件に、値の項目の条件もある。state と関連端の条件に合う件が、集合に入るとは限らない
+	byItem bool
 }
 
 // 集合を受け取る given（given 一覧: 会員 [*] { 状態 is 確定 }）を sc.sets に足す。並行に動く処理からも呼べる（m を変えない）。
@@ -31,7 +33,9 @@ func (m *Model) setGiven(g *syntax.Given, sc scope) error {
 	}
 	set := setOfRecords{given: g, entity: e}
 	if g.Set != nil {
-		set.cond, _, _ = m.splitSetCond(g, g.Set, e, sc)
+		var atoms []*syntax.Atom
+		set.cond, atoms, _ = m.splitSetCond(g, g.Set, e, sc)
+		set.byItem = countCompares(g.Set) > len(atoms)
 	}
 	sc.sets[g.Name] = set
 	return nil
@@ -40,7 +44,13 @@ func (m *Model) setGiven(g *syntax.Given, sc scope) error {
 func (m *Model) checkSetGiven(g *syntax.Given, sc scope) {
 	set := sc.sets[g.Name]
 	e := set.entity
-	if e == nil || g.Set == nil {
+	if e == nil {
+		return
+	}
+	if !slices.ContainsFunc(m.starSets, func(s setOfRecords) bool { return s.given == g }) {
+		m.starSets = append(m.starSets, set)
+	}
+	if g.Set == nil {
 		return
 	}
 	_, atoms, errs := m.splitSetCond(g, g.Set, e, sc)
@@ -235,6 +245,10 @@ func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 		found = found || ok
 		all = all && ok
 	}
+	// 値の項目の条件がある集合は、状態のグラフでは、どの件が入るかが決まらない。件が1件も入らないことも、一部だけが入ることもある
+	if set.byItem && a.Quant != "any" {
+		return true
+	}
 	switch a.Quant {
 	case "none":
 		return !found
@@ -316,6 +330,16 @@ func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom) []se
 }
 
 const maxSetKinds = 12
+
+func countCompares(x syntax.Expr) int {
+	switch x := x.(type) {
+	case *syntax.Binary:
+		return countCompares(x.Left) + countCompares(x.Right)
+	case nil:
+		return 0
+	}
+	return 1
+}
 
 // この種類の件が、条件 x に合うか。件の state だけでは決まらなければ、2つ目が false。
 func (k setKind) matches(x syntax.Expr) (bool, bool) {
@@ -399,4 +423,211 @@ func describeSet(ax axis, point int) string {
 		return "\"" + ax.path + "\" contains no record"
 	}
 	return "\"" + ax.path + "\" contains " + strings.Join(parts, " and ")
+}
+
+// 経路の中で、集合に入った件か、抜けた件。state と関連端の条件の分だけを見る。値の項目の条件は、値の層が合わせて決める。
+type setMember struct {
+	set *syntax.Given
+	// 件の given の名前。どの件かが決まらなければ ""
+	record string
+	add    bool
+	// 前に入っていたか、あとに入っているかが決まらない
+	unknown bool
+}
+
+// move mv で、集合の中身がどう変わるか。before と after は、move の前と後の組み合わせ。
+func (f *flow) setChanges(before, after envSet, mv *syntax.Move, fc fctx) []setMember {
+	if len(mv.Target) < 2 {
+		return nil
+	}
+	name := fc.norm(mv.Target[0])
+	e := fc.sc.givens[mv.Target[0]]
+	var out []setMember
+	for _, set := range f.m.starSets {
+		if e != nil && set.entity != e {
+			continue
+		}
+		if e == nil {
+			// given でない名前の先の件を変える move は、どの件かが決まらない
+			out = append(out, setMember{set: set.given, unknown: true})
+			continue
+		}
+		ic := itContext(fc, e, fc.inst(mv.Target[0]))
+		was, wasKnown := f.member(before, set, ic)
+		is, isKnown := f.member(after, set, ic)
+		switch {
+		case !wasKnown || !isKnown:
+			out = append(out, setMember{set: set.given, record: name, add: is, unknown: true})
+		case was != is:
+			out = append(out, setMember{set: set.given, record: name, add: is})
+		}
+	}
+	return out
+}
+
+// 件（itName）が、集合に入っているか。組み合わせによって違うか、読むキーの値が決まっていなければ、2つ目が false。
+func (f *flow) member(envs envSet, set setOfRecords, ic fctx) (bool, bool) {
+	var x syntax.Expr
+	if set.cond != nil {
+		x = onIt(set.cond)
+	}
+	var keys []string
+	st := f.m.existStates[set.entity]
+	tracked := st != nil && f.m.existTracked[st]
+	if tracked {
+		k, _ := f.key([]string{itName, syntax.ExistState}, ic)
+		keys = append(keys, k)
+	}
+	if x != nil {
+		for _, a := range atoms(x) {
+			k, _ := f.key(a.Path, ic)
+			keys = append(keys, k)
+		}
+	}
+	result, first := false, true
+	for _, env := range envs {
+		for _, k := range keys {
+			if _, ok := env.get(k); !ok {
+				return false, false
+			}
+		}
+		in := true
+		if tracked {
+			in = f.holds(env, &syntax.Atom{Kind: "is", Path: []string{itName, syntax.ExistState}, Values: []string{syntax.ExistYes}}, ic)
+		}
+		if in && x != nil {
+			in = f.holds(env, x, ic)
+		}
+		if !first && in != result {
+			return false, false
+		}
+		result, first = in, false
+	}
+	return result, !first
+}
+
+// 集合を受け取る given の、仕様書の文の主語（「会員が「ログインしている会員」で進みが「確定」の注文」）。条件で選ぶ given の主語と
+// 同じ作り方。givenText は、条件の相手の given の、仕様書の文の名前。条件を主語にできなければ、2つ目が false。
+// 値の層の列の見出しとテスト条件の文も、これを呼ぶ。
+func (m *Model) setSubject(set setOfRecords, givenText func(name string) string) (string, bool) {
+	var parts []string
+	var add func(x syntax.Expr) bool
+	add = func(x syntax.Expr) bool {
+		switch x := x.(type) {
+		case nil:
+			return true
+		case *syntax.Binary:
+			return x.Kind == "and" && add(x.Left) && add(x.Right)
+		case *syntax.Compare:
+			part, ok := m.setSubjectPart(x, set.entity, givenText)
+			parts = append(parts, part)
+			return ok
+		}
+		return false
+	}
+	if !add(set.given.Set) {
+		return "", false
+	}
+	if len(parts) == 0 {
+		return set.entity.Name, true
+	}
+	return strings.Join(parts, "で") + "の" + set.entity.Name, true
+}
+
+func (m *Model) setSubjectPart(x *syntax.Compare, e *syntax.Entity, givenText func(string) string) (string, bool) {
+	if x.Left == nil || len(x.Left.Path) != 1 || x.Left.Arith != nil || x.Left.Count || len(x.Left.Terms) > 0 {
+		return "", false
+	}
+	field := x.Left.Path[0]
+	values := x.Values
+	if r := x.Right; r != nil {
+		switch {
+		case r.Arith != nil || r.Count || len(r.Terms) > 0:
+			return "", false
+		case r.Str != nil:
+			return "", false
+		case r.Lit != "":
+			values = []string{r.Lit}
+		default:
+			values = []string{strings.Join(r.Path, ".")}
+		}
+	}
+	quoted := func() string {
+		out := make([]string, len(values))
+		for i, v := range values {
+			out[i] = "「" + v + "」"
+		}
+		return strings.Join(out, "か")
+	}
+	switch {
+	case m.refs[e][field] != nil:
+		if x.Op != "is" || len(values) != 1 || values[0] == syntax.Null {
+			return "", false
+		}
+		return field + "が" + givenText(values[0]), true
+	case findState(e.Items, field) != nil:
+		return field + "が" + quoted(), x.Op == "is"
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	text, ok := m.conditionConstText(m.owner[e], e, field, values[0])
+	if !ok {
+		return "", false
+	}
+	it := m.vals.items[firstItem(m.givenCondItems(syntax.GivenCond{Field: field, Name: values[0]}, m.owner[e], e))]
+	timeKind := it.kind == vMonth || it.kind == vDate || it.kind == vTime || it.kind == vDatetime
+	return field + "が" + comparePred(x.Op, text, timeKind, false), true
+}
+
+func firstItem(i int32, _ []int32) int32 { return i }
+
+// 集合についての条件の文。文の形は、多重度 * の関連端についての条件と同じ。主語にできなければ ""。
+func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string {
+	subj, ok := w.f.m.setSubject(set, func(name string) string { return w.subject(fc.norm(name)) })
+	if !ok {
+		return ""
+	}
+	switch {
+	case len(a.Path) == 2:
+		st := findState(set.entity.Items, a.Path[1])
+		if st == nil {
+			return ""
+		}
+		var texts []string
+		for _, name := range a.Values {
+			t := name
+			if a.Quant != "all" {
+				if i := valueIndex(st, name); i != absent {
+					t = orName(describeOf(st.Values[i]), name)
+				}
+			} else {
+				t = "「" + name + "」"
+			}
+			texts = append(texts, t)
+		}
+		what := strings.Join(texts, "か、")
+		switch a.Quant {
+		case "none":
+			return subj + "に、" + what + "が1件も無い"
+		case "any":
+			return subj + "に、" + what + "が1件以上ある"
+		}
+		return subj + "の全部が、" + what
+	case len(a.Path) > 2:
+		return ""
+	case len(a.Values) == 0:
+		if a.Quant == "none" {
+			return subj + "が1件も無い"
+		}
+		return subj + "が1件以上ある"
+	}
+	var names []string
+	for _, v := range a.Values {
+		names = append(names, w.subject(fc.norm(v)))
+	}
+	if a.Quant == "none" {
+		return subj + "に" + strings.Join(names, "か") + "が含まれない"
+	}
+	return subj + "に" + strings.Join(names, "か") + "が含まれる"
 }

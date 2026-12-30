@@ -315,7 +315,6 @@ func (m *Model) addGiven(g *syntax.Given, sc scope) {
 	}
 	if g.Mult == "*" {
 		m.checkSetGiven(g, sc)
-		m.errf(g, "a given of [*] is not supported yet")
 	}
 	if rel != nil {
 		m.relGivens[g] = rel

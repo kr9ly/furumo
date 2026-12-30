@@ -12,7 +12,6 @@ func TestSetGivenConditions(t *testing.T) {
 	run([]string{"check", "testdata/set-given"}, &out, &out)
 	got := out.String()
 	for _, want := range []string{
-		`a given of [*] is not supported yet`,
 		`value "停止" does not exist in state "状態"`,
 		`"名前" is not a state, a reference or a value item of entity "会員"`,
 		`any cannot be written in the condition of a given`,
@@ -28,7 +27,7 @@ func TestSetGivenConditions(t *testing.T) {
 func TestSetGivenItemComparisons(t *testing.T) {
 	var out bytes.Buffer
 	run([]string{"check", "testdata/set-given-item"}, &out, &out)
-	if got := out.String(); !strings.Contains(got, "1 error(s)") || !strings.Contains(got, "a given of [*] is not supported yet") {
+	if got := out.String(); !strings.Contains(got, "no errors.") {
 		t.Errorf("%s", got)
 	}
 }
@@ -55,7 +54,7 @@ func TestSetGivenForks(t *testing.T) {
 			`no when matches this combination: "一覧" contains no record.`,
 			`this when matches the same combination as the when at line 24: "一覧" contains a record whose "進み" is "確定"`,
 		},
-		"set-given-fork-st": nil,
+		"set-given-fork-st":  nil,
 		"set-given-fork-ref": {`so the check of this when for gaps and overlaps was skipped`},
 	} {
 		var out bytes.Buffer
@@ -68,6 +67,21 @@ func TestSetGivenForks(t *testing.T) {
 		}
 		if want == nil && strings.Contains(got, "no when matches") {
 			t.Errorf("%s:\n%s", dir, got)
+		}
+	}
+}
+
+// 集合についての条件の、仕様書の文。主語は given の条件から作る。
+func TestSetGivenSentences(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/set-given-text"}, &out, &out)
+	got := out.String()
+	for _, want := range []string{
+		"会員が「ログインしている会員」で進みが「確定」の注文が1件以上ある",
+		"会員が「ログインしている会員」で進みが「確定」の注文が1件も無い",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
 		}
 	}
 }
