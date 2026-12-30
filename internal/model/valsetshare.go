@@ -167,11 +167,14 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			switch {
 			case m.clearedRead(trace, it.coll, sh.collEnd[parent]):
 				hit.why = fmt.Sprintf("reads the set %q after \"delete all\" removes its records. furumo does not yet count the set as empty there. read the set before \"delete all\"", it.coll)
+			case undecidedPair(p.trace, it.coll) != [2]string{}:
+				pair := undecidedPair(p.trace, it.coll)
+				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the givens %q and %q are the same record. split with \"when %s is not %s\"", it.coll, pair[0], pair[1], pair[1], pair[0])
 			case m.unstatedMember(p, it.coll) != "":
 				record := m.unstatedMember(p, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))
-			case it.parent >= 0 && len(setMembers(p.trace, it.coll)) > 1:
-				hit.why = fmt.Sprintf("reads the items of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(setMembers(p.trace, it.coll)))
+			case it.parent >= 0 && it.kind == vText && len(setMembers(p.trace, it.coll)) > 1:
+				hit.why = fmt.Sprintf("reads a text item of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(setMembers(p.trace, it.coll)))
 			default:
 				continue
 			}
@@ -304,4 +307,17 @@ func setSplitExample(p *keptPath, set, record string) string {
 		}
 	}
 	return "\"when\""
+}
+
+// 集合 set に入る given のうち、同じレコードかを経路が言っていない2件。無ければ空。
+func undecidedPair(trace []traceEvent, set string) [2]string {
+	names := setMembers(trace, set)
+	for i, a := range names {
+		for _, b := range names[i+1:] {
+			if _, decided := sameGiven(trace, a, b); !decided {
+				return [2]string{a, b}
+			}
+		}
+	}
+	return [2]string{}
 }

@@ -34,6 +34,8 @@ type vPin struct {
 	size int8
 	// member が空でなければ、item の集合の中に、この名前の given のレコードがある
 	member string
+	// at が 0 でなければ、item の要素 at 番が、member のレコード
+	at int16
 	// memberAll なら、集合の中の全部が、そのレコード（0件でもよい）
 	memberAll bool
 	// change が 0 でなければ、item の集合に、呼び出しより前に member を足した（1）か外した（-1）
@@ -232,6 +234,12 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 		}
 		if p.added != "" {
 			if n := k.vl.allOrAdded(p); n != nil {
+				parts = append(parts, n)
+			}
+			continue
+		}
+		if p.at != 0 {
+			if n := k.vl.memberAt[memberAtKey{p.item, p.member, p.at}]; n != nil {
 				parts = append(parts, n)
 			}
 			continue
@@ -460,6 +468,12 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			}
 			continue
 		}
+		if p.at != 0 {
+			if n := vl.memberAt[memberAtKey{p.item, p.member, p.at}]; n != nil {
+				parts = append(parts, n)
+			}
+			continue
+		}
 		if p.member != "" {
 			if n := vl.memberNode[memberKey{p.item, p.member, p.memberAll}]; n != nil {
 				parts = append(parts, n)
@@ -535,7 +549,6 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			if !ok || !x.in || recordAbsent(p, x.record, len(p.trace)) && !removed(id, x.record) || removed(id, x.record) {
 				continue
 			}
-			add(vPin{item: id, member: x.record})
 			same := func(n string) bool { same, _ := sameGiven(p.trace, n, x.record); return same }
 			if !slices.ContainsFunc(members[id], same) {
 				members[id] = append(members[id], x.record)
@@ -543,7 +556,16 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(members)) {
-		add(vPin{item: id, size: 1, delta: int8(min(len(members[id]), maxChanges+2)) - 1})
+		names := members[id]
+		add(vPin{item: id, size: 1, delta: int8(min(len(names), maxChanges+2)) - 1})
+		// 1件なら、どれかの要素。2件以上は、同じ要素が2件分を満たさないように、番号ごとに別の要素にする
+		for i, name := range names[:min(len(names), maxCopies)] {
+			pin := vPin{item: id, member: name}
+			if len(names) > 1 {
+				pin.at = int16(i + 1)
+			}
+			add(pin)
+		}
 	}
 	for _, c := range changes {
 		pin := vPin{item: c.item, member: c.member, change: -1, solveBefore: reads.solveBefore[c.item]}

@@ -99,6 +99,8 @@ type vShared struct {
 	sizeNode map[sizeKey]*fNode
 	// 関連端の集合の中に、ある名前の given のレコードがあることの葉（sizePins）
 	memberNode map[memberKey]*fNode
+	// 集合の given の要素 cp 番が、ある名前の given のレコードであることの葉（2件以上が入る集合のピン）
+	memberAt map[memberAtKey]*fNode
 	// unique の行の式と、葉の木に直したもの。値は、2件の項目
 	uniqueExpr map[*vExpr][2]int32
 	uniqueNode map[*fNode][2]int32
@@ -1407,8 +1409,13 @@ func (vl *valueLayer) eqNodes() {
 
 // 項目 a と b（同じ型。一覧の中の項目なら、要素の番号 cp）が等しいことの葉。文字列は cp を読まない。一覧は nil。
 func (vl *valueLayer) itemEq(a, b int32, cp int16) *fNode {
+	return vl.itemEqAt(a, b, cp, cp)
+}
+
+// itemEq で、a と b の要素の番号が違うもの。
+func (vl *valueLayer) itemEqAt(a, b int32, ca, cb int16) *fNode {
 	it := &vl.items[a]
-	x, y := vref{item: a, copy: cp}, vref{item: b, copy: cp}
+	x, y := vref{item: a, copy: ca}, vref{item: b, copy: cb}
 	switch it.kind {
 	case vEnum:
 		var parts []*fNode

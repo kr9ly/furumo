@@ -424,6 +424,12 @@ type memberKey struct {
 	all   bool
 }
 
+type memberAtKey struct {
+	item int32
+	name string
+	cp   int16
+}
+
 // 集合の中の1件（all なら全部）が、given の名前のレコードである葉。読んでいる項目の全部が、同じ1件で等しい。
 // 一覧の中の文字列は any で比べられないので、足さない。
 func (m *Model) memberNodes() {
@@ -463,6 +469,29 @@ func (m *Model) memberNodes() {
 			}
 			if sh.memberNode == nil {
 				sh.memberNode = map[memberKey]*fNode{}
+			}
+			// 集合の given は、2件以上のレコードが入るときに、要素の番号ごとに別のレコードにする
+			if !strings.Contains(path, ".") {
+				for cp := int16(1); cp <= maxCopies; cp++ {
+					var at []*fNode
+					for _, base := range sortedBases(sh.collChildOf, path) {
+						child := sh.collChildOf[qualKey{base, path}]
+						other := base
+						if q, ok := sh.qualOf[qualKey{base, name}]; ok && !sh.aliased[q] {
+							other = q
+						}
+						if sh.items[child].kind == vText {
+							continue
+						}
+						if f := vl.itemEqAt(child, other, cp, 0); f != nil {
+							at = append(at, f)
+						}
+					}
+					if sh.memberAt == nil {
+						sh.memberAt = map[memberAtKey]*fNode{}
+					}
+					sh.memberAt[memberAtKey{parent, name, cp}] = fAndOf(at...)
+				}
 			}
 			q := fAndOf(parts...)
 			for _, all := range []bool{false, true} {

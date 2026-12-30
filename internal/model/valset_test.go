@@ -477,3 +477,73 @@ usecase 調べる by 担当者 {
 		t.Errorf("削除後の0件の行が無い:\n%s", doc)
 	}
 }
+
+// 2件の given が入る集合は、番号ごとに別のレコードにして解く。同じレコードかを経路が言わなければ、エラー。
+func TestSetGivenTwoMembers(t *testing.T) {
+	spec := `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  decision 合計を判定する() { result 多い; result 少ない }
+  entry 調べる command by 担当者 {
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    given 一件目: 注文 "一件目の注文"
+    given 二件目: 注文 "二件目の注文"
+BODY
+  }
+}
+values 注文の値 {
+  item 合計: int 0..1000 of サーバー.注文 { example 100 }
+  サーバー.合計を判定する is 多い when sum 対象.合計 > 300 and 一件目.合計 >= 0 and 二件目.合計 >= 0
+  サーバー.合計を判定する is 少ない when sum 対象.合計 <= 300
+}
+usecase 調べる by 担当者 {
+  from サーバー.調べる {
+CASES
+  }
+}
+`
+	call := `call 合計を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }`
+	cases := `case サーバー.合計を判定する is 多い { scenario 多い }
+case サーバー.合計を判定する is 少ない { scenario 少ない }`
+	states := func(inner string) string {
+		return "when 一件目.出荷 is 出荷済み { result 対象外 }\nwhen 一件目.出荷 is 未出荷 {\nwhen 二件目.出荷 is 出荷済み { result 対象外 }\nwhen 二件目.出荷 is 未出荷 {\n" + inner + "\n}\n}"
+	}
+	stateCases := func(inner string) string {
+		return "case 一件目.出荷 is 出荷済み { scenario 一件目 }\ncase 一件目.出荷 is 未出荷 {\ncase 二件目.出荷 is 出荷済み { scenario 二件目 }\ncase 二件目.出荷 is 未出荷 {\n" + inner + "\n}\n}"
+	}
+	for _, c := range []struct {
+		body, cases, want string
+	}{
+		{"when 二件目 is 一件目 { result 同じ }\nwhen 二件目 is not 一件目 {\n" + states(call) + "\n}",
+			"case 二件目 is 一件目 { scenario 同じ }\ncase 二件目 is not 一件目 {\n" + stateCases(cases) + "\n}", ""},
+		{states(call), stateCases(cases), "are the same record"},
+	} {
+		f, errs := syntax.Parse("g.furumospec", strings.NewReplacer("BODY", c.body, "CASES", c.cases).Replace(spec))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		m, diags := Build([]*syntax.File{f})
+		var got []string
+		for _, d := range diags {
+			if !d.Note {
+				got = append(got, d.Msg)
+			}
+		}
+		if c.want == "" {
+			if len(got) > 0 {
+				t.Errorf("エラーか警告が出た: %q", got)
+				continue
+			}
+			// 合計が0の2件は、一覧にも2件
+			if doc := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(doc, "(0) (0)") {
+				t.Errorf("2件が別のレコードになっていない:\n%s", doc)
+			}
+		} else if !strings.Contains(strings.Join(got, "\n"), c.want) {
+			t.Errorf("エラーが %q（期待は %q）", got, c.want)
+		}
+	}
+}
