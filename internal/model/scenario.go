@@ -683,17 +683,18 @@ type traceEvent struct {
 	// "given"で、多重度 * の関連端が空か（none）空でないか（any）の条件のとき、その名前の並びと、空でないか
 	sized    string
 	nonEmpty bool
-	// 「any 端 is given」の条件のとき、その given の名前
-	member  string
-	moved   string // "move"で、変えた先の値
-	inner   bool   // 呼び出したentryの中で起きたこと
-	many    bool   // "move"と"given"で、対象がmanyのstate
-	file    string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
-	line    int
-	entry   bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
-	callee  string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
-	direct  bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
-	applied bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
+	// 「any 端 is given」「all 端 is given」の条件のとき、その given の名前。all なら memberAll
+	member    string
+	memberAll bool
+	moved     string // "move"で、変えた先の値
+	inner     bool   // 呼び出したentryの中で起きたこと
+	many      bool   // "move"と"given"で、対象がmanyのstate
+	file      string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
+	line      int
+	entry     bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
+	callee    string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
+	direct    bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
+	applied   bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
 	// "return"で、呼び出し元が待つのをやめた（cancelの文）あとに、entryが処理を終えて返した結果。呼び出し元は受け取らない。
 	// 呼ばれた側から見れば、ふつうの結果
 	cancelled bool
@@ -2544,6 +2545,9 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 			if a.Quant == "any" && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
 				ev.member = a.Values[0]
 			}
+		}
+		if len(a.Path) > 1 && a.Quant == "all" && !a.Not && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
+			ev.sized, ev.member, ev.memberAll = strings.Join(a.Path, "."), a.Values[0], true
 		}
 		var v *fvar
 		if ev.key, v = w.f.key(a.Path, fc); v != nil {

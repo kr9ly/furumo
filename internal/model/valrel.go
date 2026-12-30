@@ -325,9 +325,10 @@ func (m *Model) checkCollAssumes() {
 type memberKey struct {
 	item  int32
 	given string
+	all   bool
 }
 
-// 集まりの中の1件が、given の名前のレコードである葉。読んでいる項目の全部が、同じ1件で等しい。
+// 集まりの中の1件（all なら全部）が、given の名前のレコードである葉。読んでいる項目の全部が、同じ1件で等しい。
 // 一覧の中の文字列は any で比べられないので、足さない。
 func (m *Model) memberNodes() {
 	vl := m.vals
@@ -367,7 +368,10 @@ func (m *Model) memberNodes() {
 			if sh.memberNode == nil {
 				sh.memberNode = map[memberKey]*fNode{}
 			}
-			sh.memberNode[memberKey{parent, name}] = leaf(lit{kind: lQuant, q: fAndOf(parts...), many: parent})
+			q := fAndOf(parts...)
+			for _, all := range []bool{false, true} {
+				sh.memberNode[memberKey{parent, name, all}] = leaf(lit{kind: lQuant, all: all, q: q, many: parent})
+			}
 		}
 	}
 }

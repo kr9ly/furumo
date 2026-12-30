@@ -33,6 +33,8 @@ type vPin struct {
 	size int8
 	// member が空でなければ、item の集まりの中に、この名前の given のレコードがある
 	member string
+	// memberAll なら、集まりの中の全部が、そのレコード（0件でもよい）
+	memberAll bool
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -194,7 +196,7 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 			continue
 		}
 		if p.member != "" {
-			if n := k.vl.memberNode[memberKey{p.item, p.member}]; n != nil {
+			if n := k.vl.memberNode[memberKey{p.item, p.member, p.memberAll}]; n != nil {
 				parts = append(parts, n)
 			}
 			continue
@@ -399,7 +401,7 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			continue
 		}
 		if p.member != "" {
-			if n := vl.memberNode[memberKey{p.item, p.member}]; n != nil {
+			if n := vl.memberNode[memberKey{p.item, p.member, p.memberAll}]; n != nil {
 				parts = append(parts, n)
 			}
 			continue
@@ -454,10 +456,10 @@ func (m *Model) sizePins(p *keptPath) []vPin {
 		if ev.nonEmpty {
 			pin.size = 1
 		}
-		if !slices.Contains(out, pin) {
+		if !ev.memberAll && !slices.Contains(out, pin) {
 			out = append(out, pin)
 		}
-		if pin = (vPin{item: id, member: ev.member}); ev.member != "" && !slices.Contains(out, pin) {
+		if pin = (vPin{item: id, member: ev.member, memberAll: ev.memberAll}); ev.member != "" && !slices.Contains(out, pin) {
 			out = append(out, pin)
 		}
 	}

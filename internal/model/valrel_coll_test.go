@@ -188,3 +188,32 @@ func TestRelationCollectionMember(t *testing.T) {
 		t.Errorf("「外すグループ」が集まりの中にあるのに、定員の条件が両立する行がある:\n%s", doc)
 	}
 }
+
+// 「all 端 is given」と決めた経路では、集まりの中の全部が、その given のレコード。
+func TestRelationCollectionAll(t *testing.T) {
+	src := strings.Replace(collSpec, `    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }`, `    when all 会員.グループ is 元 {
+      call 残せる() {
+        when result 残せる { result 外した }
+        when result 残せない { fail 定員 }
+      }
+    }`, 1)
+	src = strings.Replace(src, `    case none 会員.グループ is 元 { scenario 入っていないグループからは外せない }
+    case any 会員.グループ is 元 { scenario 会員をグループから外す }`, `    case all 会員.グループ is 元 { scenario 会員をグループから外す }`, 1)
+	src = strings.Replace(src, "  decision 判定する() {", `  decision 残せる() {
+    describe "外してよいか"
+    result 残せる
+    result 残せない
+  }
+  decision 判定する() {`, 1)
+	src += `values 外す {
+  item 定員: int 0..1000 of グループサーバー.グループ { describe "定員" }
+  グループサーバー.残せる is 残せる when 元.定員 >= 100 and any 会員.グループ.定員 < 100
+  グループサーバー.残せる is 残せない when not (元.定員 >= 100 and any 会員.グループ.定員 < 100)
+}
+`
+	doc := collDoc(t, src)
+	if !strings.Contains(doc, "| 1-1 | 1-1-a | 実行不可能 |") {
+		t.Errorf("集まりの全部が「外すグループ」なのに、定員の違う行がある:\n%s", doc)
+	}
+}
