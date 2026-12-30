@@ -2015,7 +2015,14 @@ func (g *graph) environment(id int) {
 					g.link(id, gnode{n.active, e.with(sk.key, cur|1<<i), n.waits}, g.id(sk.labels[j]), "")
 				}
 			} else if cur != i {
-				g.link(id, gnode{n.active, g.set(e, sk.key, i), n.waits}, g.id(sk.labels[j]), "")
+				ne := g.set(e, sk.key, i)
+				if sk.st.Name == syntax.ExistState {
+					for _, born := range g.born(ne, sk.key) {
+						g.link(id, gnode{n.active, born, n.waits}, g.id(sk.labels[j]), "")
+					}
+					continue
+				}
+				g.link(id, gnode{n.active, ne, n.waits}, g.id(sk.labels[j]), "")
 			}
 		}
 	}
