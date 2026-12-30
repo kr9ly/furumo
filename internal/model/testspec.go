@@ -2672,7 +2672,8 @@ func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond, rec m
 	byState := map[string][]int{}
 	for i, c := range conds {
 		k := fmt.Sprintf("%p", c.v.st)
-		if rec[c.v.st] {
+		// 関連端も、持ち主のレコードごとにまとめる（別のレコードの「統合先が無い」を1つにすると、あとの行から消える）
+		if rec[c.v.st] || c.v.ref != nil {
 			k += "\x00" + c.rk
 		}
 		byState[k] = append(byState[k], i)
