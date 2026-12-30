@@ -106,6 +106,11 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 		if target == "" || target == g.freshInst(v.ref.target) || exist == nil || !g.m.existTracked[exist] {
 			continue
 		}
+		// 指す先の存在をこのスライスが持たなければ、組み合わせから削除されたかは分からない。関連端を付ける操作は
+		// 指す先の存在を読むので、削除がこの関連端を残しうるスライスは、存在と、それを変える削除も持つ
+		if !g.sl.states[exist] {
+			continue
+		}
 		// 組み合わせに無い state は初期値（存在しない）
 		if x, ok := e.get(target + "." + syntax.ExistState); ok && x == valueIndex(exist, syntax.ExistYes) {
 			continue

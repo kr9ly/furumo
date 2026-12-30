@@ -1,0 +1,33 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "外で作る"; references 既定: 届け先 [0..1] "既定"; state 状態: 有効 { describe "有効" } | 停止 { describe "停止" } }
+  entity 届け先 { }
+  entry 追加する command by 利用者 {
+    describe "追加する"
+    given 会員: 会員 "会員"
+    given 新: 届け先 [0..1] "届け先"
+    when 新 is null { create 新; result 追加した }
+    when 新 is not null { result 済み }
+  }
+  entry 設定する command by 利用者 {
+    describe "設定する"
+    given 会員: 会員 "会員"
+    given 選ぶ: 届け先 "届け先"
+    when 会員.状態 is 有効 { move 会員.既定: null | others to 選ぶ; result 設定した }
+    when 会員.状態 is 停止 { result 停止中 }
+  }
+  entry 停止する command by 利用者 {
+    describe "停止する"
+    given 会員: 会員 "会員"
+    move 会員.状態: 有効 | 停止 to 停止
+    result 停止した
+  }
+  entry 削除する command by 利用者 {
+    describe "削除する"
+    given 消す: 届け先 [0..1] "消す届け先"
+    when 消す is null { result 無し }
+    when 消す is not null { delete 消す; result 削除した }
+  }
+}

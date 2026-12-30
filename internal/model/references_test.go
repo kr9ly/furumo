@@ -82,6 +82,10 @@ func TestReferencesResolve(t *testing.T) {
     when none 会員.統合元.状態 is 統合済み { result 統合先でない }
   }`)
 	for _, e := range errs {
+		// 取得する は、キーが端末を指す前にも読めるので、多重度 1 の報告は出る。名前の解決のエラーではない
+		if strings.Contains(e, "may not point at a record yet") {
+			continue
+		}
 		for _, w := range []string{"reference", "null", "given", "does not exist", "inverse", "many"} {
 			if strings.Contains(e, w) {
 				t.Errorf("名前の解決のエラーが出た: %s", e)

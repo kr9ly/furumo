@@ -2,6 +2,7 @@ package model
 
 import (
 	"math/big"
+	"slices"
 	"sort"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -114,8 +115,13 @@ func (m *Model) slices() []*slice {
 		return m.sliceCache
 	}
 	m.mustNotPrepare(preparedFlows, "slices")
-	idx := make(map[*syntax.State]int, len(m.states))
-	for i, st := range m.states {
+	// スライスの依存の頂点は、state と、関連端の代わりの state。代わりは後ろに置く（起点には、書いた state が先に選ばれる）
+	states := slices.Clone(m.states)
+	for _, r := range m.directRefs() {
+		states = append(states, r.slot)
+	}
+	idx := make(map[*syntax.State]int, len(states))
+	for i, st := range states {
 		idx[st] = i
 	}
 	byEntry := map[*syntax.Entry]*unit{}
@@ -152,7 +158,7 @@ func (m *Model) slices() []*slice {
 		}
 		add(u)
 	}
-	writers := make([][]*unit, len(m.states))
+	writers := make([][]*unit, len(states))
 	for _, u := range m.units {
 		for st := range u.writes {
 			if i, ok := idx[st]; ok {
@@ -210,7 +216,7 @@ func (m *Model) slices() []*slice {
 		}
 		add := func(i int) {
 			if launch {
-				closersAt[m.states[i]] = append(closersAt[m.states[i]], u)
+				closersAt[states[i]] = append(closersAt[states[i]], u)
 			} else {
 				writers[i] = append(writers[i], u)
 			}
@@ -291,9 +297,9 @@ func (m *Model) slices() []*slice {
 			covered[x] = true
 		}
 	}
-	adj := make([][]int, len(m.states))
-	stamp := make([]int, len(m.states))
-	for i := range m.states {
+	adj := make([][]int, len(states))
+	stamp := make([]int, len(states))
+	for i := range states {
 		for _, w := range writers[i] {
 			if covered[w] {
 				continue
@@ -319,8 +325,8 @@ func (m *Model) slices() []*slice {
 	}
 	done := map[int]bool{}
 	// 到達したかどうかは、起点ごとの番号で持つ。起点ごとに配列を作り直すと、起点の数とstateの数の積の手間になる。
-	reach := make([]int, len(m.states))
-	for i := range m.states {
+	reach := make([]int, len(states))
+	for i := range states {
 		if hasIn[comp[i]] || done[comp[i]] {
 			continue
 		}
@@ -341,11 +347,14 @@ func (m *Model) slices() []*slice {
 			}
 		}
 		sort.Ints(visited)
-		sl := &slice{states: map[*syntax.State]bool{}, root: m.states[i]}
+		sl := &slice{states: map[*syntax.State]bool{}, root: states[i]}
 		used := map[*unit]bool{}
 		for _, j := range visited {
-			sl.states[m.states[j]] = true
-			sl.ordered = append(sl.ordered, m.states[j])
+			sl.states[states[j]] = true
+			// 関連端の代わりの state は値を持たないので、ノードに持つ state の一覧には入れない
+			if j < len(m.states) {
+				sl.ordered = append(sl.ordered, states[j])
+			}
 			for _, w := range writers[j] {
 				for _, u := range members[w] {
 					if !used[u] {
@@ -356,7 +365,7 @@ func (m *Model) slices() []*slice {
 			}
 		}
 		for _, j := range visited {
-			for _, u := range leaversAt[m.states[j]] {
+			for _, u := range leaversAt[states[j]] {
 				if !used[u] {
 					used[u] = true
 					sl.units = append(sl.units, u)
@@ -366,6 +375,10 @@ func (m *Model) slices() []*slice {
 					sl.leavers[u] = true
 				}
 			}
+		}
+		// 関連端だけが起点で、変えるトリガーが無ければ、調べるものが無い
+		if i >= len(m.states) && len(sl.units) == 0 {
+			continue
 		}
 		sort.Slice(sl.units, func(a, b int) bool { return order[sl.units[a]] < order[sl.units[b]] })
 		m.sliceCache = append(m.sliceCache, sl)
@@ -698,6 +711,9 @@ func (m *Model) stateLabels() (map[*syntax.State]string, map[*syntax.State]strin
 				screens[st] = sname + "." + top.Def.Name
 			}
 		}
+	}
+	for _, r := range m.directRefs() {
+		labels[r.slot] = m.owner[r.from] + "." + r.from.Name + "." + r.decl.Name
 	}
 	return labels, screens
 }

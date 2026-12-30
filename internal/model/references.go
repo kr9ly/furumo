@@ -23,6 +23,8 @@ type refEnd struct {
 	// setup の照合（prior.go）で、この関連端の値を比べるための、固定の state。値は「null」と「linked」。
 	// 多重度 * なら、値は「含まない」と「含む」（相手ごとの変数を、まとめて1つの state として比べる）
 	canon *syntax.State
+	// もとの方向なら、スライスに入れるときの代わりの state（anchor）
+	slot *syntax.State
 }
 
 // 多重度が * か（いくつものレコードを指す）。
@@ -77,7 +79,8 @@ func (m *Model) addRefs(e *syntax.Entity) {
 		if r.Mult == "*" {
 			canon = &syntax.State{Name: r.Name, Values: []*syntax.Value{{Name: "含まない"}, {Name: "含む"}}}
 		}
-		m.refs[e][r.Name] = &refEnd{decl: r, from: e, canon: canon}
+		m.refs[e][r.Name] = &refEnd{decl: r, from: e, canon: canon,
+			slot: &syntax.State{Node: syntax.Node{Kind: "state", Line: r.Line, Path: r.Path}, Name: r.Name}}
 	}
 }
 
@@ -422,27 +425,32 @@ func (m *Model) canonExpr(e syntax.Expr, sc scope) syntax.Expr {
 	return e
 }
 
-// 関連端を、スライス（グラフが一緒に持つ state のまとまり）に入れるときの代わりの state。関連端を宣言した entity の、
-// 最初の state。関連端は、組み合わせごとに作る state（refVar）なので、スライスの元になる state の一覧に無い。
-// state の無い entity（2つのレコードを結ぶだけの、所属のようなもの）は、その関連端が指す先の entity の最初の state。
-// 指す先にも state が無ければ nil（スライスに入らない）。
+// 関連端を、スライス（グラフが一緒に持つ state のまとまり）に入れるときの代わりの state。関連端は、組み合わせごとに作る
+// state（refVar）なので、スライスの元になる state の一覧に無い。関連端ごとに1つ持つ。同じ entity の state とまとめると、
+// その state を読むだけの画面のスライスに、関係の無い関連端を書くトリガーが入り、グラフが何倍にもなる。
+// 値は持たない。逆方向の関連端は、もとの方向の代わりの state を使う。
 func (r *refEnd) anchor() *syntax.State {
-	if st := firstState(r.from); st != nil {
-		return st
+	if r.inverseOf != nil {
+		return r.inverseOf.anchor()
 	}
-	return firstState(r.target)
+	return r.slot
 }
 
-func firstState(e *syntax.Entity) *syntax.State {
-	if e == nil {
-		return nil
-	}
-	for _, it := range e.Items {
-		if st, ok := it.(*syntax.State); ok {
-			return st
+// もとの方向の関連端を、system、entity、関連端の名前の順で返す。
+func (m *Model) directRefs() []*refEnd {
+	var out []*refEnd
+	for _, sysName := range sortedKeys(m.Systems) {
+		sys := m.Systems[sysName]
+		for _, en := range sortedKeys(sys.Entities) {
+			refs := m.refs[sys.Entities[en]]
+			for _, name := range sortedKeys(refs) {
+				if refs[name].inverseOf == nil {
+					out = append(out, refs[name])
+				}
+			}
 		}
 	}
-	return nil
+	return out
 }
 
 // 組み合わせの変数が、スライスのどの state に当たるか。

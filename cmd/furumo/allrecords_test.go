@@ -176,3 +176,12 @@ func TestMoveAllReference(t *testing.T) {
 		t.Errorf("no %q\n%s", want, out.String())
 	}
 }
+
+// 削除する操作が関連端を読まなくても、削除したレコードを指したまま残ることは、状態のグラフで報告する
+func TestDeleteUnreadReference(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/delete-unread-reference"}, &out, &out)
+	if want := `"会員.既定" still points at a deleted record`; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q\n%s", want, out.String())
+	}
+}

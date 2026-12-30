@@ -294,6 +294,9 @@ func (m *Model) stateInfos() map[*syntax.State]stateInfo {
 			}
 		}
 	}
+	for _, r := range m.directRefs() {
+		m.infos[r.slot] = stateInfo{entity: r.from}
+	}
 	return m.infos
 }
 
