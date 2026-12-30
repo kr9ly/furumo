@@ -20,12 +20,22 @@ import (
 // 隠れた state を持つ entity は、create か delete か、0..1 の given か、external を書いたもの。どれも無ければ、いまと同じ。
 // create も delete も無い entity は、存在するかを、読むたびにどちらでもありうる値として読む（flow.split）。
 func (m *Model) lowerExistence(files []*syntax.File) {
+	// system は、いくつものファイルに分けて書ける。entity と、それを読むトリガーが別のファイルでもよいので、まとめて置き換える
+	var order []*syntax.System
+	merged := map[string]*syntax.System{}
 	for _, f := range files {
 		for _, it := range f.Items {
 			if sys, ok := it.(*syntax.System); ok {
-				m.lowerSystem(sys)
+				if merged[sys.Name] == nil {
+					merged[sys.Name] = &syntax.System{Node: sys.Node, Name: sys.Name}
+					order = append(order, merged[sys.Name])
+				}
+				merged[sys.Name].Items = append(merged[sys.Name].Items, sys.Items...)
 			}
 		}
+	}
+	for _, sys := range order {
+		m.lowerSystem(sys)
 	}
 }
 

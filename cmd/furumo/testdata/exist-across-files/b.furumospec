@@ -1,0 +1,17 @@
+system サーバー as ネットワーク越し {
+  process 始める(届け先: 届け先) {
+    when 届け先 is null { fail 無し }
+    when 届け先 is not null { result 甲 }
+  }
+  entry 確定する command by 利用者 {
+    describe "確定する"
+    given 届け先: 届け先 [0..1] "届け先"
+    call 始める(届け先) { when result 甲 { result 甲 } when fail 無し { fail 無し } }
+  }
+  entry 捨てる command by 利用者 {
+    describe "捨てる"
+    given 届け先: 届け先 [0..1] "届け先"
+    when 届け先 is null { result 無し }
+    when 届け先 is not null { delete 届け先; result 捨てた }
+  }
+}

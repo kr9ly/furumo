@@ -201,3 +201,11 @@ func TestProcessParamNull(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out.String())
 	}
 }
+
+// entity を、それを読むトリガーと別のファイルに宣言しても、create、delete、「名前 is null」が書ける
+func TestExistAcrossFiles(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"check", "testdata/exist-across-files"}, &out, &out); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out.String())
+	}
+}
