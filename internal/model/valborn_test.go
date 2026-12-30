@@ -197,3 +197,17 @@ func TestCreateSetsEnumItem(t *testing.T) {
 		}
 	}
 }
+
+// 順序の無い列挙は、項目どうしを is と is not で比べられる。
+func TestCompareUnorderedEnumItems(t *testing.T) {
+	src := strings.Replace(bornSpec, `given 会員: 会員 [0..1] "登録する会員"`, `given 会員: 会員 [0..1] "登録する会員"
+    given 紹介者: 会員 "紹介した会員"
+    given 招待者: 会員 "招待した会員"`, 1)
+	src = strings.Replace(src, "values 会員の値 {", "values 会員の値 {\n  item 種別: 一般 | 優良 of サーバー.会員 { describe \"会員の種別\" }", 1)
+	src = strings.Replace(src, "会員.ポイント >= 100", "紹介者.種別 is 招待者.種別", 1)
+	src = strings.Replace(src, "会員.ポイント < 100", "紹介者.種別 is not 招待者.種別", 1)
+	got := renderScoped(t, src, "サーバー", (*Model).testsDoc)
+	if !strings.Contains(got, "「紹介した会員」の種別が「招待した会員」の種別と同じ") {
+		t.Errorf("列挙の項目どうしを比べられない:\n%s", got)
+	}
+}

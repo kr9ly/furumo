@@ -274,6 +274,31 @@ func (c *compiler) itemOf(o vOperand) *vItem {
 	return nil
 }
 
+// 順序の無い列挙の項目どうしの is と is not。同じ値の組を並べた式にする（値の名前で合わせる）。
+// ほかの形（順序のある列挙、一覧の中の項目、定数との比較）は nil。
+func (c *compiler) sameEnum(op string, l, r vOperand) *fNode {
+	a, b := c.itemOf(l), c.itemOf(r)
+	if a == nil || b == nil || a.kind != vEnum || b.kind != vEnum || a.ordered || b.ordered ||
+		a.parent >= 0 || b.parent >= 0 || l.count || r.count || len(l.terms) > 0 || len(r.terms) > 0 || op != "is" && op != "is not" {
+		return nil
+	}
+	one := func(o vOperand, i int) *fNode { return c.node(&vExpr{kind: exEnum, l: o, set: 1 << i}) }
+	var pairs []*fNode
+	for i, name := range a.enum {
+		j := indexOf(b.enum, name)
+		switch {
+		case op == "is" && j >= 0:
+			pairs = append(pairs, fAndOf(one(l, i), one(r, j)))
+		case op == "is not" && j >= 0:
+			// 左がこの値なら、右はこの値でない
+			pairs = append(pairs, fAndOf(one(l, i), c.node(&vExpr{kind: exEnum, l: r, set: (1<<len(b.enum) - 1) &^ (1 << j)})))
+		case op == "is not":
+			pairs = append(pairs, one(l, i))
+		}
+	}
+	return fOrOf(pairs...)
+}
+
 // 項の型。定数だけなら、もう片方の型を使う。
 func (c *compiler) kindOf(o vOperand) (vKind, string, bool) {
 	if it := c.itemOf(o); it != nil {
@@ -352,6 +377,9 @@ func (c *compiler) compare(op string, l, r vOperand, quant string) *fNode {
 		return c.textCompare(op, l, r)
 	case vEnum:
 		it := c.itemOf(l)
+		if f := c.sameEnum(op, l, r); f != nil {
+			return f
+		}
 		if it == nil || !it.ordered {
 			c.errf("an enumeration is compared with is or is not")
 			return nTrue
