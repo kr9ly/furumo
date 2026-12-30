@@ -821,7 +821,11 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			if pt.block != bi || pt.state != nil || reported[h.point] {
 				continue
 			}
+			// 名前を付けた項目を先に照らす（名前を付けない項目に置き換えたものも、quals に残っている）
 			var items []int32
+			for _, r := range pt.rows {
+				items = append(items, r.quals...)
+			}
 			for _, r := range pt.rows {
 				items = exprItems(r.expr, items)
 			}
@@ -835,7 +839,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				continue
 			}
 			a := b.afters[ar.idx]
-			var items []int32
+			items := append([]int32(nil), a.quals...)
 			for _, t := range a.tos {
 				items = operandItems(t.val, append(items, t.item))
 			}

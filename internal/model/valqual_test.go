@@ -119,3 +119,67 @@ usecase 会員の一覧を取得する by 店の端末 {
   scenario 一覧を取得する { setup 会員を統合する }
 }
 `
+
+// assume は、given の名前を付けた項目にも当たる（会員番号が1000以上なら、どちらの会員の番号も1にならない）。
+func TestQualifiedItemAssume(t *testing.T) {
+	src := strings.Replace(mergeSpec, "  after 会員サーバー.統合する", "  assume 会員番号 >= 1000\n  after 会員サーバー.統合する", 1)
+	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
+	if !strings.Contains(doc, "| 4 | 4-b | 期待値の統合先.会員番号が99999999 | 1001 | 99999999 | 99999999 | 1001 |") {
+		t.Errorf("assume が当たっていない:\n%s", doc)
+	}
+	if strings.Contains(doc, "が1 |") {
+		t.Errorf("1 の行がある:\n%s", doc)
+	}
+}
+
+// 同じ entity の given が1つのトリガーでは、given の名前を付けた項目と付けない項目は、同じレコードの値（列は1つ）。
+func TestQualifiedItemSingleGiven(t *testing.T) {
+	doc := renderTestDataScope(t, loadRefundWith(t, renumberSpec), []string{"会員サーバー"})
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 会員番号 | 期待値: 会員番号 |",
+		"| 2 | 2-a | 会員番号が9999 | 9999 | 19999 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+const renumberSpec = `
+actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+  entity 会員 { @note "値のデータソース" }
+  decision 番号を確かめる() {
+    describe "番号が新しい形かを確かめる"
+    result 新しい
+    result 古い
+  }
+  entry 番号を振り直す command by 管理者 {
+    describe "会員の番号を振り直す"
+    given 会員: 会員 "振り直す会員"
+    call 番号を確かめる() {
+      when result 新しい { result 振り直さない }
+      when result 古い { result 振り直した }
+    }
+  }
+}
+
+values 会員番号 {
+  item 会員番号: int 1..99999999 of 会員サーバー.会員 { describe "会員の番号"; example 1001 }
+  会員サーバー.番号を確かめる is 新しい when 会員.会員番号 >= 10000
+  会員サーバー.番号を確かめる is 古い when 会員.会員番号 < 10000
+  after 会員サーバー.番号を振り直す is 振り直した {
+    会員番号 to 会員番号 + 10000
+  }
+}
+
+usecase 番号を振り直す by 管理者 {
+  from 会員サーバー.番号を振り直す {
+    case 会員サーバー.番号を確かめる is 新しい { scenario 新しい番号は振り直さない }
+    case 会員サーバー.番号を確かめる is 古い { scenario 古い番号を振り直す }
+  }
+}
+`

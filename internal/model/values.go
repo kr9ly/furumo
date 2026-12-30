@@ -215,6 +215,8 @@ type vRow struct {
 	f        *fNode // 条件を葉の木に直したもの（compileValues）
 	// 名前の解決でエラーがあった。葉の木に直さない
 	bad bool
+	// 式に書いた、given の名前を付けた項目（複製）。名前を付けない項目に置き換えたあとも、経路の given と照らす（valpath.go）
+	quals []int32
 }
 
 type vBlock struct {
@@ -250,6 +252,7 @@ type vAfter struct {
 	label  string // 呼び出しの名前（describe があれば、その文）。同じ操作の中で代入した条件の文に添える（valsubst.go）
 	tos    []vAfterTo
 	iss    []vAfterIs
+	quals  []int32 // 書いた、given の名前を付けた項目（vRow.quals と同じ）
 }
 
 // 「項目 to 式」。範囲外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
@@ -335,6 +338,8 @@ func (m *Model) resolveValues() {
 		m.checkDecisions()
 	}
 	vl.broken = n1 > n0
+	vl.qualAssumes()
+	m.aliasQuals()
 	m.collectValueUses()
 	m.compileValues()
 	vl.joinBlocks()
@@ -763,6 +768,210 @@ func (sh *vShared) addQual(base int32, qual string) int32 {
 		}
 	}
 	return id
+}
+
+// assume は given の名前を付けずに書くので、given の名前を付けた項目（複製）にも当てる。前に付けた名前ごとに、assume の
+// entity の項目を、その名前を付けた項目に置き換えたものを足す。置き換える項目は、その名前を付けた項目と同じ entity から値を取るもの。
+func (vl *valueLayer) qualAssumes() {
+	sh := vl.vShared
+	if len(sh.qualOf) == 0 {
+		return
+	}
+	refsOf := map[string]map[[2]string]bool{}
+	for k, id := range sh.qualOf {
+		if refsOf[k.qual] == nil {
+			refsOf[k.qual] = map[[2]string]bool{}
+		}
+		for _, r := range sh.rootOf(id).srcRefs {
+			refsOf[k.qual][r] = true
+		}
+	}
+	quals := sortedKeys(refsOf)
+	for _, b := range append([]*vBlock{vl.top}, vl.blocks...) {
+		n := len(b.assumes)
+		for _, a := range b.assumes[:n] {
+			for _, q := range quals {
+				changed := false
+				c := mapExpr(a, func(o vOperand) vOperand {
+					if o.item < 0 || sh.items[o.item].qual != "" {
+						return o
+					}
+					root := sh.rootOf(o.item)
+					if root.src != srcEntity || root.bound {
+						return o
+					}
+					for _, r := range root.srcRefs {
+						if refsOf[q][r] {
+							o.item = sh.addQual(o.item, q)
+							changed = true
+							break
+						}
+					}
+					return o
+				})
+				if changed {
+					b.assumes = append(b.assumes, c)
+					if at, ok := sh.assumeAt[a]; ok {
+						sh.assumeAt[c] = at
+					}
+				}
+			}
+		}
+	}
+}
+
+// given の名前を付けた項目が、名前を付けない項目と同じレコードの値になるものを、名前を付けない項目に置き換える。
+// どのトリガーでも、その名前の given が、その entity のただ1つの given なら、同じレコードの値である（名前を付けない項目は、
+// その entity の given が1つの経路で、その given のレコードの値）。同じ entity の given が2つ以上あるトリガーに出る名前は、
+// 置き換えず、別の値として解く。置き換える前に、行と after に書いた複製を quals に残す（経路の given と照らすため）。
+func (m *Model) aliasQuals() {
+	vl := m.vals
+	sh := vl.vShared
+	if len(sh.qualOf) == 0 {
+		return
+	}
+	for _, b := range vl.blocks {
+		for _, pi := range b.points {
+			pt := vl.points[pi]
+			for i := range pt.rows {
+				pt.rows[i].quals = qualIDs(sh, exprItems(pt.rows[i].expr, nil))
+			}
+		}
+		for _, a := range b.afters {
+			var items []int32
+			for _, t := range a.tos {
+				items = operandItems(t.val, append(items, t.item))
+			}
+			for _, x := range a.iss {
+				items = exprItems(x.expr, operandItems(x.val, append(items, x.item)))
+			}
+			a.quals = qualIDs(sh, items)
+		}
+	}
+	// 同じ entity の given が2つ以上あるトリガーに出る、given の名前（entity ごと）
+	multi := map[*syntax.Entity]map[string]bool{}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			byEnt := map[*syntax.Entity][]string{}
+			for _, it := range sys.Entries[ename].Body {
+				if g, ok := it.(*syntax.Given); ok {
+					if ent, _ := m.entityQuiet(g.Type, scope{sys: sys}); ent != nil {
+						byEnt[ent] = append(byEnt[ent], g.Name)
+					}
+				}
+			}
+			for ent, names := range byEnt {
+				if len(names) < 2 {
+					continue
+				}
+				if multi[ent] == nil {
+					multi[ent] = map[string]bool{}
+				}
+				for _, n := range names {
+					multi[ent][n] = true
+				}
+			}
+		}
+	}
+	alias := map[int32]int32{}
+	for k, id := range sh.qualOf {
+		keep := false
+		for _, r := range sh.rootOf(id).srcRefs {
+			if sys := m.Systems[r[0]]; sys != nil && sys.Entities[r[1]] != nil && multi[sys.Entities[r[1]]][k.qual] {
+				keep = true
+			}
+		}
+		if !keep {
+			alias[id] = k.base
+		}
+	}
+	if len(alias) == 0 {
+		return
+	}
+	f := func(o vOperand) vOperand {
+		if to, ok := alias[o.item]; ok && o.item >= 0 {
+			o.item = to
+		}
+		return o
+	}
+	ex := func(x *vExpr) *vExpr { return mapExpr(x, f) }
+	for _, b := range append([]*vBlock{vl.top}, vl.blocks...) {
+		for i, a := range b.assumes {
+			c := ex(a)
+			if at, ok := sh.assumeAt[a]; ok {
+				sh.assumeAt[c] = at
+			}
+			b.assumes[i] = c
+		}
+		for _, a := range b.afters {
+			for i := range a.tos {
+				a.tos[i].item = f(vOperand{item: a.tos[i].item}).item
+				a.tos[i].val = mapOperand(a.tos[i].val, f)
+			}
+			for i := range a.iss {
+				a.iss[i].item = f(vOperand{item: a.iss[i].item}).item
+				a.iss[i].val = mapOperand(a.iss[i].val, f)
+				a.iss[i].expr = ex(a.iss[i].expr)
+			}
+		}
+	}
+	for _, pt := range vl.points {
+		for i := range pt.rows {
+			pt.rows[i].expr = ex(pt.rows[i].expr)
+		}
+	}
+}
+
+func qualIDs(sh *vShared, items []int32) []int32 {
+	var out []int32
+	for _, id := range items {
+		if sh.items[id].qual != "" && !containsInt32(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// 一覧の中の項目なら、その一覧。ほかは項目そのもの。
+func (sh *vShared) rootOf(id int32) *vItem {
+	it := &sh.items[id]
+	for it.parent >= 0 {
+		it = &sh.items[it.parent]
+	}
+	return it
+}
+
+// 式の複製。項は f で置き換える。
+func mapExpr(x *vExpr, f func(vOperand) vOperand) *vExpr {
+	if x == nil {
+		return nil
+	}
+	c := *x
+	c.a, c.b = mapExpr(x.a, f), mapExpr(x.b, f)
+	// 項は、式の種類ごとに使う欄だけを置き換える（使わない欄の番号は0のまま。useWalk.expr と同じ）
+	switch x.kind {
+	case exCompare:
+		c.l, c.r = mapOperand(x.l, f), mapOperand(x.r, f)
+	case exEnum, exMatches, exIn:
+		c.l = mapOperand(x.l, f)
+	case exRule:
+		c.args = make([]vOperand, len(x.args))
+		for i, a := range x.args {
+			c.args[i] = mapOperand(a, f)
+		}
+	}
+	return &c
+}
+
+func mapOperand(o vOperand, f func(vOperand) vOperand) vOperand {
+	if o.arith != nil {
+		a := *o.arith
+		a.l, a.r = mapOperand(a.l, f), mapOperand(a.r, f)
+		o.arith = &a
+		return o
+	}
+	return f(o)
 }
 
 // 条件の式を、番号で項目を指す木に直す。
