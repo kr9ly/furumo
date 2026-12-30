@@ -2180,3 +2180,75 @@ usecase 追加 by 担当者 {
 		t.Errorf("%q のエラーが無い: %v", want, diags)
 	}
 }
+
+// 集合に入る1件の given の相手の項目を、given を通さずに読むと、集合のレコードの値と別の値になるので、エラーにする。
+func TestSetMemberHopReadTwoWays(t *testing.T) {
+	src := `actor 担当者
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+    unique カート, 商品
+  }
+  decision 調べる() { result 可; result 不可 }
+  entry 増やす command by 担当者 {
+    describe "数を増やす"
+    given カート: カート "会員のカート"
+    given 商品: 商品 "商品"
+    given 対象: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    when 対象 is null { fail 無し }
+    when 対象 is not null {
+      call 調べる() {
+        when result 可 { result 可 }
+        when result 不可 { fail 不可 }
+      }
+    }
+  }
+}
+shape ネットワーク越し { }
+
+values 増やす {
+  item 数量: int 1..9 of サーバー.明細 { describe "数量"; example 1 }
+  item 在庫数: int 0.. of サーバー.商品 { describe "在庫数"; example 10 }
+  サーバー.調べる is 可 when 対象.数量 < 商品.在庫数 and all カート.明細.数量 <= カート.明細.商品.在庫数
+  サーバー.調べる is 不可 when 対象.数量 >= 商品.在庫数 or any カート.明細.数量 > カート.明細.商品.在庫数
+}
+
+usecase 増やす by 担当者 {
+  from サーバー.増やす {
+    case 対象 is null { scenario 無い }
+    case 対象 is not null {
+      case サーバー.調べる is 可 { scenario 可 }
+      case サーバー.調べる is 不可 { scenario 不可 }
+    }
+  }
+}
+`
+	errors := func(src string) (out []string) {
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		for _, d := range diags {
+			if !d.Note {
+				out = append(out, d.Msg)
+			}
+		}
+		return out
+	}
+	want := `read it as "対象.商品.在庫数"`
+	if got := errors(src); !slices.ContainsFunc(got, func(m string) bool { return strings.Contains(m, want) }) {
+		t.Errorf("%q が無い: %v", want, got)
+	}
+	if got := errors(strings.NewReplacer("対象.数量 < 商品.在庫数", "対象.数量 < 対象.商品.在庫数", "対象.数量 >= 商品.在庫数", "対象.数量 >= 対象.商品.在庫数").Replace(src)); len(got) > 0 {
+		t.Errorf("given を通して読む形: %v", got)
+	}
+}

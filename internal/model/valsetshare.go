@@ -372,6 +372,8 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	sh := m.vals.vShared
 	pm := m.newPathMaps()
 	read := map[string]staleHit{} // この経路で読む集合ごとの、読む所
+	readItems := map[int32]bool{}
+	var hops []int32 // この経路で読む、集合のレコードから関連端をたどった先の項目
 	pm.onRead = func(point int32, ar *afterRef, before int) {
 		var items []int32
 		hit := staleHit{point: point}
@@ -388,6 +390,10 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 				continue
 			}
 			it := &sh.items[id]
+			readItems[id] = true
+			if it.coll != "" && it.hop != "" && !slices.Contains(hops, id) {
+				hops = append(hops, id)
+			}
 			if it.coll == "" {
 				continue
 			}
@@ -446,7 +452,58 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			}
 		}
 	}
+	bad = append(bad, m.setHopApart(sq, p, read, readItems, hops)...)
 	return append(bad, m.setTwoWays(sq, p, read)...)
+}
+
+// 集合に入る1件の given と、集合のレコードが、同じ相手を指す関連端（「商品 is 商品」）の先の項目を、
+// given を通さずに読む経路。値の層は、集合のレコードの値と結び付けないので、起きない値を準備する。
+func (m *Model) setHopApart(sq *sequence, p *keptPath, read map[string]staleHit, readItems map[int32]bool, hops []int32) (bad []staleHit) {
+	if sq == nil {
+		return nil
+	}
+	sh := m.vals.vShared
+	for _, id := range hops {
+		it := sh.items[id]
+		members := m.membersOn(sq, p, it.coll)
+		for _, tr := range pathTriggers(sq, p) {
+			body, _, _, ok := m.trigger(tr)
+			if !ok {
+				continue
+			}
+			walkLowerItems(body, func(x syntax.Item) {
+				g, ok := x.(*syntax.Given)
+				if !ok || !slices.Contains(members, g.Name) {
+					return
+				}
+				if q, ok := sh.qualOf[qualKey{it.base, sh.hopQual(g.Name, it.hop)}]; ok && readItems[q] {
+					return
+				}
+				// 足すか消すレコードは、件数の変化の側で、given の値を使う
+				if slices.ContainsFunc(m.collReads(sq, p).changes, func(c collChange) bool { return c.item == sh.items[id].parent && c.member == g.Name }) {
+					return
+				}
+				for _, c := range g.Where {
+					if c.Field != it.hop {
+						continue
+					}
+					target := c.Name
+					direct := readItems[it.base]
+					if q, ok := sh.qualOf[qualKey{it.base, target}]; ok && readItems[q] {
+						direct = true
+					}
+					hit, ok := read[it.coll]
+					if !direct || !ok {
+						continue
+					}
+					name := sh.items[it.base].name
+					hit.why = fmt.Sprintf("reads %q of %q and of each record of the set %q, which contains the given %q with the same %q. values treat them as two values. read it as %q", name, target, it.coll, g.Name, it.hop, g.Name+"."+it.hop+"."+name)
+					bad = append(bad, hit)
+				}
+			})
+		}
+	}
+	return bad
 }
 
 // 同じレコードを、[*] の given（「カート is カート」の条件）と、関連端の集合（「カート.明細」）の両方で読む経路。
