@@ -251,7 +251,8 @@ func (m *Model) walkAftersSpan(sq *sequence, trace []traceEvent, f func(a *vAfte
 	}
 	var stack []open
 	fromEntry := sq != nil && sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
-	for ei, e := range trace {
+	for ei := range trace {
+		e := &trace[ei] // 記録は大きいので、写さない
 		switch e.kind {
 		case "move":
 			if len(e.fields) == 0 {
@@ -284,11 +285,21 @@ func (m *Model) walkAftersSpan(sq *sequence, trace []traceEvent, f func(a *vAfte
 				}
 				top := stack[j]
 				stack = stack[:j]
+				key := [3]string{top.sys, top.callee, e.label}
+				hit := func(bi, ai int) {
+					ar := m.afterVariantAt(sq, &keptPath{trace: trace}, afterRef{int32(bi), int32(ai)}, ei)
+					f(vl.blocks[bi].afters[ar.idx], top.at, ei)
+				}
 				for bi, b := range vl.blocks {
+					if b.byCall != nil {
+						for _, ai := range b.byCall[key] {
+							hit(bi, int(ai))
+						}
+						continue
+					}
 					for ai, a := range b.afters {
-						if !a.variant && a.call[0] == top.sys && a.call[1] == top.callee && a.result == e.label {
-							ar := m.afterVariantAt(sq, &keptPath{trace: trace}, afterRef{int32(bi), int32(ai)}, ei)
-							f(b.afters[ar.idx], top.at, ei)
+						if !a.variant && a.call[0] == key[0] && a.call[1] == key[1] && a.result == key[2] {
+							hit(bi, ai)
 						}
 					}
 				}
@@ -512,4 +523,21 @@ func (m *Model) afterShown(item int32, calls map[[2]string]bool, near map[int32]
 		return true
 	}
 	return near[item] && m.providable(it, calls)
+}
+
+// after を、呼び出し先と結果で引く表にする。経路のたびに全部の after を読まないため。名前の解決が終わってから、
+// 経路を読む前に呼ぶ。このあと足す after は、項目を読み替えた複製（variant）だけで、表に入れない。
+func (m *Model) indexAfters() {
+	if m.vals == nil {
+		return
+	}
+	for _, b := range m.vals.blocks {
+		b.byCall = map[[3]string][]int32{}
+		for ai, a := range b.afters {
+			if !a.variant {
+				key := [3]string{a.call[0], a.call[1], a.result}
+				b.byCall[key] = append(b.byCall[key], int32(ai))
+			}
+		}
+	}
 }

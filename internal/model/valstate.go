@@ -136,6 +136,9 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 // その given のレコードの値なので、2つは等しい。番号の順。
 func (m *Model) qualPins(sq *sequence, p *keptPath) []vPin {
 	vl := m.vals
+	if len(vl.eqNode) == 0 {
+		return nil
+	}
 	gs := m.pathGivens(sq, p)
 	var ids []int32
 	for id := range vl.eqNode {

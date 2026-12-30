@@ -284,6 +284,7 @@ type vBlock struct {
 	ownAsm *fNode
 	rowF   []*fNode // 条件の行を葉の木に直したもの（全部の分岐点）
 	afters []*vAfter
+	byCall map[[3]string][]int32 // 呼び出し先と結果から afters の番号。nil なら afters を順に読む（indexAfters）
 	// 条件の行の式（名前の解決のあと）。range を使う項目を探すのに使う
 	rowExprs []*vExpr
 }

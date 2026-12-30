@@ -25,8 +25,13 @@ func calleeOf(c *syntax.Call, fc fctx) (sys, callee string) {
 	return "", ""
 }
 
-// entry の中の result の文から、entry の system と名前を引く表を作る。フロー解析が並行に読むので、先に作る。
+// after の一意の組の検査が読むもの（一意の組があるか、entry の中の result の文から entry を引く表）を作る。フロー解析が並行に読むので、先に作る。
 func (m *Model) noteEntryReturns() {
+	for _, s := range m.Systems {
+		for _, e := range s.Entities {
+			m.hasUnique = m.hasUnique || len(m.uniqueSets(e)) > 0
+		}
+	}
 	m.returns = map[*syntax.Return][2]string{}
 	for sysName, s := range m.Systems {
 		for name, e := range s.Entries {
@@ -46,7 +51,7 @@ func (m *Model) entryReturn(it *syntax.Return) (sys, entry string, ok bool) {
 
 // sys の callee の結果 result（空ならどの結果でも）の after が書く、一意の組の項目。
 func (f *flow) uniqueWrites(sys, callee, result string, fc fctx) []uniqueWrite {
-	if f.m.vals == nil || callee == "" {
+	if !f.m.hasUnique || f.m.vals == nil || callee == "" {
 		return nil
 	}
 	var out []uniqueWrite
