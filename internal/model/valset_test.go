@@ -168,3 +168,30 @@ func TestSumUnsatElementIsNotLimit(t *testing.T) {
 		t.Errorf("ありえない行を、上限で打ち切ったことにしている:\n%s", doc)
 	}
 }
+
+// 値が読む集合と同じ entity の、ほかの given があると、エラー。条件が同じ state の違う値なら、同じレコードにならないのでよい。
+func TestSetGivenSharedEntity(t *testing.T) {
+	for _, c := range []struct {
+		given string
+		want  bool
+	}{
+		{`given 一件: 注文 "取り下げる注文"`, true},
+		{`given 全部: 注文 [*]`, true},
+		{`given 一件: 注文 { 出荷 is 未出荷 }`, true},
+		{`given 出荷した: 注文 [*] { 出荷 is 出荷済み }`, false},
+	} {
+		src := strings.Replace(setGivenSpec, "    call 金額を判定する", "    "+c.given+"\n    call 金額を判定する", 1)
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		got := false
+		for _, d := range diags {
+			got = got || strings.Contains(d.Msg, "has the same entity")
+		}
+		if got != c.want {
+			t.Errorf("%s: エラーが %v（期待は %v）", c.given, got, c.want)
+		}
+	}
+}

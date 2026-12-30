@@ -413,6 +413,7 @@ func (m *Model) resolveValues() {
 	vl.eqNodes()
 	m.compileGivenConds()
 	m.compileSetConds()
+	m.checkSharedSetGivens()
 	m.memberNodes()
 	if m.sectionAlias != nil {
 		return
