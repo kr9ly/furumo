@@ -53,3 +53,45 @@ func TestGivenCondition(t *testing.T) {
 		}
 	}
 }
+
+// 項目の unique。create で項目の値を書いても、その項目で選んだ given が無いことを確かめていれば通る。
+func TestGivenConditionByItem(t *testing.T) {
+	const src = `actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { state 状態: 有効 { describe "有効な会員" } }
+  entry 登録する command by 利用者 {
+    describe "登録する"
+    given 会員: 会員 0..1 { 番号 is 入力した番号 }
+    when 会員 is not null { fail 登録済み }
+    when 会員 is null {
+      create 会員 { 状態 = 有効; 番号 = 1 }
+      result 登録完了
+    }
+  }
+}
+
+item 番号: int 1.. of サーバー.会員 { example 1; unique }
+`
+	for _, c := range []struct{ old, want string }{
+		{"", ""},
+		{"    when 会員 is not null { fail 登録済み }\n    when 会員 is null {\n      create 会員 { 状態 = 有効; 番号 = 1 }\n      result 登録完了\n    }\n", "with the same 番号 may already exist"},
+	} {
+		text := src
+		if c.old != "" {
+			text = strings.Replace(src, c.old, "    create 会員 { 状態 = 有効; 番号 = 1 }\n    result 登録完了\n", 1)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		run([]string{"check", dir}, &out, &out)
+		got := out.String()
+		if c.want == "" && strings.Contains(got, "may already exist") || c.want != "" && !strings.Contains(got, c.want) {
+			t.Errorf("%q:\n%s", c.want, got)
+		}
+	}
+}

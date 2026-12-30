@@ -120,7 +120,7 @@ func (f *flow) checkCreateUnique(set envSet, it *syntax.Exists, fc fctx) {
 		var givens []string
 		for _, name := range sortedKeys(fc.sc.givens) {
 			g := f.condGivens[fc.norm(name)]
-			if g != nil && fc.sc.givens[name] == e && checksUnique(g, unique, it.Create, fc) {
+			if g != nil && fc.sc.givens[name] == e && f.checksUnique(e, g, unique, it.Create, fc) {
 				givens = append(givens, name)
 			}
 		}
@@ -148,8 +148,8 @@ func (f *flow) checkCreateUnique(set envSet, it *syntax.Exists, fc fctx) {
 	}
 }
 
-// given g の条件が、一意の組 unique で、create の値と同じ名前を比べているか。項目は create で値を書かないので、名前を比べない。
-func checksUnique(g *syntax.Given, unique []string, c *syntax.Create, fc fctx) bool {
+// given g の条件が、一意の組 unique で、create の値と同じ名前を比べているか。項目の条件の右側は入力の名前なので、比べない。
+func (f *flow) checksUnique(e *syntax.Entity, g *syntax.Given, unique []string, c *syntax.Create, fc fctx) bool {
 	if len(g.Where) != len(unique) {
 		return false
 	}
@@ -158,7 +158,7 @@ func checksUnique(g *syntax.Given, unique []string, c *syntax.Create, fc fctx) b
 			return false
 		}
 		for _, in := range c.Inits {
-			if in.Name == cond.Field && fc.norm(in.Value) != fc.norm(cond.Name) {
+			if f.m.refs[e][cond.Field] != nil && in.Name == cond.Field && fc.norm(in.Value) != fc.norm(cond.Name) {
 				return false
 			}
 		}
