@@ -42,6 +42,29 @@ func (m *Model) afterStmt(sc scope, it syntax.Item) scope {
 	return sc
 }
 
+// 読んでいる文の文脈の map。関連端や集合の無い furumospec では、書かないので作らない。
+func (m *Model) newRels() map[string]*relGiven {
+	if len(m.refs) == 0 {
+		return nil
+	}
+	return map[string]*relGiven{}
+}
+
+func (m *Model) newSets() map[string]setOfRecords {
+	if len(m.starSets) == 0 {
+		return nil
+	}
+	return map[string]setOfRecords{}
+}
+
+// 文 it のあとの文脈。関連端が無ければ、fc のまま。
+func (m *Model) nextCtx(fc fctx, it syntax.Item) fctx {
+	if len(m.refs) > 0 {
+		fc.sc = m.afterStmt(fc.sc, it)
+	}
+	return fc
+}
+
 // move の対象が、1件を指す関連端なら、その名前。
 func (m *Model) refMoveTarget(sc scope, mv *syntax.Move) (string, bool) {
 	if len(mv.Target) < 2 {

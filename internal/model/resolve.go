@@ -369,8 +369,11 @@ func (m *Model) entity(at syntax.Item, typ []string, sc scope) *syntax.Entity {
 
 // エラーを報告せずに、entityを解決する。解決できない名前は、名前の解決がすでに報告している。並行に動く処理からも呼べる。
 func (m *Model) entityQuiet(typ []string, sc scope) (*syntax.Entity, error) {
-	return m.entityAt(&syntax.Node{}, typ, sc)
+	return m.entityAt(&quietAt, typ, sc)
 }
+
+// エラーを捨てる解決で、位置に使う。呼ぶたびに作らない。
+var quietAt syntax.Node
 
 // entityを解決する。エラーは、atの位置のものとして返す。
 func (m *Model) entityAt(at syntax.Item, typ []string, sc scope) (*syntax.Entity, error) {

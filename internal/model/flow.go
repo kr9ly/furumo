@@ -1611,7 +1611,7 @@ func (f *flow) operation(sys *System, op *syntax.Operation, c *syntax.Call, cur 
 // operationを呼び出す場所について、結果のブロックを読むための文脈、結果の一覧、resultの一覧、
 // maybe appliedのfailの名前を返す。
 func (f *flow) opInfo(sys *System, op *syntax.Operation, c *syntax.Call, fc fctx) (fctx, map[string]*syntax.Outcome, []*syntax.Outcome, map[string]bool) {
-	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}, alias: map[string]string{}, site: c, same: fc.same}
+	octx := fctx{sc: scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: f.m.newRels(), sets: f.m.newSets()}, alias: map[string]string{}, site: c, same: fc.same}
 	for i, p := range op.Params {
 		if e, _ := f.m.entityQuiet(p.Type, octx.sc); e != nil {
 			octx.sc.givens[p.Name] = e
@@ -1715,7 +1715,7 @@ func (f *flow) process(p *syntax.Process, def *Screen, args []string, cur envSet
 
 // processの中を読むための文脈を作る。引数の名前は、呼び出し元での名前に関連づける。
 func (f *flow) processCtx(p *syntax.Process, def *Screen, args []string, fc fctx) fctx {
-	psc := scope{sys: fc.sc.sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, inProcess: true}
+	psc := scope{sys: fc.sc.sys, givens: map[string]*syntax.Entity{}, rels: f.m.newRels(), inProcess: true}
 	if def != nil {
 		psc, _ = f.m.screenScopeQuiet(fc.sc.sys, def)
 		psc.inProcess = true

@@ -1171,10 +1171,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 		}
 		// 次の文から後の文脈（関連端の move と待ち）
-		nfc := fc
-		if len(f.m.refs) > 0 {
-			nfc.sc = f.m.afterStmt(fc.sc, stmts[i])
-		}
+		nfc := f.m.nextCtx(fc, stmts[i])
 		switch it := stmts[i].(type) {
 		case *syntax.Fresh:
 			// given を、まだ何もしていない別のレコードに付け替える（2026-12-28）。同じ文の並びの残りと、そこから呼ぶ
@@ -1228,7 +1225,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					w.relKeys[fc.norm(it.Name)] = key
 				}
 			}
-			f.subject = w.subject
+			if len(f.m.refs) > 0 {
+				f.subject = w.subject
+			}
 			f.m.putGiven(fc.sc, it)
 			if len(it.Where) > 0 {
 				c := condSubject{entity: it.Type[len(it.Type)-1]}
@@ -1486,8 +1485,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 			fork := forkAt(stmts, i, fc.sc)
 			after := i + len(fork)
+			nfc := nfc
 			for _, wn := range fork {
-				nfc.sc = f.m.afterStmt(nfc.sc, wn)
+				nfc = f.m.nextCtx(nfc, wn)
 			}
 			for _, wn := range fork {
 				// 指す先が無いかもしれないレコードを読む組み合わせは、条件を満たさない。状態のグラフでは報告する
@@ -1496,9 +1496,11 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				if f.graph != nil {
 					at = wn
 				}
-				for _, a := range atoms(wn.Cond) {
-					if !identity(a, fc.sc) {
-						in = f.guardNull(in, at, a.Path, fc)
+				if len(f.m.refs) > 0 || len(f.m.existStates) > 0 {
+					for _, a := range atoms(wn.Cond) {
+						if !identity(a, fc.sc) {
+							in = f.guardNull(in, at, a.Path, fc)
+						}
 					}
 				}
 				branch := f.filter(in, wn.Cond, fc)
