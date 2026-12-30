@@ -158,6 +158,13 @@ func (m *Model) relCollectionOf(path string) (ref [2]string, text string, ok boo
 // name が、集合を受け取る given（[*]）の名前なら、その entity の system と名前。同じ名前が、違う entity の集合か、
 // レコードの given のトリガーもあれば、どの集合か決まらないので偽。
 func (m *Model) setGivenOf(name string) (ref [2]string, ok bool) {
+	ref, _, ok = m.setGivens(name)
+	return ref, ok
+}
+
+// setGivenOf と同じ。集合の given が1つでもあれば set が真（ok が偽なら、どの集合か決まらない）。
+func (m *Model) setGivens(name string) (ref [2]string, set, ok bool) {
+	record := false
 	for _, tr := range m.allTriggers() {
 		body, _, sc, found := m.trigger(tr)
 		if !found {
@@ -169,20 +176,25 @@ func (m *Model) setGivenOf(name string) (ref [2]string, ok bool) {
 				continue
 			}
 			if g.Mult != "*" {
-				return [2]string{}, false
+				record = true
+				continue
 			}
+			set = true
 			e, _ := m.entityQuiet(g.Type, sc)
 			if e == nil {
 				continue
 			}
 			at := [2]string{m.owner[e], e.Name}
-			if ok && ref != at {
-				return [2]string{}, false
+			if ref != at && ref != [2]string{} {
+				record = true
 			}
 			ref, ok = at, true
 		}
 	}
-	return ref, ok
+	if record {
+		return [2]string{}, set, false
+	}
+	return ref, set, ok
 }
 
 // path の集合の、一覧の項目の番号。無ければ足す。

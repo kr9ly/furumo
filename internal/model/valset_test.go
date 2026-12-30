@@ -42,3 +42,25 @@ func TestValuesReadSetGiven(t *testing.T) {
 		}
 	}
 }
+
+// 同じ名前の集合が、違う entity を指す操作があるときは、どの集合か決まらない。
+func TestValuesSetGivenAmbiguous(t *testing.T) {
+	src := strings.Replace(setGivenSpec, "  decision 金額を判定する", `  entity 返品 { state 受付: 受付中 { describe "受け付け中の返品" } }
+  entry 返品をまとめる command by 担当者 {
+    describe "返品をまとめる"
+    given 対象: 返品 [*]
+    result まとめた
+  }
+  decision 金額を判定する`, 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, `"対象" is a set of records in one operation and something else in another`) {
+			return
+		}
+	}
+	t.Error("どの集合か決まらない名前のエラーが出ない")
+}

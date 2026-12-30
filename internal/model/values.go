@@ -773,6 +773,11 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			id, ok = r.collItem(name, ref, text), true
 		}
 	}
+	if !ok {
+		if _, set, one := r.m.setGivens(o.Path[0]); set && !one {
+			r.errf(at, "%q is a set of records in one operation and something else in another. give the given of [*] a name used for one set only", o.Path[0])
+		}
+	}
 	if !ok && len(o.Path) >= 2 {
 		// given の名前を前に付けた項目（「統合先.会員番号」）。前に付けた名前は、短いものから試す（「キー.端末.端末番号」は、
 		// 「キー」の項目「端末.端末番号」が無ければ、「キー.端末」の項目「端末番号」）。どの given かは、経路で決める
