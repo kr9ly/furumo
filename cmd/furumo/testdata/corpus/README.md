@@ -33,6 +33,7 @@
 | `relations/nested-setup` | `setup` で指したシナリオが `setup` を持つ（内側の `setup` を外側の手順に展開する） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/key` | 店の端末と認証キー（関連端を付け替える操作） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/key-setup` | 関係で決まる `given`（`given 端末: キー.端末`）を持つトリガーの前に、同じ `entry` のシナリオを `setup` で行う（`setup` がエラーで終わる組を外す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/slice-reference` | 状態のグラフで、スライスの外のstateを読むトリガー（画面が呼んで待つ `entry`）のあとも、関連端の値を組み合わせに残す（残さないと、ログインしているのに会員を指さない組み合わせができ、`never` のエラーが誤って出る） | `check`、`coverage` |
 | `relations/group` | 会員とグループ（多重度 `*` の `add` と `remove`、右側を書かない `none` と `any`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/membership` | 会員とグループを結ぶだけの所属（作ったかを `state` で書く） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relation-values/key` | `relations/key` に値の条件を足した題材（関係をたどった項目、結果に付く値） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |

@@ -917,7 +917,7 @@ func (g *graph) inSlice(e env) env {
 	}
 	ne = keepByIndexAt(e, ne, func(i int, _ int16) bool {
 		v := g.varAt(e, i)
-		return v == nil || g.sl.states[v.st]
+		return v == nil || g.sl.states[sliceState(v)]
 	})
 	if verifyGraphMemo {
 		mustSameEnv("inSlice", ne, g.inSliceByName(e))
@@ -929,7 +929,7 @@ func (g *graph) inSlice(e env) env {
 func (g *graph) inSliceByName(e env) env {
 	ne := g.f.newEnv()
 	for _, k := range e.keys() {
-		if v := g.f.vars[k]; v != nil && !g.sl.states[v.st] {
+		if v := g.f.vars[k]; v != nil && !g.sl.states[sliceState(v)] {
 			continue
 		}
 		ne.put(k, e.val(k))
@@ -1547,7 +1547,7 @@ func (g *graph) mismatch(site syntax.Item, msg string, e env) {
 	// 待っている呼び出しの続きでは、外のstateは、待つあいだに組み合わせから外れていて、初期値で読まれる。
 	// トリガーが書いた値と合わないのは、読み方のせいなので、調べない
 	if g.freeing || g.resumed {
-		if v := g.f.vars[g.f.badKey]; v != nil && !g.sl.states[v.st] && (g.freeing || g.readsFree(g.cur)) {
+		if v := g.f.vars[g.f.badKey]; v != nil && !g.sl.states[sliceState(v)] && (g.freeing || g.readsFree(g.cur)) {
 			return
 		}
 	}

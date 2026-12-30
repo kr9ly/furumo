@@ -1,0 +1,202 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+shape 端末の中 { }
+
+system データベース as ネットワーク越し {
+  describe "在庫を持つデータベース"
+  operation 在庫を引き当てる command {
+    describe "在庫を引き当てる"
+    result 引当完了
+  }
+}
+
+system サーバー as ネットワーク越し {
+  describe "ネットショップのサーバー"
+  entity カート {
+    state 中身: 空 { describe "空のカート" } | 商品あり { describe "商品が入ったカート" }
+  }
+  entity 会員 {
+    state 状態: 有効 { describe "ログインできる会員" }
+    references カート: カート 0..1 "会員のカート"
+  }
+  entity セッション {
+    state ログイン状態: 未ログイン { describe "ログインしていない" } | ログイン中 { describe "ログインしている" }
+    references 会員: 会員 0..1 "ログインしている会員"
+  }
+
+  entry ログインする command by アプリ {
+    describe "ログインする"
+    given セッション: セッション "この端末のログイン"
+    given 会員: 会員 "ログインする会員"
+    when セッション.ログイン状態 is ログイン中 { fail ログイン済み }
+    when セッション.ログイン状態 is 未ログイン {
+      when セッション.会員 is not null { never "ログインしていないセッションは、会員を指さない" }
+      when セッション.会員 is null {
+        move セッション.ログイン状態: 未ログイン to ログイン中
+        move セッション.会員: null to 会員
+        result ログイン完了
+      }
+    }
+  }
+
+  entry ログアウトする command by アプリ {
+    describe "ログアウトする"
+    given セッション: セッション "この端末のログイン"
+    given 会員: セッション.会員
+    move セッション.ログイン状態: 未ログイン | ログイン中 to 未ログイン
+    move セッション.会員: null | 会員 to null
+    result ログアウト完了
+  }
+
+  entry カートを作る command by 利用者 {
+    describe "会員のカートを作る"
+    given 会員: 会員 "カートを作る会員"
+    given カート: カート "新しいカート"
+    when 会員.カート is not null { fail 作成済み }
+    when 会員.カート is null { move 会員.カート: null to カート; move カート.中身: 空 | 商品あり to 商品あり; result 作成完了 }
+  }
+
+  entity 注文 {
+    state 状況: 未作成 { describe "まだ無い注文" } | 確定済み { describe "確定した注文" }
+  }
+
+  entry カートに追加する command by アプリ {
+    describe "商品をカートに追加する"
+    given セッション: セッション "この端末のログイン"
+    given 会員: セッション.会員
+    given カート: 会員.カート
+    when セッション.ログイン状態 is 未ログイン { fail ログインしていない }
+    when セッション.ログイン状態 is ログイン中 {
+      when セッション.会員 is null { never "ログインしているセッションは、会員を指す" }
+      when セッション.会員 is not null {
+        when 会員.カート is null { fail カートが無い }
+        when 会員.カート is not null {
+          move カート.中身: 空 | 商品あり to 商品あり
+          result 追加完了
+        }
+      }
+    }
+  }
+
+  entity お気に入り {
+    state 登録: 未登録 { describe "お気に入りに入っていない" } | 登録済み { describe "お気に入りに入っている" }
+  }
+
+  entry お気に入りに入れる command by アプリ {
+    describe "商品をお気に入りに入れる"
+    given セッション: セッション "この端末のログイン"
+    given お気に入り: お気に入り "会員の、この商品のお気に入り"
+    when セッション.ログイン状態 is 未ログイン { fail ログインしていない }
+    when セッション.ログイン状態 is ログイン中 {
+      move お気に入り.登録: 未登録 | 登録済み to 登録済み
+      result 登録完了
+    }
+  }
+
+  entry 注文する command by アプリ {
+    describe "カートの商品を注文する"
+    given セッション: セッション "この端末のログイン"
+    given 会員: セッション.会員
+    given カート: 会員.カート
+    given 注文: 注文 "確定する注文"
+    when 注文.状況 is 確定済み { fail 確定済み }
+    when 注文.状況 is 未作成 and セッション.ログイン状態 is 未ログイン { fail ログインしていない }
+    when 注文.状況 is 未作成 and セッション.ログイン状態 is ログイン中 {
+      when セッション.会員 is null { never "ログインしているセッションは、会員を指す" }
+      when セッション.会員 is not null {
+        when 会員.カート is null { fail カートが空 }
+        when 会員.カート is not null {
+          when カート.中身 is 空 { fail カートが空 }
+          when カート.中身 is 商品あり {
+            call データベース.在庫を引き当てる() {
+              when result 引当完了 { }
+              when fail 通信エラー { fail 通信エラー }
+            }
+            move カート.中身: 商品あり to 空
+            move 注文.状況: 未作成 to 確定済み
+            result 注文完了
+          }
+        }
+      }
+    }
+  }
+}
+
+system アプリ as 端末の中 {
+  describe "アプリ"
+  on 起動する by 利用者 {
+    describe "アプリを起動する"
+    go replace 商品
+  }
+  screen 商品 {
+    describe "商品の画面"
+    state 送信状態: 送信前 { describe "お気に入りを送っていない"; show "お気に入りのボタンが表示される" }
+                  | 送信中 { describe "お気に入りを送っている"; show "送信中と表示される"; transient }
+                  | 送信済み { describe "お気に入りを送った"; show "入れたかが表示される" }
+    on お気に入りに入れる by 利用者 {
+      describe "お気に入りのボタンを押す"
+      when 送信状態 is 送信中 { never "送信中は、ボタンを押せない" }
+      when 送信状態 is 送信前 | 送信済み {
+        move 送信状態: 送信前 | 送信済み to 送信中
+        call サーバー.お気に入りに入れる() {
+          when result 登録完了 { move 送信状態: 送信中 to 送信済み }
+          when fail ログインしていない { move 送信状態: 送信中 to 送信済み }
+          when fail 通信エラー { move 送信状態: 送信中 to 送信済み }
+        }
+      }
+    }
+    on カートに追加する by 利用者 {
+      describe "カートに追加するボタンを押す"
+      when 送信状態 is 送信中 { never "送信中は、ボタンを押せない" }
+      when 送信状態 is 送信前 | 送信済み {
+        move 送信状態: 送信前 | 送信済み to 送信中
+        call サーバー.カートに追加する() {
+          when result 追加完了 { move 送信状態: 送信中 to 送信済み }
+          when fail ログインしていない { move 送信状態: 送信中 to 送信済み }
+          when fail カートが無い { move 送信状態: 送信中 to 送信済み }
+          when fail 通信エラー { move 送信状態: 送信中 to 送信済み }
+        }
+      }
+    }
+    on カートを開く by 利用者 {
+      describe "カートのボタンを押す"
+      go push カート
+    }
+  }
+
+  screen カート {
+    describe "カートの画面"
+    state 送信状態: 送信前 { describe "注文を送っていない"; show "注文するボタンが表示される" }
+                  | 送信中 { describe "注文を送っている"; show "送信中と表示される"; transient }
+                  | 送信済み { describe "注文を送った"; show "注文できたかが表示される" }
+    on ログインする by 利用者 {
+      describe "ログインボタンを押す"
+      call サーバー.ログインする() {
+        when result ログイン完了 { }
+        when fail ログイン済み { }
+        when fail 通信エラー { }
+      }
+    }
+    on ログアウトする by 利用者 {
+      describe "ログアウトボタンを押す"
+      call サーバー.ログアウトする() {
+        when result ログアウト完了 { }
+        when fail 通信エラー { }
+      }
+    }
+    on 注文する by 利用者 {
+      describe "注文するボタンを押す"
+      when 送信状態 is 送信中 { never "送信中は、ボタンを押せない" }
+      when 送信状態 is 送信前 | 送信済み {
+        move 送信状態: 送信前 | 送信済み to 送信中
+        call サーバー.注文する() {
+          when result 注文完了 { move 送信状態: 送信中 to 送信済み }
+          when fail ログインしていない { move 送信状態: 送信中 to 送信済み }
+          when fail カートが空 { move 送信状態: 送信中 to 送信済み }
+          when fail 確定済み { move 送信状態: 送信中 to 送信済み }
+          when fail 通信エラー { move 送信状態: 送信中 to 送信済み }
+        }
+      }
+    }
+  }
+}

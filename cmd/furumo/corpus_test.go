@@ -47,6 +47,7 @@ func TestCorpus(t *testing.T) {
 		{"relations/nested-setup", true, []string{"会員サーバー"}, nil},
 		{"relations/key", true, []string{"サーバー"}, nil},
 		{"relations/key-setup", true, []string{"サーバー"}, nil},
+		{"relations/slice-reference", false, nil, nil},
 		{"relations/group", true, []string{"グループサーバー"}, nil},
 		{"relations/membership", true, []string{"所属サーバー"}, nil},
 		{"relation-values/key", true, []string{"サーバー"}, nil},
