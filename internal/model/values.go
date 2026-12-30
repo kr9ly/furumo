@@ -70,12 +70,19 @@ type vShared struct {
 	assumeAt map[*vExpr]syntax.Item
 	// given の名前を前に付けた項目の番号。鍵は、名前を付けない項目の番号と、前に付けた名前（vResolver.qualItem）
 	qualOf map[qualKey]int32
+	// 多重度 * の関連端の集まりの一覧の項目と、その中の項目（valrel.go）
+	collOf      map[string]int32
+	collChildOf map[qualKey]int32
+	// 集まりの中のレコードに当てられない assume と、その集まりの名前
+	unapplied map[*vExpr]string
 	// 名前を付けない項目に置き換えた、given の名前を付けた項目（aliasQuals）
 	aliased map[int32]bool
 	// 置き換えなかった、given の名前を付けた項目が、名前を付けない項目と等しいことの葉（eqNodes）。経路のピン（vPin.eq）が読む
 	eqNode map[int32]*fNode
 	// given の名前を付けた2件の項目が、同じレコードの値であることの葉（samePins）。鍵は項目の番号の小さい順
 	samePair map[[2]int32]*fNode
+	// 関連端の集まりの件数が 0 か、1以上であることの葉（sizePins）
+	sizeNode map[sizeKey]*fNode
 	// unique の行の式と、葉の木に直したもの。値は、2件の項目
 	uniqueExpr map[*vExpr][2]int32
 	uniqueNode map[*fNode][2]int32
@@ -141,6 +148,8 @@ type vItem struct {
 	qual string
 	// 呼び出しの前の値を言う名前。given の名前を付けた項目だけ（labelQuals）
 	prior string
+	// 多重度 * の関連端の集まりの一覧と、その中の項目なら、関係の名前の並び（「グループ.会員」）
+	coll string
 	// 「unique」を書いた位置。書いていなければ nil。given の名前を付けた項目にも、同じものが付く
 	unique syntax.Item
 	// given の名前を付けた項目の、furumospec に書いた名前（「統合先.会員番号」）。name は、文書に出す名前（「「統合先の会員」の会員番号」。
@@ -356,6 +365,7 @@ func (m *Model) resolveValues() {
 	}
 	vl.broken = n1 > n0
 	vl.qualAssumes()
+	m.checkCollAssumes()
 	m.aliasQuals()
 	m.uniqueAssumes()
 	m.collectValueUses()
@@ -722,11 +732,26 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			return out
 		}
 	}
+	if !ok && o.Count && len(o.Path) >= 2 {
+		if ref, text, good := r.m.relCollectionOf(name); good {
+			id, ok = r.collItem(name, ref, text), true
+		}
+	}
 	if !ok && len(o.Path) >= 2 {
 		// given の名前を前に付けた項目（「統合先.会員番号」）。前に付けた名前は、短いものから試す（「キー.端末.端末番号」は、
 		// 「キー」の項目「端末.端末番号」が無ければ、「キー.端末」の項目「端末番号」）。どの given かは、経路で決める
 		for k := 1; k < len(o.Path) && !ok; k++ {
 			if base, found := r.lookup(strings.Join(o.Path[k:], "."), itemNames); found {
+				path := strings.Join(o.Path[:k], ".")
+				if _, _, isColl := r.m.relCollectionOf(path); isColl && r.b.items[base].unique != nil {
+					// 集まりの中のレコードのあいだで違う値にすることは、まだ解けない
+					r.errf(at, "%q reads a unique item of each record of %q. this is not supported yet", name, path)
+					return out
+				}
+				if q, good := r.collChild(path, base); good {
+					id, ok = q, true
+					continue
+				}
 				qual := strings.Join(o.Path[:k], ".")
 				if k > 1 {
 					switch names := r.m.relGivenNames(qual); len(names) {
@@ -819,6 +844,7 @@ func (sh *vShared) addQual(base int32, qual string) int32 {
 // entity の項目を、その名前を付けた項目に置き換えたものを足す。置き換える項目は、その名前を付けた項目と同じ entity から値を取るもの。
 func (vl *valueLayer) qualAssumes() {
 	sh := vl.vShared
+	vl.collAssumes()
 	if len(sh.qualOf) == 0 {
 		return
 	}
@@ -838,7 +864,7 @@ func (vl *valueLayer) qualAssumes() {
 			for _, q := range quals {
 				changed := false
 				c := mapExpr(a, func(o vOperand) vOperand {
-					if o.item < 0 || sh.items[o.item].qual != "" {
+					if o.item < 0 || sh.items[o.item].qual != "" || sh.items[o.item].coll != "" {
 						return o
 					}
 					root := sh.rootOf(o.item)
@@ -872,6 +898,7 @@ func (vl *valueLayer) qualAssumes() {
 func (m *Model) aliasQuals() {
 	vl := m.vals
 	sh := vl.vShared
+	m.labelColls()
 	if len(sh.qualOf) == 0 {
 		return
 	}
@@ -1160,6 +1187,16 @@ func qualIDs(sh *vShared, items []int32) []int32 {
 // （一覧の中の項目は any と all でしか比べられない）。並行でない処理から、compileValues の最後に呼ぶ。
 func (vl *valueLayer) eqNodes() {
 	sh := vl.vShared
+	for _, id := range sh.collOf {
+		if sh.sizeNode == nil {
+			sh.sizeNode = map[sizeKey]*fNode{}
+		}
+		c := &compiler{b: vl.top}
+		for size, op := range map[int8]string{-1: "<=", 1: ">"} {
+			e := &vExpr{kind: exCompare, op: op, l: vOperand{item: id, count: true}, r: vOperand{item: -1, lit: "0"}}
+			sh.sizeNode[sizeKey{id, size}] = c.node(e)
+		}
+	}
 	// 同じレコードと読む経路で使う、given の名前を付けた2件の項目が等しいことの葉。目印の葉を足し、withAssumes が、
 	// その2件の unique の行を当てないようにする
 	for k, a := range sh.qualOf {

@@ -1,0 +1,164 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+const collSpec = `actor 管理者
+shape ネットワーク越し { fail 届かない not applied }
+
+system グループサーバー as ネットワーク越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  decision 判定する() {
+    describe "表彰するかを決める"
+    result 表彰する
+    result しない
+  }
+  entry 表彰する command by 管理者 {
+    describe "ポイントの多い会員がいるグループを表彰する"
+    given 対象: グループ "表彰するグループ"
+    call 判定する() {
+      when result 表彰する { result 表彰した }
+      when result しない { fail 対象でない }
+    }
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      when any 会員.グループ is 先 { fail 入っている }
+      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }
+    }
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+      when none 消す.会員 { move 消す.状態: 有効 to 削除済み; result 消した }
+    }
+  }
+}
+usecase グループに入れる by 管理者 {
+  from グループサーバー.グループに入れる {
+    case 先.状態 is 削除済み { scenario 削除済みのグループには入れられない }
+    case 先.状態 is 有効 {
+      case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+      case none 会員.グループ is 先 { scenario 会員をグループに入れる }
+    }
+  }
+}
+usecase グループから外す by 管理者 {
+  from グループサーバー.グループから外す {
+    case none 会員.グループ is 元 { scenario 入っていないグループからは外せない }
+    case any 会員.グループ is 元 { scenario 会員をグループから外す }
+  }
+}
+usecase 会員がいないグループを消す by 管理者 {
+  from グループサーバー.会員がいないグループを消す {
+    case 消す.状態 is 削除済み { scenario 削除済みのグループは消せない }
+    case 消す.状態 is 有効 {
+      case any 消す.会員 { scenario 会員がいるグループは消せない }
+      case none 消す.会員 { scenario 会員のいないグループを消す }
+    }
+  }
+}
+
+values 表彰 {
+  item ポイント: int 0..1000 of グループサーバー.会員 { describe "会員のポイント"; example 50 }
+  グループサーバー.判定する is 表彰する when count 対象.会員 >= 3
+  グループサーバー.判定する is しない when not (count 対象.会員 >= 3)
+}
+usecase 表彰する by 管理者 {
+  from グループサーバー.表彰する { scenario 表彰する }
+}
+`
+
+func collDoc(t *testing.T, src string) string {
+	t.Helper()
+	return renderTestDataScope(t, loadRefundWith(t, src), []string{"グループサーバー"})
+}
+
+// 多重度 * の関連端の先は、一覧として、件数と、any と all と sum で読む。
+func TestRelationCollection(t *testing.T) {
+	doc := collDoc(t, collSpec)
+	if !strings.Contains(doc, "「表彰するグループ」の会員が3件") {
+		t.Errorf("件数の行が無い:\n%s", doc)
+	}
+	points := strings.Replace(collSpec, "values 表彰 {", "assume ポイント <= 500\nvalues 表彰 {", 1)
+	points = strings.Replace(points, "  item ポイント", "  item 上限: int 0..10 { describe \"上限\" }\n  item ポイント", 1)
+	points = strings.ReplaceAll(points, "count 対象.会員 >= 3", "any 対象.会員.ポイント >= 100")
+	i := strings.Index(points, "  item ポイント")
+	j := strings.Index(points[i:], "\n") + i + 1
+	item := points[i:j]
+	points = points[:i] + points[j:]
+	points = strings.Replace(points, "assume ポイント <= 500", strings.TrimSpace(item)+"\nassume ポイント <= 500", 1)
+	points = strings.Replace(points, "  item 上限: int 0..10 { describe \"上限\" }\n", "", 1)
+	doc = collDoc(t, points)
+	if !strings.Contains(doc, "「表彰するグループ」の会員（ポイント）") || !strings.Contains(doc, "(100)") {
+		t.Errorf("要素の値の列が無い:\n%s", doc)
+	}
+	if strings.Contains(doc, "(1000)") {
+		t.Errorf("assume が集まりの中のレコードに当たっていない:\n%s", doc)
+	}
+}
+
+// 「none 端」と決めた経路では、件数は0。
+func TestRelationCollectionNone(t *testing.T) {
+	src := strings.Replace(collSpec, `    call 判定する() {
+      when result 表彰する { result 表彰した }
+      when result しない { fail 対象でない }
+    }`, `    when none 対象.会員 {
+      call 判定する() {
+        when result 表彰する { result 表彰した }
+        when result しない { fail 対象でない }
+      }
+    }
+    when any 対象.会員 { fail 会員がいる }`, 1)
+	src = strings.Replace(src, `from グループサーバー.表彰する { scenario 表彰する }`, `from グループサーバー.表彰する {
+    case none 対象.会員 { scenario 表彰する }
+    case any 対象.会員 { scenario 会員がいれば表彰しない }
+  }`, 1)
+	doc := collDoc(t, src)
+	if strings.Contains(doc, "会員が3件") || !strings.Contains(doc, "実行不可能") {
+		t.Errorf("会員のいない経路に、3件の行がある:\n%s", doc)
+	}
+}
+
+// 集まりの中に当てられない形は、エラーにする。
+func TestRelationCollectionUnsupported(t *testing.T) {
+	src := strings.Replace(collSpec, "count 対象.会員 >= 3", "any 対象.会員.ポイント >= 100", 2)
+	for _, c := range []struct{ from, to, want string }{
+		{"example 50 }", "example 50; unique }", "reads a unique item of each record"},
+		{"values 表彰 {", "item 級: int 0..9 of グループサーバー.会員 { describe \"級\" }\nassume 会員.状態 is 有効 implies 級 >= 1\nvalues 表彰 {", "cannot be applied to each record"},
+	} {
+		var got []string
+		for _, d := range build(t, strings.Replace(src, c.from, c.to, 1)) {
+			if !d.Note {
+				got = append(got, d.Msg)
+			}
+		}
+		if !strings.Contains(strings.Join(got, "\n"), c.want) {
+			t.Errorf("want %q, got %v", c.want, got)
+		}
+	}
+}

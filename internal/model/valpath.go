@@ -886,6 +886,14 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 func givenItemsMsg(b *vBlock, items []int32, gs []twoGivens, entOf func(*vItem, *vBlock) []*syntax.Entity) string {
 	for _, id := range items {
 		it := &b.items[id]
+		if it.coll != "" {
+			// 集まりは、もとの given の経路でだけ読める
+			from, _, _ := strings.Cut(it.coll, ".")
+			if !slices.ContainsFunc(gs, func(g twoGivens) bool { return contains(g.names, from) }) {
+				return fmt.Sprintf("%q is not a given there. %q reads it", from, it.written)
+			}
+			continue
+		}
 		ents := entOf(it, b)
 		if len(ents) == 0 {
 			continue
@@ -1109,7 +1117,8 @@ func (k *vChecker) exampleNode() *fNode {
 	var parts []*fNode
 	for _, i := range k.b.use {
 		// given の名前を付けた項目には当てない。例の値は項目に1つで、2つの given に当てると、同じ値になる
-		if k.b.items[i].qual != "" {
+		// 関連端の集まりの中の項目にも当てない。例の値は1件の値で、全部の件に当てると、any と all の条件が満たせない
+		if k.b.items[i].qual != "" || k.b.items[i].coll != "" {
 			continue
 		}
 		if n := k.exampleOfItem(i); n != nil {

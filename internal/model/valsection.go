@@ -13,7 +13,7 @@ import (
 // triggers は、節の経路が通るトリガー。文書に出す名前は、このトリガーの given の説明で決める。
 func (m *Model) sectionValues(sqs []sequence) (aliases []int32, triggers map[string]bool) {
 	sh := m.vals.vShared
-	if len(sh.qualOf) == 0 {
+	if len(sh.qualOf) == 0 && len(sh.collOf) == 0 {
 		return nil, nil
 	}
 	var gs []twoGivens
@@ -63,13 +63,16 @@ func (m *Model) sectionValues(sqs []sequence) (aliases []int32, triggers map[str
 // made は、同じ内容の Model を使い回すための表（見る範囲ごとに作るので、呼び出しのあいだだけ持つ）。
 func (m *Model) withSection(items []int32, triggers map[string]bool, made map[string]*Model) *Model {
 	sh := m.vals.vShared
-	if len(sh.qualOf) == 0 {
+	if len(sh.qualOf) == 0 && len(sh.collOf) == 0 {
 		return m
 	}
 	changed := len(items) > 0
 	names := m.qualNames(triggers)
 	for _, id := range sh.qualOf {
 		changed = changed || !sh.aliased[id] && names[id] != sh.items[id].name
+	}
+	for id, label := range m.collLabels(triggers) {
+		changed = changed || label != sh.items[id].name
 	}
 	if !changed {
 		return m

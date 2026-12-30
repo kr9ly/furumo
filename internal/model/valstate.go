@@ -29,6 +29,8 @@ type vPin struct {
 	// pair なら、given の名前を付けた2件の項目 item と other が、同じレコードの値（経路の「元 is 先」）
 	other int32
 	pair  bool
+	// size が 0 でなければ、item は関連端の集まりの一覧で、件数が 0（-1）か、1以上（1）
+	size int8
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -104,10 +106,11 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 	if vl == nil {
 		return nil
 	}
+	pins := append(m.stateOnlyPins(p), m.sizePins(p)...)
 	if sq != nil && len(vl.eqNode) > 0 {
-		return append(append(m.stateOnlyPins(p), m.qualPins(sq, p)...), m.samePins(p)...)
+		return append(append(pins, m.qualPins(sq, p)...), m.samePins(p)...)
 	}
-	return m.stateOnlyPins(p)
+	return pins
 }
 
 // given の名前を付けた項目のうち、経路のトリガーで、その名前がその entity のただ1つの given であるもの。名前を付けない項目は、
@@ -186,6 +189,10 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 	for _, p := range pins {
 		if p.pair {
 			parts = append(parts, k.vl.samePair[[2]int32{p.item, p.other}])
+			continue
+		}
+		if p.size != 0 {
+			parts = append(parts, k.vl.sizeNode[sizeKey{p.item, p.size}])
 			continue
 		}
 		if p.eq {
@@ -383,6 +390,10 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			parts = append(parts, vl.samePair[[2]int32{p.item, p.other}])
 			continue
 		}
+		if p.size != 0 {
+			parts = append(parts, vl.sizeNode[sizeKey{p.item, p.size}])
+			continue
+		}
 		if p.eq {
 			parts = append(parts, vl.eqNode[p.item])
 			continue
@@ -414,4 +425,24 @@ func stateRead(items []vItem, fs ...*fNode) *fNode {
 		return nil
 	}
 	return fAndOf(parts...)
+}
+
+// 経路の「any 端」「none 端」の条件が決めた、関連端の集まりの件数のピン。
+func (m *Model) sizePins(p *keptPath) []vPin {
+	vl := m.vals
+	var out []vPin
+	for _, ev := range p.trace {
+		id, ok := vl.collOf[ev.sized]
+		if !ok {
+			continue
+		}
+		pin := vPin{item: id, size: -1}
+		if ev.nonEmpty {
+			pin.size = 1
+		}
+		if !slices.Contains(out, pin) {
+			out = append(out, pin)
+		}
+	}
+	return out
 }
