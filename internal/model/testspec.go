@@ -1347,7 +1347,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if written[ev.key] {
 					continue
 				}
-				if ev.key == "*" && m.scope != nil {
+				if ev.key == "*" && (m.scope != nil || ev.rel().set != nil) {
+					// 集合の条件は、state ごとの事前条件のデータに直さない。E2Eテストでも、条件の文のまま書く
 					// 2つ以上のstateを and でつないだ条件。範囲を渡した仕様書では、条件の文のまま書く。
 					// 前は、E2Eテストと同じく空の文にしていた。E2Eテストは、あとで事前条件のデータをstateごとに書くが、範囲を渡した仕様書は
 					// 書かないので、条件が事前条件から消え、事前条件も手順も同じで、結果だけが違うテストケースが並んだ

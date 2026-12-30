@@ -144,3 +144,14 @@ func TestDroppedExistenceWarning(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// E2Eテストの仕様書でも、集合の条件は事前条件に出る。
+func TestSetConditionE2E(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"views", "scenario-tests", "testdata/create-delete"}, &out, &out)
+	for _, want := range []string{"進みが「確定」の注文が1件も無い", "進みが「確定」の注文が1件以上ある"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q", want)
+		}
+	}
+}
