@@ -97,3 +97,17 @@ func TestGivenItemConditionConstant(t *testing.T) {
 		t.Errorf("項目の名前を定数にしている")
 	}
 }
+
+// 同じ entity の given が2つあるとき、どの式も読まない given の条件の項目も、列に出る。
+func TestGivenItemConditionTwoGivens(t *testing.T) {
+	spec := strings.Replace(condItemSpec, "given 明細: 明細 [0..1] { 注文 is 注文 and 行番号 is 入力の行番号 }", "given 明細: 明細 [0..1] { 注文 is 注文 and 行番号 is 入力の行番号 }\n    given 先: 明細 { 注文 is 注文 and 行番号 is 3 }", 1)
+	spec = strings.Replace(spec, "values 明細の値 {", "usecase 明細を確かめる by 利用者 {\n  from サーバー.明細を確かめる {\n    case 明細 is null { scenario 無い }\n    case 明細 is not null { scenario ある }\n  }\n}\nvalues 明細の値 {", 1)
+	f, errs := syntax.Parse("g.furumospec", spec)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if data := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(data, "先.行番号") || !strings.Contains(data, "明細.行番号") {
+		t.Errorf("given の名前を付けた列が無い:\n%s", data)
+	}
+}

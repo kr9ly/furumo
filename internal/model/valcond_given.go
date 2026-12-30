@@ -232,3 +232,34 @@ func (m *Model) conditionConstText(sys string, ent *syntax.Entity, field, consta
 	}
 	return formatValue(it, v), true
 }
+
+// 項目の条件の左の項目に、given の名前を付けた項目を作る。どの式も読まない given でも、比べる相手と同じ値にする項目が要る。
+// 名前の解決の終わり（aliasQuals の前）に呼ぶ。同じ entity の given が1つのトリガーでは、aliasQuals が名前を付けない項目にする。
+func (m *Model) resolveGivenCondItems(resolvers []*vResolver) {
+	for _, tr := range m.allTriggers() {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok || len(resolvers) == 0 {
+			continue
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			g, ok := it.(*syntax.Given)
+			if !ok || len(g.Where) == 0 {
+				return
+			}
+			ent, _ := m.entityQuiet(g.Type, sc)
+			if ent == nil {
+				return
+			}
+			for _, c := range g.Where {
+				if m.refs[ent][c.Field] != nil {
+					continue
+				}
+				bi, _, ok := m.bornItem(tr[0], ent, c.Field)
+				if !ok {
+					continue
+				}
+				resolvers[max(bi, 0)].operand(g, &syntax.Operand{Path: []string{g.Name, c.Field}})
+			}
+		})
+	}
+}
