@@ -441,3 +441,9 @@ func TestQualifiedItemDesignOnSingleGiven(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}
 }
+
+// 例の値の検査は、given の名前を付けた項目には当てない（2つの given の値が違うと assume に書ける）
+func TestQualifiedItemExampleNotChecked(t *testing.T) {
+	src := strings.Replace(mergeSpec, "  after 会員サーバー.統合する", "  assume 統合先.会員番号 is not 統合元.会員番号\n  after 会員サーバー.統合する", 1)
+	loadRefundWith(t, src)
+}

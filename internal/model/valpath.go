@@ -1083,6 +1083,10 @@ func (k *vChecker) exampleNode() *fNode {
 	var parts []*fNode
 	for _, i := range b.use {
 		it := &b.items[i]
+		// given の名前を付けた項目には当てない。例の値は項目に1つで、2つの given に当てると、同じ値になる
+		if it.qual != "" {
+			continue
+		}
 		ref := vref{item: i}
 		eq := func(r vref, v int64) *fNode {
 			return fAndOf(leaf(lit{kind: lDiff, x: r, y: zeroRef, c: v}), leaf(lit{kind: lDiff, x: zeroRef, y: r, c: -v}))
