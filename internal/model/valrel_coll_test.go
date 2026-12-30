@@ -280,3 +280,32 @@ func TestRelationCollectionAfterChange(t *testing.T) {
 		}
 	}
 }
+
+// 「all 端 is」と決めた経路で足したあとに読む形は、まだ読めないので、エラーにする。
+func TestRelationCollectionAllThenAdd(t *testing.T) {
+	src := strings.Replace(collSpec, "when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }", `when all 会員.グループ is 元 {
+        add 先 to 会員.グループ
+        call 上限() {
+          when result 内 { result 入れた }
+          when result 超え { fail 超えた }
+        }
+      }`, 1)
+	src = strings.Replace(src, "    given 先: グループ \"入れる先のグループ\"\n", "    given 先: グループ \"入れる先のグループ\"\n    given 元: グループ \"元のグループ\"\n", 1)
+	src = strings.Replace(src, "case none 会員.グループ is 先 {", "case all 会員.グループ is 元 {", 1)
+	src = strings.Replace(src, "  decision 判定する() {", `  decision 上限() {
+    describe "所属の上限を超えたか"
+    result 内
+    result 超え
+  }
+  decision 判定する() {`, 1)
+	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 3\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 3)\n}\n"
+	var got []string
+	for _, d := range build(t, src) {
+		if !d.Note {
+			got = append(got, d.Msg)
+		}
+	}
+	if !strings.Contains(strings.Join(got, "\n"), "changes it before the call") {
+		t.Errorf("got %v", got)
+	}
+}

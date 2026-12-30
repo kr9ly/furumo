@@ -502,6 +502,9 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		switch {
 		case ev.memberAll:
 		case !ev.nonEmpty:
+			if delta[id] < 0 {
+				continue
+			}
 			add(vPin{item: id, size: -1, delta: delta[id]})
 		case 1+delta[id] >= 1:
 			add(vPin{item: id, size: 1, delta: delta[id]})

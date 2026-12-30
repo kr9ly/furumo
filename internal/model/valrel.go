@@ -436,6 +436,7 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 		return nil, nil
 	}
 	seen := map[int32][]collChange{}
+	firstRead := map[int32][]staleHit{}
 	read := func(hit staleHit, items []int32, before int) {
 		for _, id := range items {
 			it := &sh.items[id]
@@ -469,6 +470,7 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 				ok = ok && slices.Equal(prev, cs)
 			} else {
 				seen[parent] = cs
+				firstRead[parent] = []staleHit{hit}
 				changes = append(changes, cs...)
 			}
 			if !ok {
@@ -493,6 +495,18 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 		read(hit, items, before)
 	}
 	m.pathHitsOf(pm, sq, p)
+	// 件数の条件は3件までの変化で作る（values.go の sizeNode）。「all 端 is」の条件は、足したあとの集合には当てられない
+	for parent, cs := range seen {
+		path := sh.items[parent].coll
+		added := slices.ContainsFunc(cs, func(c collChange) bool { return c.add })
+		all := slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.memberAll && sh.collOf[ev.sized] == parent && ev.sized == path })
+		if len(cs) > 3 || added && all {
+			for _, c := range firstRead[parent] {
+				c.path = path
+				bad = append(bad, c)
+			}
+		}
+	}
 	return changes, bad
 }
 
