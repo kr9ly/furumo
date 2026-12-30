@@ -86,6 +86,12 @@ type Reference struct {
 	Text    string   `json:"text"`
 }
 
+// entity の中の「unique 名前, 名前」。並べた関連端と項目の値の組が、同じレコードは2つ無い。
+type Unique struct {
+	Node
+	Names []string `json:"names"`
+}
+
 // 多重度 * の関連端に、1件を足すか外す文。「add 1件 to 名前.関連端」「remove 1件 from 名前.関連端」。
 // 変える前の値は書かない。add の前は含まない、remove の前は含む（そうでない経路は、move の遷移元と同じ検査）
 type SetChange struct {

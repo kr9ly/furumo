@@ -270,6 +270,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	}
 	m.checkGivenTexts()
 	m.resolveValues()
+	m.checkUniques()
 	m.checkInputs()
 	m.labelAfters()
 	m.prepareDecls()

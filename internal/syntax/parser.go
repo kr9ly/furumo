@@ -103,7 +103,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxShape:      set("fail"),
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "decision", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
-	ctxEntity:     set("state", "many", "references", "external"),
+	ctxEntity:     set("state", "many", "references", "external", "unique"),
 	ctxValue:      set("state", "screen", "show", "external", "transient", "describe", "leave"),
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show", KwInput),
 	ctxOperation:  set("result", "fail", "describe"),
@@ -426,6 +426,8 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		return &Entity{n, name, items, exit}, err
 	case "references":
 		return p.reference(n)
+	case "unique":
+		return p.entityUnique(n)
 	case "state":
 		return p.state(n)
 	case "external":
@@ -1446,6 +1448,22 @@ func (p *parser) reference(n Node) (Item, error) {
 	}
 	r.Text, _ = p.str("the description")
 	return r, nil
+}
+
+// entity の「unique 名前, 名前」。名前は、その entity の関連端か項目。
+func (p *parser) entityUnique(n Node) (Item, error) {
+	u := &Unique{Node: n}
+	for {
+		name, err := p.name("the name of a reference or an item")
+		if err != nil {
+			return nil, err
+		}
+		u.Names = append(u.Names, name)
+		if !p.at(TokPunct, ",") {
+			return u, nil
+		}
+		p.pos++
+	}
 }
 
 // 多重度の「0..1」が続くか。
