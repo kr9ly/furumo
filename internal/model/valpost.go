@@ -531,6 +531,11 @@ func (m *Model) indexAfters() {
 	if m.vals == nil {
 		return
 	}
+	// 経路のたびに集め直さないように、トリガーの given も先に集める
+	m.givensOf = map[[3]string]triggerGivens{}
+	for _, tr := range m.allTriggers() {
+		m.givensOf[givensKey(tr)] = m.triggerGivens(tr)
+	}
 	for _, b := range m.vals.blocks {
 		b.byCall = map[[3]string][]int32{}
 		for ai, a := range b.afters {

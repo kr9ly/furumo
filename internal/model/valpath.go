@@ -402,47 +402,76 @@ func pathTriggers(sq *sequence, p *keptPath) [][]string {
 
 func triggerName(tr []string) string { return strings.Join(tr, ".") }
 
+// 1つのトリガーの given を、entity ごとに集めたもの。body はトリガーの本体（無いトリガーは nil）。
+type triggerGivens struct {
+	body  []syntax.Item
+	sc    scope
+	byEnt []twoGivens
+}
+
+func givensKey(tr []string) (k [3]string) {
+	copy(k[:], tr)
+	return k
+}
+
+func (m *Model) triggerGivens(tr []string) triggerGivens {
+	body, _, sc, ok := m.trigger(tr)
+	if !ok {
+		return triggerGivens{}
+	}
+	var tg []twoGivens
+	for _, it := range body {
+		g, ok := it.(*syntax.Given)
+		if !ok {
+			continue
+		}
+		ent, _ := m.givenEntity(g, sc)
+		if ent == nil {
+			continue
+		}
+		found := false
+		for i := range tg {
+			if tg[i].ent == ent {
+				tg[i].names = append(tg[i].names, g.Name)
+				found = true
+			}
+		}
+		if !found {
+			tg = append(tg, twoGivens{ent: ent, names: []string{g.Name}})
+		}
+	}
+	for i := range tg {
+		tg[i].names = slices.Clip(tg[i].names)
+	}
+	return triggerGivens{body, sc, tg}
+}
+
 // 経路が通るトリガー（ユースケースのトリガーと、続けて読んだ entry）の given を、トリガーと entity ごとに集める。
 func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
 	var out []twoGivens
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, sc, ok := m.trigger(tr)
+		tg, ok := m.givensOf[givensKey(tr)]
 		if !ok {
+			tg = m.triggerGivens(tr)
+		}
+		if tg.body == nil {
 			continue
 		}
-		var tg []twoGivens
-		for _, it := range body {
-			g, ok := it.(*syntax.Given)
-			if !ok {
-				continue
-			}
-			ent, _ := m.givenEntity(g, sc)
-			if ent == nil {
-				continue
-			}
-			found := false
-			for i := range tg {
-				if tg[i].ent == ent {
-					tg[i].names = append(tg[i].names, g.Name)
-					found = true
-				}
-			}
-			if !found {
-				tg = append(tg, twoGivens{ent: ent, names: []string{g.Name}})
-			}
-		}
+		byEnt := slices.Clip(tg.byEnt)
+		body, sc := tg.body, tg.sc
 		for _, v := range m.valueRelGivens(body, sc) {
 			if !m.linkedOn(p, v.need) {
 				continue
 			}
-			i := slices.IndexFunc(tg, func(t twoGivens) bool { return t.ent == v.ent })
+			i := slices.IndexFunc(byEnt, func(t twoGivens) bool { return t.ent == v.ent })
 			if i < 0 {
-				tg = append(tg, twoGivens{ent: v.ent, names: []string{v.name}})
+				byEnt = append(byEnt, twoGivens{ent: v.ent, names: []string{v.name}})
 			} else {
-				tg[i].names = append(tg[i].names, v.name)
+				byEnt = slices.Clone(byEnt)
+				byEnt[i].names = append(slices.Clip(byEnt[i].names), v.name)
 			}
 		}
-		out = append(out, tg...)
+		out = append(out, byEnt...)
 	}
 	return out
 }

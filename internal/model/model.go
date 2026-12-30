@@ -135,6 +135,7 @@ type Model struct {
 	vals           *valueLayer                  // 値の層。values のブロックが無ければnil
 	inputs         map[*syntax.Input]int32      // 画面の入力欄の、データ項目の番号（checkInputs）
 	screenInputs   map[string][]*syntax.Input   // 画面の名前ごとの、データ項目を解決できた入力欄（書いた順。checkInputs）
+	givensOf       map[[3]string]triggerGivens  // トリガーの given を entity ごとに集めた表（indexAfters）
 	hasUnique      bool                         // 一意の組を持つ entity があるか
 	returns        map[*syntax.Return][2]string // entry の中の result の文から、entry の system と名前
 	itemFields     map[int32][]string           // データ項目ごとの、入力欄の文（「チャージの画面のチャージする金額の欄」。checkInputs）
