@@ -40,5 +40,6 @@ furumoは、furumospecを検査し、人が読む仕様書（シーケンス図�
 - `e2e`: E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオの選び方、`setup` で事前に実行する操作と、そのレコードとあとの `given` の結び方、E2Eテストで実行する経路の条件。`usecase` で `scenario` を書いたあとに読む
 - `values`: `values` のブロック（`item`、テスト条件、`priority`、`after`、`assume`）。分岐のうち、値で決まるものに条件を付ける。`state` と `call` の結果を使い、`usecase` のシナリオを書いたあとに読む
 - `value-types`: `values` のブロックの項目の型（一覧、文字列と `rule`、月と日と時刻と `range`、`bound`、型ごとの観点）。`values` で書いた項目に、型を足す
+- `value-records`: 同じ種類の `given` が2つある操作の値と、関連端の先の値の書き方、テストデータの列、前の手順の値をつなぐ条件。`values` と `relations` のあとに読む
 - `check`: `check` と `coverage` の出力の読み方、警告を意図どおりとして残す方法。書き終えて、検査を流すときに読む
 - `marker`: コードとテストのマーカー、`drift` の出力の読み方。コードを書くときに読む

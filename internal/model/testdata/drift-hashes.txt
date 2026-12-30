@@ -1283,6 +1283,32 @@ guide/usecase.md#3	サーバー.注文を確定する.確定完了	90ba20
 guide/usecase.md#3	サーバーで受ける.サーバーで受ける	cc4ae0
 guide/usecase.md#3	問い合わせを送信する.利用者が送る	c95c96
 guide/usecase.md#3	注文を確定する.未確定の明細がある場合に確定する	0a68a6
+guide/value-records.md#1	会員を統合する.ポイントが上限を超えると統合できない	50e585
+guide/value-records.md#1	会員を統合する.会員を統合する	909f4c
+guide/value-records.md#1	会員を統合する.同じ会員は統合できない	1b4f94
+guide/value-records.md#1	会員を統合する.統合元が確定でないと統合できない	b02921
+guide/value-records.md#1	会員を統合する.統合先が確定でないと統合できない	447368
+guide/value-records.md#1	会員サーバー.入会特典を付ける	f06f84
+guide/value-records.md#1	会員サーバー.入会特典を付ける.付与完了	91bfc5
+guide/value-records.md#1	会員サーバー.入会特典を付ける.確定でない	fc8e41
+guide/value-records.md#1	会員サーバー.合算の可否を判定する	815c00
+guide/value-records.md#1	会員サーバー.統合する	fcdecc
+guide/value-records.md#1	会員サーバー.統合する > 合算の可否を判定する	7b2c64
+guide/value-records.md#1	会員サーバー.統合する.上限超え	fdd408
+guide/value-records.md#1	会員サーバー.統合する.同じ会員	3712cb
+guide/value-records.md#1	会員サーバー.統合する.確定でない	fc8e41
+guide/value-records.md#1	会員サーバー.統合する.統合完了	d4b30e
+guide/value-records.md#1	入会特典を付ける.特典を付ける	b3102a
+guide/value-records.md#1	入会特典を付ける.統合済みの会員には付けない	431033
+guide/value-records.md#2	グループに入れる.会員をグループに入れる	938a05
+guide/value-records.md#2	グループに入れる.入っているグループには入れられない	ef3e27
+guide/value-records.md#2	グループに入れる.定員のグループには入れられない	ac1a22
+guide/value-records.md#2	グループサーバー.グループに入れる	cc6cd3
+guide/value-records.md#2	グループサーバー.グループに入れる > 定員を判定する	155d53
+guide/value-records.md#2	グループサーバー.グループに入れる.入っている	f91bd7
+guide/value-records.md#2	グループサーバー.グループに入れる.入れた	27b621
+guide/value-records.md#2	グループサーバー.グループに入れる.定員超過	597dcb
+guide/value-records.md#2	グループサーバー.定員を判定する	1e03fe
 guide/value-types.md#1	出口を通る.出口を通る	842119
 guide/value-types.md#1	出口を通る.夜間は出られない	82d08a
 guide/value-types.md#1	駐車場.出庫する	fae611
