@@ -67,7 +67,7 @@ system サーバー as ネットワーク越し {
     given 会員: 会員 [0..1] { 番号 is 入力した番号 }
     when 会員 is not null { fail 登録済み }
     when 会員 is null {
-      create 会員 { 状態 = 有効; 番号 = 1 }
+      create 会員 { 状態 = 有効 }
       result 登録完了
     }
   }
@@ -77,11 +77,11 @@ item 番号: int 1.. of サーバー.会員 { example 1; unique }
 `
 	for _, c := range []struct{ old, want string }{
 		{"", ""},
-		{"    when 会員 is not null { fail 登録済み }\n    when 会員 is null {\n      create 会員 { 状態 = 有効; 番号 = 1 }\n      result 登録完了\n    }\n", "with the same 番号 may already exist"},
+		{"    when 会員 is not null { fail 登録済み }\n    when 会員 is null {\n      create 会員 { 状態 = 有効 }\n      result 登録完了\n    }\n", "with the same 番号 may already exist"},
 	} {
 		text := src
 		if c.old != "" {
-			text = strings.Replace(src, c.old, "    create 会員 { 状態 = 有効; 番号 = 1 }\n    result 登録完了\n", 1)
+			text = strings.Replace(src, c.old, "    create 会員 { 状態 = 有効 }\n    result 登録完了\n", 1)
 		}
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(text), 0o644); err != nil {

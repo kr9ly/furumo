@@ -1376,6 +1376,7 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 	}
 	out := envSet{}
 	for _, w := range whens {
+		f.checkAfterUnique(branch(w.Name), c, w, fc)
 		ft, r := f.run(w.Body, branch(w.Name), fc)
 		rets.merge(r)
 		// when failのブロックが終わると、トリガーが終わる。先の文へは進まない。

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -143,16 +144,24 @@ func (f *flow) checkCreateUnique(set envSet, it *syntax.Exists, fc fctx) {
 			}
 			rest = next
 		}
+		// create が値を書く項目は、given の条件の相手も、その値にする
+		written := ""
+		for _, in := range it.Create.Inits {
+			if f.m.refs[e][in.Name] == nil && slices.Contains(unique, in.Name) {
+				written += fmt.Sprintf(". choose the given by \"%s is %s\", the value that create writes", in.Name, in.Value)
+			}
+		}
 		for _, k := range sortedKeys(rest) {
 			f.badEnv, f.badKey = rest[k], ""
-			f.bad(it, fc, "a record of %q with the same %s may already exist. before create, check that a given chosen by that condition is null. after waiting for another system, check it again",
-				e.Name, strings.Join(unique, ", "))
+			f.bad(it, fc, "a record of %q with the same %s may already exist. before create, check that a given chosen by that condition is null. after waiting for another system, check it again%s",
+				e.Name, strings.Join(unique, ", "), written)
 			break
 		}
 	}
 }
 
-// given g の条件が、一意の組 unique で、create の値と同じ名前を比べているか。項目の条件の右側は入力の名前なので、比べない。
+// given g の条件が、一意の組 unique で、create の値と同じ名前を比べているか。値の項目を create が書かなければ、
+// 条件の相手は問わない（新しい値はシステムが決める）。
 func (f *flow) checksUnique(e *syntax.Entity, g *syntax.Given, unique []string, c *syntax.Create, fc fctx) bool {
 	if len(g.Where) != len(unique) {
 		return false
@@ -162,7 +171,14 @@ func (f *flow) checksUnique(e *syntax.Entity, g *syntax.Given, unique []string, 
 			return false
 		}
 		for _, in := range c.Inits {
-			if f.m.refs[e][cond.Field] != nil && in.Name == cond.Field && fc.norm(in.Value) != fc.norm(cond.Name) {
+			if in.Name != cond.Field {
+				continue
+			}
+			same := fc.norm(in.Value) == fc.norm(cond.Name)
+			if f.m.refs[e][cond.Field] == nil {
+				same = in.Value == cond.Name || in.Str != nil && *in.Str == cond.Name
+			}
+			if !same {
 				return false
 			}
 		}
@@ -268,7 +284,8 @@ func (g *graph) denotes(x env, given *syntax.Given, e *syntax.Entity, cur string
 	return g.freshInst(e)
 }
 
-// 決め直しをする文。条件の分岐と、create の始めと、unique の関連端の move と、条件で選んだ given の move。
+// 決め直しをする文。条件の分岐と、create の始めと、unique の関連端の move と、条件で選んだ given の move と、
+// unique の項目を after で変える呼び出し。
 func (f *flow) readsExistence(it syntax.Item, fc fctx) bool {
 	switch it := it.(type) {
 	case *syntax.When:
@@ -277,6 +294,8 @@ func (f *flow) readsExistence(it syntax.Item, fc fctx) bool {
 		return it.Create != nil
 	case *syntax.Move:
 		return f.movesUnique(it, fc) != nil || !it.Created && len(it.Target) > 1 && f.condGivens[fc.norm(it.Target[0])] != nil
+	case *syntax.Call:
+		return len(f.uniqueWrites(it, "", fc)) > 0
 	}
 	return false
 }

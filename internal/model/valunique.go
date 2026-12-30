@@ -1,0 +1,103 @@
+package model
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// after が書く、一意の組の項目1つ。
+type uniqueWrite struct {
+	name, field string // given の名前と、項目の名前
+	value       string // 書く値の書き方。given の条件で言えない式なら空
+}
+
+// 呼び出し c の結果 result（空ならどの結果でも）の after が書く、一意の組の項目。
+func (f *flow) uniqueWrites(c *syntax.Call, result string, fc fctx) []uniqueWrite {
+	if f.m.vals == nil || len(c.Target) == 0 {
+		return nil
+	}
+	sys, callee := fc.sc.sys.Name, c.Target[len(c.Target)-1]
+	if len(c.Target) == 2 {
+		sys = c.Target[0]
+	}
+	var out []uniqueWrite
+	add := func(item []string, v *syntax.Operand) {
+		if len(item) != 2 {
+			return
+		}
+		if e := fc.sc.givens[item[0]]; e == nil || f.m.refs[e][item[1]] != nil || !f.m.inUnique(e, item[1]) {
+			return
+		}
+		w := uniqueWrite{name: item[0], field: item[1]}
+		if v != nil && v.Arith == nil && len(v.Terms) == 0 && !v.Count {
+			switch {
+			case len(v.Path) > 0:
+				w.value = strings.Join(v.Path, ".")
+			case v.Str != nil:
+				w.value = *v.Str
+			default:
+				w.value = v.Lit
+			}
+		}
+		if !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	read := func(items []syntax.Item) {
+		for _, it := range items {
+			a, ok := it.(*syntax.After)
+			if !ok || len(a.Call) == 0 || a.Call[len(a.Call)-1] != callee || len(a.Call) == 2 && a.Call[0] != sys || result != "" && a.Result != result {
+				continue
+			}
+			for _, x := range a.Items {
+				switch x := x.(type) {
+				case *syntax.AfterTo:
+					add(x.Item, x.Value)
+				case *syntax.AfterIs:
+					add(x.Item, x.Value)
+				}
+			}
+		}
+	}
+	read(f.m.vals.topDecls)
+	for _, b := range f.m.vals.blocks {
+		read(b.decl.Items)
+	}
+	return out
+}
+
+// after が一意の組の項目を変える前に、書く値で選んだ given が存在しないことを確かめているか。
+func (f *flow) checkAfterUnique(set envSet, c *syntax.Call, w *syntax.When, fc fctx) {
+	for _, wr := range f.uniqueWrites(c, w.Name, fc) {
+		e := fc.sc.givens[wr.name]
+		for _, unique := range f.m.uniqueSets(e) {
+			if !slices.Contains(unique, wr.field) {
+				continue
+			}
+			// ほかの system から返る結果では、after の前に確かめ直す位置が無い
+			waits := len(c.Target) == 2 && !c.Inline
+			rest := set
+			for _, name := range sortedKeys(fc.sc.givens) {
+				g := f.condGivens[fc.norm(name)]
+				if waits || g == nil || fc.sc.givens[name] != e || !f.checksMove(e, g, unique, wr.field, wr.value, fc) {
+					continue
+				}
+				rest = f.notChecked(rest, g, e, &syntax.Move{Target: []string{wr.name, wr.field}}, fc)
+			}
+			for _, k := range sortedKeys(rest) {
+				how := "check that a given chosen by \"" + wr.field + " is " + wr.value + "\" is null. after waiting for another system, check it again"
+				switch {
+				case waits:
+					how = "a check before the call is not enough, because another system is waited for. change it with an after on a decision that follows the check"
+				case wr.value == "":
+					how = "no given can be chosen by the value this after writes. write an item or a constant"
+				}
+				f.badEnv, f.badKey = rest[k], ""
+				f.bad(w, fc, "after changes %q, which is unique. a record with the same %s may already exist. %s", wr.field, strings.Join(unique, ", "), how)
+				break
+			}
+		}
+	}
+}
