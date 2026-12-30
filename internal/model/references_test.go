@@ -1,8 +1,11 @@
 package model
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // 関係を使う system。会員の統合と、端末と認証キー。
@@ -938,5 +941,43 @@ system S as 越し {
 		if !found {
 			t.Errorf("遷移元 %s: 食い違いが報告されない", c.from)
 		}
+	}
+}
+
+// twinStates は、トリガーの名前ごとに求めた結果を使い回す。使い回した結果が、求め直した結果と同じか。
+func TestTwinStatesMemo(t *testing.T) {
+	m, _ := Build([]*syntax.File{mustParse(t, `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 会員 {
+    state 状態: 確定 { describe "確定の会員" } | 統合済み { describe "統合済みの会員" }
+  }
+  entity 券 {
+    state 状態: 未使用 { describe "使っていない券" } | 使用済み { describe "使った券" }
+  }
+  entry 統合する command by 管理者 {
+    given 元: 会員 "統合元の会員"
+    given 先: 会員 "統合先の会員"
+    when 元.状態 is 統合済み { fail 統合済み }
+    when 元.状態 is 確定 { move 元.状態: 確定 to 統合済み; result 統合した }
+  }
+  entry 使う command by 管理者 {
+    given 券: 券 "使う券"
+    when 券.状態 is 使用済み { fail 使用済み }
+    when 券.状態 is 未使用 { move 券.状態: 未使用 to 使用済み; result 使った }
+  }
+}
+`)})
+	for _, u := range m.units {
+		sq := sequence{from: &syntax.From{Path: strings.Split(u.label, ".")}}
+		first := m.twinStates(sq)
+		again := m.twinStates(sq)
+		fresh := m.twinStatesOf(u.label)
+		if !reflect.DeepEqual(first, fresh) || !reflect.DeepEqual(again, fresh) {
+			t.Errorf("%s: 使い回した結果 %v、%v と、求め直した結果 %v が違う", u.label, first, again, fresh)
+		}
+	}
+	if len(m.twinStatesOf("S.統合する")) == 0 || len(m.twinStatesOf("S.使う")) != 0 {
+		t.Errorf("同じ種類の given を2つ使うトリガーだけに、state が返らない")
 	}
 }

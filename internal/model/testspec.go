@@ -2903,6 +2903,22 @@ func (m *Model) twinStates(sq sequence) map[*syntax.State]bool {
 		return nil
 	}
 	label := strings.Join(sq.from.Path, ".")
+	twinMu.Lock()
+	defer twinMu.Unlock()
+	if out, ok := m.twins[label]; ok {
+		return out
+	}
+	if m.twins == nil {
+		m.twins = map[string]map[*syntax.State]bool{}
+	}
+	out := m.twinStatesOf(label)
+	m.twins[label] = out
+	return out
+}
+
+var twinMu sync.Mutex
+
+func (m *Model) twinStatesOf(label string) map[*syntax.State]bool {
 	var out map[*syntax.State]bool
 	infos := m.stateInfos()
 	for _, u := range m.units {

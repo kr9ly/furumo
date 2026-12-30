@@ -830,6 +830,14 @@ func (m *Model) stateAt(at syntax.Item, path []string, sc scope) (*syntax.State,
 		}
 		return nil, false, resolveErrf(at, "state \"%s\" does not exist in screen \"%s\" or any parent screen", path[0], sc.screen.Def.Name)
 	}
+	// 関連端の無い「given.state」は、多く読まれるので、名前の並びをたどらずに引く
+	if len(m.refs) == 0 && len(path) == 2 {
+		if e := sc.givens[path[0]]; e != nil {
+			if st := findState(e.Items, path[1]); st != nil {
+				return st, false, nil
+			}
+		}
+	}
 	w, err := m.walkPath(at, path, sc)
 	if err != nil {
 		return nil, false, err
