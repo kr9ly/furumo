@@ -430,6 +430,9 @@ func (m *Model) collLabels(triggers map[string]bool) map[int32]string {
 		}
 		if len(texts) == 1 {
 			out[id] = "「" + texts[0] + "」の" + strings.Join(segs[1:], "の")
+		} else {
+			// given に説明が無ければ、名前を「の」でつなぐ（「カートの明細」）
+			out[id] = strings.Join(segs, "の")
 		}
 	}
 	return out

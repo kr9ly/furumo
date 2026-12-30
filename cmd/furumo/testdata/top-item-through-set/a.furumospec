@@ -29,7 +29,7 @@ system サーバー as ネットワーク越し {
   }
   entry 注文する command by 担当者 {
     describe "カートを注文する"
-    given カート: カート "会員のカート"
+    given カート: カート "注文するカート"
     given 中身: 明細 [*] { カート is カート }
     when カート.中身 is 空 { fail 空 }
     when カート.中身 is 商品あり {

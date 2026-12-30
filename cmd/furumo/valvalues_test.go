@@ -27,3 +27,14 @@ func TestTopItemUsedThroughSet(t *testing.T) {
 		t.Errorf("使っている項目に警告が出る:\n%s", all)
 	}
 }
+
+// 操作によって given の説明が違う関連端の集合は、名前を「の」でつなぐ。
+func TestRelationSetNameWithoutText(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/top-item-through-set"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if all := out.String(); !strings.Contains(all, "| カートの明細 |") || strings.Contains(all, "カート.明細") {
+		t.Errorf("集合の名前が「カートの明細」でない:\n%s", all)
+	}
+}
