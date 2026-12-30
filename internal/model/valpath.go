@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"runtime"
 	"slices"
@@ -896,8 +897,28 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 	}
 	for _, i := range idxs {
 		p := &paths[i]
+		// この経路で作ったレコードの項目のうち、作った値のままのもの
+		var born map[int32]*fNode
 		for _, ar := range p.afters {
 			ai := ar.idx
+			a := vl.blocks[ar.block].afters[ai]
+			var created []*fNode
+			if a.born == nil && len(born) > 0 {
+				for _, id := range slices.Sorted(maps.Keys(born)) {
+					created = append(created, born[id])
+				}
+			}
+			for _, t := range a.tos {
+				switch {
+				case t.bornEq != nil:
+					if born == nil {
+						born = map[int32]*fNode{}
+					}
+					born[t.item] = t.bornEq
+				default:
+					delete(born, t.item)
+				}
+			}
 			if ar.block != bi || afterDone[ai] || keyRes[pathRes[i]].status != solveSat {
 				continue
 			}
@@ -906,12 +927,16 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			for _, x := range seen {
 				dup = dup || x == ak
 			}
-			if dup {
+			if dup && created == nil {
 				continue
 			}
 			seen = append(seen, ak)
 			n := len(k.out)
-			k.afterOut(b.afters[ai], keyNode[pathRes[i]])
+			cond := keyNode[pathRes[i]]
+			if created != nil {
+				cond = fAndOf(append(created, nonNil(cond))...)
+			}
+			k.afterOut(b.afters[ai], cond)
 			if len(k.out) > n {
 				afterDone[ai] = true
 			}

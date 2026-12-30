@@ -72,7 +72,7 @@ func TestCreateValueItemErrors(t *testing.T) {
 	for _, c := range []struct{ to, want string }{
 		{`ポイント = "a"`, `"ポイント" is not a text`},
 		{"名前 = 1", "nor a value item of it"},
-		{"ポイント = 有効", "is not a constant"},
+		{"ポイント = 有効", "is neither"},
 		{"ポイント = 2000", `"サーバー.create 会員", "ポイント" can become more than 1000`},
 		{"ポイント = 0 { 状態 = 有効 }", "it takes one value, without { }"},
 	} {
@@ -118,5 +118,31 @@ func TestPostconditionAfterCreate(t *testing.T) {
 	got := renderScoped(t, src, "サーバー", (*Model).testsDoc)
 	if !strings.Contains(got, "ポイントが100になる") || strings.Contains(got, "ポイントが100増える") {
 		t.Errorf("作成のあとの値になっていない:\n%s", got)
+	}
+}
+
+// create の { } に値の項目を書くと、作ったレコードの値はその項目の値。期待値と事後条件は、作った値から求め、
+// 範囲の検査も作った値を読む。
+func TestCreateFromValueItem(t *testing.T) {
+	src := strings.Replace(bornSpec, "ポイント = 0 }", "ポイント = 開始 }", 1)
+	src = strings.Replace(src, "values 会員の値 {", "values 会員の値 {\n  item 開始: int 1..10 of environment { example 3 }\n  after サーバー.特典を判定する is 対象外 { 会員.ポイント to 会員.ポイント + 100 }", 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "can become") || strings.Contains(d.Msg, "constant") {
+			t.Errorf("エラーがある: %s", d.Msg)
+		}
+	}
+	if got := renderScoped(t, src, "サーバー", (*Model).testsDoc); !strings.Contains(got, "ポイントが開始に100を足した数になる") {
+		t.Errorf("事後条件:\n%s", got)
+	}
+	data := renderTestDataScope(t, m, []string{"サーバー"})
+	for _, want := range []string{"| 1 | 101 |", "| 10 | 110 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("期待値 %q が無い:\n%s", want, data)
+		}
 	}
 }

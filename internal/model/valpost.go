@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -117,23 +118,33 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 		}
 		return k.solve(k.withAssumes(fAndOf(g, f))).status != solveUnsat
 	}
-	// create の { } で決めた定数。作ったレコードには作る前の値が無いので、定数を足し引きする after は、足し引きした値で書く
-	born, bornNow := map[int32]string{}, map[int32]bool{} // bornNow は、この経路で作ったレコードの項目
+	// create の { } で決めた値。作ったレコードには作る前の値が無いので、足し引きする after は、決めた値に足し引きした値で書く
+	born, bornNow := map[int32]vOperand{}, map[int32]bool{} // bornNow は、この経路で作ったレコードの項目
 	fold := func(item int32, v vOperand) (vOperand, bool) {
 		c, ok := born[item]
 		if !ok {
 			return v, false
 		}
-		// 0に項目を足した値は、その項目
-		if a := v.arith; a != nil && a.op == '+' && a.l.item == item && a.l.arith == nil && len(a.l.terms) == 0 && !a.l.count && len(v.terms) == 0 && c == "0" {
-			return a.r, true
+		self := func(o vOperand) bool { return o.item == item && o.arith == nil && len(o.terms) == 0 && !o.count }
+		if a := v.arith; a != nil {
+			switch {
+			case len(v.terms) > 0 || !self(a.l) || a.op != '+' && a.op != '-':
+				return v, false
+			case a.op == '+' && c.item < 0 && c.lit == "0": // 0に項目を足した値は、その項目
+				return a.r, true
+			}
+			return vOperand{item: -1, arith: &vArith{op: a.op, l: c, r: a.r}}, true
 		}
-		if v.item != item || v.count || v.arith != nil || len(v.terms) == 0 {
+		if v.item != item || v.count || len(v.terms) == 0 {
 			return v, false
 		}
+		if c.item >= 0 {
+			c.terms = append(slices.Clone(c.terms), v.terms...)
+			return c, true
+		}
 		it := &vl.items[item]
-		n, msg := parseConst(c, it.kind, it.unit)
-		if msg != "" {
+		n, msg := parseConst(c.lit, it.kind, it.unit)
+		if msg != "" || c.arith != nil {
 			return v, false
 		}
 		for _, tm := range v.terms {
@@ -168,14 +179,11 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 			if v, ok := fold(t.item, t.val); ok {
 				t.val = v
 			}
-			if a.born == nil {
-				delete(born, t.item)
-			}
-			if t.val.item < 0 && t.val.str == nil && t.val.arith == nil && len(t.val.terms) == 0 && t.val.lit != "" {
-				if a.born != nil || bornNow[t.item] {
-					born[t.item] = t.val.lit
-					bornNow[t.item] = true
-				}
+			// 作ったレコードの値は、定数か、ほかの項目で言えるあいだ、覚えておく
+			delete(born, t.item)
+			bornNow[t.item] = bornNow[t.item] || a.born != nil
+			if bornNow[t.item] && t.val.arith == nil && !t.val.count && t.val.str == nil && (t.val.item >= 0 && t.val.item != t.item || t.val.item < 0 && t.val.lit != "" && len(t.val.terms) == 0) {
+				born[t.item] = t.val
 			}
 			put(t.item, w.afterTo(t, a))
 		}

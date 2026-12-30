@@ -135,6 +135,9 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	var fromEx []int32
 	// 式が読む項目のうち、行の値の組にあるもの（assume で決まった割引額）。読む項目に無ければ足して、列に出す
 	var used []int32
+	// 前の after が書いた値（作ったレコードの値や、同じ項目を2回足す形）。式は、行の値の組でなく、この値を読む。
+	// 同じ after の中の式は、書く前の値を読む
+	var prior map[int32]vAfterVal
 	var val func(it *vItem, o vOperand) (int64, bool)
 	val = func(it *vItem, o vOperand) (int64, bool) {
 		var v int64
@@ -180,6 +183,10 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 				v = satMul(l, rr)
 			}
 		case o.item >= 0:
+			if w, ok := prior[o.item]; ok && w.text == nil {
+				v = w.v
+				break
+			}
 			x, ok := modelInt(r.model, vref{item: o.item})
 			if !ok {
 				for _, a := range r.model.enums {
@@ -232,6 +239,9 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 		if o.item < 0 || o.arith != nil || len(o.terms) > 0 {
 			return nil
 		}
+		if w, ok := prior[o.item]; ok && w.text != nil {
+			return w.text
+		}
 		for i := range r.model.texts {
 			if r.model.texts[i].item == o.item {
 				if !containsInt32(used, o.item) {
@@ -266,11 +276,18 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 	var fix *fNode
 	for _, ar := range ars {
 		a := vl.blocks[ar.block].afters[ar.idx]
+		done := len(out) // この after より前に書いた値の数
+		if done > 0 {
+			prior = make(map[int32]vAfterVal, done)
+			for _, x := range out {
+				prior[x.item] = x
+			}
+		}
 		for _, t := range a.tos {
 			add(t.item, t.val)
 		}
 		for _, is := range a.iss {
-			if containsAfterItem(out, is.item) || is.f == nil {
+			if containsAfterItem(out[done:], is.item) || is.f == nil {
 				continue
 			}
 			if fix == nil {
@@ -300,6 +317,16 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 				r.model = m
 				r.afterReads = insertSorted(r.afterReads, it)
 				fix = nil
+			}
+		}
+	}
+	// 同じ項目を2回書いたら、後の値
+	for i := len(out) - 1; i > 0; i-- {
+		for j := 0; j < i; j++ {
+			if out[j].item == out[i].item {
+				out[j] = out[i]
+				out = append(out[:i], out[i+1:]...)
+				break
 			}
 		}
 	}

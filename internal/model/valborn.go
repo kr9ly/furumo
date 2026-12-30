@@ -133,6 +133,11 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	}
 	it := m.vals.items[id]
 	v := vOperand{item: -1, lit: in.Value}
+	// 値の項目の名前を書いた形。作るレコードの値は、その項目の値
+	source := false
+	if in.Str == nil && !(it.kind == vEnum && indexOf(it.enum, in.Value) >= 0) {
+		m.valueItems(func(x *syntax.ValueItem) { source = source || x.Name == in.Value })
+	}
 	switch {
 	case len(in.Inner) > 0:
 		report("%q is a value item. it takes one value, without { }", in.Name)
@@ -140,6 +145,7 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	case it.kind == vMany:
 		report("%q is a many. create cannot set a many or its count", in.Name)
 		return
+	case source:
 	case in.Str != nil:
 		if it.kind != vText {
 			report("%q is not a text. %s is a string", in.Name, in.Value)
@@ -155,7 +161,7 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 			return
 		}
 	case !constantValue.MatchString(in.Value):
-		report("create sets a value item to a constant. %q of %q is not a constant", in.Value, strings.Join([]string{name, in.Name}, "."))
+		report("create sets a value item to a constant or a value item. %q of %q is neither", in.Value, strings.Join([]string{name, in.Name}, "."))
 		return
 	}
 	if bi < 0 {
@@ -166,6 +172,17 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	x := r.operand(at, &syntax.Operand{Path: at.Item})
 	if x.item < 0 || m.errCount() != n {
 		return
+	}
+	if source {
+		y := r.operand(at, &syntax.Operand{Path: []string{in.Value}})
+		if y.item < 0 || m.errCount() != n {
+			return
+		}
+		if s := r.b.items[y.item]; s.kind != it.kind || s.unit != it.unit || !slices.Equal(s.enum, it.enum) {
+			report("%q cannot be set to %q. the two are different types", in.Name, in.Value)
+			return
+		}
+		v = y
 	}
 	decl := &syntax.After{Node: mv.Node, Call: []string{sys, fmt.Sprintf("create %s", name)}}
 	r.b.afters = append(r.b.afters, &vAfter{decl: decl, call: [2]string{sys, ""}, born: &mv.Fields[0], tos: []vAfterTo{{decl: at, item: x.item, val: v}}})

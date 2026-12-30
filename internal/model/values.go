@@ -313,6 +313,8 @@ type vAfterTo struct {
 	hiText, loText string
 	// 式が、項目の範囲の端と同じになる（事後条件の値が端に着く）。テストデータの、値の分岐の無い経路の行に使う
 	atHi, atLo *fNode
+	// create の { } で決めた値。作ったあと、ほかの after が変えるまで、項目はこの値
+	bornEq *fNode
 	// 項目で割る割り算の、割る項が0になる式と、その割る項
 	divZero []*fNode
 	divs    []vOperand

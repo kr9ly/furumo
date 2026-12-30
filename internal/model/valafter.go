@@ -79,6 +79,9 @@ func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 			}
 			c.divisors = nil
 			c.afterEq(t, it, unit)
+			if a.born != nil && it.kind != vText {
+				t.bornEq = c.compare("is", vOperand{item: t.item}, t.val, "")
+			}
 		}
 		for i := range a.iss {
 			is := &a.iss[i]
