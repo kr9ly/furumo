@@ -453,10 +453,21 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	sort.SliceStable(cols, func(a, b int) bool {
 		return m.roleOf(&vl.items[cols[a]]) < m.roleOf(&vl.items[cols[b]])
 	})
+	// 表のどの行も読まない、集合のレコードから関連端をたどった先の項目は、出さない
+	readKid := map[int32]bool{}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, ids := range [][]int32{r.reads, r.afterReads, r.assumed} {
+				for _, i := range ids {
+					readKid[i] = true
+				}
+			}
+		}
+	}
 	kids := map[int32][]int32{}
 	for i := range vl.items {
 		// 補助の項目（要素ごとの計算）は、列にしない
-		if p := vl.items[i].parent; p >= 0 && used[p] && vl.items[i].aux == 0 {
+		if p := vl.items[i].parent; p >= 0 && used[p] && (vl.items[i].hop == "" || readKid[int32(i)]) && vl.items[i].aux == 0 {
 			kids[p] = append(kids[p], int32(i))
 		}
 	}

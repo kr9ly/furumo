@@ -27,7 +27,12 @@ system サーバー as ネットワーク越し {
     given カート: カート "会員のカート"
     given 商品: 商品 "商品"
     given 対象: 明細 [0..1] { カート is カート and 商品 is 商品 }
-    when 対象 is null { fail 無し }
+    when 対象 is null {
+      call 確かめる() {
+        when result 可 { fail 無し }
+        when result 不可 { fail 不可 }
+      }
+    }
     when 対象 is not null {
       call 調べる() {
         when result 可 { result 可 }
@@ -55,7 +60,10 @@ usecase 確かめる by 担当者 {
 }
 usecase 増やす by 担当者 {
   from サーバー.増やす {
-    case 対象 is null { scenario 無い }
+    case 対象 is null {
+      case サーバー.確かめる is 可 { scenario 無い }
+      case サーバー.確かめる is 不可 { scenario 無くて在庫を超える }
+    }
     case 対象 is not null {
       case サーバー.調べる is 可 { scenario 可 }
       case サーバー.調べる is 不可 { scenario 不可 }
