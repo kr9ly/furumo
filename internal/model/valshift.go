@@ -17,15 +17,15 @@ type countShift struct {
 	k    int8
 	// その時点の件数を言う語「「X」の追加前の」
 	words string
-	// この読みより後に外すレコードの given の名前（\x00 でつなぐ）。要素を読む分岐だけ
-	removed string
+	// 解く集合に無くて、この読みの時点の集合にあるレコードの given の名前（\x00 でつなぐ）。要素を読む分岐だけ
+	extra string
 }
 
 // 並び ss の番号（1から）。
 func (st *subTable) internShifts(ss []countShift) int32 {
 	var b strings.Builder
 	for _, s := range ss {
-		fmt.Fprintf(&b, "%d.%d.%s.%s,", s.item, s.k, s.words, s.removed)
+		fmt.Fprintf(&b, "%d.%d.%s.%s,", s.item, s.k, s.words, s.extra)
 	}
 	key := b.String()
 	st.mu.Lock()
@@ -77,7 +77,7 @@ func (vl *valueLayer) earlyLayer(ss []countShift) *valueLayer {
 	}
 	var cs []modelChange
 	for _, s := range ss {
-		cs = append(cs, modelChange{collChange{item: s.item}, s.words, strings.TrimSuffix(s.words, "の") + "に、"})
+		cs = append(cs, modelChange{collChange: collChange{item: s.item}, prefix: s.words, lead: strings.TrimSuffix(s.words, "の") + "に、"})
 	}
 	return plain.renamed(cs)
 }
@@ -96,7 +96,8 @@ func (m *Model) earlyModels(sq *sequence, p *keptPath) map[int]*Model {
 	if m.vals == nil || len(m.vals.collOf) == 0 {
 		return nil
 	}
-	changes, _, early := m.collReads(sq, p)
+	c := m.collReads(sq, p)
+	changes, early := c.changes, c.early
 	if len(early) == 0 {
 		return nil
 	}
@@ -133,28 +134,26 @@ func (m *Model) earlyModels(sq *sequence, p *keptPath) map[int]*Model {
 
 // 経路の分岐 hits に、件数のずれを付ける。readAt は、分岐ごとの、値を読んだ呼び出しの、経路の記録の位置。
 func (m *Model) shiftHits(sq *sequence, p *keptPath, hits []pathHit, readAt []int) {
-	changes, _, early := m.collReads(sq, p)
-	if len(early) == 0 {
+	c := m.collReads(sq, p)
+	if len(c.early) == 0 {
 		return
 	}
 	for i := range hits {
 		var ss []countShift
-		for _, r := range early {
+		for _, r := range c.reads {
 			if r.before != readAt[i] {
 				continue
 			}
-			all := changesOf(changes, r.parent)
-			s := countShift{item: r.parent, k: netCount(all) - netCount(r.changes), words: m.earlyWords(all, r.changes)}
-			// 要素を読むなら、あとで外すレコードも、読む時点の集合の中にある
-			if slices.ContainsFunc(early, func(e collRead) bool { return e.before == r.before && e.parent == r.parent && e.elems }) {
-				var names []string
-				for _, c := range all[len(r.changes):] {
-					names = append(names, c.member)
-				}
-				s.removed = strings.Join(names, "\x00")
+			k, extra := c.offset(r)
+			s := countShift{item: r.parent, k: k, words: m.earlyWords(changesOf(c.changes, r.parent), r.changes)}
+			// 要素を読むなら、解く集合に無いレコードも見る
+			if slices.ContainsFunc(c.reads, func(e collRead) bool { return e.before == r.before && e.parent == r.parent && e.elems }) {
+				s.extra = strings.Join(extra, "\x00")
 			}
-			if (s.k != 0 || s.removed != "") && !slices.Contains(ss, s) {
+			// 変える前の集合を解くときは、ずらさない読みにも、読む時点の語が要る
+			if (s.k != 0 || s.extra != "" || c.solveBefore[r.parent]) && !slices.Contains(ss, s) {
 				ss = append(ss, s)
+				hits[i].moved = hits[i].moved || s.k != 0 || s.extra != ""
 			}
 		}
 		if len(ss) > 0 {
@@ -255,7 +254,7 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 	if l.kind == lQuant {
 		// 外す前の集合の any は、外したあとの集合の any か、外すレコード。all は、両方とも
 		for _, s := range ss {
-			if l.many != s.item || s.removed == "" {
+			if l.many != s.item || s.extra == "" {
 				continue
 			}
 			// 文は、集合を変える前の条件として書く（どちらで成り立たせたかは、解き方で、条件ではない）。
@@ -264,7 +263,7 @@ func (k *vChecker) shiftCounts(n *fNode, ss []countShift, point int32) *fNode {
 			in := l
 			in.q = q
 			alts := []*fNode{leaf(in)}
-			for _, member := range strings.Split(s.removed, "\x00") {
+			for _, member := range strings.Split(s.extra, "\x00") {
 				alts = append(alts, k.recordNode(q, s.item, member))
 			}
 			if l.all {

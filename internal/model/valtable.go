@@ -601,12 +601,12 @@ func (c vTestCase) passes(point, dest int32) bool {
 }
 
 func (c vTestCase) shiftedAt(point int32) bool {
-	return slices.ContainsFunc(c.hits, func(h pathHit) bool { return h.point == point && h.shift != 0 })
+	return slices.ContainsFunc(c.hits, func(h pathHit) bool { return h.point == point && h.moved })
 }
 
 func (c vTestCase) substAt(point int32) bool {
 	for _, h := range c.hits {
-		if h.point == point && (h.sub != 0 || h.shift != 0) {
+		if h.point == point && (h.sub != 0 || h.moved) {
 			return true
 		}
 	}

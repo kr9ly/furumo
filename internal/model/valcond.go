@@ -1116,18 +1116,18 @@ func (m *Model) unreachableTextOf(hits []pathHit, pins []vPin, p *keptPath) stri
 			return ""
 		}
 	}
-	w := &condWriter{vl: vl}
 	for _, h := range k.conflictHits(hits, conds) {
 		pt := vl.points[h.point]
 		x := m.destExpr(pt, firstBit(h.dests))
 		if x == nil {
 			continue
 		}
-		hw := w
+		by := vl
 		if h.shift != 0 {
-			hw = &condWriter{vl: vl.earlyLayer(vl.subs.shiftsAt(h.shift))}
+			by = vl.earlyLayer(vl.subs.shiftsAt(h.shift))
 		}
-		texts = append(texts, hw.sentence(x, false))
+		by, lead := by.writerFor(exprItems(x, nil))
+		texts = append(texts, lead+(&condWriter{vl: by}).sentence(x, false))
 	}
 	why := ""
 	if bad != nil {

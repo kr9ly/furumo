@@ -677,7 +677,7 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 		// 中の項目の無い一覧は、件数だけ
 		if len(kids) == 0 {
 			for _, ch := range m.changes {
-				if ch.item == c && n >= 0 {
+				if ch.item == c && n >= 0 && !ch.solvedBefore {
 					if ch.add {
 						n--
 					} else {
@@ -742,7 +742,7 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 			els = append(els, elem(nil))
 		}
 		for _, ch := range m.changes {
-			if ch.item != c {
+			if ch.item != c || ch.solvedBefore {
 				continue
 			}
 			// 足す、外すレコードの値の組

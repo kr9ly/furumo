@@ -37,6 +37,8 @@ type vPin struct {
 	memberAll bool
 	// change が 0 でなければ、item の集合に、呼び出しより前に member を足した（1）か外した（-1）
 	change int8
+	// change のピンで、解くのが変える前の集合（足すレコードの条件を置かない）
+	solveBefore bool
 	// size のピンの件数のずれ（変化の分）
 	delta int8
 	// memberAll のピンで、呼び出しより前に集合に足したレコードの given の名前（\x00 でつなぐ）
@@ -203,7 +205,7 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 		}
 		if p.change != 0 {
 			// 足したあとの集合には、足したレコードがある。外したあとの集合の条件は無い
-			if p.change > 0 {
+			if p.change > 0 && !p.solveBefore {
 				if n := k.vl.memberNode[memberKey{p.item, p.member, false}]; n != nil {
 					parts = append(parts, n)
 				}
@@ -425,7 +427,7 @@ func (vl *valueLayer) allPins(pins []vPin) *fNode {
 			continue
 		}
 		if p.change != 0 {
-			if p.change > 0 {
+			if p.change > 0 && !p.solveBefore {
 				if n := vl.memberNode[memberKey{p.item, p.member, false}]; n != nil {
 					parts = append(parts, n)
 				}
@@ -492,13 +494,14 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			out = append(out, pin)
 		}
 	}
-	var changes []collChange
+	var reads collPath
 	if sq != nil {
-		changes, _ = m.collChanges(sq, p)
+		reads = m.collReads(sq, p)
 	}
+	changes := reads.changes
 	delta := map[int32]int8{}
 	for _, c := range changes {
-		pin := vPin{item: c.item, member: c.member, change: -1}
+		pin := vPin{item: c.item, member: c.member, change: -1, solveBefore: reads.solveBefore[c.item]}
 		if c.add {
 			pin.change = 1
 			delta[c.item]++
@@ -506,6 +509,10 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			delta[c.item]--
 		}
 		add(pin)
+	}
+	// 変える前の集合を解くなら、件数と中身の条件は、ずらさない
+	for id := range reads.solveBefore {
+		delta[id] = 0
 	}
 	// 足したあとの集合は、足した件数より少なくない
 	for _, c := range changes {
@@ -540,7 +547,7 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			if ev.memberAll {
 				var names []string
 				for _, c := range changes {
-					if c.item == id && c.add {
+					if c.item == id && c.add && !reads.solveBefore[id] {
 						names = append(names, c.member)
 					}
 				}

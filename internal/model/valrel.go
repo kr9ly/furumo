@@ -433,8 +433,8 @@ type collChange struct {
 // 経路の p で、呼び出しより前の add と remove が変えた集合の変化。値は呼び出しの時点の集合で解き、表には変える前の値を書く。
 // bad は、この形で読めない分岐点と after（関連端の move のあと、持ち主が別の given の端、変化の前と後の両方で読む経路）。
 func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, bad []staleHit) {
-	changes, bad, _ = m.collReads(sq, p)
-	return
+	r := m.collReads(sq, p)
+	return r.changes, r.bad
 }
 
 // 集合を読む1回。before は読んだ呼び出しの、経路の記録の位置。changes は、そこまでの変化。
@@ -446,13 +446,45 @@ type collRead struct {
 	changes []collChange
 }
 
-// collChanges と、変化の前と後の両方で読む集合の、後の読みより変化が少ない読み（early）。
-func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad []staleHit, early []collRead) {
+// 経路の、集合の変化と読み。
+type collPath struct {
+	changes []collChange
+	bad     []staleHit
+	reads   []collRead
+	// 後の読みより変化が少ない読みがある
+	early []collRead
+	// この集合は、変える前の集合を解く。無い集合は、変えたあとの集合（呼び出しの時点）を解く
+	solveBefore map[int32]bool
+}
+
+// 読み r の時点の集合が、解く集合より件数が k 件少ないこと（多ければ負）と、解く集合に無くて読む時点にあるレコード。
+func (c *collPath) offset(r collRead) (k int8, extra []string) {
+	all := changesOf(c.changes, r.parent)
+	if c.solveBefore[r.parent] {
+		// 解くのは add の前の集合。読む時点までに足したレコードがある
+		for _, ch := range r.changes {
+			extra = append(extra, ch.member)
+		}
+		return -netCount(r.changes), extra
+	}
+	// 解くのは全部の変化のあとの集合。読む時点のあとで外すレコードがある
+	for _, ch := range all[len(r.changes):] {
+		extra = append(extra, ch.member)
+	}
+	return netCount(all) - netCount(r.changes), extra
+}
+
+// collChanges と、読みごとの変化と、解く集合が変える前か後か。
+func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 	vl := m.vals
 	sh := vl.vShared
 	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.changed != nil }) {
-		return nil, nil, nil
+		return
 	}
+	var changes []collChange
+	var bad []staleHit
+	var early []collRead
+	solveBefore := map[int32]bool{}
 	seen := map[int32][]collChange{}
 	firstRead := map[int32][]staleHit{}
 	var parents []int32
@@ -543,8 +575,15 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 	}
 	for _, r := range reads {
 		if len(r.changes) < len(seen[r.parent]) {
-			// 要素を変更の前に読めるのは、あとの変化が remove だけのとき（解くのは外したあとの集合で、足す前の集合は言えない）
-			added := r.elems && slices.ContainsFunc(seen[r.parent][len(r.changes):], func(c collChange) bool { return c.add })
+			// 要素を add の前に読むなら、解くのは足す前の集合。同じ集合に remove もあれば、どちらの集合を解いても、読めない読みがある
+			added := false
+			if r.elems && slices.ContainsFunc(seen[r.parent][len(r.changes):], func(c collChange) bool { return c.add }) {
+				if slices.ContainsFunc(seen[r.parent], func(c collChange) bool { return !c.add }) {
+					added = true
+				} else {
+					solveBefore[r.parent] = true
+				}
+			}
 			// あとの読みで件数のほかを読んでいれば、前の読みより後で分かるので、ここで確かめる
 			if (other[r.parent] || added) && len(bad) == 0 {
 				c := firstRead[r.parent][0]
@@ -563,7 +602,7 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (changes []collChange, bad 
 			}
 		}
 	}
-	return changes, bad, early
+	return collPath{changes: changes, bad: bad, reads: reads, early: early, solveBefore: solveBefore}
 }
 
 // 集合の変化を言う語。add は「追加」、remove は「削除」。tail が "の" なら件数の条件の項目の名前の前に付ける
@@ -616,14 +655,18 @@ func (m *Model) givenText(name string) string {
 type modelChange struct {
 	collChange
 	prefix, lead string
+	// 解いた集合が、変える前の集合（表に書くときに、足し引きしない）
+	solvedBefore bool
 }
 
 // テストケースのピンの、集合の変化を、行の値の組に付ける。
 func (m *Model) withChanges(md *vModel, pins []vPin) *vModel {
 	var cs []collChange
+	before := map[int32]bool{}
 	for _, p := range pins {
 		if c := (collChange{p.item, p.change > 0, p.member}); p.change != 0 && !slices.Contains(cs, c) {
 			cs = append(cs, c)
+			before[c.item] = p.solveBefore
 		}
 	}
 	if md == nil || len(cs) == 0 {
@@ -636,7 +679,12 @@ func (m *Model) withChanges(md *vModel, pins []vPin) *vModel {
 	out := *md
 	out.changes = nil
 	for _, c := range cs {
-		out.changes = append(out.changes, modelChange{c, m.changePrefix(byItem[c.item], "後", "の"), m.changePrefix(byItem[c.item], "後", "に、")})
+		// 解いた値の組の件数と中身は、解く集合の時点の値
+		time := "後"
+		if before[c.item] {
+			time = "前"
+		}
+		out.changes = append(out.changes, modelChange{collChange: c, prefix: m.changePrefix(byItem[c.item], time, "の"), lead: m.changePrefix(byItem[c.item], time, "に、"), solvedBefore: before[c.item]})
 	}
 	return &out
 }
@@ -704,7 +752,7 @@ func (m *Model) renamedFor(sq *sequence, p *keptPath, changes []collChange, befo
 		if b, ok := before[c.item]; ok {
 			prefix, lead = b, strings.TrimSuffix(b, "の")+"に、"
 		}
-		cs = append(cs, modelChange{c, prefix, lead})
+		cs = append(cs, modelChange{collChange: c, prefix: prefix, lead: lead})
 		for i := range sh.items {
 			if it := &sh.items[i]; it.parent == c.item {
 				it.name = labels[c.item] + "." + sh.items[it.base].name
