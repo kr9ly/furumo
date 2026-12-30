@@ -950,7 +950,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	}
 	var expect []string
 	// 結果に付く値の文は、その結果を返した期待結果の文に続けて書く（「「取得完了」を返す。載った冊数は1」。2026-12-29）
-	resultVals := m.resultValueTexts(&sq, trace)
+	resultVals := m.resultValueTexts(&sq, keptPath{trace: trace, origin: p.origin, vars: p.vars})
 	back := m.backLabelOf(sq, sr)
 	// ユースケースのトリガーのあとに挟まる操作。beforeは、その操作の前の行の期待結果。
 	type opRow struct {
@@ -1698,7 +1698,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			rows[stateAt[i]] = append(rows[stateAt[i]], t)
 		}
 		// 値の層の事後条件は、その after を通った経路の記録の位置から、行を決める（2026-12-29）
-		for _, a := range m.afterTextsAt(&sq, trace) {
+		for _, a := range m.afterTextsAt(&sq, keptPath{trace: trace, origin: p.origin, vars: p.vars}) {
 			if a.result {
 				continue
 			}
@@ -1722,7 +1722,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	state = append(state, m.afterTexts(&sq, trace)...)
+	state = append(state, m.afterTexts(&sq, keptPath{trace: trace, origin: p.origin, vars: p.vars})...)
 	state = append(state, outward...)
 	if len(state) == 0 {
 		state = []string{unchangedText}

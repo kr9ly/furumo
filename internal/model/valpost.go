@@ -12,9 +12,9 @@ import (
 // 同じ項目を2回変えたときは、終わったときの文だけを書く。
 
 // 経路 trace が着いた after の文。値の層が無ければ nil。読むだけ。並行に呼んでよい。
-func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
+func (m *Model) afterTexts(sq *sequence, p keptPath) []string {
 	var out []string
-	for _, t := range m.afterTextsAt(sq, trace) {
+	for _, t := range m.afterTextsAt(sq, p) {
 		if !t.result {
 			out = append(out, t.text)
 		}
@@ -24,9 +24,9 @@ func (m *Model) afterTexts(sq *sequence, trace []traceEvent) []string {
 
 // 経路 trace の、結果に付く値の文（期待結果の列に書く）を、結果が返った記録の trace の添字ごとに返す。
 // 結果に付く値は、after の項目のデータソースが呼び出しそのもの（of system.呼び出し）のもの。読むだけ。並行に呼んでよい。
-func (m *Model) resultValueTexts(sq *sequence, trace []traceEvent) map[int][]string {
+func (m *Model) resultValueTexts(sq *sequence, p keptPath) map[int][]string {
 	var out map[int][]string
-	for _, t := range m.afterTextsAt(sq, trace) {
+	for _, t := range m.afterTextsAt(sq, p) {
 		if t.result {
 			if out == nil {
 				out = map[int][]string{}
@@ -47,7 +47,8 @@ type afterText struct {
 
 // 経路 trace の値の層の事後条件の文を、文ごとに、その after を通った位置と一緒に返す。並びは afterTexts と同じ。
 // サーバーの範囲のテスト仕様書で、外からの呼び出しごとに行を分けたテストケースは、この位置で、文を置く行を決める。
-func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
+func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
+	trace := p.trace
 	vl := m.vals
 	if vl == nil || vl.all == nil {
 		return nil
@@ -87,7 +88,8 @@ func (m *Model) afterTextsAt(sq *sequence, trace []traceEvent) []afterText {
 	fits := func(f *fNode) bool {
 		if !pathDone {
 			pathDone = true
-			hits, _, _ := m.pathHitsOf(m.newPathMaps(), sq, &keptPath{trace: trace})
+			// 経路が読んだ state の値も、条件に入れる（2026-12-30。前は記録だけを渡し、state の分岐が絞る条件に入らなかった）
+			hits, _, _ := m.pathHitsOf(m.newPathMaps(), sq, &keptPath{trace: trace, origin: p.origin, vars: p.vars})
 			conds := make([][]vDestCond, len(vl.points))
 			for _, h := range hits {
 				if conds[h.point] == nil {

@@ -177,3 +177,24 @@ func TestPickedTailTestData(t *testing.T) {
 		t.Errorf("読み込み直しの前の値で行を作った")
 	}
 }
+
+// 結果に付く値の行は、経路が読んだ state の値でも絞る（2026-12-30。前は経路の記録だけで絞り、state の分岐の条件が入らなかった）。
+// 休館中は、本の条件によらず「載っていない」。開館中は、本の条件で1つに決まる
+func TestAfterRowsNarrowedByState(t *testing.T) {
+	src, err := os.ReadFile("../../cmd/furumo/testdata/corpus/same-result/after-state/spec.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := renderScoped(t, string(src), "サーバー", (*Model).testsDoc)
+	for _, want := range []string{
+		"| 1 | 休館中は空の一覧を取得する | 休館している図書館 | 1. 図書館の検索用の端末が貸出できる本の一覧を求める。端末の版はなしか前の版 | 「取得完了」を返す。一覧の本は「載っていない」 |",
+		"「取得完了」を返す。一覧の本は「載っている」",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "なら「載っている」") {
+		t.Errorf("条件の文のままの期待結果がある:\n%s", doc)
+	}
+}

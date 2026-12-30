@@ -185,8 +185,8 @@ func TestAfterTextsAt(t *testing.T) {
 	for i := range m.seqs {
 		sq := &m.seqs[i]
 		for _, p := range sq.all {
-			want := m.afterTexts(sq, p.trace)
-			got := m.afterTextsAt(sq, p.trace)
+			want := m.afterTexts(sq, p)
+			got := m.afterTextsAt(sq, p)
 			if len(got) != len(want) {
 				t.Fatalf("文の数が違う: %v と %v", got, want)
 			}
