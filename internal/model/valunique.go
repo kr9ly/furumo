@@ -14,14 +14,40 @@ type uniqueWrite struct {
 	value       string // 書く値の書き方。given の条件で言えない式なら空
 }
 
-// 呼び出し c の結果 result（空ならどの結果でも）の after が書く、一意の組の項目。
-func (f *flow) uniqueWrites(c *syntax.Call, result string, fc fctx) []uniqueWrite {
-	if f.m.vals == nil || len(c.Target) == 0 {
-		return nil
+// after を付けた、呼び出し先の system と名前。
+func calleeOf(c *syntax.Call, fc fctx) (sys, callee string) {
+	switch len(c.Target) {
+	case 1:
+		return fc.sc.sys.Name, c.Target[0]
+	case 2:
+		return c.Target[0], c.Target[1]
 	}
-	sys, callee := fc.sc.sys.Name, c.Target[len(c.Target)-1]
-	if len(c.Target) == 2 {
-		sys = c.Target[0]
+	return "", ""
+}
+
+// entry の中の result の文から、entry の system と名前を引く表を作る。フロー解析が並行に読むので、先に作る。
+func (m *Model) noteEntryReturns() {
+	m.returns = map[*syntax.Return][2]string{}
+	for sysName, s := range m.Systems {
+		for name, e := range s.Entries {
+			walkLowerItems(e.Body, func(x syntax.Item) {
+				if r, ok := x.(*syntax.Return); ok && !r.Fail {
+					m.returns[r] = [2]string{sysName, name}
+				}
+			})
+		}
+	}
+}
+
+func (m *Model) entryReturn(it *syntax.Return) (sys, entry string, ok bool) {
+	at, ok := m.returns[it]
+	return at[0], at[1], ok
+}
+
+// sys の callee の結果 result（空ならどの結果でも）の after が書く、一意の組の項目。
+func (f *flow) uniqueWrites(sys, callee, result string, fc fctx) []uniqueWrite {
+	if f.m.vals == nil || callee == "" {
+		return nil
 	}
 	var out []uniqueWrite
 	add := func(item []string, v *syntax.Operand) {
@@ -70,16 +96,15 @@ func (f *flow) uniqueWrites(c *syntax.Call, result string, fc fctx) []uniqueWrit
 }
 
 // after が一意の組の項目を変える前に、書く値で選んだ given が存在しないことを確かめているか。
-func (f *flow) checkAfterUnique(set envSet, c *syntax.Call, w *syntax.When, fc fctx) {
-	writes := f.uniqueWrites(c, w.Name, fc)
+// waits は、ほかの system から返る結果（after の前に確かめ直す位置が無い）。at は、エラーを出す文。
+func (f *flow) checkAfterUnique(set envSet, sys, callee, result string, waits bool, at syntax.Item, fc fctx) {
+	writes := f.uniqueWrites(sys, callee, result, fc)
 	for _, wr := range writes {
 		e := fc.sc.givens[wr.name]
 		for _, unique := range f.m.uniqueSets(e) {
 			if !slices.Contains(unique, wr.field) {
 				continue
 			}
-			// ほかの system から返る結果では、after の前に確かめ直す位置が無い
-			waits := len(c.Target) == 2 && !c.Inline
 			// 組のほかの項目は、レコードのいまの値を given の条件で言えないので、同じ after が書く必要がある
 			own := ""
 			values := map[string]string{}
@@ -113,7 +138,7 @@ func (f *flow) checkAfterUnique(set envSet, c *syntax.Call, w *syntax.When, fc f
 					how = "no given can be chosen by the value this after writes. write an item or a constant"
 				}
 				f.badEnv, f.badKey = rest[k], ""
-				f.bad(w, fc, "after changes %q, which is unique. a record with the same %s may already exist. %s", wr.field, strings.Join(unique, ", "), how)
+				f.bad(at, fc, "after changes %q, which is unique. a record with the same %s may already exist. %s", wr.field, strings.Join(unique, ", "), how)
 				break
 			}
 		}

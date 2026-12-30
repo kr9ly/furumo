@@ -1271,6 +1271,9 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			}
 			fc.sc = f.m.afterStmt(fc.sc, it)
 		case *syntax.Return:
+			if sys, entry, ok := f.m.entryReturn(it); ok {
+				f.checkAfterUnique(cur, sys, entry, it.Name, false, it, fc)
+			}
 			rets.add(it.Name, cur)
 			cur = envSet{}
 		case *syntax.Never:
@@ -1376,7 +1379,9 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 	}
 	out := envSet{}
 	for _, w := range whens {
-		f.checkAfterUnique(branch(w.Name), c, w, fc)
+		if sys, callee := calleeOf(c, fc); callee != "" {
+			f.checkAfterUnique(branch(w.Name), sys, callee, w.Name, len(c.Target) == 2 && !c.Inline, w, fc)
+		}
 		ft, r := f.run(w.Body, branch(w.Name), fc)
 		rets.merge(r)
 		// when failのブロックが終わると、トリガーが終わる。先の文へは進まない。

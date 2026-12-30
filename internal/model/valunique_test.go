@@ -245,3 +245,52 @@ func TestAfterChangesOneItemOfUnique(t *testing.T) {
 		t.Errorf("組の項目を両方書いて確かめた形がエラー:\n%s", got)
 	}
 }
+
+const uniqueEntrySpec = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+system 採番 as ネットワーク越し {
+  describe "採番のサービス"
+  operation 払い出す command {
+    describe "番号を払い出す"
+    result 払い出し
+  }
+}
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 明細 { state 出荷: 未出荷 { describe "未出荷の明細" } }
+  entry 番号を付け直す command by 利用者 {
+    describe "番号を付け直す"
+    given 明細: 明細 "開いている明細"
+    given 重複: 明細 [0..1] { 番号 is 払い出した番号 }
+    call 採番.払い出す() {
+      when result 払い出し {
+        when 重複 is not null { fail 使用中 }
+        when 重複 is null {
+          result 付け直した
+        }
+      }
+    }
+  }
+}
+values 番号の値 {
+  item 番号: int 1..99 of サーバー.明細 { describe "明細の番号"; example 7; unique }
+  item 払い出した番号: int 1..99 of 採番.払い出す { describe "払い出した番号"; example 8 }
+  after サーバー.番号を付け直す is 付け直した { 明細.番号 to 払い出した番号 }
+}
+usecase 番号を付け直す by 利用者 {
+  from サーバー.番号を付け直す {
+    case 重複 is not null { scenario 使用中 }
+    case 重複 is null { scenario 付け直す }
+  }
+}
+`
+
+// entry 自身の結果に付けた after も、書く値で選んだ given が無いことを確かめる。
+func TestAfterOfEntryResultChangesUniqueItem(t *testing.T) {
+	if got := uniqueErrors(t, uniqueEntrySpec); got != "" {
+		t.Errorf("確かめているのにエラー:\n%s", got)
+	}
+	if got := uniqueErrors(t, strings.Replace(uniqueEntrySpec, "番号 is 払い出した番号 }", "番号 is 7 }", 1)); got == "" {
+		t.Errorf("別の値で確かめた形がエラーでない")
+	}
+}

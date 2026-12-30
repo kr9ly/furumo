@@ -719,7 +719,16 @@ func TestSetupBoundRecordEnumAndUniqueChained(t *testing.T) {
   会員サーバー.合算 is 上限超え when 統合元.番号 > 統合先.番号`, "| 99999999 | 7 | 7 |"},
 	}
 	for _, c := range cases {
-		doc := boundRecordData(t, c.block)
+		var edits []string
+		if c.name == "番号が一意の項目" {
+			// 一意の項目を after で変える操作は、書く値の会員が無いことを確かめる
+			edits = []string{
+				"given 会員: 会員 \"特典を付ける会員\"", "given 会員: 会員 \"特典を付ける会員\"\n    given 重複: 会員 [0..1] { 番号 is 7 }",
+				"when 会員.状態 is 確定 { result 付与完了 }", "when 会員.状態 is 確定 {\n      when 重複 is not null { fail 番号の重複 }\n      when 重複 is null { result 付与完了 }\n    }",
+				"case 会員.状態 is 確定 { scenario 特典を付ける }", "case 会員.状態 is 確定 {\n      case 重複 is not null { scenario 番号が重なると付けない }\n      case 重複 is null { scenario 特典を付ける }\n    }",
+			}
+		}
+		doc := boundRecordData(t, c.block, edits...)
 		if !strings.Contains(doc, "手順1のあと: 「統合元の会員」の") || !strings.Contains(doc, c.want) {
 			t.Errorf("%s: つながっていない:\n%s", c.name, doc)
 		}

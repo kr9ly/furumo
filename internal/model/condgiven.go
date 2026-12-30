@@ -295,7 +295,11 @@ func (f *flow) readsExistence(it syntax.Item, fc fctx) bool {
 	case *syntax.Move:
 		return f.movesUnique(it, fc) != nil || !it.Created && len(it.Target) > 1 && f.condGivens[fc.norm(it.Target[0])] != nil
 	case *syntax.Call:
-		return len(f.uniqueWrites(it, "", fc)) > 0
+		sys, callee := calleeOf(it, fc)
+		return len(f.uniqueWrites(sys, callee, "", fc)) > 0
+	case *syntax.Return:
+		sys, entry, ok := f.m.entryReturn(it)
+		return ok && len(f.uniqueWrites(sys, entry, it.Name, fc)) > 0
 	}
 	return false
 }
