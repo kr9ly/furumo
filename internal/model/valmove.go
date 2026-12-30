@@ -22,19 +22,25 @@ func (m *Model) movedRefs() map[string][]string {
 	}
 	out := map[string][]string{}
 	if len(m.refs) > 0 {
+		note := func(body []syntax.Item) {
+			walkItems(body, func(it syntax.Item) {
+				if mv, ok := it.(*syntax.Move); ok && len(mv.Target) >= 2 && !(len(mv.From) == 1 && mv.From[0] == syntax.Null) {
+					path := strings.Join(mv.Target, ".")
+					if mv.To != syntax.Null && !slices.Contains(out[path], mv.To) {
+						out[path] = append(out[path], mv.To)
+					} else if _, ok := out[path]; !ok {
+						out[path] = []string{}
+					}
+				}
+			})
+		}
 		for _, sname := range sortedKeys(m.Systems) {
 			sys := m.Systems[sname]
 			for _, ename := range sortedKeys(sys.Entries) {
-				walkItems(sys.Entries[ename].Body, func(it syntax.Item) {
-					if mv, ok := it.(*syntax.Move); ok && len(mv.Target) == 2 && !(len(mv.From) == 1 && mv.From[0] == syntax.Null) {
-						path := strings.Join(mv.Target, ".")
-						if mv.To != syntax.Null && !slices.Contains(out[path], mv.To) {
-							out[path] = append(out[path], mv.To)
-						} else if _, ok := out[path]; !ok {
-							out[path] = []string{}
-						}
-					}
-				})
+				note(sys.Entries[ename].Body)
+			}
+			for _, pname := range sortedKeys(sys.Processes) {
+				note(sys.Processes[pname].Body)
 			}
 		}
 	}
@@ -42,20 +48,94 @@ func (m *Model) movedRefs() map[string][]string {
 	return out
 }
 
-// 項目 id が、move する関連端をたどる名前の項目なら、その名前。
-func (m *Model) movedPath(id int32) (string, bool) {
-	q := m.vals.items[id].qual
-	_, ok := m.movedRefs()[q]
-	return q, ok
+// move で付け替えることのある関連端。同じ名前の別の entity の関連端と区別するため、given の entity からたどる。
+func (m *Model) movedEnds() map[*refEnd]bool {
+	if m.movedEndsMemo != nil {
+		return m.movedEndsMemo
+	}
+	out := map[*refEnd]bool{}
+	note := func(sys *System, body []syntax.Item) {
+		sc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
+		walkItems(body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				m.putGiven(sc, g)
+			}
+		})
+		walkItems(body, func(it syntax.Item) {
+			mv, ok := it.(*syntax.Move)
+			if !ok || len(mv.Target) < 2 || len(mv.From) == 1 && mv.From[0] == syntax.Null {
+				return
+			}
+			ent := sc.givens[mv.Target[0]]
+			for i, name := range mv.Target[1:] {
+				r := m.refs[ent][name]
+				if r == nil {
+					return
+				}
+				if i == len(mv.Target)-2 {
+					out[r] = true
+				}
+				ent = r.target
+			}
+		})
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			note(sys, sys.Entries[ename].Body)
+		}
+		for _, pname := range sortedKeys(sys.Processes) {
+			note(sys, sys.Processes[pname].Body)
+		}
+	}
+	m.movedEndsMemo = out
+	return out
 }
 
-// 経路の記録の位置 before で、関連端 path が、始めのレコードを指したままでないかもしれないか。
-func movedBefore(p *keptPath, path string, before int) bool {
+// 経路のトリガーで、関係をたどる名前 path がたどる関連端。
+func (m *Model) pathEnds(sq *sequence, p *keptPath, path string) (ends []*refEnd) {
+	segs := strings.Split(path, ".")
+	for _, tr := range pathTriggers(sq, p) {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		for _, it := range body {
+			g, ok := it.(*syntax.Given)
+			if !ok || g.Name != segs[0] {
+				continue
+			}
+			ent, _ := m.givenEntity(g, sc)
+			for _, s := range segs[1:] {
+				r := m.refs[ent][s]
+				if r == nil {
+					break
+				}
+				ends = append(ends, r)
+				ent = r.target
+			}
+		}
+	}
+	return ends
+}
+
+// 経路の記録の位置 before で、関係をたどる名前 path が、始めと同じレコードを指していないかもしれないか。
+// ほかの system を待ったあとは、path の関連端を付け替える操作が furumospec にあれば、指していないかもしれない。
+func (m *Model) movedBefore(sq *sequence, p *keptPath, path string, before int) bool {
+	ends := m.pathEnds(sq, p, path)
+	if len(ends) == 0 {
+		return false
+	}
+	movedEnds := m.movedEnds()
+	moved := func(e *refEnd) bool { return movedEnds[e] }
 	for _, ev := range p.trace[:before] {
 		switch {
 		case ev.kind == "call" && ev.callee != "" && ev.from != ev.to:
-			return true
-		case ev.changed != nil && ev.changeFrom != "" && ev.changeOwner+"."+ev.changed.decl.Name == path:
+			if slices.ContainsFunc(ends, moved) {
+				return true
+			}
+		// 2つの名前の move で遷移元が null のもの（結ぶだけ）は changeFrom が無い。長い名前の move には changeOwner も無い
+		case ev.changed != nil && (ev.changeOwner == "" || ev.changeFrom != "") && slices.Contains(ends, ev.changed):
 			return true
 		}
 	}
@@ -80,8 +160,8 @@ func (m *Model) movedBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			}
 		}
 		for _, id := range items {
-			path, ok := m.movedPath(id)
-			if ok && movedBefore(p, path, before) {
+			path := m.vals.items[id].qual
+			if strings.Contains(path, ".") && m.movedBefore(sq, p, path, before) {
 				hit.why = fmt.Sprintf("reads %q after the path moves %q or calls another system. this is not supported yet. write the item with the given name of the record", m.vals.items[id].name, path)
 				bad = append(bad, hit)
 				return

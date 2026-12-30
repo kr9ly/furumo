@@ -49,6 +49,8 @@ type Model struct {
 	relGivens map[*syntax.Given]*relGiven
 	// move する1件を指す関連端の名前（movedRefs）
 	movedRefsMemo map[string][]string
+	// move で付け替えることのある関連端（movedEnds）
+	movedEndsMemo map[*refEnd]bool
 	// state を持たない many の、件があるかだけを持つ state（references.go の manyExist）
 	manyExist map[*syntax.Many]*syntax.State
 	nest      map[*syntax.State]slot // 入れ子のstateが、どのstateのどの値の中にあるか

@@ -82,3 +82,217 @@ func TestReadAfterReferenceMove(t *testing.T) {
 		}
 	}
 }
+
+// 名前が3つ以上の途中の関連端の move と、process の中（入れ子を含む）の move も検出する。
+// 付け替える操作がどこにも無ければ、外の system を呼んだあとに読んでもエラーにしない。
+func TestReadAfterReferenceMoveForms(t *testing.T) {
+	remote := strings.Replace(movedRefSpec, "system 注文サーバー as ネットワーク越し {", "system 倉庫 as ネットワーク越し {\n  entry 数える command by 注文サーバー { result 数えた }\n}\nsystem 注文サーバー as ネットワーク越し {", 1)
+	remote = strings.Replace(remote, "      move 会員.届け先: 元の住所 to 新しい住所\n", "      call 倉庫.数える() { when result 数えた { }; when fail 通信エラー { fail 通信エラー } }\n", 1)
+	other := strings.Replace(remote, "  entity 住所 {", "  entity 別の人 {\n    state 状態: 有効 { describe \"有効\" }\n    references 届け先: 住所 0..1 \"届け先\"\n  }\n  entry 別の届け先を変える command by 会員本人 {\n    given 人: 別の人 \"人\"\n    given 先: 住所 \"先\"\n    given 前: 住所 \"前\"\n    when 人.届け先 is 前 { move 人.届け先: 前 to 先 }\n  }\n  entity 住所 {", 1)
+	for name, c := range map[string]struct {
+		src  string
+		want bool
+	}{
+		"途中の関連端の move":              {movedRefMidSpec, true},
+		"process の中の move":          {movedRefProcSpec, true},
+		"入れ子の process の中の move":     {movedRefNestedSpec, true},
+		"付け替えの無い呼び出し":               {remote, false},
+		"別の entity の同じ名前の関連端を付け替える": {other, false},
+		// 対照: 同じ呼び出しのあとで読み、付け替える操作がある
+		"ほかの操作で付け替える関連端を、呼び出しのあとに読む": {strings.Replace(other, "人: 別の人", "人: 会員", 1), true},
+	} {
+		f, errs := syntax.Parse("g.furumospec", c.src)
+		if len(errs) > 0 {
+			t.Fatalf("%s: 構文のエラー: %v", name, errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		reported := false
+		for _, d := range diags {
+			reported = reported || strings.Contains(d.Msg, "after the path moves")
+		}
+		if reported != c.want {
+			t.Errorf("%s: エラーの有無 %v（期待 %v）: %v", name, reported, c.want, diags)
+		}
+	}
+}
+
+const movedRefMidSpec = `shape ネットワーク越し {
+  fail 通信エラー not applied
+}
+system 注文サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+    references 届け先: 住所 0..1 "既定の届け先"
+  }
+  entity 地域 {
+    state 状態: 登録済み { describe "登録した地域" }
+  }
+  entity 住所 {
+    references 地域: 地域 1 "住所の地域"
+    state 状態: 登録済み { describe "登録した住所" }
+  }
+  entry 届け先を登録する command by 会員本人 {
+    describe "最初の届け先を登録する"
+    given 会員: 会員 "会員"
+    given 住所: 住所 "登録する住所"
+    when 会員.届け先 is null {
+      move 会員.届け先: null to 住所
+      result 登録した
+    }
+    when 会員.届け先 is not null { fail 登録済み }
+  }
+  entry 届け先を変える command by 会員本人 {
+    describe "届け先の地域を変えて、送料を確かめる"
+    given 会員: 会員 "会員"
+    given 住所: 住所 "届け先の住所"
+    given 新しい地域: 地域 "新しい地域"
+    given 元の地域: 地域 "いまの地域"
+    when 会員.届け先 is not 住所 { fail 変わっていた }
+    when 会員.届け先 is 住所 {
+      when 住所.地域 is not 元の地域 { fail 変わっていた }
+      when 住所.地域 is 元の地域 {
+        move 住所.地域: 元の地域 to 新しい地域
+        call 送料() {
+          when result 無料 { result 変えた }
+          when result 有料 { result 送料がかかる }
+        }
+      }
+    }
+  }
+  decision 送料() { result 無料; result 有料 }
+
+}
+actor 会員本人
+values 送料 {
+  item 距離: int 0..100 of 注文サーバー.地域 { describe "倉庫からの距離"; example 10 }
+  注文サーバー.送料 is 無料 when 会員.届け先.地域.距離 <= 30
+  注文サーバー.送料 is 有料 when 会員.届け先.地域.距離 > 30
+}
+usecase 届け先を変える by 会員本人 {
+  from 注文サーバー.届け先を変える {
+    case 注文サーバー.送料 is 無料 { scenario 無料になる }
+    case 注文サーバー.送料 is 有料 { scenario 有料になる }
+  }
+}
+`
+
+const movedRefProcSpec = `shape ネットワーク越し {
+  fail 通信エラー not applied
+}
+system 注文サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+    references 届け先: 住所 0..1 "既定の届け先"
+  }
+  entity 住所 {
+    state 状態: 登録済み { describe "登録した住所" }
+  }
+  entry 届け先を登録する command by 会員本人 {
+    describe "最初の届け先を登録する"
+    given 会員: 会員 "会員"
+    given 住所: 住所 "登録する住所"
+    when 会員.届け先 is null {
+      move 会員.届け先: null to 住所
+      result 登録した
+    }
+    when 会員.届け先 is not null { fail 登録済み }
+  }
+  entry 届け先を変える command by 会員本人 {
+    describe "既定の届け先を変えて、送料を確かめる"
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+    when 会員.届け先 is 元の住所 {
+      call 付け替える()
+      call 送料() {
+        when result 無料 { result 変えた }
+        when result 有料 { result 送料がかかる }
+      }
+    }
+  }
+  process 付け替える() {
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is 元の住所 { move 会員.届け先: 元の住所 to 新しい住所 }
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+  }
+  decision 送料() { result 無料; result 有料 }
+
+}
+actor 会員本人
+values 送料 {
+  item 距離: int 0..100 of 注文サーバー.住所 { describe "倉庫からの距離"; example 10 }
+  注文サーバー.送料 is 無料 when 会員.届け先.距離 <= 30
+  注文サーバー.送料 is 有料 when 会員.届け先.距離 > 30
+}
+usecase 届け先を変える by 会員本人 {
+  from 注文サーバー.届け先を変える {
+    case 注文サーバー.送料 is 無料 { scenario 無料になる }
+    case 注文サーバー.送料 is 有料 { scenario 有料になる }
+  }
+}
+`
+
+const movedRefNestedSpec = `shape ネットワーク越し {
+  fail 通信エラー not applied
+}
+system 注文サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+    references 届け先: 住所 0..1 "既定の届け先"
+  }
+  entity 住所 {
+    state 状態: 登録済み { describe "登録した住所" }
+  }
+  entry 届け先を登録する command by 会員本人 {
+    describe "最初の届け先を登録する"
+    given 会員: 会員 "会員"
+    given 住所: 住所 "登録する住所"
+    when 会員.届け先 is null {
+      move 会員.届け先: null to 住所
+      result 登録した
+    }
+    when 会員.届け先 is not null { fail 登録済み }
+  }
+  entry 届け先を変える command by 会員本人 {
+    describe "既定の届け先を変えて、送料を確かめる"
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+    when 会員.届け先 is 元の住所 {
+      call 付け替える()
+      call 送料() {
+        when result 無料 { result 変えた }
+        when result 有料 { result 送料がかかる }
+      }
+    }
+  }
+  process 付け替える() {
+    call 付け替えを行う()
+  }
+  process 付け替えを行う() {
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is 元の住所 { move 会員.届け先: 元の住所 to 新しい住所 }
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+  }
+  decision 送料() { result 無料; result 有料 }
+
+}
+actor 会員本人
+values 送料 {
+  item 距離: int 0..100 of 注文サーバー.住所 { describe "倉庫からの距離"; example 10 }
+  注文サーバー.送料 is 無料 when 会員.届け先.距離 <= 30
+  注文サーバー.送料 is 有料 when 会員.届け先.距離 > 30
+}
+usecase 届け先を変える by 会員本人 {
+  from 注文サーバー.届け先を変える {
+    case 注文サーバー.送料 is 無料 { scenario 無料になる }
+    case 注文サーバー.送料 is 有料 { scenario 有料になる }
+  }
+}
+`
