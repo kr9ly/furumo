@@ -32,11 +32,16 @@ func TestSetGivenItemComparisons(t *testing.T) {
 	}
 }
 
-// 状態のグラフは、集合についての条件を、その時点の値で調べる。ノードには何も足さない。
+// 集合に入るレコードは、given の文の位置で決まる。条件が読む state は、調べる時点の値を読む。外を呼んで待つトリガーは、
+// 入っているレコードを、ノードに持つ。
 func TestSetGivenIsReadInTheGraph(t *testing.T) {
 	for dir, want := range map[string]string{
 		"set-given-s1":  "graph 1: 3 node(s) (0 waiting), 6 edge(s)",
-		"set-given-s1w": "graph 1: 6 node(s) (3 waiting), 16 edge(s)",
+		"set-given-s1w": "graph 1: 10 node(s) (7 waiting), 29 edge(s)",
+		"set-start-t1":  "graph 1: 3 node(s) (0 waiting), 6 edge(s)",
+		"set-start-t1w": "graph 1: 18 node(s) (15 waiting), 40 edge(s)",
+		"set-start-t2":  "graph 1: 2 node(s) (0 waiting), 2 edge(s)",
+		"set-start-t2w": "graph 1: 7 node(s) (5 waiting), 10 edge(s)",
 	} {
 		var out bytes.Buffer
 		run([]string{"debug", "graph", "testdata/" + dir}, &out, &out)

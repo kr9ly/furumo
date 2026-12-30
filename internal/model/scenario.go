@@ -1169,8 +1169,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				fc = fc.freshen(it)
 			}
 		case *syntax.Given:
-			// 集合は、条件を調べる所で、その時点の値から求める
 			if it.Mult == "*" {
+				f.m.putGiven(fc.sc, it)
+				st.env = f.bindSet(st.env, it.Name, fc)
 				continue
 			}
 			// 主語の材料は、名前で引く。ほかのトリガーの同じ名前の given のものを残さない

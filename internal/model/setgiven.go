@@ -3,6 +3,7 @@ package model
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -10,6 +11,7 @@ import (
 
 // 集合を受け取る given と、その entity。
 type setOfRecords struct {
+	flag   *syntax.State
 	given  *syntax.Given
 	entity *syntax.Entity
 	// given の条件のうち、state と関連端の条件。無ければ nil
@@ -31,7 +33,11 @@ func (m *Model) setGiven(g *syntax.Given, sc scope) error {
 	if sc.sets == nil {
 		return resolveErrf(g, "a given of [*] can be written only in an operation or an entry")
 	}
-	set := setOfRecords{given: g, entity: e}
+	_, line := g.Pos()
+	// 集合に入っているかは、件ごとに、given の文の位置で決めて、組み合わせに持つ
+	flag := &syntax.State{Node: syntax.Node{Kind: "state", Line: line}, Name: memberState + g.Name + ":" + strconv.Itoa(line),
+		Values: []*syntax.Value{{Name: syntax.ExistNo}, {Name: syntax.ExistYes}}}
+	set := setOfRecords{given: g, entity: e, flag: flag}
 	if g.Set != nil {
 		var atoms []*syntax.Atom
 		set.cond, atoms, _ = m.splitSetCond(g, g.Set, e, sc)
@@ -194,14 +200,46 @@ func setConds(a *syntax.Atom, set setOfRecords) (in, about syntax.Expr) {
 	return in, about
 }
 
+// 件が集合に入っているかを持つ state の名前の、始め。
+const memberState = "\x07in:"
+
+// given の文の位置で、状態のグラフの件ごとに、集合に入るかを決める。入る件は、存在していて、条件に合う件。値の項目の条件が
+// ある集合は、条件に合う件も、入らないことがある。
+func (f *flow) bindSet(envs envSet, name string, fc fctx) envSet {
+	set, ok := fc.sc.sets[name]
+	if !ok || f.graph == nil || set.entity == nil {
+		return envs
+	}
+	for _, inst := range f.recordsOf(set.entity, fc) {
+		ic := itContext(fc, set.entity, inst)
+		key, _ := f.register(inst+".", set.flag, false)
+		in, out := f.splitByCondition(envs, set, ic)
+		envs = envSet{}
+		for _, e := range in {
+			envs.add(e.with(key, 1))
+		}
+		for _, e := range out {
+			envs.add(e.with(key, 0))
+		}
+	}
+	return envs
+}
+
+// 組み合わせ x で、件 ic が集合に入っているか。
+func (f *flow) isMember(x env, set setOfRecords, ic fctx) bool {
+	key, _ := f.register(ic.inst(itName)+".", set.flag, false)
+	v, ok := x.get(key)
+	return ok && v == 1
+}
+
 // 集合についての条件が読むキーを、組み合わせに展開する。
 func (f *flow) expandSet(envs envSet, a *syntax.Atom, set setOfRecords, fc fctx) envSet {
 	e := set.entity
-	in, about := setConds(a, set)
+	_, about := setConds(a, set)
 	st := f.m.existStates[e]
 	for i := 0; i < f.graph.count[e]; i++ {
 		ic := itContext(fc, e, f.graph.inst(e, i))
-		for _, x := range []syntax.Expr{in, about} {
+		for _, x := range []syntax.Expr{about} {
 			if x == nil {
 				continue
 			}
@@ -223,7 +261,7 @@ func (f *flow) expandSet(envs envSet, a *syntax.Atom, set setOfRecords, fc fctx)
 // 組み合わせ x で、集合についての条件が成り立つか。
 func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 	e := set.entity
-	in, about := setConds(a, set)
+	_, about := setConds(a, set)
 	st := f.m.existStates[e]
 	found, all := false, true
 	for i := 0; i < f.graph.count[e]; i++ {
@@ -231,7 +269,7 @@ func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 			continue
 		}
 		ic := itContext(fc, e, f.graph.inst(e, i))
-		if in != nil && !f.holds(x, in, ic) {
+		if !f.isMember(x, set, ic) {
 			continue
 		}
 		// any 一覧 is 会員 は、その件が、書いた given のどれかと同じ件か
@@ -245,10 +283,6 @@ func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 		found = found || ok
 		all = all && ok
 	}
-	// 値の項目の条件がある集合は、状態のグラフでは、どの件が入るかが決まらない。件が1件も入らないことも、一部だけが入ることもある
-	if set.byItem && a.Quant != "any" {
-		return true
-	}
 	switch a.Quant {
 	case "none":
 		return !found
@@ -261,7 +295,7 @@ func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 // all が成り立たない形（合う件と合わない件）を探索するには、2件が要る。
 func (g *graph) widenForSets() {
 	widen := func(set setOfRecords) {
-		if n := g.count[set.entity]; n > 0 && n < 2 {
+		if g.count[set.entity] < 2 {
 			g.count[set.entity] = 2
 		}
 	}
@@ -684,4 +718,16 @@ func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string 
 		return subj + "に" + strings.Join(names, "か") + "が含まれない"
 	}
 	return subj + "に" + strings.Join(names, "か") + "が含まれる"
+}
+
+// 集合に入っている件を、全部「入っていない」にする。
+func (g *graph) clearSets(e env) env {
+	for key, v := range g.f.vars {
+		if strings.HasPrefix(v.st.Name, memberState) {
+			if x, ok := e.get(key); ok && x != 0 {
+				e = e.with(key, 0)
+			}
+		}
+	}
+	return e
 }

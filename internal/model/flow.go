@@ -1195,6 +1195,9 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		switch it := stmts[i].(type) {
 		case *syntax.Given:
 			f.m.putGiven(fc.sc, it)
+			if it.Mult == "*" {
+				cur = f.bindSet(cur, it.Name, fc)
+			}
 			if rel := f.m.relGivens[it]; rel != nil {
 				cur = f.bindRelation(cur, it.Name, rel, fc)
 			}

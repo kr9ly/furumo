@@ -1,0 +1,26 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    external "別の画面で登録する"
+    state 進み: 確定 { describe "確定" } | 出荷済み { describe "出荷済み" }
+  }
+  entry 出荷する command by 利用者 {
+    describe "出荷する"
+    given 一覧: 注文 [*] { 進み is 確定 }
+    call 通知.知らせる() {
+      when result 送信完了 { }
+    }
+    move all 一覧.進み: 確定 to 出荷済み
+    when all 一覧.進み is 出荷済み { result 出荷完了 }
+    when any 一覧.進み is 確定 { result 残りあり }
+  }
+}
+system 通知 as ネットワーク越し {
+  describe "通知"
+  entry 知らせる command by サーバー {
+    describe "知らせる"
+    result 送信完了
+  }
+}

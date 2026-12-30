@@ -1635,6 +1635,10 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 			return
 		}
 	}
+	// 集合に入っている件は、待っている呼び出しの続きだけが読む。無ければ、初期値に戻す
+	if len(g.m.starSets) > 0 && len(without(n.waits, wait)) == 0 && r.wait == 0 {
+		e = g.clearSets(e)
+	}
 	code := e.val(goKey)
 	if code != 0 {
 		e = e.with(goKey, 0)

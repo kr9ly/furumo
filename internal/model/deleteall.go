@@ -129,20 +129,16 @@ func (f *flow) writeAll(e *syntax.Entity, fc fctx) {
 
 // 集合を受け取る given の名前を指す「delete all 一覧」と「move all 一覧.状態」。集合の件のうち、条件に合うものをまとめて消す、変える。
 
-// 件 inst が集合に入る組み合わせと、入らない組み合わせに分ける。値の項目の条件がある集合は、state の条件に合っても、
-// 入らないことがある（両方に入れる）。
-func (f *flow) splitSet(envs envSet, set setOfRecords, ic fctx) (in, out envSet) {
+// 件 ic が、存在していて、集合の条件に合う組み合わせと、合わない組み合わせに分ける。値の項目の条件がある集合は、state の
+// 条件に合っても、入らないことがある（両方に入れる）。
+func (f *flow) splitByCondition(envs envSet, set setOfRecords, ic fctx) (in, out envSet) {
 	var x syntax.Expr
 	if set.cond != nil {
 		x = onIt(set.cond)
 	}
-	var exist string
-	var yes int
-	if st := f.m.existStates[set.entity]; st != nil && f.m.existTracked[st] {
-		if k, v := f.key([]string{itName, syntax.ExistState}, ic); v != nil {
-			exist, yes = k, valueIndex(v.st, syntax.ExistYes)
-			envs = f.expand(envs, k)
-		}
+	exist, yes := f.existKey(set.entity, ic)
+	if exist != "" {
+		envs = f.expand(envs, exist)
 	}
 	if x != nil {
 		for _, a := range atoms(x) {
@@ -159,6 +155,36 @@ func (f *flow) splitSet(envs envSet, set setOfRecords, ic fctx) (in, out envSet)
 		}
 		in.add(e)
 		if set.byItem {
+			out.add(e)
+		}
+	}
+	return in, out
+}
+
+// 件が存在するかを持つキーと、存在する値。持たなければ ""。
+func (f *flow) existKey(ent *syntax.Entity, ic fctx) (string, int) {
+	if st := f.m.existStates[ent]; st != nil && f.m.existTracked[st] {
+		if k, v := f.key([]string{itName, syntax.ExistState}, ic); v != nil {
+			return k, valueIndex(v.st, syntax.ExistYes)
+		}
+	}
+	return "", 0
+}
+
+// 集合に入った件が存在する組み合わせと、ほかに分ける。1つのトリガーの解析では、どの件が入るかを持たないので、条件で分ける。
+func (f *flow) splitSet(envs envSet, set setOfRecords, ic fctx) (in, out envSet) {
+	if f.graph == nil {
+		return f.splitByCondition(envs, set, ic)
+	}
+	exist, yes := f.existKey(set.entity, ic)
+	if exist != "" {
+		envs = f.expand(envs, exist)
+	}
+	in, out = envSet{}, envSet{}
+	for _, e := range envs {
+		if f.isMember(e, set, ic) && (exist == "" || e.val(exist) == yes) {
+			in.add(e)
+		} else {
 			out.add(e)
 		}
 	}
