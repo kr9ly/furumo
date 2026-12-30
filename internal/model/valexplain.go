@@ -70,22 +70,53 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 	if r.aim == aimNever {
 		return "実行不可能"
 	}
+	var changed *valueLayer
 	if r.model != nil && len(r.model.changes) > 0 {
-		// 集合の件数と中身は、呼び出しの時点の値なので、名前に「〜を入れたあとの」を付けて書く
+		// 集合の件数と中身は、呼び出しの時点の値なので、「〜を入れたあと」を付けて書く（件数は名前の前、要素は文の先頭）
 		old := rw.vl
 		defer func() { rw.vl, rw.w.vl = old, old }()
-		rw.vl = old.renamed(r.model.changes)
-		rw.w.vl = rw.vl
+		changed = old.renamed(r.model.changes)
+	}
+	lead := ""
+	// items を読む文を書く前に、書く値の層を選ぶ
+	use := func(items ...int32) {
+		if changed != nil {
+			rw.vl, lead = changed.writerFor(items)
+			rw.w.vl = rw.vl
+		}
+	}
+	atomItems := func(as ...vAtom) []int32 {
+		var out []int32
+		for _, a := range as {
+			out = append(out, a.l.x.item, a.l.y.item)
+		}
+		return out
 	}
 	var parts []string
 	add := func(s string) {
 		for _, p := range strings.Split(s, "。") {
-			if p != "" && !contains(parts, p) {
-				parts = append(parts, p)
+			if p != "" && !contains(parts, lead+p) {
+				parts = append(parts, lead+p)
 			}
 		}
 	}
 	for _, c := range r.cites {
+		switch c.kind {
+		case citeAtom, citeAspect:
+			use(atomItems(c.atom)...)
+		case citeCombo:
+			use(atomItems(c.atoms...)...)
+		case citeEnd, citeText, citeAfterEnd:
+			use(c.item)
+		case citePrio:
+			var items []int32
+			if c.point >= 0 {
+				for _, row := range rw.vl.points[c.point].rows {
+					items = exprItems(row.expr, items)
+				}
+			}
+			use(items...)
+		}
 		switch c.kind {
 		case citeAtom:
 			if c.atom.text != "" {
@@ -157,6 +188,7 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 		}
 	}
 	for i, p := range r.premises {
+		use(p.x.item, p.y.item)
 		// 下の端と上の端が同じ値なら、1つの文にする（「割引の上限が59」）
 		if i+1 < len(r.premises) {
 			q := r.premises[i+1]

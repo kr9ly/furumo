@@ -510,8 +510,10 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 	return changes, bad
 }
 
-// 集合の変化を言う、項目の名前の前に付ける語。「「入れる先のグループ」を入れたあとの」。
-func (m *Model) changePrefix(changes []collChange) string {
+// 集合の変化を言う語。tail が "の" なら件数の条件の項目の名前の前に付ける「「入れる先のグループ」を入れたあとの」、
+// "に、" なら要素を読む条件の文の先頭に置く「「入れる先のグループ」を入れたあとに、」（名前に付けると、要素の条件が、足す
+// レコードにかかるように読める）。
+func (m *Model) changePrefix(changes []collChange, tail string) string {
 	var parts []string
 	for i, c := range changes {
 		verb := "外し"
@@ -519,7 +521,7 @@ func (m *Model) changePrefix(changes []collChange) string {
 			verb = "入れ"
 		}
 		if i == len(changes)-1 {
-			verb += "たあとの"
+			verb += "たあと" + tail
 		}
 		parts = append(parts, "「"+m.givenText(c.member)+"」を"+verb)
 	}
@@ -551,7 +553,7 @@ func (m *Model) givenText(name string) string {
 // 表の値の組の、集合の変化。modelValue は変える前の値を書き、rowCondition は項目の名前に changePrefix を付ける。
 type modelChange struct {
 	collChange
-	prefix string
+	prefix, lead string
 }
 
 // テストケースのピンの、集合の変化を、行の値の組に付ける。
@@ -572,32 +574,42 @@ func (m *Model) withChanges(md *vModel, pins []vPin) *vModel {
 	out := *md
 	out.changes = nil
 	for _, c := range cs {
-		out.changes = append(out.changes, modelChange{c, m.changePrefix(byItem[c.item])})
+		out.changes = append(out.changes, modelChange{c, m.changePrefix(byItem[c.item], "の"), m.changePrefix(byItem[c.item], "に、")})
 	}
 	return &out
 }
 
-// 変化のある集合の項目の名前に prefix を付けた、値の層の複製。
+// 変化のある集合の項目の名前に prefix を付けた、値の層の複製。中の項目の名前は変えず、要素を読む条件は writerFor が
+// 元の名前で書いて、文の先頭に lead を置く。
 func (vl *valueLayer) renamed(changes []modelChange) *valueLayer {
 	v, sh := *vl, *vl.vShared
 	sh.items = slices.Clone(sh.items)
-	done := map[int32]bool{}
+	v.leads, v.unrenamed = map[int32]string{}, vl
 	for _, c := range changes {
-		if done[c.item] {
+		if _, done := v.leads[c.item]; done {
 			continue
 		}
-		done[c.item] = true
-		for i := range sh.items {
-			if int32(i) == c.item || sh.items[i].parent == c.item {
-				sh.items[i].name = c.prefix + sh.items[i].name
-			}
-		}
+		v.leads[c.item] = c.lead
+		sh.items[c.item].name = c.prefix + sh.items[c.item].name
 	}
 	v.vShared = &sh
 	return &v
 }
 
-// 経路の呼び出しより前に add と remove がある集合を読むなら、その項目の名前に「〜を入れたあとの」を付けた Model。無ければ m。
+// items を読む条件の文を書く値の層と、文の先頭に置く語。
+func (vl *valueLayer) writerFor(items []int32) (*valueLayer, string) {
+	for _, i := range items {
+		if i < 0 {
+			continue
+		}
+		if p := vl.items[i].parent; p >= 0 && vl.leads[p] != "" {
+			return vl.unrenamed, vl.leads[p]
+		}
+	}
+	return vl, ""
+}
+
+// 経路の呼び出しより前に add と remove がある集合を読むなら、その文に「〜を入れたあと」を付ける Model。無ければ m。
 func (m *Model) withChangedNames(sq *sequence, p *keptPath) *Model {
 	if m.vals == nil {
 		return m
@@ -615,21 +627,22 @@ func (m *Model) withChangedNames(sq *sequence, p *keptPath) *Model {
 	for _, c := range changes {
 		byItem[c.item] = append(byItem[c.item], c)
 	}
+	// 名前は、経路のトリガーの given の説明で決める
+	base, sh := *m.vals, *m.vals.vShared
+	sh.items = slices.Clone(sh.items)
+	base.vShared = &sh
 	var cs []modelChange
 	for _, c := range changes {
-		cs = append(cs, modelChange{c, m.changePrefix(byItem[c.item])})
-	}
-	v := *m
-	v.vals = m.vals.renamed(cs)
-	sh := v.vals.vShared
-	for _, c := range cs {
+		cs = append(cs, modelChange{c, m.changePrefix(byItem[c.item], "の"), m.changePrefix(byItem[c.item], "に、")})
 		for i := range sh.items {
 			if it := &sh.items[i]; it.parent == c.item {
-				it.name = c.prefix + labels[c.item] + "." + sh.items[it.base].name
+				it.name = labels[c.item] + "." + sh.items[it.base].name
 			}
 		}
-		sh.items[c.item].name = c.prefix + labels[c.item]
+		sh.items[c.item].name = labels[c.item]
 	}
+	v := *m
+	v.vals = base.renamed(cs)
 	return &v
 }
 

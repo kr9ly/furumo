@@ -309,3 +309,25 @@ func TestRelationCollectionAllThenAdd(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// 要素を読む条件は、「〜を入れたあとに、」を文の先頭に置く（名前に付けると、足すレコードの条件に読める）。
+func TestRelationCollectionAfterChangeElements(t *testing.T) {
+	src := strings.Replace(collSpec, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
+        call 上限() {
+          when result 内 { result 入れた }
+          when result 超え { fail 超えた }
+        }
+      }`, 1)
+	src = strings.Replace(src, "  decision 判定する() {", `  decision 上限() {
+    describe "所属の上限を超えたか"
+    result 内
+    result 超え
+  }
+  decision 判定する() {`, 1)
+	src += "values 上限値 {\n  item 定員: int 0..1000 of グループサーバー.グループ { describe \"定員\" }\n  グループサーバー.上限 is 内 when any 会員.グループ.定員 >= 100\n  グループサーバー.上限 is 超え when not (any 会員.グループ.定員 >= 100)\n}\n"
+	doc := collDoc(t, src)
+	want := "「入れる先のグループ」を入れたあとに、定員が99の「グループに入れる会員」のグループがある"
+	if !strings.Contains(doc, want) {
+		t.Errorf("行が無い: %s\n%s", want, doc)
+	}
+}

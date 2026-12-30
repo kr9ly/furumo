@@ -78,10 +78,11 @@ func (m *Model) callCondTexts(system, callee, result string) (out []condText, ok
 	if x == nil || !m.condInScope(x) {
 		return nil, false
 	}
-	w := &condWriter{vl: vl}
 	for _, c := range vl.withoutImplied(conjuncts(x)) {
+		by, lead := vl.writerFor(exprItems(c, nil))
+		w := &condWriter{vl: by}
 		step := w.hasBy(c)
-		t := condText{text: w.sentence(c, step), step: step, reads: vl.readsOf(c)}
+		t := condText{text: lead + w.sentence(c, step), step: step, reads: vl.readsOf(c)}
 		dup := false
 		for _, o := range out {
 			dup = dup || o.same(t)

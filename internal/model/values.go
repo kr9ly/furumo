@@ -24,6 +24,9 @@ import (
 
 // 値の層の全体。Model が1つ持つ。
 type valueLayer struct {
+	// add と remove で変化した集合を読む経路の文のための複製なら、要素を読む文の先頭に置く語と、名前を変える前の層（renamed）
+	leads     map[int32]string
+	unrenamed *valueLayer
 	// 同じ操作の中で、分岐より前に着いた after の並び（pathHit.sub が指す。valsubst.go）。0番は使わない
 	subs *subTable
 	*vShared
