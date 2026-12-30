@@ -102,6 +102,7 @@ type vShared struct {
 	// unique の行の式と、葉の木に直したもの。値は、2件の項目
 	uniqueExpr map[*vExpr][2]int32
 	uniqueNode map[*fNode][2]int32
+	setConds   map[*syntax.Given]*vExpr // 集合を受け取る given の、値の項目の条件（resolveSetConds）
 }
 
 type qualKey struct {
@@ -389,6 +390,7 @@ func (m *Model) resolveValues() {
 	if m.errCount() == n0 {
 		m.resolveCreated(resolvers)
 		m.resolveGivenCondItems(resolvers)
+		m.resolveSetConds(resolvers)
 		m.checkGivenItemConds()
 	}
 	n1 := m.errCount()
@@ -407,6 +409,7 @@ func (m *Model) resolveValues() {
 	vl.joinBlocks()
 	vl.eqNodes()
 	m.compileGivenConds()
+	m.compileSetConds()
 	m.memberNodes()
 	if m.sectionAlias != nil {
 		return

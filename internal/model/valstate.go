@@ -542,6 +542,21 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			add(vPin{item: c.item, size: 1, delta: n - 1})
 		}
 	}
+	// 経路が通った、集合を受け取る given についての条件。any は1件以上、none は0件。all は、0件でも成り立つ
+	for _, ev := range p.trace {
+		a := ev.rel().set
+		if a == nil {
+			continue
+		}
+		if id, ok := vl.collOf[a.Path[0]]; ok {
+			switch a.Quant {
+			case "any":
+				add(vPin{item: id, size: 1})
+			case "none":
+				add(vPin{item: id, size: -1})
+			}
+		}
+	}
 	for _, ev := range p.trace {
 		id, ok := vl.collOf[ev.rel().sized]
 		if !ok {

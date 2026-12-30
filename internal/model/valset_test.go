@@ -64,3 +64,84 @@ func TestValuesSetGivenAmbiguous(t *testing.T) {
 	}
 	t.Error("どの集合か決まらない名前のエラーが出ない")
 }
+
+// 「any 一覧」を通った経路のテストデータは、件数が0件にならない。
+func TestSetGivenConditionPinsCount(t *testing.T) {
+	src := strings.Replace(setGivenSpec, `    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+}`, `    when none 対象 { result 対象なし }
+    when any 対象 {
+      call 金額を判定する() {
+        when result 多い { result 多い }
+        when result 少ない { result 少ない }
+      }
+    }
+  }
+}
+usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case none 対象 { scenario 対象なし }
+    case any 対象 {
+      case サーバー.金額を判定する is 多い { scenario 多い }
+      case サーバー.金額を判定する is 少ない { scenario 少ない }
+    }
+  }
+}`, 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDataScope(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "対象が0件") {
+		t.Errorf("any を通る経路に0件の行がある:\n%s", doc)
+	}
+}
+
+// 集合を受け取る given の値の項目の条件は、集合の全部の件が満たす。none を通った経路には当てない。
+func TestSetGivenValueCondition(t *testing.T) {
+	src := strings.Replace(setGivenSpec, "{ 出荷 is 未出荷 }", "{ 出荷 is 未出荷 and 合計 >= 1000 }", 1)
+	f, errs := syntax.Parse("g.furumospec", src+`usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	doc := renderTestDataScope(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "(0)") {
+		t.Errorf("条件に合わない件を準備している:\n%s", doc)
+	}
+}
+
+// 値の項目の条件は、or でつないでも、集合の全部の件が満たす。
+func TestSetGivenValueConditionOr(t *testing.T) {
+	src := strings.Replace(setGivenSpec, "{ 出荷 is 未出荷 }", "{ 合計 >= 1000 or 合計 < 10 }", 1)
+	f, errs := syntax.Parse("g.furumospec", src+`usecase 未出荷の注文をまとめる by 担当者 {
+  from サーバー.未出荷の注文をまとめる {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "condition") && strings.Contains(d.Msg, "対象") {
+			t.Errorf("or の条件がエラー: %s", d.Msg)
+		}
+	}
+	doc := renderTestDataScope(t, m, []string{"サーバー"})
+	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "(500)") {
+		t.Errorf("条件に合わない件を準備している:\n%s", doc)
+	}
+}

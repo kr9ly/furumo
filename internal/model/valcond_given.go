@@ -302,9 +302,10 @@ func (m *Model) givenPins(sq *sequence, p *keptPath) (out []vPin) {
 			continue
 		}
 		walkLowerItems(body, func(it syntax.Item) {
-			if g, ok := it.(*syntax.Given); ok && len(m.vals.givenConds[g]) > 0 && recordPresent(p, g.Name) {
+			if g, ok := it.(*syntax.Given); ok && len(m.vals.givenConds[g]) > 0 && recordPresent(p, g.Name) && !emptySet(p, g) {
 				for _, f := range m.vals.givenConds[g] {
-					out = append(out, vPin{node: f})
+					// 集合の条件は、テスト条件の文に出さない（条件は、given の主語が言う）
+					out = append(out, vPin{node: f, hidden: g.Mult == "*"})
 				}
 			}
 		})
@@ -426,4 +427,104 @@ func (m *Model) resolveGivenCondItems(resolvers []*vResolver) {
 			}
 		})
 	}
+}
+
+// 集合を受け取る given の条件のうち、値の項目の比較を、その集合の中の項目の式にする。名前の解決の中で呼ぶ
+// （使う項目を作る）。state と関連端の比較は、状態のグラフが読むので飛ばす。
+func (m *Model) resolveSetConds(resolvers []*vResolver) {
+	for _, tr := range m.allTriggers() {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok || len(resolvers) == 0 {
+			continue
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			g, ok := it.(*syntax.Given)
+			if !ok || g.Set == nil {
+				return
+			}
+			ent, _ := m.entityQuiet(g.Type, sc)
+			if ent == nil {
+				return
+			}
+			// 値の項目の比較だけを残した式。state と関連端の比較は落とす
+			var values func(x syntax.Expr) (syntax.Expr, int)
+			values = func(x syntax.Expr) (syntax.Expr, int) {
+				switch x := x.(type) {
+				case *syntax.Binary:
+					l, i := values(x.Left)
+					rv, j := values(x.Right)
+					switch {
+					case l != nil && rv != nil:
+						return &syntax.Binary{Kind: x.Kind, Left: l, Right: rv}, max(i, j)
+					case x.Kind != "and": // 値の項目と state の or は、状態のグラフの検査がエラーにする
+						return nil, 0
+					case l != nil:
+						return l, i
+					}
+					return rv, j
+				case *syntax.Compare:
+					if x.Left == nil || len(x.Left.Path) != 1 {
+						return nil, 0
+					}
+					bi, _, ok := m.bornItem(tr[0], ent, x.Left.Path[0])
+					if !ok {
+						return nil, 0
+					}
+					y := *x
+					y.Left = &syntax.Operand{Path: []string{g.Name, x.Left.Path[0]}}
+					return &y, max(bi, 0)
+				}
+				return nil, 0
+			}
+			if x, bi := values(g.Set); x != nil {
+				if m.vals.setConds == nil {
+					m.vals.setConds = map[*syntax.Given]*vExpr{}
+				}
+				m.vals.setConds[g] = resolvers[bi].expr(g, x)
+			}
+		})
+	}
+}
+
+// resolveSetConds の式を、集合の全部の件が満たす葉の木にする。式の全体を1件ごとの条件にするので、or も書ける。
+func (m *Model) compileSetConds() {
+	vl := m.vals
+	for g, x := range vl.setConds {
+		many, ok := vl.collOf[g.Name]
+		if !ok {
+			continue
+		}
+		comp := &compiler{b: vl.top}
+		comp.inQuant++
+		q := comp.element(x)
+		if len(comp.errs) > 0 {
+			m.errf(g, "a condition of the given %q cannot be applied to each record", g.Name)
+			continue
+		}
+		if vl.givenConds == nil {
+			vl.givenConds = map[*syntax.Given][]*fNode{}
+		}
+		vl.givenConds[g] = append(vl.givenConds[g], leaf(lit{kind: lQuant, all: true, q: q, many: many}))
+	}
+}
+
+// 1件についての条件 e の葉の木。件どうしをまたがないように、比較ごとに any や all を付けない。
+func (c *compiler) element(e *vExpr) *fNode {
+	switch e.kind {
+	case exAnd:
+		return fAndOf(c.element(e.a), c.element(e.b))
+	case exOr:
+		return &fNode{op: fOr, kids: []*fNode{c.element(e.a), c.element(e.b)}}
+	case exCompare:
+		return c.compare(e.op, e.l, e.r, "all")
+	}
+	return c.node(e)
+}
+
+// 経路が「none 名前」を通った集合。件が無いので、集合の条件は当てない。
+func emptySet(p *keptPath, g *syntax.Given) bool {
+	return g.Mult == "*" && slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
+		a := ev.rel().set
+		return a != nil && a.Quant == "none" && a.Path[0] == g.Name
+	})
 }
