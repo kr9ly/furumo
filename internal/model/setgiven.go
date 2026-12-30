@@ -207,3 +207,151 @@ func (g *graph) widenForSets() {
 		}
 	}
 }
+
+// 集合の中の件の種類。when の検査は、集合を、含む種類の組として数える。
+type setKind struct {
+	// 件についての条件が言う state の名前から、その件の値へ
+	states map[string]string
+	// 条件に書いた given の名前（any 一覧 is 会員）。どの given でもなければ ""
+	given string
+}
+
+// 1つの分岐の条件が、集合 name について区別する、件の種類。state でないものを言う条件があるか、種類が多すぎれば nil。
+func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom) []setKind {
+	e := set.entity
+	kinds := []setKind{{states: map[string]string{}}}
+	var givens []string
+	for _, a := range all {
+		if a.Path[0] != name {
+			continue
+		}
+		if len(a.Path) == 1 {
+			for _, v := range a.Values {
+				if !slices.Contains(givens, v) {
+					givens = append(givens, v)
+				}
+			}
+			continue
+		}
+		st := findState(e.Items, a.Path[1])
+		if st == nil || len(a.Path) > 2 {
+			return nil
+		}
+		if _, ok := kinds[0].states[st.Name]; ok {
+			continue
+		}
+		var next []setKind
+		for _, k := range kinds {
+			for _, v := range st.Values {
+				states := maps.Clone(k.states)
+				states[st.Name] = v.Name
+				next = append(next, setKind{states: states})
+			}
+		}
+		kinds = next
+		if len(kinds) > maxSetKinds {
+			return nil
+		}
+	}
+	var out []setKind
+	for _, k := range kinds {
+		// given の条件に合わない種類の件は、集合に入らない
+		if match, known := k.matches(set.given.Set); known && !match {
+			continue
+		}
+		out = append(out, k)
+		for _, g := range givens {
+			out = append(out, setKind{k.states, g})
+		}
+	}
+	if len(out) > maxSetKinds {
+		return nil
+	}
+	return out
+}
+
+const maxSetKinds = 12
+
+// この種類の件が、条件 x に合うか。件の state だけでは決まらなければ、2つ目が false。
+func (k setKind) matches(x syntax.Expr) (bool, bool) {
+	switch x := x.(type) {
+	case *syntax.Binary:
+		l, lk := k.matches(x.Left)
+		r, rk := k.matches(x.Right)
+		if x.Kind == "or" {
+			return lk && l || rk && r, lk && l || rk && r || lk && rk
+		}
+		return l && r, lk && !l || rk && !r || lk && rk
+	case *syntax.Atom:
+		if v, ok := k.states[x.Path[0]]; ok && len(x.Path) == 1 {
+			return slices.Contains(x.Values, v) != x.Not, true
+		}
+	}
+	return false, false
+}
+
+// 1つの given のレコードは、集合に1件しか無い。
+func possibleSet(kinds []setKind, point int) bool {
+	seen := map[string]bool{}
+	for j, k := range kinds {
+		if point&(1<<j) == 0 || k.given == "" {
+			continue
+		}
+		if seen[k.given] {
+			return false
+		}
+		seen[k.given] = true
+	}
+	return true
+}
+
+// 含む種類の組が point の集合で、集合についての条件 a が成り立つか。
+func evalSet(a *syntax.Atom, kinds []setKind, point int) bool {
+	found, all := false, true
+	for j, k := range kinds {
+		if point&(1<<j) == 0 {
+			continue
+		}
+		ok := true
+		switch {
+		case len(a.Path) > 1:
+			ok = slices.Contains(a.Values, k.states[a.Path[1]]) != a.Not
+		case len(a.Values) > 0:
+			ok = slices.Contains(a.Values, k.given)
+		}
+		found = found || ok
+		all = all && ok
+	}
+	switch a.Quant {
+	case "none":
+		return !found
+	case "any":
+		return found
+	}
+	return all
+}
+
+func describeSet(ax axis, point int) string {
+	var parts []string
+	for j, k := range ax.kinds {
+		if point&(1<<j) == 0 {
+			continue
+		}
+		var words []string
+		word := "a record"
+		if k.given != "" {
+			word = "\"" + k.given + "\""
+		}
+		for _, name := range sortedKeys(k.states) {
+			words = append(words, "\""+name+"\" is \""+k.states[name]+"\"")
+		}
+		if len(words) > 0 {
+			word += " whose " + strings.Join(words, " and ")
+		}
+		parts = append(parts, word)
+	}
+	if len(parts) == 0 {
+		return "\"" + ax.path + "\" contains no record"
+	}
+	return "\"" + ax.path + "\" contains " + strings.Join(parts, " and ")
+}

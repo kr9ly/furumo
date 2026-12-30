@@ -37,3 +37,27 @@ func TestSetGivenIsReadInTheGraph(t *testing.T) {
 		}
 	}
 }
+
+// when の検査は、集合を、含む件の種類の組として数える。given の条件に合わない種類は、含まれない。
+func TestSetGivenForks(t *testing.T) {
+	for dir, want := range map[string][]string{
+		"set-given-fork-miss": {`no when matches this combination: "一覧" contains a record.`},
+		"set-given-fork-ov": {
+			`no when matches this combination: "一覧" contains no record.`,
+			`this when matches the same combination as the when at line 24: "一覧" contains a record whose "進み" is "確定"`,
+		},
+		"set-given-fork-st": nil,
+	} {
+		var out bytes.Buffer
+		run([]string{"check", "testdata/" + dir}, &out, &out)
+		got := out.String()
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: no %q in\n%s", dir, w, got)
+			}
+		}
+		if want == nil && strings.Contains(got, "no when matches") {
+			t.Errorf("%s:\n%s", dir, got)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -440,6 +441,11 @@ func atoms(e syntax.Expr) []*syntax.Atom {
 func atomPaths(e syntax.Expr, sc scope) []string {
 	seen := map[string]bool{}
 	for _, a := range atoms(e) {
+		// 集合についての条件は、件の state を言う条件も、件があるかの条件と、同じ分岐になる
+		if _, ok := sc.sets[a.Path[0]]; ok {
+			seen[a.Path[0]] = true
+			continue
+		}
 		seen[strings.Join(canonPath(a.Path, sc), ".")] = true
 		// givenどうしの比較は、どちらの名前を左に書いても、同じ分岐になる。
 		if a.Quant == "" && len(a.Path) == 1 && len(a.Values) == 1 {
@@ -467,6 +473,8 @@ type axis struct {
 	pair []string
 	// 関連端なら true。values は、null（多重度 0..1 のとき）、指す先と同じ entity の given、どの given でもないレコード
 	ref bool
+	// 集合を受け取る given なら、件の種類。path は given の名前で、point は、含む種類のビットの並び
+	kinds []setKind
 }
 
 func (ax axis) absent(point int) bool { return ax.outer >= 0 && point == len(ax.values) }
@@ -484,6 +492,21 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 	}
 	for _, a := range all {
 		path := strings.Join(a.Path, ".")
+		if set, ok := sc.sets[a.Path[0]]; ok {
+			if slices.ContainsFunc(axes, func(ax axis) bool { return ax.path == a.Path[0] }) {
+				continue
+			}
+			kinds := m.setKinds(a.Path[0], set, all)
+			if kinds == nil {
+				return
+			}
+			ax := axis{path: a.Path[0], outer: -1, kinds: kinds, points: 1 << len(kinds)}
+			if total *= ax.points; total > maxCombos {
+				return
+			}
+			axes = append(axes, ax)
+			continue
+		}
 		same := identity(a, sc)
 		if same {
 			path = pairKey(a)
@@ -547,7 +570,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 	sort.Slice(axes, func(i, j int) bool { return axes[i].path < axes[j].path })
 	for i := range axes {
 		sl, ok := m.nest[axes[i].st]
-		if !ok || axes[i].many {
+		if !ok || axes[i].many || axes[i].kinds != nil {
 			continue
 		}
 		for j := range axes {
@@ -571,6 +594,9 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 		valid := true
 		for i, ax := range axes {
 			if ax.outer >= 0 && (point[ax.outer] == ax.outerValue) == ax.absent(point[i]) {
+				valid = false
+			}
+			if ax.kinds != nil && !possibleSet(ax.kinds, point[i]) {
 				valid = false
 			}
 		}
@@ -632,6 +658,10 @@ func describe(axes []axis, point []int) string {
 	var parts []string
 	for i, ax := range axes {
 		if ax.absent(point[i]) {
+			continue
+		}
+		if ax.kinds != nil {
+			parts = append(parts, describeSet(ax, point[i]))
 			continue
 		}
 		if ax.pair != nil {
@@ -763,6 +793,9 @@ func eval(e syntax.Expr, axes []axis, point []int) bool {
 		}
 		return !l || r
 	case *syntax.Atom:
+		if i := slices.IndexFunc(axes, func(ax axis) bool { return ax.kinds != nil && ax.path == e.Path[0] }); i >= 0 {
+			return evalSet(e, axes[i].kinds, point[i])
+		}
 		path := strings.Join(e.Path, ".")
 		if e.Quant == "" && len(e.Path) == 1 && len(e.Values) == 1 {
 			for i, ax := range axes {
