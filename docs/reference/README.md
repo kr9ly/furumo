@@ -68,7 +68,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `entity` | `system` | `entity 名前 { state … }`、`entity 名前 exit keep { … }`、`entity 名前 exit reset { … }` | `state` を持つもの。`state` を変えられるのは、それを書いた `system` の中だけ。`go exit` か起動の操作（`system` の直下の `on` で、`go replace` か `go reset` で画面を作るもの）がある `system` では、`state` を持つ `entity` に、アプリが終了したあとに `state` が残るか（`exit keep`）、初期値に戻るか（`exit reset`）を必ず書く。アプリは、どの状態からでも終了しうる。画面を持たない `system` の `entity` には書けない |
 | `state` | `entity`、値、`screen` | `state 名前: 値 \| 値 { … } \| 値` | 同時に1つの値を取る。1つのブロックに、いくつでも並べてよく、並べた `state` は全部が同時にある（`screen` でも `entity` でも同じ）。名前は省けない。最初の値が初期値。値の `{ }` の中の `state` は、その値の間だけ存在する。`system` の直下には書けない |
 | `many` | `entity` | `many 名前 { state … }` | 同じ種類の子を複数持つ。件数は持たない。最初は1件も無い |
-| `references` | `entity` | `references 名前: 種類 多重度 "…"`、`references 名前: 種類 多重度 inverse もとの名前 "…"` | ほかのレコード（同じ種類を含む）を指す関連端。多重度は `1`、`0..1`、`*`。`inverse` は逆方向の名前で、値はもとの方向から決まる。`given 名前: 名前.関連端` で、たどった先のレコードに結ぶ（説明は書かない）。指す先が無いことは `null`（`move 会員.統合先: null to 統合先`、`when 会員.統合先 is null`） |
+| `references` | `entity` | `references 名前: 種類 多重度 "…"`、`references 名前: 種類 多重度 inverse もとの名前 "…"` | ほかのレコード（同じ種類を含む）を指す関連端。多重度は `1`、`0..1`、`*`。`inverse` は逆方向の名前で、値はもとの方向から決まる。`given 名前: 名前.関連端` で、たどった先のレコードに結ぶ（説明は書かない）。指す先が無いことは `null`（`move 会員.統合先: null to 統合先`、`when 会員.統合先 is null`）。多重度 `1` は読む時点で必ず指している、という宣言で、`null` は最初に結ぶ `move` の遷移元にだけ書ける。逆方向は変えられない。2つのレコードを結ぶだけの `entity` にも、作ったかを表す `state` を書く |
 | `external` | 値 | `external "理由"` | furumospecに書いていない処理で、いつでもその値になりうる。`many` の最初の値に書くと、子ができることを表す |
 | `transient` | 値 | `transient` | 止まっていてはいけない値。その値のまま、furumospecに書いた処理（待っている呼び出し、`do`、呼び出し先があとで実行する処理、`external`）のどれもその値から出さない状態になりうれば、警告。利用者の操作と、呼び出し元がfurumospecの中に無い `entry` は数えない。その値から出る遷移が無ければエラー。1つの値に1回だけ書け、理由は書かない |
 | `given` | `screen`、本体、`scenario`、`e2e`、`setup` | `given 名前: entity "説明"`、`given 名前: system.entity "説明"`、`given 名前 is setup名.名前` | トリガーに登場する `entity` の1件に名前を付ける。呼び出す側は渡さない。渡すときは、`entry` と `process` の引数にする。説明は省けない。`screen` の直下に書くと、その画面の全部のトリガーで使える。同じ `entity` に2つ書くと、同じレコードの場合と別のレコードの場合を、どちらも探索する。`scenario`、`e2e`、`setup` の中の `given 名前 is setup名.名前` は、あとの `given` が前の `setup` のレコードであることを書く（`setup` の行） |
@@ -177,7 +177,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 - `名前 is 値`。同じ `state` の値は `名前 is 値 | 値`。`|` は `is` の右にだけ書ける。`and` と `or` でつなぐ。`and` のほうが強く結びつく。順序を変えるときは `( )`
 - `many` と多重度 `*` の関連端は、先頭に `none`（1件も無い）、`any`（1件以上）、`all`（全部。0件でも成り立つ）を付ける。`none` と `any` は、右側を書かずに、空か1件以上あるかを言える（`none 注文.明細`）
-- `given` どうしは `前 is 後`（同じレコード）、`前 is not 後`（別のレコード）
+- `given` どうしは `前 is 後`（同じレコード）、`前 is not 後`（別のレコード）。関連端は `会員.統合先 is 統合先`（そのレコードを指す）、`会員.統合先 is null`、`is not null`（多重度 `0..1`）
 - `invariant` だけ、`条件 implies 条件` と書ける。比べるのは `is`。`=` は、`move` の `{ }` で中の値を決めるときだけ
 
 ## テスト条件
