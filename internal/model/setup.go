@@ -1436,6 +1436,18 @@ func (m *Model) linkSetups(sq sequence, steps []setupStep, binds []stepBind, new
 						}
 					}
 					if j < 0 {
+						// 入れ子の setup の名前は、内側のシナリオの中の書き方。外側からは指せない。内側を書き直したときに、外側が壊れないように
+						if outer := innerSetupOwner(steps, sb.vis, b.Setup); outer >= 0 {
+							bind := "<given>"
+							switch {
+							case steps[outer].pr.As != "":
+								bind = steps[outer].pr.As + ".<given>"
+							case len(sb.vis) > 1:
+								bind = "setup.<given>, naming the setup with \"setup scenario as setup\""
+							}
+							errf(b, "setup %q is written in scenario %q, which a setup of this scenario runs, and this scenario cannot name it. bind to a given of that scenario: given %s is %s", b.Setup, m.priorSeq(steps[outer].pr).fullName(), b.Given, bind)
+							continue
+						}
 						errf(b, "no setup named %q is written before it. name a setup with \"setup scenario as %s\"", b.Setup, b.Setup)
 						continue
 					}
@@ -1505,6 +1517,22 @@ func (m *Model) linkSetups(sq sequence, steps []setupStep, binds []stepBind, new
 		}
 	}
 	return out
+}
+
+// name という名前の setup が、vis の手順（結ぶ行を書いたシナリオの setup）のどれかを展開した手順の中にあれば、その vis の手順の番号。
+// 無ければ -1
+func innerSetupOwner(steps []setupStep, vis []int, name string) int {
+	for i, st := range steps {
+		if st.pr.As != name || slices.Contains(vis, i) {
+			continue
+		}
+		for _, j := range vis {
+			if j > i {
+				return j
+			}
+		}
+	}
+	return -1
 }
 
 func quoteSteps(js []int, name func(int) string) string {

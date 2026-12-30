@@ -1,0 +1,122 @@
+actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+
+  entity 会員 {
+    state 状態: 確定 { describe "確定の会員" }
+              | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
+              | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
+    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+  }
+
+  entry 統合する command by 管理者 {
+    describe "2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み | 退会済み { fail 統合元が確定でない }
+      when 統合元.状態 is 確定 {
+        when 統合先.状態 is 統合済み | 退会済み { fail 統合先が確定でない }
+        when 統合先.状態 is 確定 {
+          when 統合元.統合先 is not null { never "確定の会員は、統合先を持たない" }
+          when 統合元.統合先 is null {
+            move 統合元.状態: 確定 to 統合済み
+            move 統合元.統合先: null to 統合先
+            result 統合完了
+          }
+        }
+      }
+    }
+  }
+
+  entry 会員を取得する query by 店の端末 {
+    describe "会員を返す。統合済みの会員なら、統合先の会員を返す"
+    given 会員: 会員 "会員証の会員"
+    given 先: 会員.統合先
+    when 会員.統合先 is null { result 会員を返す }
+    when 会員.統合先 is not null {
+      when 先.状態 is 確定 { result 統合先を返す }
+      when 先.状態 is 統合済み | 退会済み { fail 統合先が使えない }
+    }
+  }
+
+  entry まとめた会員を数える query by 店の端末 {
+    describe "統合元の会員がいるかを返す"
+    given 会員: 会員 "数える会員"
+    when any 会員.統合元.状態 is 統合済み { result いる }
+    when none 会員.統合元.状態 is 統合済み { result いない }
+  }
+
+  entry 統合先の統合先を調べる query by 店の端末 {
+    describe "統合先が、さらに統合先を持つかを返す"
+    given 会員: 会員 "会員証の会員"
+    given 先: 会員.統合先
+    when 会員.統合先 is null { result 統合していない }
+    when 会員.統合先 is not null {
+      when 先.統合先 is null { result 統合先で終わる }
+      when 先.統合先 is not null { result 統合先も統合した }
+    }
+  }
+
+  entry 統合先を比べる query by 店の端末 {
+    describe "2つの統合元の会員の統合先が同じかを返す"
+    given 甲: 会員 "1件目の統合元の会員"
+    given 乙: 会員 "2件目の統合元の会員"
+    given 先: 甲.統合先
+    when 甲 is 乙 { fail 同じ会員 }
+    when 甲 is not 乙 {
+      when 甲.統合先 is null { result 統合していない }
+      when 甲.統合先 is not null {
+        when 乙.統合先 is null { result 統合していない }
+        when 乙.統合先 is not null {
+          when 乙.統合先 is 先 { result 同じ統合先 }
+          when 乙.統合先 is not 先 { result 別の統合先 }
+        }
+      }
+    }
+  }
+}
+
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 {
+      case 統合元.状態 is 統合済み | 退会済み { scenario 統合元が確定でないと統合できない }
+      case 統合元.状態 is 確定 {
+        case 統合先.状態 is 統合済み | 退会済み { scenario 統合先が確定でないと統合できない }
+        case 統合先.状態 is 確定 { scenario 会員を統合する }
+      }
+    }
+  }
+}
+
+usecase 会員を取得する by 店の端末 { from 会員サーバー.会員を取得する {
+    case 会員.統合先 is null { scenario 統合していない会員を取得する }
+    case 会員.統合先 is not null {
+      case 先.状態 is 確定 { scenario 2回統合したあとで統合先を返す { setup 統合先で終わる } }
+      case 先.状態 is 統合済み | 退会済み { scenario 統合先が使えない }
+    } } }
+
+usecase 統合先の統合先を調べる by 店の端末 { from 会員サーバー.統合先の統合先を調べる {
+    case 会員.統合先 is null { untested "題材の外" }
+    case 会員.統合先 is not null {
+      case 先.統合先 is null { scenario 統合先で終わる { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { new 統合元 }; given 会員 is 一回目.統合元 } }
+      case 先.統合先 is not null { scenario 統合先も統合した { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }; given 会員 is 一回目.統合元 } }
+    } } }
+
+usecase 統合先を比べる by 店の端末 { from 会員サーバー.統合先を比べる {
+    case 甲 is 乙 { untested "題材の外" }
+    case 甲 is not 乙 {
+      case 甲.統合先 is null { untested "題材の外" }
+      case 甲.統合先 is not null {
+        case 乙.統合先 is null { untested "題材の外" }
+        case 乙.統合先 is not null {
+          case 乙.統合先 is 先 { scenario 同じ統合先に2件 { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { new 統合元 }; given 甲 is 一回目.統合元; given 乙 is 二回目.統合元 } }
+          case 乙.統合先 is not 先 { scenario 別々の2組 { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { new 統合元; new 統合先 }; given 甲 is 一回目.統合元; given 乙 is 二回目.統合元 } }
+        }
+      } } } }

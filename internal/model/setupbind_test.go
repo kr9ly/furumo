@@ -31,6 +31,14 @@ func TestSetupBindErrors(t *testing.T) {
 			`given "先" of scenario "統合先の統合先を調べる.統合先も統合した" follows`},
 		{"名前の規則で同じレコードになり、2回目が始まらない", strings.Replace(chain, "setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }", "setup 会員を統合する as 二回目", 1),
 			`by name, "統合元" of setup "二回目" is "統合元" of setup "一回目", "統合先" of setup "二回目" is "統合先" of setup "一回目". to use another record`},
+		{"入れ子の setup の名前を外側から指す", `scenario 統合先も統合した { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }; given 会員 is 一回目.統合元 } }
+    } } }
+usecase 入れ子 by 店の端末 { from 会員サーバー.会員を取得する {
+    case 会員.統合先 is null { untested "題材の外" }
+    case 会員.統合先 is not null {
+      case 先.状態 is 確定 { scenario 2回目の統合元 { setup 統合先の統合先を調べる.統合先も統合した; given 会員 is 二回目.統合元 } }
+      case 先.状態 is 統合済み | 退会済み { untested "題材の外"`,
+			`setup "二回目" is written in scenario "統合先の統合先を調べる.統合先も統合した", which a setup of this scenario runs, and this scenario cannot name it. bind to a given of that scenario: given 会員 is <given>`},
 		{"setup が2つで名前の無い結ぶ行", strings.Replace(chain, "given 会員 is 一回目.統合元", "given 会員 is 統合元", 1),
 			`there are 2 setups before it. write the setup's name`},
 	} {

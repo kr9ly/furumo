@@ -1761,7 +1761,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	}
 	for _, pr := range sq.scen.Priors {
 		ps := m.priorSeq(pr)
-		if ps == nil || !m.performs(sq, pr) || pr.InE2E || p.setup != nil && pr.Kind == "setup" {
+		// 入れ子の setup を展開した手順（sq.bare）の setup は、外側の手順として前に並ぶので、ここでは書かない
+		if ps == nil || !m.performs(sq, pr) || pr.InE2E || (p.setup != nil || sq.bare) && pr.Kind == "setup" {
 			continue
 		}
 		// 指したscenarioに流れ込む経路のどれでも行えればよい。全部の経路が読むstateだけを、値を合わせて書く。
@@ -2681,10 +2682,18 @@ func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond, rec m
 		if len(both) == 0 {
 			continue
 		}
-		// 文は、トリガーの経路の条件があれば、そのgivenの書き方（「…」: を付けたもの）に合わせる
+		// 文は、置く行の条件の given の書き方（「…」: を付けたもの）に合わせる。トリガーの経路の条件を前の手順の行に置くとき、
+		// トリガーの given の名前で書くと、その行ではまだ使っていない given の名前になる（入れ子の setup を展開した手順）。
+		// 置く行の条件が無ければ、トリガーの経路の条件の書き方にする
 		keep := idx[0]
 		for _, i := range idx {
 			if _, isSetup := setups[i]; !isSetup {
+				keep = i
+				break
+			}
+		}
+		for _, i := range idx {
+			if pre[i].row == row {
 				keep = i
 				break
 			}

@@ -30,6 +30,7 @@
 | `same-result/expect-post-pairs` | 期待結果の集合が同じで、期待結果と事後条件の組が違う判断（同値分割に出す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/merge` | 会員の統合（`references` と `inverse`、関係で決まる `given`、`setup` で準備する関連端） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/merge-twice` | 会員の統合を2回 `setup` する（`as` と結ぶ行と `new`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `relations/nested-setup` | `setup` で指したシナリオが `setup` を持つ（内側の `setup` を外側の手順に展開する） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/key` | 店の端末と認証キー（関連端を付け替える操作） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/group` | 会員とグループ（多重度 `*` の `add` と `remove`、右側を書かない `none` と `any`） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `relations/membership` | 会員とグループを結ぶだけの所属（作ったかを `state` で書く） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |

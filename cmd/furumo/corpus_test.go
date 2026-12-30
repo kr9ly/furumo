@@ -44,6 +44,7 @@ func TestCorpus(t *testing.T) {
 		{"same-result/after-state-cond", true, []string{"サーバー"}, nil},
 		{"relations/merge", true, []string{"会員サーバー"}, nil},
 		{"relations/merge-twice", true, []string{"会員サーバー"}, nil},
+		{"relations/nested-setup", true, []string{"会員サーバー"}, nil},
 		{"relations/key", true, []string{"サーバー"}, nil},
 		{"relations/group", true, []string{"グループサーバー"}, nil},
 		{"relations/membership", true, []string{"所属サーバー"}, nil},

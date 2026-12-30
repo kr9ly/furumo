@@ -1,0 +1,9 @@
+screens: exit 0 furumospec has nothing for this document
+navigation: exit 0 furumospec has nothing for this document
+sequences: exit 0 
+scenario-tests: exit 0 without -system, the document lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to get that system's tests, or mark the scenarios to pass end to end with e2e
+test-data: exit 0 furumospec has nothing for this document. without -system, it lists the end-to-end tests, and no scenario is marked e2e. pass -system <name> to list the values for that system's tests, or mark the scenarios to pass end to end with e2e
+open-issues: exit 0 
+scenario-tests.会員サーバー: exit 0 
+test-data.会員サーバー: exit 0 furumospec has nothing for this document
+test-design.会員サーバー: exit 0 furumospec has nothing for this document
