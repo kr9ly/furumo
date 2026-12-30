@@ -102,7 +102,7 @@ func (m *Model) linkedOn(p *keptPath, need []string) bool {
 	return true
 }
 
-// 多重度 * の関連端の先のレコードの集まり。一覧の項目（many）として解く。
+// 多重度 * の関連端の先のレコードの集合。一覧の項目（many）として解く。
 // 「グループ.会員」は件数（count）の項目、「グループ.会員.ポイント」は、その一覧の中の項目で、any、all、sum で読む。
 
 // 関係の名前の並び path が、いずれかのトリガーの given から、最後が多重度 * の関連端にたどれるか。たどれれば、指す先の
@@ -138,7 +138,7 @@ func (m *Model) relCollectionOf(path string) (ref [2]string, text string, ok boo
 						if m.Systems[tn].Entities[en] != last.target {
 							continue
 						}
-						// 指す先の entity がトリガーによって違う名前は、どの集まりか決まらない
+						// 指す先の entity がトリガーによって違う名前は、どの集合か決まらない
 						if ok && ref != [2]string{tn, en} {
 							return [2]string{}, "", false
 						}
@@ -151,7 +151,7 @@ func (m *Model) relCollectionOf(path string) (ref [2]string, text string, ok boo
 	return ref, text, ok
 }
 
-// path の集まりの、一覧の項目の番号。無ければ足す。
+// path の集合の、一覧の項目の番号。無ければ足す。
 func (r *vResolver) collItem(path string, ref [2]string, text string) int32 {
 	sh := r.b.vShared
 	if id, ok := sh.collOf[path]; ok {
@@ -174,7 +174,7 @@ func (r *vResolver) collItem(path string, ref [2]string, text string) int32 {
 	return id
 }
 
-// 名前を付けない項目 base の、集まりの中の項目の番号。base が、集まりの entity の値でなければ ok が偽。
+// 名前を付けない項目 base の、集合の中の項目の番号。base が、集合の entity の値でなければ ok が偽。
 func (r *vResolver) collChild(path string, base int32) (int32, bool) {
 	ref, text, ok := r.m.relCollectionOf(path)
 	if !ok {
@@ -193,7 +193,7 @@ func (r *vResolver) collChild(path string, base int32) (int32, bool) {
 	return r.m.vals.addCollChild(path, parent, base), true
 }
 
-// path の集まり（一覧の項目 parent）の中に、名前を付けない項目 base の複製を足す。
+// path の集合（一覧の項目 parent）の中に、名前を付けない項目 base の複製を足す。
 func (vl *valueLayer) addCollChild(path string, parent, base int32) int32 {
 	sh := vl.vShared
 	key := qualKey{base, path}
@@ -214,7 +214,7 @@ func (vl *valueLayer) addCollChild(path string, parent, base int32) int32 {
 	return id
 }
 
-// assume は、entity の値がどのレコードでも満たすので、集まりの中の項目に置き換えた複製も足す。
+// assume は、entity の値がどのレコードでも満たすので、集合の中の項目に置き換えた複製も足す。
 func (vl *valueLayer) collAssumes() {
 	sh := vl.vShared
 	for _, path := range sortedKeys(sh.collOf) {
@@ -254,7 +254,7 @@ func (vl *valueLayer) collAssumes() {
 	}
 }
 
-// 集まりの一覧の、文書に出す名前。「「消すグループ」の会員」。もとの given の説明が triggers（空なら全部のトリガー）のあいだで
+// 集合の一覧の、文書に出す名前。「「消すグループ」の会員」。もとの given の説明が triggers（空なら全部のトリガー）のあいだで
 // 違えば、書いた名前のまま。
 func (m *Model) collLabels(triggers map[string]bool) map[int32]string {
 	sh := m.vals.vShared
@@ -295,7 +295,7 @@ func (m *Model) labelColls() {
 	}
 }
 
-// 集まりの中の項目を比べる式 e に all を付ける。1件ごとに満たす形にできるのは、比べる式1つと、その and だけで、
+// 集合の中の項目を比べる式 e に all を付ける。1件ごとに満たす形にできるのは、比べる式1つと、その and だけで、
 // ほかの形は偽。e は、書き換えてよい複製。
 func (sh *vShared) quantAll(e *vExpr) bool {
 	switch e.kind {
@@ -311,7 +311,7 @@ func (sh *vShared) quantAll(e *vExpr) bool {
 	return false
 }
 
-// 集まりの中のレコードに当てられない assume は、エラーにする。
+// 集合の中のレコードに当てられない assume は、エラーにする。
 func (m *Model) checkCollAssumes() {
 	vl := m.vals
 	if m.sectionAlias != nil {
@@ -333,7 +333,7 @@ type memberKey struct {
 	all   bool
 }
 
-// 集まりの中の1件（all なら全部）が、given の名前のレコードである葉。読んでいる項目の全部が、同じ1件で等しい。
+// 集合の中の1件（all なら全部）が、given の名前のレコードである葉。読んでいる項目の全部が、同じ1件で等しい。
 // 一覧の中の文字列は any で比べられないので、足さない。
 func (m *Model) memberNodes() {
 	vl := m.vals
@@ -392,7 +392,7 @@ func sortedBases(children map[qualKey]int32, path string) []int32 {
 	return out
 }
 
-// path の集まりを指す関連端。relCollectionOf が読める path だけ。
+// path の集合を指す関連端。relCollectionOf が読める path だけ。
 func (m *Model) collEnd(path string) *refEnd {
 	segs := strings.Split(path, ".")
 	for _, sname := range sortedKeys(m.Systems) {

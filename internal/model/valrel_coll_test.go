@@ -118,7 +118,7 @@ func TestRelationCollection(t *testing.T) {
 		t.Errorf("要素の値の列が無い:\n%s", doc)
 	}
 	if strings.Contains(doc, "(1000)") {
-		t.Errorf("assume が集まりの中のレコードに当たっていない:\n%s", doc)
+		t.Errorf("assume が集合の中のレコードに当たっていない:\n%s", doc)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestRelationCollectionNone(t *testing.T) {
 	}
 }
 
-// 集まりの中に当てられない形は、エラーにする。
+// 集合の中に当てられない形は、エラーにする。
 func TestRelationCollectionUnsupported(t *testing.T) {
 	src := strings.Replace(collSpec, "count 対象.会員 >= 3", "any 対象.会員.ポイント >= 100", 2)
 	for _, c := range []struct{ from, to, want string }{
@@ -163,7 +163,7 @@ func TestRelationCollectionUnsupported(t *testing.T) {
 	}
 }
 
-// 「any 端 is given」と決めた経路では、集まりの中に、その given のレコードがある。
+// 「any 端 is given」と決めた経路では、集合の中に、その given のレコードがある。
 func TestRelationCollectionMember(t *testing.T) {
 	src := strings.Replace(collSpec, "when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }", `when any 会員.グループ is 元 {
       call 残せる() {
@@ -185,11 +185,11 @@ func TestRelationCollectionMember(t *testing.T) {
 `
 	doc := collDoc(t, src)
 	if !strings.Contains(doc, "| 2-1 | 2-1-a | 実行不可能 |") {
-		t.Errorf("「外すグループ」が集まりの中にあるのに、定員の条件が両立する行がある:\n%s", doc)
+		t.Errorf("「外すグループ」が集合の中にあるのに、定員の条件が両立する行がある:\n%s", doc)
 	}
 }
 
-// 「all 端 is given」と決めた経路では、集まりの中の全部が、その given のレコード。
+// 「all 端 is given」と決めた経路では、集合の中の全部が、その given のレコード。
 func TestRelationCollectionAll(t *testing.T) {
 	src := strings.Replace(collSpec, `    when none 会員.グループ is 元 { fail 入っていない }
     when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }`, `    when all 会員.グループ is 元 {
@@ -214,7 +214,7 @@ func TestRelationCollectionAll(t *testing.T) {
 `
 	doc := collDoc(t, src)
 	if !strings.Contains(doc, "| 1-1 | 1-1-a | 実行不可能 |") {
-		t.Errorf("集まりの全部が「外すグループ」なのに、定員の違う行がある:\n%s", doc)
+		t.Errorf("集合の全部が「外すグループ」なのに、定員の違う行がある:\n%s", doc)
 	}
 }
 

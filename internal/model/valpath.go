@@ -42,15 +42,15 @@ type valuePath struct {
 	seq     int // m.seqs の番号
 	from    string
 	blocks  []int32 // 分岐か after のある、値のブロックの番号
-	// 中身を変えた関連端の集まりを読む分岐点と after（staleRead）
+	// 中身を変えた関連端の集合を読む分岐点と after（staleRead）
 	stale []staleHit
 }
 
-// 経路の中で中身を変えた関連端の集まりを読む、分岐点か after。
+// 経路の中で中身を変えた関連端の集合を読む、分岐点か after。
 type staleHit struct {
 	point int32 // after なら -1
 	after afterRef
-	path  string // 読んだ集まりの名前の並び
+	path  string // 読んだ集合の名前の並び
 }
 
 // 経路から分岐を読むための表。値のブロックの分岐点と after を、名前から引く。
@@ -898,7 +898,7 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 			}
 		}
 	}
-	// 中身を変えた関連端の集まりを読む分岐点と after。分岐点と after ごとに1つ
+	// 中身を変えた関連端の集合を読む分岐点と after。分岐点と after ごとに1つ
 	staleRep := map[staleHit]bool{}
 	for _, i := range idxs {
 		for _, h := range paths[i].stale {
@@ -942,7 +942,7 @@ func givenItemsMsg(b *vBlock, items []int32, gs []twoGivens, entOf func(*vItem, 
 	for _, id := range items {
 		it := &b.items[id]
 		if it.coll != "" {
-			// 集まりは、もとの given の経路でだけ読める
+			// 集合は、もとの given の経路でだけ読める
 			from, _, _ := strings.Cut(it.coll, ".")
 			if !slices.ContainsFunc(gs, func(g twoGivens) bool { return contains(g.names, from) }) {
 				return fmt.Sprintf("%q is not a given there. %q reads it", from, it.written)
@@ -1172,7 +1172,7 @@ func (k *vChecker) exampleNode() *fNode {
 	var parts []*fNode
 	for _, i := range k.b.use {
 		// given の名前を付けた項目には当てない。例の値は項目に1つで、2つの given に当てると、同じ値になる
-		// 関連端の集まりの中の項目にも当てない。例の値は1件の値で、全部の件に当てると、any と all の条件が満たせない
+		// 関連端の集合の中の項目にも当てない。例の値は1件の値で、全部の件に当てると、any と all の条件が満たせない
 		if k.b.items[i].qual != "" || k.b.items[i].coll != "" {
 			continue
 		}

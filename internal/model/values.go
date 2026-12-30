@@ -71,12 +71,12 @@ type vShared struct {
 	assumeAt map[*vExpr]syntax.Item
 	// given の名前を前に付けた項目の番号。鍵は、名前を付けない項目の番号と、前に付けた名前（vResolver.qualItem）
 	qualOf map[qualKey]int32
-	// 多重度 * の関連端の集まりの一覧の項目と、その中の項目（valrel.go）
+	// 多重度 * の関連端の集合の一覧の項目と、その中の項目（valrel.go）
 	collOf      map[string]int32
 	collChildOf map[qualKey]int32
-	// 集まりの一覧の項目ごとの、その中身を持つ関連端
+	// 集合の一覧の項目ごとの、その中身を持つ関連端
 	collEnd map[int32]*refEnd
-	// 集まりの中のレコードに当てられない assume と、その集まりの名前
+	// 集合の中のレコードに当てられない assume と、その集合の名前
 	unapplied map[*vExpr]string
 	// 名前を付けない項目に置き換えた、given の名前を付けた項目（aliasQuals）
 	aliased map[int32]bool
@@ -84,9 +84,9 @@ type vShared struct {
 	eqNode map[int32]*fNode
 	// given の名前を付けた2件の項目が、同じレコードの値であることの葉（samePins）。鍵は項目の番号の小さい順
 	samePair map[[2]int32]*fNode
-	// 関連端の集まりの件数が 0 か、1以上であることの葉（sizePins）
+	// 関連端の集合の件数が 0 か、1以上であることの葉（sizePins）
 	sizeNode map[sizeKey]*fNode
-	// 関連端の集まりの中に、ある名前の given のレコードがあることの葉（sizePins）
+	// 関連端の集合の中に、ある名前の given のレコードがあることの葉（sizePins）
 	memberNode map[memberKey]*fNode
 	// unique の行の式と、葉の木に直したもの。値は、2件の項目
 	uniqueExpr map[*vExpr][2]int32
@@ -153,7 +153,7 @@ type vItem struct {
 	qual string
 	// 呼び出しの前の値を言う名前。given の名前を付けた項目だけ（labelQuals）
 	prior string
-	// 多重度 * の関連端の集まりの一覧と、その中の項目なら、関係の名前の並び（「グループ.会員」）
+	// 多重度 * の関連端の集合の一覧と、その中の項目なら、関係の名前の並び（「グループ.会員」）
 	coll string
 	// 「unique」を書いた位置。書いていなければ nil。given の名前を付けた項目にも、同じものが付く
 	unique syntax.Item
@@ -750,7 +750,7 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			if base, found := r.lookup(strings.Join(o.Path[k:], "."), itemNames); found {
 				path := strings.Join(o.Path[:k], ".")
 				if _, _, isColl := r.m.relCollectionOf(path); isColl && r.b.items[base].unique != nil {
-					// 集まりの中のレコードのあいだで違う値にすることは、まだ解けない
+					// 集合の中のレコードのあいだで違う値にすることは、まだ解けない
 					r.errf(at, "%q reads a unique item of each record of %q. this is not supported yet", name, path)
 					return out
 				}

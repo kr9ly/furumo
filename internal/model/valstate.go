@@ -29,11 +29,11 @@ type vPin struct {
 	// pair なら、given の名前を付けた2件の項目 item と other が、同じレコードの値（経路の「元 is 先」）
 	other int32
 	pair  bool
-	// size が 0 でなければ、item は関連端の集まりの一覧で、件数が 0（-1）か、1以上（1）
+	// size が 0 でなければ、item は関連端の集合の一覧で、件数が 0（-1）か、1以上（1）
 	size int8
-	// member が空でなければ、item の集まりの中に、この名前の given のレコードがある
+	// member が空でなければ、item の集合の中に、この名前の given のレコードがある
 	member string
-	// memberAll なら、集まりの中の全部が、そのレコード（0件でもよい）
+	// memberAll なら、集合の中の全部が、そのレコード（0件でもよい）
 	memberAll bool
 	// change が 0 でなければ、item の集合に、呼び出しより前に member を足した（1）か外した（-1）
 	change int8
