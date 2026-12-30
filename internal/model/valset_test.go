@@ -1677,3 +1677,64 @@ usecase 変える by 購入者 {
 		t.Errorf("%q が無い: %v", want, diags)
 	}
 }
+
+// given でない名前を付けた項目の assume は、どのレコードにも当たらないので、エラーにする。
+func TestAssumeWithUnknownName(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  entity 注文 {
+    references 注文明細: 注文明細 [*] inverse 注文 "注文の明細"
+  }
+  entity 注文明細 {
+    references 注文: 注文 [1] "この明細の注文"
+    references 商品: 商品 [1] "注文した商品"
+  }
+  decision 合計を確かめる() { result 以内; result 超過 }
+  entry 確定する command by 購入者 {
+    describe "注文を確定する"
+    given カート: カート "購入者のカート"
+    given 中身: 明細 [*] { カート is カート }
+    call 合計を確かめる() {
+      when result 以内 { result 確定した }
+      when result 超過 { result 超過 }
+    }
+  }
+}
+values 注文の値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 金額: int 0.. of サーバー.明細 { describe "明細の金額"; example 300 }
+  item 価格: int 0.. of サーバー.商品 { describe "商品の価格"; example 100 }
+  item 上限金額: int 0.. of サーバー.カート { describe "上限の金額"; example 100000 }
+  assume 明細.金額 is 明細.数量
+  サーバー.合計を確かめる is 以内 when sum 中身.金額 <= カート.上限金額
+  サーバー.合計を確かめる is 超過 when sum 中身.金額 > カート.上限金額
+}
+usecase 確定 by 購入者 {
+  from サーバー.確定する {
+    case サーバー.合計を確かめる is 以内 { scenario 確定 }
+    case サーバー.合計を確かめる is 超過 { scenario 超過 }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	want := `no given is named "明細"`
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, want) }) {
+		t.Errorf("%q が無い: %v", want, diags)
+	}
+}

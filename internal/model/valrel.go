@@ -461,10 +461,58 @@ func (m *Model) checkCollAssumes() {
 	if m.sectionAlias != nil {
 		return
 	}
+	m.checkAssumeNames()
 	for _, b := range append([]*vBlock{vl.top}, vl.blocks...) {
 		for _, a := range b.assumes {
 			if path, ok := vl.unapplied[a]; ok {
 				m.errf(vl.assumeAt[a], "this assume cannot be applied to each record of %q. write one comparison, or comparisons joined with and", path)
+			}
+		}
+	}
+}
+
+// assume の「名前.項目」の名前が、どの操作の given でも create でもなければ、その assume はどのレコードにも当たらない。
+func (m *Model) checkAssumeNames() {
+	vl := m.vals
+	var names map[string]bool
+	collect := func() {
+		names = map[string]bool{}
+		for _, tr := range m.allTriggers() {
+			body, _, _, ok := m.trigger(tr)
+			if !ok {
+				continue
+			}
+			walkLowerItems(body, func(it syntax.Item) {
+				switch x := it.(type) {
+				case *syntax.Given:
+					names[x.Name] = true
+				case *syntax.Create:
+					names[x.Name] = true
+				}
+			})
+		}
+	}
+	for _, b := range append([]*vBlock{vl.top}, vl.blocks...) {
+		for _, a := range b.assumes {
+			// given の名前を付けた項目への複製は、書いた位置を持たない
+			at, ok := vl.assumeAt[a]
+			if _, written := at.(*syntax.Assume); !ok || !written {
+				continue
+			}
+			for _, id := range exprItems(a, nil) {
+				it := vl.items[id]
+				if it.qual == "" || it.parent >= 0 || it.src != srcEntity {
+					continue
+				}
+				if names == nil {
+					collect()
+				}
+				head, _, _ := strings.Cut(it.qual, ".")
+				if !names[head] {
+					base := vl.items[it.base].name
+					m.errf(at, "no given is named %q, so this assume applies to no record. write %q without the name to apply it to every record, or \"all set.%s\" for the records of a set", head, base, base)
+					break
+				}
 			}
 		}
 	}
