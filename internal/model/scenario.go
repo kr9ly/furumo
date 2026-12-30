@@ -354,6 +354,8 @@ type walker struct {
 	givenText map[string]string
 	// 読んだ、関係で決めた given（given 端末: キー.端末）。名前（fc.normで直したもの）から
 	relText map[string]*relGiven
+	// 関係で決めた given の、その関係の関連端のキー。名前（fc.normで直したもの）から
+	relKeys map[string]string
 	// 別の画面から戻る経路と、cancelの文の経路のうち、scenarioかuntestedに到達したもの。
 	leaveHits  map[*syntax.Value]bool
 	leaveByHit map[string]bool // 別の画面から戻る経路で、離れた操作が、systemの直下のトリガーだったもの
@@ -844,6 +846,23 @@ type keptPath struct {
 	givens map[string]string
 	// 関係で決めた given の名前から、仕様書の文の主語（「会員証の会員」の統合先）
 	relSubj map[string]string
+	// 関係で決めた given の名前から、その関係を操作が変えたあとの事後条件の主語（「…端末」のいまの認証キーだった認証キー）
+	relWas map[string]string
+	// 関係で決めた given の名前から、その関係の関連端のキー。操作がその関連端を変えたかを、経路の記録で見る
+	relKeys map[string]string
+}
+
+// 関係で決めた given の、操作がその関係を変えたあとの主語（「（もとの given の説明）の（references の名前）だった（指す先の
+// entity の名前）」）。「前の」を付ける形は、references の名前（いまの認証キー）と語がぶつかるので採らない（2026-12-30）。
+func (w *walker) relWas() map[string]string {
+	if len(w.relText) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(w.relText))
+	for name, rel := range w.relText {
+		out[name] = w.subject(name) + "だった" + rel.entity.Name
+	}
+	return out
 }
 
 // given の、仕様書の文の主語。関係で決めた given は「元の説明」の関連端。ほかは「説明」（説明が無ければ「名前」）。
@@ -917,7 +936,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects()}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relWas: w.relWas(), relKeys: copyStrings(w.relKeys)}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -1021,9 +1040,16 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 			if rel := f.m.relGivens[it]; rel != nil {
 				if w.relText == nil {
-					w.relText = map[string]*relGiven{}
+					w.relText, w.relKeys = map[string]*relGiven{}, map[string]string{}
 				}
 				w.relText[fc.norm(it.Name)] = rel
+				path := []string{rel.base}
+				for _, r := range rel.ends {
+					path = append(path, r.decl.Name)
+				}
+				if key, v := f.key(path, fc); v != nil && v.ref != nil {
+					w.relKeys[fc.norm(it.Name)] = key
+				}
 			}
 			f.subject = w.subject
 			f.m.putGiven(fc.sc, it)
@@ -2421,7 +2447,7 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
 	if v.ref != nil {
-		if to := valueIndex(v.st, refValue(mv.To, fc)); to != absent {
+		if to := w.f.refIndex(v, refValue(mv.To, fc), fc); to != absent {
 			ev.label = refMoveText(v, to)
 		}
 		return ev

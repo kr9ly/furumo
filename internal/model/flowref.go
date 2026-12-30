@@ -44,32 +44,20 @@ func (f *flow) refVar(prefix string, path []string, w walked, fc fctx) (string, 
 		}
 		sort.Strings(names)
 	}
-	for _, n := range names {
-		st.Values = append(st.Values, &syntax.Value{Name: n})
-	}
 	if f.graph == nil {
+		// どの given でもないレコードは1番。given は2番から。あとで読む given は、出てきた時点で足す（refIndex）
 		st.Values = append(st.Values, &syntax.Value{Name: otherRecord})
 	}
 	v := &fvar{st: st, prefix: prefix, ref: w.ref}
 	if f.subject != nil {
 		v.subj = f.refSubject(path, fc)
 		v.vtext = []string{""}
-		for _, n := range names {
-			v.vtext = append(v.vtext, f.subject(n))
-		}
 		if f.graph == nil {
 			v.vtext = append(v.vtext, "ほかの"+w.ref.target.Name)
 		}
-		for g, rel := range fc.sc.rels {
-			if len(rel.ends) == 1 && rel.ends[0] == w.ref && rel.base == fc.norm(path[0]) {
-				if i := valueIndex(st, fc.inst(g)); i != absent {
-					if v.bound == nil {
-						v.bound = map[int]bool{}
-					}
-					v.bound[i] = true
-				}
-			}
-		}
+	}
+	for _, n := range names {
+		f.addRefValue(v, n, fc)
 	}
 	f.vars[key] = v
 	return key, v
@@ -204,9 +192,12 @@ func (f *flow) refHolds(v *fvar, cur int, c *syntax.Atom, fc fctx) bool {
 
 // 関連端を変える move。遷移元はアサーションなので、合わない組み合わせがあれば報告する。
 func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx) envSet {
-	to := valueIndex(v.st, refValue(mv.To, fc))
+	to := f.refIndex(v, refValue(mv.To, fc), fc)
 	if to == absent {
 		return set
+	}
+	for _, from := range mv.From {
+		f.refIndex(v, refValue(from, fc), fc)
 	}
 	if f.quiet == 0 {
 		f.facts.moveVisited[mv] = true
@@ -270,7 +261,7 @@ func (f *flow) bindRelation(cur envSet, name string, rel *relGiven, fc fctx) env
 	if v == nil || v.ref == nil {
 		return cur
 	}
-	idx := valueIndex(v.st, fc.inst(name))
+	idx := f.refIndex(v, fc.inst(name), fc)
 	if idx == absent {
 		return cur
 	}
@@ -521,4 +512,36 @@ func (m *Model) writtenAnywhere(st *syntax.State) bool {
 		}
 	}
 	return false
+}
+
+// 関連端の値の一覧に、given（同じレコードにした代表の名前）を足す。番号を返す。
+func (f *flow) addRefValue(v *fvar, name string, fc fctx) int {
+	v.st.Values = append(v.st.Values, &syntax.Value{Name: name})
+	i := len(v.st.Values) - 1
+	if f.subject != nil {
+		v.vtext = append(v.vtext, f.subject(name))
+	}
+	for g, rel := range fc.sc.rels {
+		if len(rel.ends) == 1 && rel.ends[0] == v.ref && fc.inst(rel.base)+"." == v.prefix && fc.inst(g) == name {
+			if v.bound == nil {
+				v.bound = map[int]bool{}
+			}
+			v.bound[i] = true
+		}
+	}
+	return i
+}
+
+// 関連端の値の番号。経路の探索は given を読む順に足すので、関連端を初めて読んだあとに読んだ given は、一覧に無い。
+// そのときは、その given が指す先と同じ entity なら、一覧に足す。状態のグラフの一覧は、件で決まっているので足さない。
+func (f *flow) refIndex(v *fvar, name string, fc fctx) int {
+	if i := valueIndex(v.st, name); i != absent || f.graph != nil || name == syntax.Null {
+		return i
+	}
+	for g, e := range fc.sc.givens {
+		if e == v.ref.target && fc.inst(g) == name {
+			return f.addRefValue(v, name, fc)
+		}
+	}
+	return absent
 }

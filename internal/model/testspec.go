@@ -1363,6 +1363,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					name := strings.TrimSuffix(v.prefix, ".")
 					if v.subj != "" {
 						label = v.subj + ": " + label
+					} else if was := p.relWas[name]; was != "" && movedKey(trace, p.relKeys[name]) {
+						label = was + ": " + label
 					} else if sameMoved[v.st] || twins[v.st] || p.relSubj[name] != "" {
 						label = p.subjectOf(name) + ": " + label
 					}
@@ -2776,4 +2778,17 @@ func (m *Model) twinStates(sq sequence) map[*syntax.State]bool {
 		}
 	}
 	return out
+}
+
+// 経路の記録に、そのキーを変える move があるか。
+func movedKey(trace []traceEvent, key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, ev := range trace {
+		if ev.kind == "move" && ev.key == key {
+			return true
+		}
+	}
+	return false
 }

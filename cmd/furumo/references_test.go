@@ -30,3 +30,20 @@ func TestReferencesInScenarioTests(t *testing.T) {
 		}
 	}
 }
+
+// 操作が関係を変えたとき、その関係で決めた given の事後条件の主語は「…の（references の名前）だった（entity の名前）」。
+func TestReferencesChangedRelationSubject(t *testing.T) {
+	var o, e bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/references"}, &o, &e); code != 0 {
+		t.Fatalf("終了コード %d: %s", code, e.String())
+	}
+	for _, want := range []string{
+		"「認証キーを再発行する端末」のいまの認証キーだった認証キー: 再発行して使えなくなった認証キー",
+		"「認証キーを再発行する端末」のいまの認証キーが「新しく発行する認証キー」になる",
+		"「端末が添えた認証キー」の端末: 使えなくした端末",
+	} {
+		if !strings.Contains(o.String(), want) {
+			t.Errorf("%q が無い:\n%s", want, o.String())
+		}
+	}
+}
