@@ -56,6 +56,7 @@ func TestSetGivenForks(t *testing.T) {
 			`this when matches the same combination as the when at line 24: "一覧" contains a record whose "進み" is "確定"`,
 		},
 		"set-given-fork-st": nil,
+		"set-given-fork-ref": {`so the check of this when for gaps and overlaps was skipped`},
 	} {
 		var out bytes.Buffer
 		run([]string{"check", "testdata/" + dir}, &out, &out)

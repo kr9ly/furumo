@@ -1,0 +1,27 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別で登録"; state 状態: 有効 { describe "有効な会員" } }
+  entity 注文 {
+    external "別で登録"
+    references 会員: 会員 [1] "注文した会員"
+    state 進み: 確定 { describe "確定" } | 出荷済み { describe "出荷済み" }
+  }
+  entry 出荷する command by 利用者 {
+    describe "出荷する"
+    given 注文: 注文 "出荷する注文"
+    when 注文.進み is 出荷済み { fail 出荷済み }
+    when 注文.進み is 確定 {
+      move 注文.進み: 確定 to 出荷済み
+      result 出荷完了
+    }
+  }
+  entry 残りを見る query by 利用者 {
+    describe "残りを見る"
+    given 会員: 会員 "ログインしている会員"
+    given 一覧: 注文 [*] { 会員 is 会員 and 進み is 確定 }
+    when any 一覧.会員 is 会員 { result 残りあり }
+    when none 一覧 { result 残りなし }
+  }
+}

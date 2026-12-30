@@ -498,6 +498,7 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 			}
 			kinds := m.setKinds(a.Path[0], set, all)
 			if kinds == nil {
+				m.notef(fork[0], "the conditions on %q read a reference or make more than %d kinds of records, so the check of this when for gaps and overlaps was skipped", a.Path[0], maxSetKinds)
 				return
 			}
 			ax := axis{path: a.Path[0], outer: -1, kinds: kinds, points: 1 << len(kinds)}
