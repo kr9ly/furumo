@@ -325,6 +325,8 @@ type Move struct {
 	FromConds []FromCond `json:"fromConds,omitempty"`
 	// Created は、create の { } の関連端から作った move
 	Created bool `json:"-"`
+	// Fields は、create が作る「存在するようになる」move にだけ付く、create の { } の項目の値
+	Fields []Init `json:"-"`
 }
 
 // 遷移元の値1つと、その値の中のstateの条件。中がその値のときだけ、その遷移元から移る。

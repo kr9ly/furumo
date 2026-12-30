@@ -182,8 +182,8 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 			}
 			missing := exist(it.Node, it.Name, false)
 			missing.Create = it
-			out = append(out, missing,
-				move(it.Node, []string{it.Name, syntax.ExistState}, []string{syntax.ExistNo}, syntax.ExistYes, nil))
+			born := move(it.Node, []string{it.Name, syntax.ExistState}, []string{syntax.ExistNo}, syntax.ExistYes, nil)
+			out = append(out, missing, born)
 			for _, in := range it.Inits {
 				switch d := entityItem(e, in.Name).(type) {
 				case *syntax.State:
@@ -195,7 +195,8 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 					link.Created = true
 					out = append(out, link)
 				default:
-					m.errf(it, "entity %q has no state or reference %q", e.Name, in.Name)
+					// 値の層の項目の値。項目の名前かどうかは、値の層が確かめる
+					born.Fields = append(born.Fields, in)
 				}
 			}
 			continue

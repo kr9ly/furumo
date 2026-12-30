@@ -692,6 +692,8 @@ type traceEvent struct {
 	memberAll bool
 	// "move"で、中身を変えた関連端（add、remove、関連端の move）
 	changed *refEnd
+	// "move"がレコードの作成なら、create の { } に書いた項目の値（state と関連端のほか）。値の層が読む
+	fields []syntax.Init
 	// "move"が add か remove なら、足すか外す given の名前、持ち主の given の名前、足すかどうか
 	changeItem  string
 	changeOwner string
@@ -2543,6 +2545,7 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 		return ev
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
+	ev.fields = mv.Fields
 	if v.st.Name == syntax.ExistState {
 		ev.label = w.subject(fc.norm(mv.Target[0])) + "が作成される"
 		if mv.To == syntax.ExistNo {

@@ -292,3 +292,29 @@ system 決済 as ネットワーク越し {
 		t.Errorf("誤ったエラーが出た:\n%s", out)
 	}
 }
+
+// create の { } の、state でも関連端でもない名前は、値の層の項目として残す。
+func TestCreateKeepsItemNames(t *testing.T) {
+	dir := t.TempDir()
+	src := `actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { state 状態: 有効 { describe "有効な会員" } }
+  entry 登録する command by 利用者 {
+    describe "登録する"
+    create 会員: 会員 "新しい会員" { 状態 = 有効; ポイント = 0 }
+    result 登録完了
+  }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	run([]string{"check", dir}, &out, &out)
+	if strings.Contains(out.String(), "has no state or reference") {
+		t.Errorf("項目の名前でエラーになった:\n%s", out.String())
+	}
+}
