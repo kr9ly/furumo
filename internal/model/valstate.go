@@ -493,6 +493,12 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 		}
 		add(pin)
 	}
+	// 足したあとの集合は、足した件数より少なくない
+	for _, c := range changes {
+		if n := delta[c.item]; n > 0 {
+			add(vPin{item: c.item, size: 1, delta: n - 1})
+		}
+	}
 	for _, ev := range p.trace {
 		id, ok := vl.collOf[ev.sized]
 		if !ok {

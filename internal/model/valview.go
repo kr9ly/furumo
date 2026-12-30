@@ -685,7 +685,8 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 					}
 				}
 			}
-			if n > 0 {
+			// 足す前の件数は0になりうる
+			if n > 0 || n == 0 && len(m.changes) > 0 {
 				return fmt.Sprintf("%d件", n)
 			}
 			return exampleText(vl, c)

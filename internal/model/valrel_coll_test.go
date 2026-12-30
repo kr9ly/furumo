@@ -331,3 +331,54 @@ func TestRelationCollectionAfterChangeElements(t *testing.T) {
 		t.Errorf("行が無い: %s\n%s", want, doc)
 	}
 }
+
+// 2件足したあとは、件数は2以上で、2件の行の足す前の件数は0。
+func TestRelationCollectionTwoChanges(t *testing.T) {
+	src := strings.Replace(collSpec, "given 先: グループ \"入れる先のグループ\"", "given 先: グループ \"入れる先のグループ\"\n    given 先2: グループ \"2つ目のグループ\"", 1)
+	i := strings.Index(src, "      when any 会員.グループ is 先 { fail 入っている }")
+	j := strings.Index(src, "  entry グループから外す")
+	src = src[:i] + `      when 先 is 先2 { fail 入っている }
+      when 先 is not 先2 {
+        when any 会員.グループ is 先 { fail 入っている }
+        when none 会員.グループ is 先 {
+          when any 会員.グループ is 先2 { fail 入っている }
+          when none 会員.グループ is 先2 {
+            add 先 to 会員.グループ; add 先2 to 会員.グループ
+            call 上限() {
+              when result 内 { result 入れた }
+              when result 超え { fail 超えた }
+            }
+          }
+        }
+      }
+    }
+  }
+` + src[j:]
+	src = strings.Replace(src, "  decision 判定する() {", `  decision 上限() {
+    describe "所属の上限を超えたか"
+    result 内
+    result 超え
+  }
+  decision 判定する() {`, 1)
+	i = strings.Index(src, "      case any 会員.グループ is 先 { scenario 入っているグループには入れられない }")
+	j = strings.Index(src, "usecase グループから外す")
+	src = src[:i] + `      case 先 is 先2 { scenario 同じグループは2つ指定できない }
+      case 先 is not 先2 {
+        case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+        case none 会員.グループ is 先 {
+          case any 会員.グループ is 先2 { scenario 2つ目のグループに入っている }
+          case none 会員.グループ is 先2 { scenario 会員をグループに入れる }
+        }
+      }
+    }
+  }
+}
+` + src[j:]
+	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 2\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 2)\n}\n"
+	doc := collDoc(t, src)
+	for _, want := range []string{"を入れたあとの「グループに入れる会員」のグループが2件 | 0件 |", "グループが3件 | 1件 |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("行が無い: %s\n%s", want, doc)
+		}
+	}
+}

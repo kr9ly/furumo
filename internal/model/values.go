@@ -1203,7 +1203,7 @@ func (vl *valueLayer) eqNodes() {
 		c := &compiler{b: vl.top}
 		for size, op := range map[int8]string{-1: "<=", 1: ">"} {
 			// delta は、呼び出しより前の add と remove の分
-			for delta := int8(-3); delta <= 3; delta++ {
+			for delta := int8(-maxChanges); delta <= maxChanges; delta++ {
 				if delta < 0 && (size < 0 || delta < -1) {
 					continue
 				}

@@ -81,6 +81,9 @@ func (m *Model) valueRelGivens(body []syntax.Item, sc scope) []vRelGiven {
 	return out
 }
 
+// 1つの経路で、1つの集合に足すか外すのを追える件数。
+const maxChanges = 16
+
 // sizeNode の鍵。
 type sizeKey struct {
 	item  int32
@@ -495,12 +498,12 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 		read(hit, items, before)
 	}
 	m.pathHitsOf(pm, sq, p)
-	// 件数の条件は3件までの変化で作る（values.go の sizeNode）。「all 端 is」の条件は、足したあとの集合には当てられない
+	// 件数の条件は maxChanges 件までの変化で作る（values.go の sizeNode）。「all 端 is」の条件は、足したあとの集合には当てられない
 	for parent, cs := range seen {
 		path := sh.items[parent].coll
 		added := slices.ContainsFunc(cs, func(c collChange) bool { return c.add })
 		all := slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.memberAll && sh.collOf[ev.sized] == parent && ev.sized == path })
-		if len(cs) > 3 || added && all {
+		if len(cs) > maxChanges || added && all {
 			for _, c := range firstRead[parent] {
 				c.path = path
 				bad = append(bad, c)
