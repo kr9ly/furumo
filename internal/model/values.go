@@ -852,6 +852,8 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			return out
 		}
 		r.errf(at, "item %q is not declared %s%s", name, r.whereLooked(), nearName(name, r.known(itemNames)))
+		// 項目の無い件数は残さない。件数の比べ方の文は、項目を引く
+		out.count = false
 		return out
 	}
 	if o.Count && r.b.items[id].decl.Type.Kind != "many" {

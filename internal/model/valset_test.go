@@ -1738,3 +1738,64 @@ usecase 確定 by 購入者 {
 		t.Errorf("%q が無い: %v", want, diags)
 	}
 }
+
+// 同じ名前が、操作ごとに違う entity の集合なら、エラーにする（文を組むところまで進んで、落ちない）。
+func TestSetNameOfTwoEntities(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 注文 {
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+  entity 返品 {
+    state 受付: 受付済み { describe "受け付けた返品" }
+  }
+  decision 金額を判定する() { result 多い; result 少ない }
+  decision 件数を判定する() { result 超過; result 以内 }
+  entry 金額を見る command by 担当者 {
+    describe "未出荷の注文の金額を見る"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+  entry 件数を見る command by 担当者 {
+    describe "注文の件数を見る"
+    given 対象: 返品 [*] { 受付 is 受付済み }
+    call 件数を判定する() {
+      when result 超過 { result 超過 }
+      when result 以内 { result 以内 }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "注文の合計"; example 500 }
+  サーバー.金額を判定する is 多い when sum 対象.合計 > 1000
+  サーバー.金額を判定する is 少ない when sum 対象.合計 <= 1000
+  サーバー.件数を判定する is 超過 when count 対象 > 3
+  サーバー.件数を判定する is 以内 when count 対象 <= 3
+}
+usecase 金額 by 担当者 {
+  from サーバー.金額を見る {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+usecase 件数 by 担当者 {
+  from サーバー.件数を見る {
+    case サーバー.件数を判定する is 超過 { scenario 超過 }
+    case サーバー.件数を判定する is 以内 { scenario 以内 }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	want := "is a set of records in one operation and something else in another"
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, want) }) {
+		t.Errorf("%q が無い: %v", want, diags)
+	}
+}
