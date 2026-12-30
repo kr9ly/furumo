@@ -258,11 +258,13 @@ usecase ポイントを使う by 会員 {
 
 // 一覧に given の名前を付けると、レコードごとの一覧になる（count、sum、any、all で読める）。given が1つのトリガーでは、
 // 名前を付けた一覧と付けない一覧の、件数と要素ごとの中の項目が等しい。
+// 一覧の中の文字列の項目（品名）も、項目の単位で等しい。
 func TestQualifiedMany(t *testing.T) {
-	doc := renderTestDataScope(t, loadRefundWith(t, orderSpec), []string{"注文サーバー"})
+	src := strings.Replace(orderSpec, "    item 数量: int 1..99 { describe \"明細の数量\"; example 2 }\n", "    item 数量: int 1..99 { describe \"明細の数量\"; example 2 }\n    item 品名: text 1..20 { describe \"商品の名前\"; example \"りんご\" }\n", 1)
+	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"注文サーバー"})
 	for _, want := range []string{
-		"| 2 | 2-a | 統合先.明細の件数に統合元.明細の件数を足した数が3。統合先.明細が1件 | (2) | (2) (2) |",
-		"| 2 | 2-a | 明細が2件。数量が51の統合先.明細がある | (51) (2) | (51) (2) |",
+		`| 2 | 2-a | 統合先.明細の件数に統合元.明細の件数を足した数が3。統合先.明細が1件 | (2, "りんご") | (2, "りんご") (2, "りんご") |`,
+		`| 2 | 2-a | 明細が2件。数量が51の統合先.明細がある | (51, "りんご") (2, "りんご") | (51, "りんご") (2, "りんご") |`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)

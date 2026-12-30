@@ -968,6 +968,12 @@ func (vl *valueLayer) eqNodes() {
 				if ch.parent != id {
 					continue
 				}
+				if ch.kind == vText {
+					// 文字列の理論は、要素を分けずに項目の単位で解く（一覧の中の文字列は、any と all で比べられない）。
+					// 等しいことも、項目の単位で1つ足す
+					parts = append(parts, vl.itemEq(int32(ci), ch.base, 0))
+					continue
+				}
 				for cp := int16(1); cp <= top; cp++ {
 					e := vl.itemEq(int32(ci), ch.base, cp)
 					if e == nil {
@@ -991,7 +997,7 @@ func (vl *valueLayer) eqNodes() {
 	}
 }
 
-// 項目 a と b（同じ型。一覧の中の項目なら、要素の番号 cp）が等しいことの葉。作れない型（一覧の中の文字列）は nil。
+// 項目 a と b（同じ型。一覧の中の項目なら、要素の番号 cp）が等しいことの葉。文字列は cp を読まない。一覧は nil。
 func (vl *valueLayer) itemEq(a, b int32, cp int16) *fNode {
 	it := &vl.items[a]
 	x, y := vref{item: a, copy: cp}, vref{item: b, copy: cp}
@@ -1005,9 +1011,6 @@ func (vl *valueLayer) itemEq(a, b int32, cp int16) *fNode {
 		}
 		return fAndOf(parts...)
 	case vText:
-		if cp > 0 {
-			return nil
-		}
 		c := &compiler{b: vl.top}
 		return c.textCompare("is", vOperand{item: a}, vOperand{item: b})
 	case vMany:
