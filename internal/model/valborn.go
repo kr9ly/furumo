@@ -17,22 +17,7 @@ var constantValue = regexp.MustCompile(`^-?[0-9]`)
 
 // create の値の項目を after にする。resolvers はブロックの順の名前の解決。
 func (m *Model) resolveCreated(resolvers []*vResolver) {
-	var triggers [][]string
-	for _, sname := range slices.Sorted(maps.Keys(m.Systems)) {
-		sys := m.Systems[sname]
-		for _, n := range slices.Sorted(maps.Keys(sys.Entries)) {
-			triggers = append(triggers, []string{sname, n})
-		}
-		for _, n := range slices.Sorted(maps.Keys(sys.Triggers)) {
-			triggers = append(triggers, []string{sname, n})
-		}
-		for _, scr := range slices.Sorted(maps.Keys(sys.Screens)) {
-			for _, n := range slices.Sorted(maps.Keys(sys.Screens[scr].Triggers)) {
-				triggers = append(triggers, []string{sname, scr, n})
-			}
-		}
-	}
-	for _, tr := range triggers {
+	for _, tr := range m.allTriggers() {
 		body, _, sc, ok := m.trigger(tr)
 		if !ok {
 			continue
@@ -67,14 +52,38 @@ func (m *Model) resolveCreated(resolvers []*vResolver) {
 	}
 }
 
+// 全部のトリガーの path。名前の順。
+func (m *Model) allTriggers() [][]string {
+	var triggers [][]string
+	for _, sname := range slices.Sorted(maps.Keys(m.Systems)) {
+		sys := m.Systems[sname]
+		for _, n := range slices.Sorted(maps.Keys(sys.Entries)) {
+			triggers = append(triggers, []string{sname, n})
+		}
+		for _, n := range slices.Sorted(maps.Keys(sys.Triggers)) {
+			triggers = append(triggers, []string{sname, n})
+		}
+		for _, scr := range slices.Sorted(maps.Keys(sys.Screens)) {
+			for _, n := range slices.Sorted(maps.Keys(sys.Screens[scr].Triggers)) {
+				triggers = append(triggers, []string{sname, scr, n})
+			}
+		}
+	}
+	return triggers
+}
+
+func (m *Model) itemOfEntity(it vItem, sys string, ent *syntax.Entity) bool {
+	return slices.ContainsFunc(it.srcRefs, func(r [2]string) bool {
+		return r[0] == sys && m.Systems[sys].Entities[r[1]] == ent
+	})
+}
+
 // entity ent の項目 field。どのブロックにあるかと、項目の番号。
 func (m *Model) bornItem(sys string, ent *syntax.Entity, field string) (block int, id int32, ok bool) {
 	vl := m.vals
 	of := func(id int32) bool {
 		it := vl.items[id]
-		return it.name == field && slices.ContainsFunc(it.srcRefs, func(r [2]string) bool {
-			return r[0] == sys && m.Systems[sys].Entities[r[1]] == ent
-		})
+		return it.name == field && m.itemOfEntity(it, sys, ent)
 	}
 	for bi, b := range vl.blocks {
 		if i := slices.IndexFunc(b.own, of); i >= 0 {

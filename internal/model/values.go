@@ -382,6 +382,7 @@ func (m *Model) resolveValues() {
 	}
 	if m.errCount() == n0 {
 		m.resolveCreated(resolvers)
+		m.checkGivenItemConds()
 	}
 	n1 := m.errCount()
 	if n1 == n0 && m.sectionAlias == nil {
