@@ -871,6 +871,11 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 		n := r.lit
 		pred := map[string]string{"is": n + "件", "is not": n + "件ではない", "<": n + "件より少ない", "<=": n + "件以下", ">": n + "件より多い", ">=": n + "件以上"}[op]
 		end := map[string]endKind{"is": endNoun, "is not": endNai, "<": endAdj, "<=": endNoun, ">": endAdj, ">=": endNoun}[op]
+		if v, err := strconv.ParseInt(n, 10, 64); err == nil {
+			if e, ok := w.vl.countAtEnd(l.item, op, v); ok {
+				pred, end = fmt.Sprintf("%d件", e), endNoun
+			}
+		}
 		return condPhrase{join(subj, pred, step && w.isBy(l), false), end}
 	}
 	// 範囲の端と同じでない、は不等式で書く（範囲が 0..使える回数 の「使える回数と同じではない」は「使える回数より小さい」）
@@ -1216,4 +1221,29 @@ func constPred(of *vItem, l, r vOperand, op string) (string, vOperand) {
 		}
 	}
 	return op, r
+}
+
+// 件数の比較「件数 op n」が、項目の件数の範囲の端と同じになるなら、その端の件数。下の端は書いていなければ0
+// （「0件以下」は「0件」、範囲 1..3 の「1件以下」は「1件」、「3件以上」は「3件」）。
+func (vl *valueLayer) countAtEnd(item int32, op string, n int64) (int64, bool) {
+	it := &vl.items[item]
+	constEnd := func(o *vOperand) (int64, bool) {
+		if o == nil || o.item >= 0 || len(o.terms) > 0 {
+			return 0, false
+		}
+		v, err := strconv.ParseInt(o.lit, 10, 64)
+		return v, err == nil
+	}
+	lo, hasLo := int64(0), true
+	if it.low != nil {
+		lo, hasLo = constEnd(it.low)
+	}
+	hi, hasHi := constEnd(it.high)
+	switch {
+	case hasLo && (op == "<=" && n == lo || op == "<" && n-1 == lo):
+		return lo, true
+	case hasHi && (op == ">=" && n == hi || op == ">" && n+1 == hi):
+		return hi, true
+	}
+	return 0, false
 }

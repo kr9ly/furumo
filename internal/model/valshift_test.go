@@ -87,3 +87,30 @@ func TestRelationCountBetweenChanges(t *testing.T) {
 		}
 	}
 }
+
+// 件数の比較が、件数の範囲の端と同じになるなら、端の件数で言う。下の端は、書いていなければ0。
+func TestCountAtEnd(t *testing.T) {
+	lit := func(s string) *vOperand { return &vOperand{item: -1, lit: s} }
+	vl := &valueLayer{vShared: &vShared{items: []vItem{{}, {low: lit("1"), high: lit("3")}}}}
+	for _, c := range []struct {
+		item int32
+		op   string
+		n    int64
+		want int64
+		ok   bool
+	}{
+		{0, "<=", 0, 0, true},
+		{0, "<", 1, 0, true},
+		{0, "<=", 1, 0, false},
+		{0, ">=", 3, 0, false},
+		{1, "<=", 1, 1, true},
+		{1, ">=", 3, 3, true},
+		{1, ">", 2, 3, true},
+		{1, "<=", 0, 0, false},
+	} {
+		got, ok := vl.countAtEnd(c.item, c.op, c.n)
+		if got != c.want || ok != c.ok {
+			t.Errorf("件数 %s %d（項目 %d）: %d, %v", c.op, c.n, c.item, got, ok)
+		}
+	}
+}

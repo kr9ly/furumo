@@ -421,6 +421,10 @@ func (rw *rowWriter) innerConstOf(a vAtom, m *vModel) (innerConst, bool) {
 func (rw *rowWriter) innerConstText(ic innerConst) string {
 	it := &rw.vl.items[ic.ref.item]
 	if ic.ref.count {
+		// x < v か x > v の形
+		if e, ok := rw.vl.countAtEnd(ic.ref.item, ic.op, ic.v); ok {
+			return fmt.Sprintf("%sが%d件", ic.subj, e)
+		}
 		if ic.op == "<" {
 			return fmt.Sprintf("%sが%d件以下", ic.subj, ic.v-1)
 		}
