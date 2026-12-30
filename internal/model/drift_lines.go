@@ -290,8 +290,8 @@ func traceLines(paths []keptPath, rens []func(string) string) []string {
 	var out []string
 	for pi, p := range paths {
 		for _, ev := range p.trace {
-			if ev.kind == "siblings" {
-				continue // テスト仕様書で、手順の終わりの値から埋める位置。furumospecの文ではない
+			if ev.kind == "siblings" || ev.kind == "member" {
+				continue // テスト仕様書で埋める位置と、経路の分岐のための記録。furumospecの文ではない
 			}
 			verb := verbs[ev.kind]
 			if verb == "" {

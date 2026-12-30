@@ -794,7 +794,7 @@ func betterTrace(a, b []traceEvent) bool {
 	steps := func(t []traceEvent) int {
 		n := 0
 		for _, ev := range t {
-			if ev.kind != "show" && ev.kind != "siblings" {
+			if ev.kind != "show" && ev.kind != "siblings" && ev.kind != "member" {
 				n++
 			}
 		}

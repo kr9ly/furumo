@@ -97,3 +97,16 @@ func TestOthersSource(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// 経路の分岐のために残す記録は、シーケンス図に矢印を描かない。
+func TestNoEmptyArrow(t *testing.T) {
+	for _, dir := range []string{"testdata/set-start-t1", "testdata/set-bulk"} {
+		var out bytes.Buffer
+		run([]string{"views", "sequences", dir}, &out, &out)
+		for _, line := range strings.Split(out.String(), "\n") {
+			if strings.HasSuffix(strings.TrimSpace(line), ":") && strings.Contains(line, "->>") {
+				t.Errorf("%s: %q", dir, line)
+			}
+		}
+	}
+}

@@ -437,7 +437,7 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 	hoisted := map[int]bool{}
 	if tr := sq.path.trace; len(tr) > 0 && tr[0].kind == "call" {
 		for j := 1; j < len(tr); j++ {
-			if k := tr[j].kind; k == "move" || k == "given" || k == "siblings" {
+			if k := tr[j].kind; k == "move" || k == "given" || k == "siblings" || k == "member" {
 				continue
 			}
 			if tr[j].kind != "cond" || tr[j].owner == "" {
@@ -475,7 +475,7 @@ func (m *Model) seqView(sq sequence) *view.Sequence {
 			seq.Steps = append(seq.Steps, view.Step{From: join(ev.from), Label: text, Kind: "cond"})
 			continue
 		}
-		if ev.kind == "move" || ev.kind == "given" || ev.kind == "siblings" {
+		if ev.kind == "move" || ev.kind == "given" || ev.kind == "siblings" || ev.kind == "member" {
 			continue
 		}
 		// 待つのをやめた呼び出しの、呼び出し先が処理を終えて返した結果。呼び出し元には届かないので、矢印を描かない

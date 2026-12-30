@@ -319,8 +319,8 @@ func (d *drifter) scenario(sq sequence) {
 		ren := rens[pi]
 		var b strings.Builder
 		for _, ev := range p.trace {
-			if ev.kind == "siblings" {
-				continue // テスト仕様書で、手順の終わりの値から埋める位置。furumospecの文ではない
+			if ev.kind == "siblings" || ev.kind == "member" {
+				continue // テスト仕様書で埋める位置と、経路の分岐のための記録。furumospecの文ではない
 			}
 			key := ev.key
 			if name, ok := plain[key]; ok {
