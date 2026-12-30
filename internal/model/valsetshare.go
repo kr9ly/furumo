@@ -15,7 +15,6 @@ import (
 // 条件が、同じ state の違う値を言う given どうしは、同じレコードにならないので、エラーにしない。
 func (m *Model) checkSharedSetGivens() {
 	vl := m.vals
-	used := map[string]bool{} // 値が読む集合の given の名前で、前のトリガーにあったもの
 	for _, tr := range m.allTriggers() {
 		body, _, sc, ok := m.trigger(tr)
 		if !ok {
@@ -34,11 +33,6 @@ func (m *Model) checkSharedSetGivens() {
 			if _, read := vl.collOf[set.Name]; !read {
 				continue
 			}
-			// 一覧の項目は名前で1つなので、手順をまたぐと、2つの操作の集合が同じ件数と値になる
-			if used[set.Name] {
-				m.errf(set, "the set name %q is used in two operations, and values treat both as one set. give each set its own name", set.Name)
-			}
-			used[set.Name] = true
 			e, _ := m.entityQuiet(set.Type, sc)
 			for j, other := range givens {
 				// 集合どうしは、1回だけ言う
@@ -60,6 +54,39 @@ func (m *Model) checkSharedSetGivens() {
 			}
 		}
 	}
+}
+
+// 経路の2つ以上の操作が、同じ名前の集合を受け取る given を持つ名前。
+func (m *Model) setNamesTwice(sq *sequence, p *keptPath) (twice map[string]bool) {
+	if sq == nil {
+		return nil
+	}
+	triggers := pathTriggers(sq, p)
+	if len(triggers) < 2 {
+		return nil
+	}
+	seen := map[string]string{} // 集合の名前ごとの、先に見た操作
+	for _, tr := range triggers {
+		body, _, _, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			g, ok := it.(*syntax.Given)
+			if !ok || g.Mult != "*" {
+				return
+			}
+			name := triggerName(tr)
+			if at, ok := seen[g.Name]; ok && at != name {
+				if twice == nil {
+					twice = map[string]bool{}
+				}
+				twice[g.Name] = true
+			}
+			seen[g.Name] = name
+		})
+	}
+	return twice
 }
 
 // 関連端の集合「元.会員」に、1件の given が入るか。
@@ -332,7 +359,11 @@ func givenValues(g *syntax.Given) map[string][]string {
 // 経路で、値の層がまだ解けない読み方をするもの。「delete all」で全部消した集合は、始めの件数のまま
 // 解くので、起きない値を準備する。2件以上の given のレコードが入る集合の中の項目は、1件の値で2件分を満たすことがある。
 func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
-	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
+	if m.vals == nil {
+		return nil
+	}
+	twice := m.setNamesTwice(sq, p)
+	if len(twice) == 0 && !slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
 		r := ev.rel()
 		return r.cleared != "" || r.bulkDelete || len(r.members) > 0
 	}) && !slices.ContainsFunc(m.vals.items, func(it vItem) bool { return it.hop != "" || it.coll != "" && strings.Contains(it.coll, ".") }) {
@@ -365,6 +396,9 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			}
 			trace := p.trace[:before]
 			switch {
+			// 一覧の項目は名前で1つなので、2つの操作の集合が、同じ件数と値になる
+			case twice[it.coll]:
+				hit.why = fmt.Sprintf("reads the set %q on a path through two operations that each have a given of [*] with that name. values treat both as one set. give each operation's set its own name, in its given and in the values rows that read it", it.coll)
 			// 足す、外すレコードの、たどった先の値は、まだ解けない
 			case it.hop != "" && slices.ContainsFunc(m.collReads(sq, p).changes, func(c collChange) bool {
 				_, ok := m.vals.qualOf[qualKey{it.base, m.vals.hopQual(c.member, it.hop)}]

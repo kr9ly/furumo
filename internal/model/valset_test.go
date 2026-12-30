@@ -214,30 +214,6 @@ func TestSetGivenSharedEntity(t *testing.T) {
 	}
 }
 
-// 値が読む集合の名前を2つの操作で使うのと、関連端の集合に入ると決まる given があるのは、エラー。
-func TestSetGivenSharedName(t *testing.T) {
-	src := strings.Replace(setGivenSpec, "  decision 金額を判定する", `  entry 集め直す command by 担当者 {
-    describe "集め直す"
-    given 対象: 注文 [*] { 出荷 is 出荷済み }
-    call 金額を判定する() {
-      when result 多い { result 多い }
-      when result 少ない { result 少ない }
-    }
-  }
-  decision 金額を判定する`, 1)
-	f, errs := syntax.Parse("g.furumospec", src)
-	if len(errs) > 0 {
-		t.Fatalf("構文のエラー: %v", errs[0])
-	}
-	_, diags := Build([]*syntax.File{f})
-	for _, d := range diags {
-		if strings.Contains(d.Msg, "is used in two operations") {
-			return
-		}
-	}
-	t.Error("同じ名前の集合を2つの操作で使うエラーが出ない")
-}
-
 func TestMemberOfReadCollection(t *testing.T) {
 	src := `actor 担当者
 shape 内部 { fail 失敗 not applied }
@@ -1797,5 +1773,123 @@ usecase 件数 by 担当者 {
 	want := "is a set of records in one operation and something else in another"
 	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, want) }) {
 		t.Errorf("%q が無い: %v", want, diags)
+	}
+}
+
+// 別々の操作が同じ名前の集合を使うのは通す。1つの経路が2つを通るときは、エラーにする。
+func TestSameSetNameInTwoOperations(t *testing.T) {
+	msgs := func(src string) (out []string) {
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		for _, d := range diags {
+			if strings.Contains(d.Msg, "set") && strings.Contains(d.Msg, "two operations") {
+				out = append(out, d.Msg)
+			}
+		}
+		return out
+	}
+	if got := msgs(`actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 注文 {
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+  decision 金額を判定する() { result 多い; result 少ない }
+  decision 件数を判定する() { result 超過; result 以内 }
+  entry 金額を見る command by 担当者 {
+    describe "未出荷の注文の金額を見る"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+  entry 件数を見る command by 担当者 {
+    describe "注文の件数を見る"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 件数を判定する() {
+      when result 超過 { result 超過 }
+      when result 以内 { result 以内 }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "注文の合計"; example 500 }
+  サーバー.金額を判定する is 多い when sum 対象.合計 > 1000
+  サーバー.金額を判定する is 少ない when sum 対象.合計 <= 1000
+  サーバー.件数を判定する is 超過 when count 対象 > 3
+  サーバー.件数を判定する is 以内 when count 対象 <= 3
+}
+usecase 金額 by 担当者 {
+  from サーバー.金額を見る {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+usecase 件数 by 担当者 {
+  from サーバー.件数を見る {
+    case サーバー.件数を判定する is 超過 { scenario 超過 }
+    case サーバー.件数を判定する is 以内 { scenario 以内 }
+  }
+}
+`); len(got) > 0 {
+		t.Errorf("別々の操作なのにエラー: %v", got)
+	}
+	if got := msgs(`actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 注文 {
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+  decision 金額を判定する() { result 多い; result 少ない }
+  decision 件数を判定する() { result 超過; result 以内 }
+  entry 金額を見る command by 担当者 {
+    describe "未出荷の注文の金額を見る"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 金額を判定する() {
+      when result 多い {
+        call サーバー.件数を見る() {
+          when result 超過 { result 多い }
+          when result 以内 { result 多い }
+        }
+      }
+      when result 少ない { result 少ない }
+    }
+  }
+  entry 件数を見る command by サーバー {
+    describe "注文の件数を見る"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 件数を判定する() {
+      when result 超過 { result 超過 }
+      when result 以内 { result 以内 }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "注文の合計"; example 500 }
+  サーバー.金額を判定する is 多い when sum 対象.合計 > 1000
+  サーバー.金額を判定する is 少ない when sum 対象.合計 <= 1000
+  サーバー.件数を判定する is 超過 when count 対象 > 3
+  サーバー.件数を判定する is 以内 when count 対象 <= 3
+}
+usecase 金額 by 担当者 {
+  from サーバー.金額を見る {
+    case サーバー.金額を判定する is 多い { scenario 多い }
+    case サーバー.金額を判定する is 少ない { scenario 少ない }
+  }
+}
+usecase 件数 by 担当者 {
+  from サーバー.件数を見る {
+    case サーバー.件数を判定する is 超過 { scenario 超過 }
+    case サーバー.件数を判定する is 以内 { scenario 以内 }
+  }
+}
+`); len(got) == 0 {
+		t.Errorf("1つの経路が2つの操作を通るのに、エラーが無い")
 	}
 }
