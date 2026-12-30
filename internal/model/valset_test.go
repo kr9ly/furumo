@@ -1200,3 +1200,131 @@ usecase 在庫を確かめる by 購入者 {
 		}
 	}
 }
+
+// delete するレコードの、関連端をたどった先の値も準備する。条件が「商品 is 商品」なら、その値は given の商品の値。
+// 集合と同じ関連端の条件を書いた given は、経路が何も言わなくても、集合に入っている。
+func TestReadReferenceOfDeletedRecord(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+    unique カート, 商品
+  }
+  decision 在庫を確かめる() { result 在庫あり; result 在庫不足 }
+  decision 数を確かめる() { result 追加できる; result 上限; result 不足 }
+  decision 在庫があるかを確かめる() { result ある; result 無い }
+  decision 金額を確かめる() { result 無料; result 有料 }
+  entry 追加する command by 購入者 {
+    describe "商品をカートに追加する"
+    given カート: カート "購入者のカート"
+    given 商品: 商品 "追加する商品"
+    given 追加済み: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    when 追加済み is null {
+      call 在庫があるかを確かめる() {
+        when result ある {
+          create 新しい明細: 明細 "追加した明細" { カート = カート; 商品 = 商品; 数量 = 1 }
+          result 追加した
+        }
+        when result 無い { result 在庫不足 }
+      }
+    }
+    when 追加済み is not null {
+      call 数を確かめる() {
+        when result 追加できる { result 増やした }
+        when result 上限 { result 上限 }
+        when result 不足 { result 在庫不足 }
+      }
+    }
+  }
+  entry 削除する command by 購入者 {
+    describe "商品をカートから削除する"
+    given カート: カート "購入者のカート"
+    given 商品: 商品 "削除する商品"
+    given 対象: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    given 残り: 明細 [*] { カート is カート }
+    when 対象 is null { fail 失敗 }
+    when 対象 is not null {
+      delete 対象
+      call 金額を確かめる() {
+        when result 無料 { result 無料 }
+        when result 有料 { result 有料 }
+      }
+    }
+  }
+  entry 確定する command by 購入者 {
+    describe "注文を確定する"
+    given カート: カート "購入者のカート"
+    given 中身: 明細 [*] { カート is カート }
+
+    when none 中身 { result カートが空 }
+    when any 中身 {
+      call 在庫を確かめる() {
+        when result 在庫あり { delete all カート.明細; result 確定した }
+        when result 在庫不足 { result 在庫不足 }
+      }
+    }
+  }
+}
+values カートの値 {
+  bound 上限数: int of サーバー { describe "1つの商品の上限"; example 99 }
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 在庫数: int 0.. of サーバー.商品 { describe "商品の在庫数"; example 10 }
+  item 価格: int 0.. of サーバー.商品 { describe "商品の価格"; example 100 }
+  サーバー.在庫があるかを確かめる is ある when 商品.在庫数 >= 1
+  サーバー.在庫があるかを確かめる is 無い when 商品.在庫数 < 1
+  サーバー.数を確かめる is 追加できる when 追加済み.数量 + 1 <= 商品.在庫数 and 追加済み.数量 < 上限数
+  サーバー.数を確かめる is 上限 when 追加済み.数量 >= 上限数
+  サーバー.数を確かめる is 不足 when 追加済み.数量 + 1 > 商品.在庫数 and 追加済み.数量 < 上限数
+  サーバー.在庫を確かめる is 在庫あり when all 中身.数量 <= 中身.商品.在庫数
+  サーバー.在庫を確かめる is 在庫不足 when any 中身.数量 > 中身.商品.在庫数
+  サーバー.金額を確かめる is 無料 when all 残り.商品.価格 < 商品.価格
+  サーバー.金額を確かめる is 有料 when any 残り.商品.価格 >= 商品.価格
+  after サーバー.数を確かめる is 追加できる { 追加済み.数量 to 追加済み.数量 + 1 }
+}
+usecase 追加 by 購入者 {
+  from サーバー.追加する {
+    case サーバー.在庫があるかを確かめる is ある { scenario 新しく追加 }
+    case サーバー.在庫があるかを確かめる is 無い { scenario 在庫なし }
+    case サーバー.数を確かめる is 追加できる { scenario 追加できた }
+    case サーバー.数を確かめる is 上限 { scenario 上限 }
+    case サーバー.数を確かめる is 不足 { scenario 在庫不足 }
+  }
+}
+usecase 削除 by 購入者 {
+  from サーバー.削除する {
+    case サーバー.金額を確かめる is 無料 { scenario 無料 }
+    case サーバー.金額を確かめる is 有料 { scenario 有料 }
+  }
+}
+usecase 確定 by 購入者 {
+  from サーバー.確定する {
+    scenario 空
+    case サーバー.在庫を確かめる is 在庫あり { scenario 確定 }
+    case サーバー.在庫を確かめる is 在庫不足 { scenario 不足 }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "残り") {
+			t.Errorf("削除後の集合を読めない: %v", d)
+		}
+	}
+	data := renderTestData(t, m)
+	if want := "| 100 | (99) (100) |"; !strings.Contains(data, want) {
+		t.Errorf("%q が無い:\n%s", want, data)
+	}
+}

@@ -181,8 +181,8 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the givens %q and %q are the same record. split with \"when %s is not %s\"", it.coll, pair[0], pair[1], pair[1], pair[0])
 			case m.valueCondMembers(p.trace, it.coll) && (len(setMembers(p.trace, it.coll)) > 2 || removedFrom(trace, it.coll)):
 				hit.why = fmt.Sprintf("reads the set %q, which has a condition on a value item and contains %s. furumo does not yet solve this with three or more records, or after one is deleted. do not read it in values", it.coll, quotedList(setMembers(p.trace, it.coll)))
-			case m.unstatedMember(p, it.coll) != "":
-				record := m.unstatedMember(p, it.coll)
+			case m.unstatedMember(sq, p, it.coll) != "":
+				record := m.unstatedMember(sq, p, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))
 			case it.parent >= 0 && it.kind == vText && len(setMembers(p.trace, it.coll)) > 1:
 				hit.why = fmt.Sprintf("reads a text item of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(setMembers(p.trace, it.coll)))
@@ -257,10 +257,10 @@ func cutLast(path string) (head, last string, ok bool) {
 
 // 経路が集合 set に入るかを言わない、1件の given の名前。集合の条件が読む state の値を、経路の条件が決めていないと、テスト
 // データを準備する人は、そのレコードを集合に入れるかを決められない。無ければ空。
-func (m *Model) unstatedMember(p *keptPath, set string) string {
+func (m *Model) unstatedMember(sq *sequence, p *keptPath, set string) string {
 	for _, ev := range p.trace {
 		for _, x := range ev.rel().members {
-			if x.set.Name == set && !m.membershipStated(p, x.set, x.record) {
+			if x.set.Name == set && !m.membershipStated(p, x.set, x.record) && !m.sameReferenceConds(sq, p, x.set, x.record) {
 				return x.record
 			}
 		}
@@ -287,6 +287,48 @@ func (m *Model) membershipStated(p *keptPath, set *syntax.Given, record string) 
 		}
 	}
 	return true
+}
+
+// record の given の条件が、集合の条件を全部そのまま書いていて、どれも関連端の条件（move が変えないもの）。
+// その record は集合に入っている。
+func (m *Model) sameReferenceConds(sq *sequence, p *keptPath, set *syntax.Given, record string) bool {
+	for _, tr := range pathTriggers(sq, p) {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		var g *syntax.Given
+		walkLowerItems(body, func(it syntax.Item) {
+			if x, ok := it.(*syntax.Given); ok && x.Name == record {
+				g = x
+			}
+		})
+		if g == nil {
+			continue
+		}
+		ent, _ := m.givenEntity(g, sc)
+		var written func(x syntax.Expr) bool
+		written = func(x syntax.Expr) bool {
+			switch x := x.(type) {
+			case *syntax.Binary:
+				return x.Kind == "and" && written(x.Left) && written(x.Right)
+			case *syntax.Compare:
+				if x.Op != "is" || x.Left == nil || len(x.Left.Path) != 1 || x.Right == nil {
+					return false
+				}
+				field := x.Left.Path[0]
+				if _, moved := m.movedRefs()[record+"."+field]; moved || m.refs[ent][field] == nil {
+					return false
+				}
+				return slices.ContainsFunc(g.Where, func(c syntax.GivenCond) bool {
+					return c.Field == field && c.Name == strings.Join(x.Right.Path, ".")
+				})
+			}
+			return false
+		}
+		return set.Set != nil && written(set.Set)
+	}
+	return false
 }
 
 func isAndOfValues(x syntax.Expr) bool {
