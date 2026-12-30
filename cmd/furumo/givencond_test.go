@@ -95,3 +95,17 @@ item 番号: int 1.. of サーバー.会員 { example 1; unique }
 		}
 	}
 }
+
+// 待ったあとに読み直す given は、その組のレコードを指す。件が2つ以上でも、同じ組のレコードは2つできない。
+func TestGivenConditionAfterWait(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/unique-wait"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "no errors") {
+		t.Errorf("%s", got)
+	}
+	out.Reset()
+	run([]string{"debug", "graph", "testdata/unique-wait"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "29 node(s) (23 waiting), 409 edge(s)") {
+		t.Errorf("%s", got)
+	}
+}

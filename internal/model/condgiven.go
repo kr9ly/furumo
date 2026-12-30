@@ -141,7 +141,7 @@ func (f *flow) checkCreateUnique(set envSet, it *syntax.Exists, fc fctx) {
 		}
 		for _, k := range sortedKeys(rest) {
 			f.badEnv, f.badKey = rest[k], ""
-			f.bad(it, fc, "a record of %q with the same %s may already exist. before create, check that a given chosen by that condition is null",
+			f.bad(it, fc, "a record of %q with the same %s may already exist. before create, check that a given chosen by that condition is null. after waiting for another system, check it again",
 				e.Name, strings.Join(unique, ", "))
 			break
 		}
@@ -164,4 +164,108 @@ func (f *flow) checksUnique(e *syntax.Entity, g *syntax.Given, unique []string, 
 		}
 	}
 	return true
+}
+
+// 組み合わせの一部と、その組み合わせで読むときの文脈。
+type rebound struct {
+	env envSet
+	fc  fctx
+}
+
+// 条件で選んだ given は、その組のレコードを指す。ほかの呼び出しが、待つあいだに、同じ組のレコードをほかの件に作ることも、
+// given の件をほかの組に使うこともあるので、組み合わせごとに、指す件を決め直す。全部の given がいまの件のままなら nil。
+func (g *graph) rebind(set envSet, fc fctx) []rebound {
+	f := g.f
+	for _, name := range sortedKeys(fc.sc.givens) {
+		given := f.condGivens[fc.norm(name)]
+		e := fc.sc.givens[name]
+		if given == nil || g.m.existStates[e] == nil || !g.refCondition(e, given) {
+			continue
+		}
+		cur := fc.inst(name)
+		by := map[string]envSet{}
+		for _, k := range sortedKeys(set) {
+			x := set[k]
+			to := g.denotes(x, given, e, cur, fc)
+			if by[to] == nil {
+				by[to] = envSet{}
+			}
+			by[to].add(x)
+		}
+		if len(by) == 0 || len(by) == 1 && by[cur] != nil {
+			continue
+		}
+		var out []rebound
+		for _, to := range sortedKeys(by) {
+			same := map[string]string{}
+			for k, v := range fc.same {
+				same[k] = v
+			}
+			same[fc.norm(name)] = to
+			nfc := fc
+			nfc.same = same
+			out = append(out, rebound{by[to], nfc})
+		}
+		return out
+	}
+	return nil
+}
+
+func (g *graph) refCondition(e *syntax.Entity, given *syntax.Given) bool {
+	return slices.ContainsFunc(given.Where, func(c syntax.GivenCond) bool { return g.m.refs[e][c.Field] != nil })
+}
+
+// 組み合わせ x で、条件で選ぶ given が指す件。条件に合うレコードがあれば、その件。無ければ、いまの件が空いていれば
+// いまの件、そうでなければ、空いている件か、ノードに持たない件。
+func (g *graph) denotes(x env, given *syntax.Given, e *syntax.Entity, cur string, fc fctx) string {
+	matches := func(inst string, i int) bool {
+		if !g.exists(x, e, i) {
+			return false
+		}
+		for _, c := range given.Where {
+			r := g.m.refs[e][c.Field]
+			if r == nil {
+				continue
+			}
+			key, v := g.f.refVar(inst+".", nil, walked{ref: r}, fctx{})
+			if pointsAt(v, g.f.ensure(x, key)[0].val(key)) != fc.inst(c.Name) {
+				return false
+			}
+		}
+		return true
+	}
+	free := ""
+	curFree := cur == g.freshInst(e)
+	for i := 0; i < g.count[e]; i++ {
+		inst := g.inst(e, i)
+		if matches(inst, i) {
+			return inst
+		}
+		if !g.exists(x, e, i) {
+			if inst == cur {
+				curFree = true
+			}
+			if free == "" {
+				free = inst
+			}
+		}
+	}
+	switch {
+	case curFree:
+		return cur
+	case free != "":
+		return free
+	}
+	return g.freshInst(e)
+}
+
+// 決め直しをする文。条件の分岐と、create の始め。
+func readsExistence(it syntax.Item) bool {
+	switch it := it.(type) {
+	case *syntax.When:
+		return true
+	case *syntax.Exists:
+		return it.Create != nil
+	}
+	return false
 }
