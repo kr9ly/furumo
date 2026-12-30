@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -27,5 +28,16 @@ func TestSameInstanceErrorIsNotRepeated(t *testing.T) {
 	run([]string{"check", "testdata/unique-twice"}, &out, &out)
 	if got := strings.Count(out.String(), "may already exist"); got != 1 {
 		t.Error(out.String())
+	}
+}
+
+// 待ったあとは、条件で選んだ given への move も、指すレコードを決め直す。自分で付け替えたレコードは、決め直さない。
+func TestConditionGivenIsChosenAgainBeforeMoveAfterWaiting(t *testing.T) {
+	for dir, want := range map[string]int{"wait-read": 1, "wait-moved": 2} {
+		var out bytes.Buffer
+		run([]string{"check", "testdata/unique-rebind/" + dir}, &out, &out)
+		if got := out.String(); !strings.Contains(got, fmt.Sprintf("%d error(s)", want)) {
+			t.Errorf("%s: %s", dir, got)
+		}
 	}
 }

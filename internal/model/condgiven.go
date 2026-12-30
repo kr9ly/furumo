@@ -179,13 +179,13 @@ type rebound struct {
 // 条件で選んだ given は、その組のレコードを指す。ほかの呼び出しが、待つあいだに、同じ組のレコードをほかの件に作ることも、
 // given の件をほかの組に使うこともあるので、組み合わせごとに、指す件を決め直す。全部の given がいまの件のままなら nil。
 // overflowOnly は、ノードに持たないレコードに変わる組み合わせだけを分ける（残りは、いまの件のまま）。
-func (g *graph) rebind(set envSet, fc fctx, overflowOnly bool) []rebound {
+func (g *graph) rebind(set envSet, fc fctx, pinned []string, overflowOnly bool) []rebound {
 	f := g.f
 	for _, name := range sortedKeys(fc.sc.givens) {
 		given := f.condGivens[fc.norm(name)]
 		e := fc.sc.givens[name]
 		// 存在するかをノードに持たない entity は、読むたびにどちらでもありうるので、決め直さない
-		if given == nil || !g.m.existTracked[g.m.existStates[e]] || !g.refCondition(e, given) {
+		if given == nil || slices.Contains(pinned, fc.norm(name)) || !g.m.existTracked[g.m.existStates[e]] || !g.refCondition(e, given) {
 			continue
 		}
 		cur := fc.inst(name)
@@ -268,7 +268,7 @@ func (g *graph) denotes(x env, given *syntax.Given, e *syntax.Entity, cur string
 	return g.freshInst(e)
 }
 
-// 決め直しをする文。条件の分岐と、create の始めと、unique の関連端の move。
+// 決め直しをする文。条件の分岐と、create の始めと、unique の関連端の move と、条件で選んだ given の move。
 func (f *flow) readsExistence(it syntax.Item, fc fctx) bool {
 	switch it := it.(type) {
 	case *syntax.When:
@@ -276,7 +276,7 @@ func (f *flow) readsExistence(it syntax.Item, fc fctx) bool {
 	case *syntax.Exists:
 		return it.Create != nil
 	case *syntax.Move:
-		return f.movesUnique(it, fc) != nil
+		return f.movesUnique(it, fc) != nil || !it.Created && len(it.Target) > 1 && f.condGivens[fc.norm(it.Target[0])] != nil
 	}
 	return false
 }

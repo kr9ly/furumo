@@ -243,6 +243,7 @@ type pstate struct {
 	pend   []int32      // 呼び出し先が、あとで処理を実行するかもしれない呼び出し。番号で持つ
 	cancel []string     // 通ったcancelの文。トリガーの名前か、allなら"*"
 	acted  bool         // トリガーの中で、stateを変えたか、呼び出しの結果を受け取った
+	pinned []string     // uniqueの関連端を付け替えた given。そのあとは、組が変わっても、付け替えたレコードを指す
 	moved  []string     // 経路の記録を取るとき、経路が変えたstateのキー（画面のstateを含む）。続きで、条件が成り立つようになったdoを選ぶ
 	shown  []string     // トリガーの中で、stateを変えて表示した、入れ子のscreen
 	fin    func(pstate) // トリガーが終わったときに呼ぶ。invariantを調べる
@@ -1116,7 +1117,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 		// 待ったあとは、条件で選んだ given が指すレコードを、その時点の値で決め直す（condgiven.go）。決め直すのは、
 		// レコードがあるかを読む分岐と create の前。create の途中（関連端を決める前）には、決め直さない
 		if len(f.condGivens) > 0 && f.graph != nil && f.graph.resumed && f.readsExistence(stmts[i], fc) {
-			if forks := f.graph.rebind(st.env, fc, false); forks != nil {
+			if forks := f.graph.rebind(st.env, fc, st.pinned, false); forks != nil {
 				for _, b := range forks {
 					s := st
 					s.env = b.env
@@ -1199,7 +1200,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				// 埋まっていて、条件に合うレコードが無いときだけ、ノードに持たないレコードに結ぶ
 				if f.graph != nil && !f.graph.resumed {
 					f.noteCondition(it, fc)
-					if forks := f.graph.rebind(st.env, fc, true); forks != nil {
+					if forks := f.graph.rebind(st.env, fc, st.pinned, true); forks != nil {
 						for _, b := range forks {
 							s := st
 							s.env = b.env
@@ -1238,6 +1239,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 		case *syntax.Move:
 			f.checkMoveUnique(st.env, it, fc)
+			if f.graph != nil && f.movesUnique(it, fc) != nil {
+				st.pinned = append(slices.Clip(st.pinned), fc.norm(it.Target[0]))
+			}
 			st.env = f.move(st.env, it, fc)
 			st.acted = true
 
