@@ -2521,6 +2521,14 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 			ev.same = [2]string{a.Path[0], a.Values[0]}
 		}
 	} else if ok {
+		// 関係をたどった先と given の「is」（キー.端末 is 指定）も、2つが同じレコードだという条件
+		if len(a.Path) > 1 && len(a.Values) == 1 && !a.Not && a.Quant == "" && fc.sc.givens[a.Values[0]] != nil {
+			name := strings.Join(a.Path, ".")
+			if names := w.f.m.relGivenNames(name); len(names) == 1 {
+				name = names[0]
+			}
+			ev.same = [2]string{name, a.Values[0]}
+		}
 		var v *fvar
 		if ev.key, v = w.f.key(a.Path, fc); v != nil {
 			ev.many = v.many

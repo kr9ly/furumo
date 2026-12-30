@@ -727,7 +727,17 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 		// 「キー」の項目「端末.端末番号」が無ければ、「キー.端末」の項目「端末番号」）。どの given かは、経路で決める
 		for k := 1; k < len(o.Path) && !ok; k++ {
 			if base, found := r.lookup(strings.Join(o.Path[k:], "."), itemNames); found {
-				if q, good := r.qualItem(at, base, strings.Join(o.Path[:k], ".")); good {
+				qual := strings.Join(o.Path[:k], ".")
+				if k > 1 {
+					switch names := r.m.relGivenNames(qual); len(names) {
+					case 0:
+					case 1:
+						qual = names[0]
+					default:
+						r.errf(at, "%q is named differently by the givens of the triggers (%s). write the given name before the item", qual, strings.Join(names, ", "))
+					}
+				}
+				if q, good := r.qualItem(at, base, qual); good {
 					id, ok = q, true
 				} else {
 					return out
@@ -1003,6 +1013,9 @@ func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
 			byEnt := map[*syntax.Entity][]string{}
+			for _, v := range m.valueRelGivens(sys.Entries[ename].Body, scope{sys: sys}) {
+				byEnt[v.ent] = append(byEnt[v.ent], v.name)
+			}
 			for _, it := range sys.Entries[ename].Body {
 				if g, ok := it.(*syntax.Given); ok {
 					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
@@ -1064,10 +1077,24 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 			}
 			// このトリガーの、entity ごとの given の数
 			count := map[*syntax.Entity]int{}
+			for _, v := range m.valueRelGivens(sys.Entries[ename].Body, scope{sys: sys}) {
+				count[v.ent]++
+			}
 			for _, it := range sys.Entries[ename].Body {
 				if g, ok := it.(*syntax.Given); ok {
 					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
 						count[ent]++
+					}
+				}
+			}
+			// 名前を付けていない関係は、「（もとの given の説明）の（references の名前）」
+			for _, v := range m.valueRelGivens(sys.Entries[ename].Body, scope{sys: sys}) {
+				for k, id := range sh.qualOf {
+					if k.qual == v.name && !sh.aliased[id] && v.base.Text != "" {
+						if desc[k] == nil {
+							desc[k] = map[string]bool{}
+						}
+						desc[k]["「"+v.base.Text+"」の"+strings.Join(v.ends, "の")] = true
 					}
 				}
 			}
@@ -1089,7 +1116,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 							if desc[k] == nil {
 								desc[k] = map[string]bool{}
 							}
-							desc[k][g.Text] = true
+							desc[k]["「"+g.Text+"」"] = true
 						}
 					}
 				}
@@ -1107,7 +1134,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 			out[id] = it.name
 		}
 		if ds := desc[k]; len(ds) == 1 {
-			label[id] = "「" + sortedKeys(ds)[0] + "」の" + sh.items[k.base].name
+			label[id] = sortedKeys(ds)[0] + "の" + sh.items[k.base].name
 			same[label[id]]++
 		}
 	}

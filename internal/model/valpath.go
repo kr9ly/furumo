@@ -350,6 +350,14 @@ func (m *Model) pathGivens(sq *sequence, p *keptPath) []twoGivens {
 				tg = append(tg, twoGivens{ent: ent, names: []string{g.Name}})
 			}
 		}
+		for _, v := range m.valueRelGivens(body, sc) {
+			i := slices.IndexFunc(tg, func(t twoGivens) bool { return t.ent == v.ent })
+			if i < 0 {
+				tg = append(tg, twoGivens{ent: v.ent, names: []string{v.name}})
+			} else {
+				tg[i].names = append(tg[i].names, v.name)
+			}
+		}
 		out = append(out, tg...)
 	}
 	return out
@@ -889,6 +897,9 @@ func givenItemsMsg(b *vBlock, items []int32, gs []twoGivens, entOf func(*vItem, 
 						found = found || contains(g.names, it.qual)
 					}
 				}
+			}
+			if !found && strings.Contains(it.qual, ".") {
+				return fmt.Sprintf("%q cannot be followed there. %q reads it. only a reference of multiplicity 1 from a given of the path can be followed. write a given for the record, as \"given 名前: %s\"", it.qual, it.written, it.qual)
 			}
 			if !found {
 				var qs []string
