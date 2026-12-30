@@ -2938,8 +2938,9 @@ func movedKey(trace []traceEvent, key string) bool {
 // あとのシナリオの given と、setup の given の対応の文。文を作るのは、ここだけ（design-relations.md の4節。場所は事前条件の欄）。
 // 候補が2つ以上なら「1か2の「統合元の会員」」と並べる（furumo は選ばない）。名前が同じで1つなら、書かない（同じレコードと読む）。
 func setupRefText(p keptPath, g string, refs []setupRef) string {
-	// 名前が同じ given に結んだもの（名前の規則）は、書かない
-	if len(refs) == 1 && refs[0].Given == g {
+	// 名前が同じ given に結んだもの（名前の規則）は、書かない。関係で決まる given は、名前の規則に当たらない（関係から
+	// レコードが決まる）ので、名前が同じでも書く
+	if _, rel := p.relKeys[g]; len(refs) == 1 && refs[0].Given == g && !rel {
 		return ""
 	}
 	refs = slices.Clone(refs)
