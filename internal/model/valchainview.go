@@ -240,6 +240,11 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		}
 	}
 	var out []vShapedTable
+	// 前の手順の entry は、節のトリガーに無いことがある。その given の名前を付けた項目も、説明で呼ぶ
+	allNames := map[int32]string{}
+	if len(vl.qualOf) > 0 {
+		allNames = m.qualNames(nil)
+	}
 	for _, t := range tables {
 		var nums []string
 		for _, c := range t.cases {
@@ -264,7 +269,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		})
 		heads := []string{"番号", "ID", "テスト条件"}
 		for _, c := range t.cols {
-			heads = append(heads, colHead(vl, c, t.nums))
+			heads = append(heads, colHead(vl, c, t.nums, allNames[c.item]))
 			if !containsInt32(shownItems, c.item) {
 				shownItems = append(shownItems, c.item)
 			}
@@ -336,8 +341,12 @@ func indexCol(cols []vCol, c vCol) int {
 }
 
 // 手順の番号は、差し込んだあとの番号。手順の値の列は、その手順の前に、その項目を入力欄に入れる行があれば、入れる行の番号。
-func colHead(vl *valueLayer, c vCol, sn stepNums) string {
-	name := vl.items[c.item].name
+func colHead(vl *valueLayer, c vCol, sn stepNums, label string) string {
+	it := &vl.items[c.item]
+	name := it.name
+	if label != "" && name == it.written {
+		name = label
+	}
 	// 一覧は、中の項目の名前を添える（つながない表と同じ）
 	if ks := listKids(vl, c.item); len(ks) > 0 {
 		var ns []string

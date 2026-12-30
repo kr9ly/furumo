@@ -122,3 +122,96 @@ func TestRelationItemLinked(t *testing.T) {
 		t.Errorf("たどった値の列が無い:\n%s", doc)
 	}
 }
+
+// setup の手順の値をつないだ表の列見出しも、given の名前を付けた項目を、説明で呼ぶ。
+const mergeChainSpec = `actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+
+  entity 会員 {
+    state 状態: 確定 { describe "使える会員" }
+              | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
+              | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
+    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+  }
+
+  decision 合算() {
+    describe "合算したポイントが上限を超えるか"
+    result 上限内
+    result 上限超え
+  }
+
+  entry 統合する command by 管理者 {
+    describe "同じ人の2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み | 退会済み { fail 統合元が確定でない }
+      when 統合元.状態 is 確定 {
+        when 統合先.状態 is 統合済み | 退会済み { fail 統合先が確定でない }
+        when 統合先.状態 is 確定 {
+          call 合算() {
+            when result 上限内 {
+              move 統合元.状態: 確定 to 統合済み
+              move 統合元.統合先: null to 統合先
+              result 統合完了
+            }
+            when result 上限超え { fail ポイントが上限を超える }
+          }
+        }
+      }
+    }
+  }
+
+  entry 会員の一覧を取得する query by 店の端末 {
+    describe "確定の会員の一覧を返す"
+    result 一覧取得完了
+  }
+}
+
+values ポイント {
+  describe "会員の番号とポイント"
+  item 会員番号: int 1..99999999 of 会員サーバー.会員 { describe "会員番号"; example 1001; unique }
+  item ポイント: int 0..100000 of 会員サーバー.会員 { describe "会員のポイント"; example 500 }
+  会員サーバー.合算 is 上限内 when 統合元.ポイント + 統合先.ポイント <= 100000
+  会員サーバー.合算 is 上限超え when not (統合元.ポイント + 統合先.ポイント <= 100000)
+  after 会員サーバー.統合する is 統合完了 {
+    統合先.ポイント to 統合先.ポイント + 統合元.ポイント
+    統合元.ポイント to 0
+  }
+}
+
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 {
+      case 統合元.状態 is 統合済み | 退会済み { scenario 統合元が確定でないと統合できない }
+      case 統合元.状態 is 確定 {
+        case 統合先.状態 is 統合済み | 退会済み { scenario 統合先が確定でないと統合できない }
+        case 統合先.状態 is 確定 {
+          case 会員サーバー.合算 is 上限内 { scenario 会員を統合する }
+          case 会員サーバー.合算 is 上限超え { scenario ポイントが上限を超えると統合できない }
+        }
+      }
+    }
+  }
+}
+
+usecase 会員の一覧を取得する by 店の端末 {
+  from 会員サーバー.会員の一覧を取得する
+  scenario 一覧を取得する { setup 会員を統合する }
+}
+`
+
+func TestRelationItemChainHead(t *testing.T) {
+	doc := renderTestDataScope(t, loadRefundWith(t, mergeChainSpec), []string{"会員サーバー"})
+	want := "手順1: 「統合元の会員」のポイント | 手順1: 「統合先の会員」のポイント |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("列見出しが無い: %s\n%s", want, doc)
+	}
+}
