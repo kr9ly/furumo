@@ -1464,7 +1464,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			own := m.inScope(ev.from) || len(stack) > 0 && stack[len(stack)-1].col && !stack[len(stack)-1].ev.entry
 			if ev.label != "" && own {
 				// 1件のstateを続けて変えたときは、終わったときの値だけを書く。
-				if i, ok := last[ev.key]; ok && !ev.many && stateAt[i] == len(ops) {
+				if i, ok := last[ev.key]; ok && ev.key != "" && !ev.many && stateAt[i] == len(ops) {
 					state = append(state[:i], state[i+1:]...)
 					stateAt = append(stateAt[:i], stateAt[i+1:]...)
 					for k, j := range last {

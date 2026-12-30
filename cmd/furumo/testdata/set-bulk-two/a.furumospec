@@ -1,0 +1,24 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    external "別の画面で登録する"
+    state 進み: 確定 { describe "確定" } | 取消 { describe "取消" }
+  }
+  entry 見直す command by 利用者 {
+    describe "見直す"
+    given 要確認の注文: 注文 [*] { 合計 >= 1000 or 合計 < 10 }
+    given 対象外の注文: 注文 [*] { 進み is 取消 or 進み is 確定 }
+    delete all 要確認の注文
+    delete all 対象外の注文
+    result 完了
+  }
+}
+usecase 見直し by 利用者 {
+  from サーバー.見直す
+  scenario 見直す { e2e }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "合計"; example 3000 }
+}

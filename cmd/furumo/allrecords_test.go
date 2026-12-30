@@ -54,3 +54,15 @@ func TestSetBulkStatements(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// まとめて消す文を続けて書いたときは、両方を事後条件に書く。
+func TestSetBulkStatementsInARow(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/set-bulk-two"}, &out, &out)
+	got := out.String()
+	for _, want := range []string{"合計が1000以上か合計が10より小さい注文が全部削除される", "進みが「取消」か進みが「確定」の注文が全部削除される"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
