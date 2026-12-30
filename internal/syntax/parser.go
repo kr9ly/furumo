@@ -1549,8 +1549,13 @@ func (p *parser) givenConds() ([]GivenCond, error) {
 		if t := p.peek(); t.Kind == TokIdent && !t.Quoted && isLiteral(t.Text) {
 			p.pos++
 			name = p.clock(t.Text)
-		} else if name, err = p.name("the name or the constant to compare with"); err != nil {
-			return nil, err
+		} else {
+			// 名前か、「given の名前.項目の名前」
+			path, err := p.dotted("the name or the constant to compare with")
+			if err != nil {
+				return nil, err
+			}
+			name = strings.Join(path, ".")
 		}
 		out = append(out, GivenCond{field, name})
 		if !p.atKw("and") {

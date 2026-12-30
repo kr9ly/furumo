@@ -1179,7 +1179,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					text := ""
 					if f.m.refs[fc.sc.givens[it.Name]][cond.Field] == nil {
 						ent := fc.sc.givens[it.Name]
-						if constant, ok := f.m.conditionConstText(f.m.owner[ent], ent, cond.Field, cond.Name); ok {
+						if given, item, dotted := strings.Cut(cond.Name, "."); dotted {
+							text = w.subject(fc.norm(given)) + "の" + item
+						} else if constant, ok := f.m.conditionConstText(f.m.owner[ent], ent, cond.Field, cond.Name); ok {
 							text = constant
 						} else {
 							text = "「" + f.m.itemLabel(cond.Name) + "」"

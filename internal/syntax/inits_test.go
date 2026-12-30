@@ -99,3 +99,43 @@ system サーバー as ネットワーク越し {
 		t.Errorf("got %s", g)
 	}
 }
+
+// 条件で選ぶ given の条件の相手に、「given の名前.項目の名前」を書ける。
+func TestGivenConditionOtherItem(t *testing.T) {
+	const src = `actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  entity 明細 { state 状態: 受付 { describe "受付" } }
+  entry 見る command by 利用者 {
+    describe "見る"
+    given 他: 明細 [0..1] { 枝番 is 明細.枝番 and 行番号 is 1 }
+    result 完了
+  }
+}
+`
+	f, errs := Parse("a.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	var got []string
+	for _, d := range f.Items {
+		sys, ok := d.(*System)
+		if !ok {
+			continue
+		}
+		for _, it := range sys.Items {
+			if trigger, ok := it.(*Entry); ok {
+				for _, s := range trigger.Body {
+					if g, ok := s.(*Given); ok {
+						for _, c := range g.Where {
+							got = append(got, c.Field+"="+c.Name)
+						}
+					}
+				}
+			}
+		}
+	}
+	if g := strings.Join(got, ", "); g != "枝番=明細.枝番, 行番号=1" {
+		t.Errorf("got %s", g)
+	}
+}
