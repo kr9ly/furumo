@@ -1,0 +1,64 @@
+actor 担当者
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+    unique カート, 商品
+  }
+  decision 調べる() { result 可; result 不可 }
+  decision 確かめる() { result 可; result 不可 }
+  entry カートを確かめる command by 担当者 {
+    describe "カートを確かめる"
+    given カート: カート "会員のカート"
+    call 確かめる() {
+      when result 可 { result 可 }
+      when result 不可 { fail 不可 }
+    }
+  }
+  entry 増やす command by 担当者 {
+    describe "数を増やす"
+    given カート: カート "会員のカート"
+    given 商品: 商品 "商品"
+    given 対象: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    when 対象 is null { fail 無し }
+    when 対象 is not null {
+      call 調べる() {
+        when result 可 { result 可 }
+        when result 不可 { fail 不可 }
+      }
+    }
+  }
+}
+shape ネットワーク越し { }
+
+values 増やす {
+  item 数量: int 1..9 of サーバー.明細 { describe "数量"; example 1 }
+  item 在庫数: int 0.. of サーバー.商品 { describe "在庫数"; example 10 }
+  サーバー.調べる is 可 when 対象.数量 < 商品.在庫数 and count カート.明細 >= 1
+  サーバー.調べる is 不可 when 対象.数量 >= 商品.在庫数 or count カート.明細 is 0
+  サーバー.確かめる is 可 when all カート.明細.数量 <= カート.明細.商品.在庫数
+  サーバー.確かめる is 不可 when any カート.明細.数量 > カート.明細.商品.在庫数
+}
+
+usecase 確かめる by 担当者 {
+  from サーバー.カートを確かめる {
+    case サーバー.確かめる is 可 { scenario 足りる }
+    case サーバー.確かめる is 不可 { scenario 足りない }
+  }
+}
+usecase 増やす by 担当者 {
+  from サーバー.増やす {
+    case 対象 is null { scenario 無い }
+    case 対象 is not null {
+      case サーバー.調べる is 可 { scenario 可 }
+      case サーバー.調べる is 不可 { scenario 不可 }
+    }
+  }
+}

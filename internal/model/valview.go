@@ -750,6 +750,16 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 				if !ok {
 					v, ok = texts[k]
 				}
+				// 経路が読まない、関連端の先の値は、何でもよい。同じ行に同じ項目の値があれば、それにそろえる
+				// （要素が、値を出した given と同じレコードを指していても、違う値にならない）
+				if !ok && vl.items[k].hop != "" {
+					for _, a := range m.ints {
+						if a.ref.item == vl.items[k].base && a.ref.copy == 0 && !a.ref.count {
+							v, ok = formatValue(&vl.items[a.ref.item], a.v), true
+							break
+						}
+					}
+				}
 				if !ok {
 					v = exampleText(vl, k)
 				}
