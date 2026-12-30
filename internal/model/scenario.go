@@ -3776,16 +3776,16 @@ func (w *walker) setEvent(c *syntax.SetChange, fc fctx) traceEvent {
 	ev.key, ev.changed = key, r
 	ev.changeItem, ev.changeOwner, ev.changeAdd = c.Item, c.Target[0], c.Add
 	if c.Add {
-		ev.moved, ev.label = "含む", subj+"に"+w.subject(fc.norm(c.Item))+"が入る"
+		ev.moved, ev.label = "含む", subj+"に"+w.subject(fc.norm(c.Item))+"が追加される"
 	} else {
-		ev.moved, ev.label = "含まない", subj+"から"+w.subject(fc.norm(c.Item))+"が外れる"
+		ev.moved, ev.label = "含まない", subj+"から"+w.subject(fc.norm(c.Item))+"が削除される"
 	}
 	return ev
 }
 
 // 多重度 * の関連端（逆方向を含む）と many についての条件の文。ほかの条件なら""。
 //   - 右側を書かない none と any: 「消すグループ」の会員が1件も無い、1件以上ある
-//   - 含むか: 「グループに入れる会員」のグループに「入れる先のグループ」が入っている、入っていない
+//   - 含むか: 「追加する会員」のグループに「追加先のグループ」が含まれる、含まれない
 func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
 	m := w.f.m
 	if len(m.refs) == 0 || len(a.Path) < 2 || len(a.Path) > 3 || a.Quant == "" || fc.sc.givens[a.Path[0]] == nil {
@@ -3830,7 +3830,7 @@ func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
 		names = append(names, w.subject(fc.norm(v)))
 	}
 	if a.Quant == "none" {
-		return subj + "に" + strings.Join(names, "か") + "が入っていない"
+		return subj + "に" + strings.Join(names, "か") + "が含まれない"
 	}
-	return subj + "に" + strings.Join(names, "か") + "が入っている"
+	return subj + "に" + strings.Join(names, "か") + "が含まれる"
 }

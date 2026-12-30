@@ -606,15 +606,15 @@ func (f *flow) memberVar(owner string, r *refEnd, member string) (string, *fvar)
 	return key, v
 }
 
-// 含むかの変数の値の集まりを、仕様書の文にする（「グループに入れる会員」のグループに「入れる先のグループ」が入っている）。
+// 含むかの変数の値の集まりを、仕様書の文にする（「追加する会員」のグループに「追加先のグループ」が含まれる）。
 func memberText(v *fvar, set map[int]bool) string {
 	if set[0] == set[1] || len(v.vtext) < 2 {
 		return ""
 	}
 	if set[1] {
-		return v.subj + "に" + v.vtext[1] + "が入っている"
+		return v.subj + "に" + v.vtext[1] + "が含まれる"
 	}
-	return v.subj + "に" + v.vtext[1] + "が入っていない"
+	return v.subj + "に" + v.vtext[1] + "が含まれない"
 }
 
 // 持ち主の、多重度 * の関連端の相手の一覧。グラフでは件の全部。ほかでは、その位置で見える同じ種類の given と "*"。

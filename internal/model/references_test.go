@@ -404,13 +404,13 @@ shape 越し { fail 届かない not applied }
 system S as 越し {
   entity 会員 {
     state 状態: 有効 | 退会済み
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
     references 推薦者: 会員 0..1 "推薦者の会員"
     many 連絡先 { state 種類: 電話 | メール }
   }
   entity グループ {
     state 状態: 有効 | 削除済み
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
   }
   entry 退会する command by 管理者 {
     given 員: 会員 "退会する会員"
@@ -423,13 +423,13 @@ system S as 越し {
 	}{
 		{"add", `entry e command by 管理者 {
     given 会員: 会員 "入れる会員"
-    given 先: グループ "入れる先のグループ"
-    when any 会員.グループ is 先 { fail 入っている }
+    given 先: グループ "追加先のグループ"
+    when any 会員.グループ is 先 { fail 追加済み }
     when none 会員.グループ is 先 { add 先 to 会員.グループ; result 済み } }`, ``},
 		{"remove", `entry e command by 管理者 {
     given 会員: 会員 "外す会員"
-    given 元: グループ "外すグループ"
-    when none 会員.グループ is 元 { fail 入っていない }
+    given 元: グループ "削除するグループ"
+    when none 会員.グループ is 元 { fail 追加されていない }
     when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 済み } }`, ``},
 		{"右側を書かないnoneとany", `entry e query by 管理者 {
     given 消す: グループ "消すグループ"
@@ -522,28 +522,28 @@ system S as 越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
   }
-  entry グループに入れる command by 管理者 {
-    describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     when 先.状態 is 削除済み { fail 削除済みのグループ }
     when 先.状態 is 有効 {
       add 先 to 会員.グループ
-      result 入れた
+      result 追加した
     }
   }
-  entry グループから外す command by 管理者 {
-    describe "会員をグループから外す"
-    given 会員: 会員 "グループから外す会員"
-    given 元: グループ "外すグループ"
-    when none 会員.グループ is 元 { fail 入っていない }
-    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  entry グループから削除する command by 管理者 {
+    describe "会員をグループから削除する"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
+    when none 会員.グループ is 元 { fail 追加されていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 削除した }
   }
   entry 会員がいないグループを消す command by 管理者 {
     describe "会員のいないグループを消す"
@@ -670,27 +670,27 @@ system S as 越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
   }
-  entry グループに入れる command by 管理者 {
-    describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     when 先.状態 is 削除済み { fail 削除済みのグループ }
     when 先.状態 is 有効 {
-      when any 会員.グループ is 先 { fail 入っている }
+      when any 会員.グループ is 先 { fail 追加済み }
     }
   }
-  entry グループから外す command by 管理者 {
-    describe "会員をグループから外す"
-    given 会員: 会員 "グループから外す会員"
-    given 元: グループ "外すグループ"
-    when none 会員.グループ is 元 { fail 入っていない }
-    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  entry グループから削除する command by 管理者 {
+    describe "会員をグループから削除する"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
+    when none 会員.グループ is 元 { fail 追加されていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 削除した }
   }
   entry 会員がいないグループを消す command by 管理者 {
     describe "会員のいないグループを消す"
@@ -722,28 +722,28 @@ system S as 越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
   }
-  entry グループに入れる command by 管理者 {
-    describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     when 先.状態 is 削除済み { fail 削除済みのグループ }
     when 先.状態 is 有効 {
-      when any 会員.グループ is 先 { fail 入っている }
-      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }
+      when any 会員.グループ is 先 { fail 追加済み }
+      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 追加した }
     }
   }
-  entry グループから外す command by 管理者 {
-    describe "会員をグループから外す"
-    given 会員: 会員 "グループから外す会員"
-    given 元: グループ "外すグループ"
-    when none 会員.グループ is 元 { fail 入っていない }
-    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  entry グループから削除する command by 管理者 {
+    describe "会員をグループから削除する"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
+    when none 会員.グループ is 元 { fail 追加されていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 削除した }
   }
   entry 会員がいないグループを消す command by 管理者 {
     describe "会員のいないグループを消す"

@@ -27,7 +27,7 @@
 多重度は `1`（読む時点で、必ず1件を指している）、`0..1`（0件か1件）、`*`（何件でも）のどれか。省けない。
 
 ```furumospec excerpt
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
 ```
 
 ### 逆方向に名前を付ける
@@ -68,7 +68,7 @@
 
 ### 多重度 `*` と逆方向は `any`、`none`、`all` で読む
 
-先頭に `any`（1件以上）、`none`（1件も無い）、`all`（全部）を付ける。右側を書かない `any 消す.会員` と `none 消す.会員` は、集合が空でないか、空か。`any 会員.グループ is 先` は、その1件が集合に入っているか。
+先頭に `any`（1件以上）、`none`（1件も無い）、`all`（全部）を付ける。右側を書かない `any 消す.会員` と `none 消す.会員` は、集合が空でないか、空か。`any 会員.グループ is 先` は、その1件が集合に含まれるか。
 
 ```furumospec excerpt
     when any 会員.統合元.状態 is 統合済み { result いる }
@@ -86,10 +86,10 @@
 
 ### 多重度 `*` は `add` と `remove` で1件ずつ変える
 
-`add 1件 to 名前.関連端` と `remove 1件 from 名前.関連端`。変える前の値は書かない。`add` の前はその1件が入っていない、`remove` の前は入っている。そうでない経路は、`move` の遷移元と同じ検査の対象になる。
+`add 1件 to 名前.関連端` と `remove 1件 from 名前.関連端`。変える前の値は書かない。`add` の前はその1件が含まれない、`remove` の前は含まれる。テスト仕様書は、`add` を「追加される」、`remove` を「削除される」と書く。そうでない経路は、`move` の遷移元と同じ検査の対象になる。
 
 ```furumospec excerpt
-      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }
+      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 追加した }
 ```
 
 ### あとの呼び出しは、呼び出しの時点の値を読む
@@ -211,28 +211,28 @@ system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
   }
-  entry グループに入れる command by 管理者 {
-    describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     when 先.状態 is 削除済み { fail 削除済みのグループ }
     when 先.状態 is 有効 {
-      when any 会員.グループ is 先 { fail 入っている }
-      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }
+      when any 会員.グループ is 先 { fail 追加済み }
+      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 追加した }
     }
   }
-  entry グループから外す command by 管理者 {
-    describe "会員をグループから外す"
-    given 会員: 会員 "グループから外す会員"
-    given 元: グループ "外すグループ"
-    when none 会員.グループ is 元 { fail 入っていない }
-    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  entry グループから削除する command by 管理者 {
+    describe "会員をグループから削除する"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
+    when none 会員.グループ is 元 { fail 追加されていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 削除した }
   }
   entry 会員がいないグループを消す command by 管理者 {
     describe "会員のいないグループを消す"
@@ -244,19 +244,19 @@ system グループサーバー as ネットワーク越し {
     }
   }
 }
-usecase グループに入れる by 管理者 {
-  from グループサーバー.グループに入れる {
-    case 先.状態 is 削除済み { scenario 削除済みのグループには入れられない }
+usecase グループに追加する by 管理者 {
+  from グループサーバー.グループに追加する {
+    case 先.状態 is 削除済み { scenario 削除済みのグループには追加できない }
     case 先.状態 is 有効 {
-      case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
-      case none 会員.グループ is 先 { scenario 会員をグループに入れる }
+      case any 会員.グループ is 先 { scenario 追加済みのグループには追加できない }
+      case none 会員.グループ is 先 { scenario 会員をグループに追加する }
     }
   }
 }
-usecase グループから外す by 管理者 {
-  from グループサーバー.グループから外す {
-    case none 会員.グループ is 元 { scenario 入っていないグループからは外せない }
-    case any 会員.グループ is 元 { scenario 会員をグループから外す }
+usecase グループから削除する by 管理者 {
+  from グループサーバー.グループから削除する {
+    case none 会員.グループ is 元 { scenario 追加していないグループからは削除できない }
+    case any 会員.グループ is 元 { scenario 会員をグループから削除する }
   }
 }
 usecase 会員がいないグループを消す by 管理者 {

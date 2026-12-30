@@ -1,8 +1,8 @@
 exit 0
 == stdout
-usecase グループに入れる / from グループサーバー.グループに入れる
+usecase グループに追加する / from グループサーバー.グループに追加する
   4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
-usecase グループから外す / from グループサーバー.グループから外す
+usecase グループから削除する / from グループサーバー.グループから削除する
   2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
 usecase 会員がいないグループを消す / from グループサーバー.会員がいないグループを消す
   4 branch(es). 4 reach a scenario, 0 marked untested, 0 neither
