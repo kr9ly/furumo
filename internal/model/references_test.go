@@ -15,16 +15,16 @@ shape 越し { fail 届かない not applied }
 system S as 越し {
   entity 会員 {
     state 状態: 確定 | 統合済み
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
   entity 端末 {
     state 状態: 登録済み | 失効済み
-    references いまの認証キー: 認証キー 0..1 "端末がいま使っている認証キー"
+    references いまの認証キー: 認証キー [0..1] "端末がいま使っている認証キー"
   }
   entity 認証キー {
     state 状態: 有効 | 無効
-    references 端末: 端末 1 "この認証キーを使う端末"
+    references 端末: 端末 [1] "この認証キーを使う端末"
   }
 `
 
@@ -98,12 +98,12 @@ func TestReferencesResolveErrors(t *testing.T) {
 		body string
 		want string
 	}{
-		{"無い種類", `references 先: 無い 1 "説明"`, ``, `entity "無い" does not exist`},
-		{"stateと同じ名前", `references 状態: 会員 1 "説明"`, ``, `duplicate state, many, or reference "状態"`},
-		{"無いもとの方向", `references 逆: 会員 * inverse 無い "説明"`, ``, `reference "無い" does not exist in entity "会員"`},
-		{"逆方向の逆方向", `references 逆: 会員 * inverse 統合元 "説明"`, ``, `is itself an inverse of`},
-		{"逆方向が2つ", `references 逆: 会員 * inverse 統合先 "説明"`, ``, `already has an inverse`},
-		{"種類の合わない逆方向", `references 逆: 端末 * inverse いまの認証キー "説明"`, ``, `points at entity "認証キー", not "会員"`},
+		{"無い種類", `references 先: 無い [1] "説明"`, ``, `entity "無い" does not exist`},
+		{"stateと同じ名前", `references 状態: 会員 [1] "説明"`, ``, `duplicate state, many, or reference "状態"`},
+		{"無いもとの方向", `references 逆: 会員 [*] inverse 無い "説明"`, ``, `reference "無い" does not exist in entity "会員"`},
+		{"逆方向の逆方向", `references 逆: 会員 [*] inverse 統合元 "説明"`, ``, `is itself an inverse of`},
+		{"逆方向が2つ", `references 逆: 会員 [*] inverse 統合先 "説明"`, ``, `already has an inverse`},
+		{"種類の合わない逆方向", `references 逆: 端末 [*] inverse いまの認証キー "説明"`, ``, `points at entity "認証キー", not "会員"`},
 		{"関係で決めるgivenの説明", ``, `entry e query by 管理者 {
     given キー: 認証キー "説明"
     given 端末: キー.端末 "説明"
@@ -156,7 +156,7 @@ func TestReferencesResolveErrors(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			src := refSys
 			if c.decl != "" {
-				src = strings.Replace(src, `references 統合先: 会員 0..1`, c.decl+"\n    references 統合先: 会員 0..1", 1)
+				src = strings.Replace(src, `references 統合先: 会員 [0..1]`, c.decl+"\n    references 統合先: 会員 [0..1]", 1)
 			}
 			var got []string
 			for _, d := range build(t, src+c.body+"\n}\n") {
@@ -264,7 +264,7 @@ system S as 越し {
   }
   entity 認証キー {
     state 状態: 未発行 | 有効
-    references 端末: 端末 1 "この認証キーを使う端末"
+    references 端末: 端末 [1] "この認証キーを使う端末"
   }
   entry 登録する command by 管理者 {
     given 端末: 端末 "登録する端末"
@@ -320,8 +320,8 @@ system S as 越し {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
   }
   entity 所属 {
-    references 会員: 会員 1 "所属する会員"
-    references グループ: グループ 1 "所属先のグループ"
+    references 会員: 会員 [1] "所属する会員"
+    references グループ: グループ [1] "所属先のグループ"
   }
   entry 所属させる command by 管理者 {
     given 所: 所属 "作る所属"
@@ -362,8 +362,8 @@ system S as 越し {
   }
   entity 所属 {
     state 状態: 未作成 { describe "未作成の所属" } | 作成済み { describe "作成済みの所属" }
-    references 会員: 会員 1 "所属する会員"
-    references グループ: グループ 1 "所属先のグループ"
+    references 会員: 会員 [1] "所属する会員"
+    references グループ: グループ [1] "所属先のグループ"
   }
   entry 所属させる command by 管理者 {
     given 所: 所属 "作る所属"
@@ -405,13 +405,13 @@ shape 越し { fail 届かない not applied }
 system S as 越し {
   entity 会員 {
     state 状態: 有効 | 退会済み
-    references グループ: グループ * "会員を追加したグループ"
-    references 推薦者: 会員 0..1 "推薦者の会員"
+    references グループ: グループ [*] "会員を追加したグループ"
+    references 推薦者: 会員 [0..1] "推薦者の会員"
     many 連絡先 { state 種類: 電話 | メール }
   }
   entity グループ {
     state 状態: 有効 | 削除済み
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   entry 退会する command by 管理者 {
     given 員: 会員 "退会する会員"
@@ -523,11 +523,11 @@ system S as 越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   entry グループに追加する command by 管理者 {
     describe "会員をグループに追加する"
@@ -578,8 +578,8 @@ system 会員サーバー as ネットワーク越し {
     state 状態: 確定 { describe "確定の会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
 
   entry 統合する command by 管理者 {
@@ -671,11 +671,11 @@ system S as 越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   entry グループに追加する command by 管理者 {
     describe "会員をグループに追加する"
@@ -723,11 +723,11 @@ system S as 越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   entry グループに追加する command by 管理者 {
     describe "会員をグループに追加する"
@@ -780,8 +780,8 @@ system 会員サーバー as ネットワーク越し {
     state 状態: 確定 { describe "確定の会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
 
   entry 統合する command by 管理者 {
@@ -910,7 +910,7 @@ system S as 越し {
   }
   entity 注文 {
     state 状況: 未作成 { describe "作っていない注文" } | 確定 { describe "確定した注文" }
-    references 届け先: 届け先 0..1 "注文を届ける届け先"
+    references 届け先: 届け先 [0..1] "注文を届ける届け先"
   }
   entry 確定する command by 管理者 {
     given 注文: 注文 "確定する注文"

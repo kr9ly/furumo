@@ -17,7 +17,7 @@ func TestGivenCondition(t *testing.T) {
 	const (
 		create  = "      create お気に入り { 会員 = 会員; 商品 = 商品 }\n"
 		checked = "    when お気に入り is not null { fail 登録済み }\n    when お気に入り is null {\n" + create + "      result 登録完了\n    }\n"
-		given   = "given お気に入り: お気に入り 0..1 { 会員 is 会員 and 商品 is 商品 }"
+		given   = "given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }"
 		missing = `a record of "お気に入り" with the same 会員, 商品 may already exist`
 	)
 	for _, c := range []struct{ name, old, new, want string }{
@@ -26,10 +26,10 @@ func TestGivenCondition(t *testing.T) {
 		{"確かめないで作る", checked, create + "    result 登録完了\n", missing},
 		{"同じ組を2回作る", create, create + strings.Replace(create, "create お気に入り", `create 新: お気に入り "もう1件"`, 1), missing},
 		{"待ったあとに作る", create + "      result 登録完了\n", "      call 通知.送る() {\n        when result 送信完了 {\n  " + create + "          result 登録完了\n        }\n      }\n", missing},
-		{"組が足りない", given, "given お気に入り: お気に入り 0..1 { 会員 is 会員 }", "exactly the names of one unique"},
-		{"同じ名前が2回", given, "given お気に入り: お気に入り 0..1 { 会員 is 会員 and 会員 is 会員 }", "is written twice in the condition"},
-		{"後ろの given", given, "given お気に入り: お気に入り 0..1 { 会員 is 会員 and 商品 is 別 }", "is not a given written before this one"},
-		{"種類が違う", given, "given お気に入り: お気に入り 0..1 { 会員 is 商品 and 商品 is 会員 }", "points at entity"},
+		{"組が足りない", given, "given お気に入り: お気に入り [0..1] { 会員 is 会員 }", "exactly the names of one unique"},
+		{"同じ名前が2回", given, "given お気に入り: お気に入り [0..1] { 会員 is 会員 and 会員 is 会員 }", "is written twice in the condition"},
+		{"後ろの given", given, "given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 別 }", "is not a given written before this one"},
+		{"種類が違う", given, "given お気に入り: お気に入り [0..1] { 会員 is 商品 and 商品 is 会員 }", "points at entity"},
 		{"説明を書く", given, given + ` "お気に入り"`, "takes no description"},
 		{"関連端を付け替える", create, create + "      move お気に入り.商品: null to 商品\n", "is listed in unique"},
 	} {
@@ -64,7 +64,7 @@ system サーバー as ネットワーク越し {
   entity 会員 { state 状態: 有効 { describe "有効な会員" } }
   entry 登録する command by 利用者 {
     describe "登録する"
-    given 会員: 会員 0..1 { 番号 is 入力した番号 }
+    given 会員: 会員 [0..1] { 番号 is 入力した番号 }
     when 会員 is not null { fail 登録済み }
     when 会員 is null {
       create 会員 { 状態 = 有効; 番号 = 1 }

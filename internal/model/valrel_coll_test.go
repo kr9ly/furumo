@@ -14,11 +14,11 @@ system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ [*] "会員が入っているグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 [*] inverse グループ "グループに入っている会員"
   }
   decision 判定する() {
     describe "表彰するかを決める"
@@ -388,10 +388,10 @@ shape ネットワーク越し { fail 届かない not applied }
 system S as ネットワーク越し {
   describe "サーバー"
   entity 会員 {
-    references 所属: グループ 0..1 "所属するグループ"
+    references 所属: グループ [0..1] "所属するグループ"
   }
   entity グループ {
-    references 会員: 会員 * inverse 所属 "所属する会員"
+    references 会員: 会員 [*] inverse 所属 "所属する会員"
   }
   decision 上限() {
     describe "上限を超えたか"
@@ -450,15 +450,15 @@ shape ネットワーク越し { fail 届かない not applied }
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 社員 {
-    references 本人: 会員 1 "本人の会員"
+    references 本人: 会員 [1] "本人の会員"
   }
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ [*] "会員が入っているグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 [*] inverse グループ "グループに入っている会員"
   }
   decision 上限() {
     describe "所属の上限を超えたか"

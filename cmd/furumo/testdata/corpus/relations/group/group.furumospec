@@ -6,11 +6,11 @@ system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   entry グループに追加する command by 管理者 {
     describe "会員をグループに追加する"

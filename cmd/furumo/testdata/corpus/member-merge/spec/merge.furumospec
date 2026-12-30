@@ -9,8 +9,8 @@ system 会員サーバー as ネットワーク越し {
     state 状態: 確定 { describe "確定の会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
 
   decision 合算() {

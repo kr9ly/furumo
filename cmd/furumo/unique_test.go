@@ -18,8 +18,8 @@ system サーバー as ネットワーク越し {
   entity 会員 { state 状態: 有効 { describe "有効な会員" } }
   entity お気に入り {
     state 表示: 表示中 { describe "表示中のお気に入り" }
-    references 会員: 会員 1 "登録した会員"
-    references 関連: お気に入り * "関連するお気に入り"
+    references 会員: 会員 [1] "登録した会員"
+    references 関連: お気に入り [*] "関連するお気に入り"
     UNIQUE
   }
   entry 見る query by 利用者 {

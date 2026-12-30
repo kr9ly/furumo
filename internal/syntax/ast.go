@@ -234,7 +234,7 @@ type Given struct {
 	Text string   `json:"text"`
 	// 多重度。"" は、行が1件ある（テストする人が用意する）。"0..1" は、無いかもしれない（読む前に is null の分岐を書く）
 	Mult string `json:"mult,omitempty"`
-	// Where は、条件で選ぶ given の条件（given x: 種類 0..1 { 会員 is 会員 and 商品 is 商品 }）
+	// Where は、条件で選ぶ given の条件（given x: 種類 [0..1] { 会員 is 会員 and 商品 is 商品 }）
 	Where []GivenCond `json:"where,omitempty"`
 	// Created は、create が作った given（furumospec には書いていない）
 	Created bool `json:"-"`

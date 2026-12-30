@@ -4,10 +4,10 @@ shape ネットワーク越し { }
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   decision 追加前() {
     describe "追加の前に、上級の会員がいるかを判定する"

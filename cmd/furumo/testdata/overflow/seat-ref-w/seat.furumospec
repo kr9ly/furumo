@@ -5,9 +5,9 @@ system サーバー as ネットワーク越し {
   describe "予約のサーバー"
   entity 席 {
     state 状態: 空き { describe "空いている席" } | 予約済み { describe "予約された席" }
-    references 予約: 予約 0..1 "この席の予約"
+    references 予約: 予約 [0..1] "この席の予約"
   }
-  entity 予約 { references 席: 席 1 "予約した席" }
+  entity 予約 { references 席: 席 [1] "予約した席" }
 
   entry 予約する command by 利用者 {
     describe "席を予約する"

@@ -9,7 +9,7 @@
 `given` の説明の文字列（「認証キーから決まる端末」「注文の届け先」）は、furumoが読まない。どのレコードの話かは検査されず、テスト仕様書にも出ない。エージェントは、関係を `references` で宣言し、`given` を関係で決める。furumoは、指す先が無い場合の分岐と、結ぶ前に読む経路を検査する。テスト仕様書には、「「会員証の会員」の統合先」のように、どのレコードの話かが出る。
 
 ```furumospec excerpt
-    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
 ```
 
 ## 関連端を宣言する
@@ -19,7 +19,7 @@
 `references 名前: 種類 多重度 "説明"` は、この `entity` のレコードが、種類の `entity` のレコードを指す関連端。同じ種類も指せる。
 
 ```furumospec excerpt
-    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
 ```
 
 ### 多重度を書く
@@ -27,7 +27,7 @@
 多重度は `1`（読む時点で、必ず1件を指している）、`0..1`（0件か1件）、`*`（何件でも）のどれか。省けない。
 
 ```furumospec excerpt
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
 ```
 
 ### 逆方向に名前を付ける
@@ -35,7 +35,7 @@
 `references 名前: 種類 多重度 inverse もとの名前 "説明"` は、もとの関連端を逆にたどる名前。値はもとの方向から決まる。逆方向の値は変えられない。
 
 ```furumospec excerpt
-    references 統合元: 会員 * inverse 統合先 "この会員に統合した会員"
+    references 統合元: 会員 [*] inverse 統合先 "この会員に統合した会員"
 ```
 
 ### 名前は「の」に続けて読める語にする
@@ -137,8 +137,8 @@ shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   entity 会員 {
     state 状態: 確定 { describe "確定の会員" } | 統合済み { describe "統合済みの会員" }
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "この会員に統合した会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "この会員に統合した会員"
   }
   entry 統合する command by 管理者 {
     describe "2つの会員を統合する"
@@ -211,11 +211,11 @@ system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   entry グループに追加する command by 管理者 {
     describe "会員をグループに追加する"
@@ -286,8 +286,8 @@ system 所属サーバー as ネットワーク越し {
   }
   entity 所属 {
     state 状態: 未作成 { describe "未作成の所属" } | 作成済み { describe "作成済みの所属" }
-    references 会員: 会員 1 "所属する会員"
-    references グループ: グループ 1 "所属先のグループ"
+    references 会員: 会員 [1] "所属する会員"
+    references グループ: グループ [1] "所属先のグループ"
   }
   entry 所属させる command by 管理者 {
     describe "会員をグループに所属させる"

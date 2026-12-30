@@ -14,7 +14,7 @@ shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
   entity 端末 { @note "値のデータソース" }
-  entity 認証キー { references 端末: 端末 1 "キーの端末" }
+  entity 認証キー { references 端末: 端末 [1] "キーの端末" }
   decision 確かめる() {
     describe "番号を確かめる"
     result 通る
@@ -71,7 +71,7 @@ func TestRelationItem(t *testing.T) {
 func TestRelationItemOptional(t *testing.T) {
 	src := strings.ReplaceAll(relSpec, "持ち主.番号", "キー.端末.番号")
 	src = strings.Replace(src, "    given 持ち主: キー.端末\n", "", 1)
-	src = strings.Replace(src, `端末 1 "キーの端末"`, `端末 0..1 "キーの端末"`, 1)
+	src = strings.Replace(src, `端末 [1] "キーの端末"`, `端末 [0..1] "キーの端末"`, 1)
 	// 指していると決める条件の無い経路
 	i := strings.Index(src, "    when キー.端末 is 指定 {")
 	j := strings.Index(src, "values 番号 {")
@@ -103,7 +103,7 @@ func TestRelationItemOptional(t *testing.T) {
 func TestRelationItemLinked(t *testing.T) {
 	src := strings.ReplaceAll(relSpec, "持ち主.番号", "キー.端末.番号")
 	src = strings.Replace(src, "    given 持ち主: キー.端末\n", "", 1)
-	src = strings.Replace(src, `端末 1 "キーの端末"`, `端末 0..1 "キーの端末"`, 1)
+	src = strings.Replace(src, `端末 [1] "キーの端末"`, `端末 [0..1] "キーの端末"`, 1)
 	i := strings.Index(src, "    when キー.端末 is 指定 {")
 	j := strings.Index(src, "values 番号 {")
 	src = src[:i] + `    when キー.端末 is null { fail 端末の無いキー }
@@ -135,8 +135,8 @@ system 会員サーバー as ネットワーク越し {
     state 状態: 確定 { describe "使える会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
 
   decision 合算() {

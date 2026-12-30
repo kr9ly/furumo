@@ -10,11 +10,11 @@ func TestReferences(t *testing.T) {
 	src := `system サーバー as 通信 {
   entity 会員 {
     state 状態: 確定 | 統合済み
-    references 統合先: 会員 0..1 "まとめた先の会員"
-    references 統合元: 会員 * inverse 統合先 "この会員にまとめた会員"
+    references 統合先: 会員 [0..1] "まとめた先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "この会員にまとめた会員"
   }
   entity 認証キー {
-    references 端末: 端末 1 "この認証キーを使う端末"
+    references 端末: 端末 [1] "この認証キーを使う端末"
   }
   entry 統合する command by 管理者 {
     given 統合元: 会員 "まとめて使わなくする会員"
@@ -64,7 +64,7 @@ func TestReferences(t *testing.T) {
 		t.Errorf("move = %+v", m)
 	}
 	// 多重度が無いとエラー
-	_, errs = Parse("a.furumospec", strings.Replace(src, "会員 0..1 \"まとめた先の会員\"", "会員 \"まとめた先の会員\"", 1))
+	_, errs = Parse("a.furumospec", strings.Replace(src, "会員 [0..1] \"まとめた先の会員\"", "会員 \"まとめた先の会員\"", 1))
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "write the multiplicity of the reference") {
 		t.Errorf("多重度の無い references がエラーにならない: %v", errs)
 	}

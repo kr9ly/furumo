@@ -17,11 +17,11 @@ system サーバー as ネットワーク越し {
   }
   entity 会員 {
     state 状態: 有効 { describe "ログインできる会員" }
-    references カート: カート 0..1 "会員のカート"
+    references カート: カート [0..1] "会員のカート"
   }
   entity セッション {
     state ログイン状態: 未ログイン { describe "ログインしていない" } | ログイン中 { describe "ログインしている" }
-    references 会員: 会員 0..1 "ログインしている会員"
+    references 会員: 会員 [0..1] "ログインしている会員"
   }
 
   entry ログインする command by アプリ {

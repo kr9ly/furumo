@@ -10,13 +10,13 @@ system サーバー as ネットワーク越し {
               | 登録済み { describe "登録済みの端末" }
               | 稼働中 { describe "稼働中の端末" }
               | 失効済み { describe "失効済みの端末" }
-    references いまの認証キー: 認証キー 0..1 "端末がいま使っている認証キー"
+    references いまの認証キー: 認証キー [0..1] "端末がいま使っている認証キー"
   }
   entity 認証キー {
     state 状態: 未発行 { describe "未発行の認証キー" }
               | 有効 { describe "有効な認証キー" }
               | 無効 { describe "無効な認証キー" }
-    references 端末: 端末 1 "この認証キーを使う端末"
+    references 端末: 端末 [1] "この認証キーを使う端末"
   }
 
   entry 端末を登録する command by 管理者 {

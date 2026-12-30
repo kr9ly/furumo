@@ -228,13 +228,13 @@ shape ネットワーク越し { }
 system グループサーバー as ネットワーク越し {
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity 部屋 { @note "定員のデータソース" }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" }
-    references 部屋: 部屋 1 "グループが使う部屋"
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
+    references 部屋: 部屋 [1] "グループが使う部屋"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   decision 定員を判定する() {
     describe "追加後の人数が定員以内かを確かめる"

@@ -20,8 +20,8 @@ system サーバー as ネットワーク越し {
     state 状態: 募集中 { describe "参加を受け付けるグループ" } | 締切 { describe "参加を締め切ったグループ" }
   }
   entity 所属 {
-    references 会員: 会員 0..1 "グループに入った会員"
-    references グループ: グループ 0..1 "会員が入ったグループ"
+    references 会員: 会員 [0..1] "グループに入った会員"
+    references グループ: グループ [0..1] "会員が入ったグループ"
   }
 
   entry グループを作る command by 利用者 {

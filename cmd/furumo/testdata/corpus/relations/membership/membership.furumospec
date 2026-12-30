@@ -11,8 +11,8 @@ system 所属サーバー as ネットワーク越し {
   }
   entity 所属 {
     state 状態: 未作成 { describe "未作成の所属" } | 作成済み { describe "作成済みの所属" }
-    references 会員: 会員 1 "所属する会員"
-    references グループ: グループ 1 "所属先のグループ"
+    references 会員: 会員 [1] "所属する会員"
+    references グループ: グループ [1] "所属先のグループ"
   }
   entry 所属させる command by 管理者 {
     describe "会員をグループに所属させる"

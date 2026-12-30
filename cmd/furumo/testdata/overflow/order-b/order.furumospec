@@ -3,7 +3,7 @@ shape ネットワーク越し { fail 通信エラー not applied }
 
 system サーバー as ネットワーク越し {
   describe "ネットショップのサーバー"
-  entity 会員 { references 注文: 注文 * "会員の注文" }
+  entity 会員 { references 注文: 注文 [*] "会員の注文" }
   entity 注文 { state 状態: 受付 { describe "受け付けた注文" } | 取消 { describe "取り消した注文" } }
 
   entry 注文する command by 利用者 {

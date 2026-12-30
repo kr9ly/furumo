@@ -55,14 +55,14 @@ system サーバー as ネットワーク越し {
   entity 商品 { state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" } }
   entity 会員 {
     state 状態: 有効 { describe "会員" }
-    references 商品: 商品 0..1 "見ている商品"
+    references 商品: 商品 [0..1] "見ている商品"
   }
 `
 	for name, c := range map[string]struct{ body, want string }{
 		"read outside the null branch": {`
   entry 販売を終える command by 利用者 {
     describe "販売を終える"
-    given 商品: 商品 0..1 "商品"
+    given 商品: 商品 [0..1] "商品"
     move 商品.販売: 販売中 | 販売終了 to 販売終了
     result 終了
   }`, `"商品" may be missing at this point, and "商品.販売" reads that record`},
@@ -103,10 +103,10 @@ shape ネットワーク越し { fail 通信エラー not applied }
 
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 端末 { references 鍵: 鍵 0..1 "いまの鍵" }
+  entity 端末 { references 鍵: 鍵 [0..1] "いまの鍵" }
   entity 鍵 {
     state 状態: 有効 { describe "使える鍵" }
-    references 端末: 端末 1 "鍵を発行した端末"
+    references 端末: 端末 [1] "鍵を発行した端末"
   }
   entry 登録する command by 利用者 {
     describe "端末を登録する"
@@ -138,7 +138,7 @@ shape ネットワーク越し { fail 通信エラー not applied }
 system サーバー as ネットワーク越し {
   describe "サーバー"
   entity 商品 { state 販売: 販売中 { describe "販売中の商品" } }
-  entity お気に入り { references 商品: 商品 0..1 "お気に入りの商品" }
+  entity お気に入り { references 商品: 商品 [0..1] "お気に入りの商品" }
 
   entry 商品を登録する command by 利用者 {
     describe "商品を登録する"
@@ -182,7 +182,7 @@ system サーバー as ネットワーク越し {
     external "管理者が管理画面で登録する"
     state 販売: 販売中 { describe "販売中の商品" }
   }
-  entity お気に入り { references 商品: 商品 0..1 "お気に入りの商品" }
+  entity お気に入り { references 商品: 商品 [0..1] "お気に入りの商品" }
 
   entry お気に入りに入れる command by 利用者 {
     describe "お気に入りに入れる"
@@ -258,7 +258,7 @@ shape ネットワーク越し { fail 通信エラー not applied }
 
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 会員 { references 注文: 注文 * "会員の注文" }
+  entity 会員 { references 注文: 注文 [*] "会員の注文" }
   entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
 
   entry 注文する command by 利用者 {

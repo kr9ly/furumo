@@ -551,9 +551,19 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			return nil, err
 		}
 		mult := ""
-		if p.atMult01() {
+		switch {
+		case p.at(TokPunct, "["):
+			p.pos++
+			if !p.atMult01() {
+				return nil, p.errAt(p.peek(), "a given takes [0..1] only. found %s", p.describe(p.peek()))
+			}
 			mult = "0..1"
 			p.pos += 4
+			if err := p.punct("]"); err != nil {
+				return nil, err
+			}
+		case p.atBareMult():
+			return nil, p.errAt(p.peek(), "write the multiplicity in square brackets after the entity: [0..1]")
 		}
 		var where []GivenCond
 		if p.hasBlock() {
@@ -1419,7 +1429,7 @@ func (p *parser) valueName(what string) (string, error) {
 	return p.name(what)
 }
 
-// 「references 名前: 種類 多重度 inverse もとの名前 "説明"」。多重度は 1、0..1、*。
+// 「references 名前: 種類 [多重度] inverse もとの名前 "説明"」。多重度は 1、0..1、*。
 func (p *parser) reference(n Node) (Item, error) {
 	r := &Reference{Node: n}
 	var err error
@@ -1433,15 +1443,22 @@ func (p *parser) reference(n Node) (Item, error) {
 		return nil, err
 	}
 	t := p.peek()
-	switch {
-	case t.Kind == TokIdent && (t.Text == "1" || t.Text == "*"):
+	if !p.at(TokPunct, "[") {
+		return nil, p.errAt(t, "write the multiplicity of the reference in square brackets after the entity: [1], [0..1], or [*]. found %s", p.describe(t))
+	}
+	p.pos++
+	switch t := p.peek(); {
+	case t.Kind == TokIdent && (t.Text == "1" || t.Text == "*") || t.Kind == TokPunct && t.Text == "*":
 		r.Mult = t.Text
 		p.pos++
 	case p.atMult01():
 		r.Mult = "0..1"
 		p.pos += 4
 	default:
-		return nil, p.errAt(t, "write the multiplicity of the reference after the entity: 1, 0..1, or *. found %s", p.describe(t))
+		return nil, p.errAt(t, "the multiplicity is 1, 0..1, or *. found %s", p.describe(t))
+	}
+	if err := p.punct("]"); err != nil {
+		return nil, err
 	}
 	if p.atKw("inverse") {
 		p.pos++
@@ -1497,6 +1514,12 @@ func (p *parser) givenConds() ([]GivenCond, error) {
 		p.pos++
 	}
 	return out, p.punct("}")
+}
+
+// 角括弧で囲まない多重度が続くか。
+func (p *parser) atBareMult() bool {
+	t := p.peek()
+	return (t.Text == "1" || t.Text == "*") || p.atMult01()
 }
 
 // 多重度の「0..1」が続くか。

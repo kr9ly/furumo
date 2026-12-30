@@ -9,7 +9,7 @@ system サーバー as ネットワーク越し {
   }
   entity 端末 {
     state 登録: 登録済み { describe "登録した端末" }
-    references キー: キー 0..1 "端末のキー"
+    references キー: キー [0..1] "端末のキー"
   }
 
   entry キーを再発行する command by 利用者 {

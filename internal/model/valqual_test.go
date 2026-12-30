@@ -576,8 +576,8 @@ system 会員サーバー as ネットワーク越し {
     state 状態: 確定 { describe "使える会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
-    references 統合先: 会員 0..1 "統合先の会員"
-    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+    references 統合先: 会員 [0..1] "統合先の会員"
+    references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
 
   decision 合算() {
@@ -844,12 +844,12 @@ shape ネットワーク越し { }
 system グループサーバー as ネットワーク越し {
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" }
-    references グループ: グループ * "会員を追加したグループ"
+    references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" }
-    references 会員: 会員 * inverse グループ "グループに追加した会員"
-    references 責任者: 会員 1 "グループの責任者"
+    references 会員: 会員 [*] inverse グループ "グループに追加した会員"
+    references 責任者: 会員 [1] "グループの責任者"
   }
   decision 定員を判定する() {
     describe "追加後の人数が定員以内かを確かめる"

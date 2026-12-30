@@ -8,10 +8,10 @@
 
 ## 無いかもしれないレコードを受け取る
 
-`given 名前: 種類 0..1 "説明"` は、無いかもしれないレコード。読む前に `名前 is null` か `名前 is not null` で分ける。分けずに読む経路は、エラーになる。
+`given 名前: 種類 [0..1] "説明"` は、無いかもしれないレコード。読む前に `名前 is null` か `名前 is not null` で分ける。分けずに読む経路は、エラーになる。
 
 ```furumospec excerpt
-    given 会員: 会員 0..1 "登録するメールアドレスの会員"
+    given 会員: 会員 [0..1] "登録するメールアドレスの会員"
     when 会員 is not null { fail 登録済み }
 ```
 
@@ -104,7 +104,7 @@ system サーバー as ネットワーク越し {
   entity 会員 {
     state 状態: 有効 { describe "登録した会員" }
               | 退会済み { describe "退会した会員" }
-    references カート: カート 0..1 "会員のカート"
+    references カート: カート [0..1] "会員のカート"
   }
   entity カート {
     state 中身: 空 { describe "空のカート" } | 商品あり { describe "商品が入ったカート" }
@@ -112,7 +112,7 @@ system サーバー as ネットワーク越し {
 
   entry 会員を登録する command by 利用者 {
     describe "会員を登録する。登録すると、会員のカートができる"
-    given 会員: 会員 0..1 "登録するメールアドレスの会員"
+    given 会員: 会員 [0..1] "登録するメールアドレスの会員"
     when 会員 is not null { fail 登録済み }
     when 会員 is null {
       create カート: カート "新しいカート" { 中身 = 空 }

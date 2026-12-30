@@ -68,7 +68,7 @@ func (e *Error) Error() string {
 	return b.String()
 }
 
-const punct = "{}():;|.,="
+const punct = "{}()[]:;|.,="
 
 // 識別子として使えない語。文がキーワードで始まる、という規則を
 // 字句だけで判定できるように、全部を予約する。

@@ -11,8 +11,8 @@ system サーバー as ネットワーク越し {
     state 状態: 募集中 { describe "参加を受け付けるグループ" } | 締切 { describe "参加を締め切ったグループ" }
   }
   entity 所属 {
-    references 会員: 会員 0..1 "グループに入った会員"
-    references グループ: グループ 0..1 "会員が入ったグループ"
+    references 会員: 会員 [0..1] "グループに入った会員"
+    references グループ: グループ [0..1] "会員が入ったグループ"
   }
 
   entry グループを作る command by 利用者 {
@@ -23,7 +23,7 @@ system サーバー as ネットワーク越し {
 
   entry 参加を締め切る command by 利用者 {
     describe "グループの参加を締め切る"
-    given グループ: グループ 0..1 "締め切るグループ"
+    given グループ: グループ [0..1] "締め切るグループ"
     when グループ is null { fail 前提なし }
     when グループ is not null {
       when グループ.状態 is 締切 { fail 締め切れない }
@@ -37,8 +37,8 @@ system サーバー as ネットワーク越し {
   entry グループに参加する command by 利用者 {
     describe "グループに参加する"
     given 会員: 会員 "ログインしている会員"
-    given グループ: グループ 0..1 "参加するグループ"
-    given 所属: 所属 0..1 "会員の、このグループの所属"
+    given グループ: グループ [0..1] "参加するグループ"
+    given 所属: 所属 [0..1] "会員の、このグループの所属"
     when グループ is null { fail グループなし }
     when グループ is not null {
       when グループ.状態 is 締切 { fail 締切済み }
@@ -59,7 +59,7 @@ system サーバー as ネットワーク越し {
     describe "グループから抜ける"
     given 会員: 会員 "ログインしている会員"
     given グループ: グループ "抜けるグループ"
-    given 所属: 所属 0..1 "会員の、このグループの所属"
+    given 所属: 所属 [0..1] "会員の、このグループの所属"
     when 所属 is null { fail 参加していない }
     when 所属 is not null {
       when 所属.会員 is not 会員 or 所属.グループ is not グループ { fail 別の組 }
