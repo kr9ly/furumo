@@ -83,6 +83,8 @@ type vShared struct {
 	samePair map[[2]int32]*fNode
 	// 関連端の集まりの件数が 0 か、1以上であることの葉（sizePins）
 	sizeNode map[sizeKey]*fNode
+	// 関連端の集まりの中に、ある名前の given のレコードがあることの葉（sizePins）
+	memberNode map[memberKey]*fNode
 	// unique の行の式と、葉の木に直したもの。値は、2件の項目
 	uniqueExpr map[*vExpr][2]int32
 	uniqueNode map[*fNode][2]int32
@@ -372,6 +374,7 @@ func (m *Model) resolveValues() {
 	m.compileValues()
 	vl.joinBlocks()
 	vl.eqNodes()
+	m.memberNodes()
 	if m.sectionAlias != nil {
 		return
 	}

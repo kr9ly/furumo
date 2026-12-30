@@ -320,3 +320,65 @@ func (m *Model) checkCollAssumes() {
 		}
 	}
 }
+
+// memberNode の鍵。
+type memberKey struct {
+	item  int32
+	given string
+}
+
+// 集まりの中の1件が、given の名前のレコードである葉。読んでいる項目の全部が、同じ1件で等しい。
+// 一覧の中の文字列は any で比べられないので、足さない。
+func (m *Model) memberNodes() {
+	vl := m.vals
+	sh := vl.vShared
+	if len(sh.collOf) == 0 {
+		return
+	}
+	names := map[string]bool{}
+	for _, sys := range m.Systems {
+		for _, entry := range sys.Entries {
+			for _, it := range entry.Body {
+				if g, ok := it.(*syntax.Given); ok {
+					names[g.Name] = true
+				}
+			}
+		}
+	}
+	for path, parent := range sh.collOf {
+		for _, name := range sortedKeys(names) {
+			var parts []*fNode
+			for _, base := range sortedBases(sh.collChildOf, path) {
+				child := sh.collChildOf[qualKey{base, path}]
+				other := base
+				if q, ok := sh.qualOf[qualKey{base, name}]; ok && !sh.aliased[q] {
+					other = q
+				}
+				if sh.items[child].kind == vText {
+					continue
+				}
+				if f := vl.itemEq(child, other, 0); f != nil {
+					parts = append(parts, f)
+				}
+			}
+			if len(parts) == 0 {
+				continue
+			}
+			if sh.memberNode == nil {
+				sh.memberNode = map[memberKey]*fNode{}
+			}
+			sh.memberNode[memberKey{parent, name}] = leaf(lit{kind: lQuant, q: fAndOf(parts...), many: parent})
+		}
+	}
+}
+
+func sortedBases(children map[qualKey]int32, path string) []int32 {
+	var out []int32
+	for k := range children {
+		if k.qual == path {
+			out = append(out, k.base)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
