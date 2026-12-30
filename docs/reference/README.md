@@ -67,6 +67,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `entity` | `system` | `entity 名前 { state … }`、`entity 名前 exit keep { … }`、`entity 名前 exit reset { … }` | `state` を持つもの。`state` を変えられるのは、それを書いた `system` の中だけ。`go exit` か起動の操作（`system` の直下の `on` で、`go replace` か `go reset` で画面を作るもの）がある `system` では、`state` を持つ `entity` に、アプリが終了したあとに `state` が残るか（`exit keep`）、初期値に戻るか（`exit reset`）を必ず書く。アプリは、どの状態からでも終了しうる。画面を持たない `system` の `entity` には書けない |
 | `state` | `entity`、値、`screen` | `state 名前: 値 \| 値 { … } \| 値` | 同時に1つの値を取る。1つのブロックに、いくつでも並べてよく、並べた `state` は全部が同時にある（`screen` でも `entity` でも同じ）。名前は省けない。最初の値が初期値。値の `{ }` の中の `state` は、その値の間だけ存在する。`system` の直下には書けない |
 | `many` | `entity` | `many 名前 { state … }` | 同じ種類の子を複数持つ。件数は持たない。最初は1件も無い |
+| `references` | `entity` | `references 名前: 種類 多重度 "…"`、`references 名前: 種類 多重度 inverse もとの名前 "…"` | ほかのレコード（同じ種類を含む）を指す関連端。多重度は `1`、`0..1`、`*`。`inverse` は逆方向の名前で、値はもとの方向から決まる。`given 名前: 名前.関連端` で、たどった先のレコードに結ぶ（説明は書かない）。指す先が無いことは `null`（`move 会員.統合先: null to 統合先`、`when 会員.統合先 is null`） |
 | `external` | 値 | `external "理由"` | furumospecに書いていない処理で、いつでもその値になりうる。`many` の最初の値に書くと、子ができることを表す |
 | `transient` | 値 | `transient` | 止まっていてはいけない値。その値のまま、furumospecに書いた処理（待っている呼び出し、`do`、呼び出し先があとで実行する処理、`external`）のどれもその値から出さない状態になりうれば、警告。利用者の操作と、呼び出し元がfurumospecの中に無い `entry` は数えない。その値から出る遷移が無ければエラー。1つの値に1回だけ書け、理由は書かない |
 | `given` | `screen`、本体 | `given 名前: entity "説明"`、`given 名前: system.entity "説明"` | トリガーに登場する `entity` の1件に名前を付ける。呼び出す側は渡さない。渡すときは、`entry` と `process` の引数にする。説明は省けない。`screen` の直下に書くと、その画面の全部のトリガーで使える。同じ `entity` に2つ書くと、同じレコードの場合と別のレコードの場合を、どちらも探索する |
@@ -161,13 +162,12 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
   - `system` の中: `entity`、`entry` と `operation`（名前を共有する）、`process` と `decision`（名前を共有する）、`policy`、`fail`、直下の `on` と `do`、`screen`（値の中の `screen` も含む）。`screen` は、直下の `on`、`do`、`process` と同じ名前にできない
   - `screen` の中: `on` と `do`、`process`、`policy`、`state`（値の中の `state` と、入れ子の画面の `state` も含む。親の画面の `state` と同じ名前にできない）
   - `entity` の中: `state`（値の中の `state` も含む。`many` の中は、`many` ごとに別の範囲）。`state` の中: 値
-- 画面の `state` は、名前だけで参照する。入れ子の画面からは、親の `state` と `given` を名前だけで使える。親から子の `state` は使えない
-- `entity` の `state` は、`given` か引数の名前から `注文.状況`。値の中の `state` も `注文.発送`。`many` は `注文.明細.状態`
+- 画面の `state` は、名前だけで参照する。入れ子の画面からは、親の `state` と `given` を名前だけで使える。親から子の `state` は使えない。`entity` の `state` は、`given` か引数の名前から `注文.状況`。値の中の `state` も `注文.発送`。`many` は `注文.明細.状態`
 - ほかの `system` のものは、`system名.名前`。`call 決済.請求する()`、`send 通知.知らせる()`、`given 注文: データベース.注文 "…"`
 - 自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
 - `from` のトリガーは、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
 - 引数は、`given` か引数の名前を `,` で区切って渡す。`actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
-- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `input` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe`
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `input` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe` `references` `inverse` `null`
 - キーワードと同じ名前は、バッククォートで囲めば使える（`` `item` ``）。囲みは名前に含まれない。仕様書とエラーの文には、名前だけが出る。マーカーは、囲んでも囲まなくても合う
 - `values` のブロックの中と、トップレベルの `item`、`bound`、`range`、`rule`、`assume` の中でだけ、次の語も名前に使えない（ほかの場所では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 

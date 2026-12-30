@@ -75,6 +75,20 @@ const (
 	ExitReset = "reset" // 初期値に戻る
 )
 
+// entity の中の「references 名前: 種類 多重度 inverse もとの名前 "説明"」。ほかのレコード（同じ種類を含む）を指す関連端。
+// Multは "1"、"0..1"、"*"。Inverseは、逆方向として宣言したときの、もとの方向の名前。もとの方向なら""
+type Reference struct {
+	Node
+	Name    string   `json:"name"`
+	Type    []string `json:"type"`
+	Mult    string   `json:"mult"`
+	Inverse string   `json:"inverse,omitempty"`
+	Text    string   `json:"text"`
+}
+
+// 関連端が指すレコードが無いことを表す値（move の遷移元と遷移先、条件の値）。
+const Null = "null"
+
 type Many struct {
 	Node
 	Name  string `json:"name"`

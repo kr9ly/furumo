@@ -102,7 +102,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxShape:      set("fail"),
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "decision", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
-	ctxEntity:     set("state", "many"),
+	ctxEntity:     set("state", "many", "references"),
 	ctxValue:      set("state", "screen", "show", "external", "transient", "describe", "leave"),
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show", KwInput),
 	ctxOperation:  set("result", "fail", "describe"),
@@ -422,6 +422,8 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			return &Many{n, name, items}, err
 		}
 		return &Entity{n, name, items, exit}, err
+	case "references":
+		return p.reference(n)
 	case "state":
 		return p.state(n)
 	case "external":
@@ -541,10 +543,11 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !p.at(TokString, "") {
-			return nil, p.errAt(p.peek(), "given needs a description, in quotes, of which one it refers to")
+		// 関係で決める given（given 端末: キー.端末）は、説明を書かない。書くかどうかは、名前の解決が確かめる
+		text := ""
+		if p.at(TokString, "") {
+			text, _ = p.str("the description")
 		}
-		text, _ := p.str("the description")
 		return &Given{n, name, typ, text}, nil
 	case "invariant":
 		e, err := p.impliesExpr()
@@ -991,7 +994,7 @@ func (p *parser) move(n Node) (Item, error) {
 		return nil, p.errAt(p.peek(), "move's source cannot be omitted. write creation as a transition from a value such as \"無い\"")
 	}
 	for {
-		v, err := p.name("the source value")
+		v, err := p.valueName("the source value")
 		if err != nil {
 			return nil, err
 		}
@@ -1012,7 +1015,7 @@ func (p *parser) move(n Node) (Item, error) {
 	if err = p.kw("to"); err != nil {
 		return nil, err
 	}
-	if m.To, err = p.name("the destination value"); err != nil {
+	if m.To, err = p.valueName("the destination value"); err != nil {
 		return nil, err
 	}
 	if p.hasBlock() {
@@ -1268,7 +1271,7 @@ func (p *parser) atom() (*Atom, error) {
 		return a, err
 	}
 	for {
-		v, err := p.name("a value")
+		v, err := p.valueName("a value")
 		if err != nil {
 			return nil, err
 		}
@@ -1335,4 +1338,50 @@ func (p *parser) leaveTo(n Node) (Item, error) {
 	p.pos++
 	value, err := p.name("the value of the outer state to become when the screen is left")
 	return &LeaveTo{Node: n, State: to, To: value}, err
+}
+
+// 値の名前か、null（関連端が指すレコードが無い）。
+func (p *parser) valueName(what string) (string, error) {
+	if p.atKw(Null) {
+		p.pos++
+		return Null, nil
+	}
+	return p.name(what)
+}
+
+// 「references 名前: 種類 多重度 inverse もとの名前 "説明"」。多重度は 1、0..1、*。
+func (p *parser) reference(n Node) (Item, error) {
+	r := &Reference{Node: n}
+	var err error
+	if r.Name, err = p.name("the reference's name"); err != nil {
+		return nil, err
+	}
+	if err := p.punct(":"); err != nil {
+		return nil, err
+	}
+	if r.Type, err = p.dotted("the entity's name"); err != nil {
+		return nil, err
+	}
+	t := p.peek()
+	switch {
+	case t.Kind == TokIdent && (t.Text == "1" || t.Text == "*"):
+		r.Mult = t.Text
+		p.pos++
+	case t.Kind == TokIdent && t.Text == "0" && p.pos+3 < len(p.toks) && p.toks[p.pos+1].Text == "." && p.toks[p.pos+2].Text == "." && p.toks[p.pos+3].Text == "1":
+		r.Mult = "0..1"
+		p.pos += 4
+	default:
+		return nil, p.errAt(t, "write the multiplicity of the reference after the entity: 1, 0..1, or *. found %s", p.describe(t))
+	}
+	if p.atKw("inverse") {
+		p.pos++
+		if r.Inverse, err = p.name("the name of the reference this is the inverse of"); err != nil {
+			return nil, err
+		}
+	}
+	if !p.at(TokString, "") {
+		return nil, p.errAt(p.peek(), "references needs a description, in quotes, of the record it points at")
+	}
+	r.Text, _ = p.str("the description")
+	return r, nil
 }
