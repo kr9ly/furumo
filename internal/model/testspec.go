@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1030,14 +1031,73 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			// 関連端は、レコードのキーで書いた値（recWrites）に無い。指しているか（含むか）で照合した結果を使う（refCanon）
 			if pr.Kind == "setup" && m.performs(sq, pr) {
 				for key := range m.madeBy(pr, p) {
-					if v := p.vars[key]; v != nil && v.ref != nil {
+					if v := p.vars[key]; v != nil && v.ref != nil && !recordRef(v) {
 						made[key] = true
 					}
 				}
 			}
 		}
 		// あとのシナリオの given が、setup のどのレコードかが決まれば、そのレコードの値で照合する（setupCorrespondence）
-		corr = setupCorrespondence(p)
+		// 割り当て（setupCombos）が求めた候補を使う。関連端だけで決まる対応（逆方向の名前の無いレコード）は、関係の条件で足す
+		corr = map[string][]setupRef{}
+		if len(p.setup) > 0 {
+			for g, refs := range p.setup[0].corr {
+				corr[g] = append(corr[g], refs...)
+			}
+		}
+		for g, refs := range setupCorrespondence(p) {
+			if _, ok := corr[g]; !ok {
+				corr[g] = refs
+			}
+		}
+		// 割り当て（setupCombos）が、最後のシナリオの事前条件のうち setup が準備したと求めたもの
+		if len(p.setup) > 0 {
+			for key := range p.setup[0].made {
+				made[key] = true
+			}
+		}
+		// 関連端（件のキーで持つもの）: setup が最後に書いた指す先が、要る指す先に合えば、準備したもの。指す先のレコードは、
+		// 最後のシナリオのどの given か（候補が1つのもの）で読み替える。どの given でもなければ、ほかのレコード
+		lastRec := map[string]recWrite{}
+		for _, s := range p.setup {
+			for k, w := range s.recWrites {
+				lastRec[k] = w
+			}
+		}
+		recGiven := map[string]string{}
+		for g, refs := range corr {
+			if len(refs) == 1 {
+				if rid, ok := p.setup[refs[0].Setup].rec[refs[0].Given]; ok {
+					recGiven[rid] = g
+				}
+			}
+		}
+		for key, set := range p.origin {
+			v := p.vars[key]
+			if !recordRef(v) {
+				continue
+			}
+			for _, r := range corr[strings.TrimSuffix(v.prefix, ".")] {
+				rid, ok := p.setup[r.Setup].rec[r.Given]
+				if !ok {
+					continue
+				}
+				w, ok := lastRec[rid+"."+v.st.Name]
+				if !ok || w.from == nil {
+					continue
+				}
+				name := w.to
+				if w.to != syntax.Null {
+					name = otherRecord
+					if g, ok := recGiven[w.to]; ok {
+						name = g
+					}
+				}
+				if i := valueIndex(v.st, name); i != absent && set[i] {
+					made[key] = true
+				}
+			}
+		}
 		for key, set := range p.origin {
 			v := p.vars[key]
 			if v == nil || v.many || v.ref != nil || v.prefix == "" {
@@ -1045,6 +1105,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 			for _, r := range corr[strings.TrimSuffix(v.prefix, ".")] {
 				rk := r.Given + "." + v.st.Name
+				if rid, ok := p.setup[r.Setup].rec[r.Given]; ok {
+					rk = rid + "." + v.st.Name
+				}
 				if w, ok := p.setup[r.Setup].recWrites[rk]; ok {
 					if set[w.i] {
 						made[key] = true
@@ -1075,7 +1138,10 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 		for key, set := range p.origin {
 			if v := p.vars[key]; v != nil && !v.many && v.prefix != "" {
-				// サーバーの entity の state は、件のキーで書いたものを読む（名前の違う given は、別のレコード）
+				// サーバーの entity の state は、割り当てたレコードのキーで書いたものを読む
+				if m.recordStates[v.st] {
+					continue
+				}
 				if i, ok := recWritten[key]; ok {
 					if set[i] {
 						made[key] = true
@@ -1646,7 +1712,15 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	for k, s := range p.setup {
 		for _, c := range s.c.conds {
 			v := s.c.p.vars[c.about]
-			if v != nil && (m.recordStates[v.st] && v.prefix != "" && setupRecWritten[c.about] || !(m.recordStates[v.st] && v.prefix != "") && setupWritten[v.st]) {
+			// サーバーの entity の state は、割り当てたレコードのキーで、前の setup が書いたかを見る
+			about := c.about
+			if v != nil && v.prefix != "" {
+				g := strings.TrimSuffix(v.prefix, ".")
+				if rid, ok := s.rec[g]; ok && strings.HasPrefix(about, g) {
+					about = rid + about[len(g):]
+				}
+			}
+			if v != nil && (m.recordStates[v.st] && v.prefix != "" && setupRecWritten[about] || !(m.recordStates[v.st] && v.prefix != "") && setupWritten[v.st]) {
 				continue
 			}
 			originRow = setupFirst[k]
@@ -1663,7 +1737,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			addPre(c.about, c.text)
 			valueText, valueReads = false, nil
 			if v != nil && len(pre) == n+1 && !v.many && v.prefix != "" && s.c.p.origin[c.about] != nil {
-				startConds[n] = startCond{v, s.c.p.origin[c.about]}
+				startConds[n] = startCond{v, s.c.p.origin[c.about], about}
 			}
 			originRow = -1
 		}
@@ -1755,7 +1829,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	if len(p.setup) > 0 {
-		pre = narrowStartConds(pre, p, startConds, m.recordStates)
+		pre = narrowStartConds(pre, p, startConds, m.recordStates, corr)
 	}
 	// 外からの呼び出しごとに行を分けたときは、事後条件も、その呼び出しの中で起きた変化を、その行に書く（splitState。2026-12-29）。
 	// 前は、テストケース全体の事後条件を最後の行に置いていて、1行目の呼び出しが変えたものが、2行目に出ていた。
@@ -2530,13 +2604,14 @@ const opRowBase = -1000
 type startCond struct {
 	v   *fvar
 	set map[int]bool
+	rk  string // サーバーの entity の state なら、件のキー（setup の手順は、割り当てたレコードのキー）
 }
 
 // setup を書いたテストケースで、始める前のデータについての条件のうち、同じ state についての条件（setup で指したシナリオが読む条件と、
 // ユースケースのトリガーの経路が読む条件）を、両方に入る値の1つの条件にする（2026-12-27）。前は、2つの条件が並び、実行できるデータ
 // （両方に入る値）が、どこにも書かれなかった。テストケースの数は変えない（重ならない組は、setup の組を選ぶときに外してある）。
 // 1つにした条件は、いちばん前の行に置く。setups は、setup の行の条件（pre の添字ごと）。トリガーの経路の条件は、p.origin から引く。
-func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond, rec map[*syntax.State]bool) []preCond {
+func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond, rec map[*syntax.State]bool, corr map[string][]setupRef) []preCond {
 	conds := map[int]startCond{}
 	for i, c := range setups {
 		conds[i] = c
@@ -2552,15 +2627,22 @@ func narrowStartConds(pre []preCond, p keptPath, setups map[int]startCond, rec m
 		if t, ok := originText(c.about, v, p.origin[c.about]); !ok || t == "" || !strings.HasSuffix(c.text, t) {
 			continue // 経路の事前条件のデータの文でない（値の層の文、手順のあとの値）
 		}
-		conds[i] = startCond{v, p.origin[c.about]}
+		conds[i] = startCond{v, p.origin[c.about], c.about}
+		// 最後のシナリオの given が setup のどのレコードか決まっていれば（候補が1つ）、そのレコードのキーでまとめる
+		g := strings.TrimSuffix(v.prefix, ".")
+		if refs := corr[g]; len(refs) == 1 && len(p.setup) > refs[0].Setup {
+			if rid, ok := p.setup[refs[0].Setup].rec[refs[0].Given]; ok {
+				conds[i] = startCond{v, p.origin[c.about], rid + c.about[len(g):]}
+			}
+		}
 	}
-	// 同じレコードの同じ state の条件をまとめる。サーバーの entity の state は、件のキー（given の名前）でまとめる。
+	// 同じレコードの同じ state の条件をまとめる。サーバーの entity の state は、件のキー（割り当てたレコード）でまとめる。
 	// 同じ種類の2件（統合元と統合先）を1つにすると、片方の条件が消える
 	byState := map[string][]int{}
 	for i, c := range conds {
 		k := fmt.Sprintf("%p", c.v.st)
 		if rec[c.v.st] {
-			k += "\x00" + pre[i].about
+			k += "\x00" + c.rk
 		}
 		byState[k] = append(byState[k], i)
 	}
@@ -2843,9 +2925,12 @@ func movedKey(trace []traceEvent, key string) bool {
 // あとのシナリオの given と、setup の given の対応の文。文を作るのは、ここだけ（design-relations.md の4節。場所は事前条件の欄）。
 // 候補が2つ以上なら「1か2の「統合元の会員」」と並べる（furumo は選ばない）。名前が同じで1つなら、書かない（同じレコードと読む）。
 func setupRefText(p keptPath, g string, refs []setupRef) string {
-	if len(refs) == 1 && refs[0].Given == g {
+	// setup が同じ entity のレコードを2件以上使ったときは、名前が同じでも書く（どのレコードかが名前では決まらない）
+	if len(refs) == 1 && refs[0].Given == g && (len(p.setup) == 0 || !p.setup[0].multi[g]) {
 		return ""
 	}
+	refs = slices.Clone(refs)
+	slices.SortStableFunc(refs, func(a, b setupRef) int { return a.Setup - b.Setup })
 	bySubj := map[string][]string{}
 	var order []string
 	for _, r := range refs {

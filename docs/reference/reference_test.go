@@ -27,6 +27,7 @@ var places = map[string]string{
 	"usecase":     "usecase",
 	"scenario":    "scenario",
 	"e2e":         "e2e",
+	"setup":       "setup",
 	"values":      "values",
 	"item":        "item",
 	"rule":        "rule",

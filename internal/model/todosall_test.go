@@ -218,7 +218,7 @@ usecase 代金を払う by 会員 {
 		t.Errorf("drift のハッシュが変わった:\n%s\n----\n%s", h1, h2)
 	}
 	// 中が空の e2e { } は、いままでどおりエラー
-	if _, errs := syntax.Parse("a.furumospec", strings.Replace(plain, "scenario 払う { e2e }", "scenario 払う { e2e { } }", 1)); len(errs) == 0 || !strings.Contains(errs[0].Error(), "an e2e block holds setup, case, and annotations") {
+	if _, errs := syntax.Parse("a.furumospec", strings.Replace(plain, "scenario 払う { e2e }", "scenario 払う { e2e { } }", 1)); len(errs) == 0 || !strings.Contains(errs[0].Error(), "an e2e block holds setup, case, given … is …, new, and annotations") {
 		t.Errorf("e2e { } がエラーにならない: %v", errs)
 	}
 }

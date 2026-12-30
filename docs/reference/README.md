@@ -28,6 +28,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `usecase` | `usecase`、`from`、`case` の `{ }` |
 | `scenario` | `scenario` の `{ }` |
 | `e2e` | `scenario` の中の `e2e` の `{ }` |
+| `setup` | `scenario` と `e2e` の中の `setup` の `{ }` |
 | `values` | `values` の `{ }` の直下 |
 | `item` | `item` の `{ }` |
 | `rule` | `rule` の `{ }` |
@@ -70,7 +71,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `references` | `entity` | `references 名前: 種類 多重度 "…"`、`references 名前: 種類 多重度 inverse もとの名前 "…"` | ほかのレコード（同じ種類を含む）を指す関連端。多重度は `1`、`0..1`、`*`。`inverse` は逆方向の名前で、値はもとの方向から決まる。`given 名前: 名前.関連端` で、たどった先のレコードに結ぶ（説明は書かない）。指す先が無いことは `null`（`move 会員.統合先: null to 統合先`、`when 会員.統合先 is null`） |
 | `external` | 値 | `external "理由"` | furumospecに書いていない処理で、いつでもその値になりうる。`many` の最初の値に書くと、子ができることを表す |
 | `transient` | 値 | `transient` | 止まっていてはいけない値。その値のまま、furumospecに書いた処理（待っている呼び出し、`do`、呼び出し先があとで実行する処理、`external`）のどれもその値から出さない状態になりうれば、警告。利用者の操作と、呼び出し元がfurumospecの中に無い `entry` は数えない。その値から出る遷移が無ければエラー。1つの値に1回だけ書け、理由は書かない |
-| `given` | `screen`、本体 | `given 名前: entity "説明"`、`given 名前: system.entity "説明"` | トリガーに登場する `entity` の1件に名前を付ける。呼び出す側は渡さない。渡すときは、`entry` と `process` の引数にする。説明は省けない。`screen` の直下に書くと、その画面の全部のトリガーで使える。同じ `entity` に2つ書くと、同じレコードの場合と別のレコードの場合を、どちらも探索する |
+| `given` | `screen`、本体、`scenario`、`e2e`、`setup` | `given 名前: entity "説明"`、`given 名前: system.entity "説明"`、`given 名前 is setup名.名前` | トリガーに登場する `entity` の1件に名前を付ける。呼び出す側は渡さない。渡すときは、`entry` と `process` の引数にする。説明は省けない。`screen` の直下に書くと、その画面の全部のトリガーで使える。同じ `entity` に2つ書くと、同じレコードの場合と別のレコードの場合を、どちらも探索する。`scenario`、`e2e`、`setup` の中の `given 名前 is setup名.名前` は、あとの `given` が前の `setup` のレコードであることを書く（`setup` の行） |
 | `leave` | 値 | `leave to 値`、`leave to 外側のstate: 値` | 画面の `state` の値に書く。その値のまま `go push` で画面を離れるか、入れ子の画面が隠れると、`state` はその値になり、戻ったときにもその値になっている。戻る先は同じ `state` の値で、その値に `leave to` は書けない。`state` の名前を付けると、値を囲む `state` の値へ移り、中の `state` は無くなる（親の値にも `leave to` があればエラー）。無い値は、離れたときのまま残る。`entity` の `state` には書けない。呼び出しを待っているあいだの値のまま `go push` で離れられるか、隠れうるのに無いと、エラー（画面を離れると、待っている呼び出しは止まるため） |
 | `invariant` | `screen`、本体 | `invariant 条件 implies 条件` | トリガーが終わった時点で成り立つべき関係。本体では、`entry`、`on`、`do` の先頭の階層にだけ書ける。`when`、`call`、`tx` の中と、`process` には書けない |
 
@@ -124,10 +125,10 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `usecase` | トップレベル、`group` | `usecase 名前 by actor { … }`、`usecase 名前 { … }` | 利用者の目的の単位。`by` の `actor` が、仕様書で `show` を見る人になる。`by` は省いてよい。`actor` は人だけ。サーバーだけを書くときは、呼び出す側（アプリ）を外部システムとして書き、`entry` の `by` に書く |
 | `from` | `usecase` | `from トリガー`、`from トリガー { … }` | ユースケースのトリガー。`actor` の `on`、`system` が起こす `on`（時計、通知）、`entry`。`do` は書けない。1つなら、あとに `case` と `scenario` を並べてよい。複数なら、全部をブロックにする。`from` の中に `from` は書けない |
 | `case` | `usecase`、`e2e` | `case 名前 is 値 { … }`、`case 呼び出し is 結果名 { … }`、`case any 名前 is 値 { }`、`case 前 is 後 { }`、`case 呼び出し is cancel by トリガー { … }`、`case 画面.state is 値 by トリガー { … }`、`case leave rest { untested "…" }` | 経路の分岐で、どの値の場合か。条件は、経路の中の `when` の `state` か、結果を受け取る `call`（`system.名前`、`process` は名前だけ、`decision` は `system.名前`）。`call` の値には、`result` か `fail` の名前を書く。同じ条件の `case` の並びが1つの分岐。`case` に無い分岐先は、どの `scenario` にも入らない。並びが聞く分岐を通らない経路は、並びを素通りして次の文へ進む。`case 呼び出し is cancel` は、`cancel` の文で止められた経路。`case 画面.state is 値` は、`go back` で戻る操作の `from` に書き、戻る先の画面が離れたときにその値だった経路。キャンセルする操作か離れる操作が2つ以上あれば、`by` で1つを決める（`system.画面.トリガー` の形で書く）。`case leave rest` は、同じ位置の別の画面から戻る経路の `case` が取らない、`leave to` のある値で戻る経路の全部。中には `untested` だけを書く。`leave to` の無い値で戻る経路は、別の画面から戻る経路の `case` に入らず、あとの文へ進む。`e2e` の中では `case entity名.state is 値`、`case system名.operation is 結果名` と、ブロック無しで書き、E2Eテストの仕様書に残すテストケースの条件になる（事前条件のデータの値と、外部システムが返す結果。全部が成り立つものだけを残す） |
-| `scenario` | `usecase` | `scenario 名前`、`scenario 名前 { … }` | ここまでの場合の名前。テスト1つにあたる。`{ }` には `manual`、`e2e`、`setup`、`meanwhile` と、アノテーションだけを書く。書くものが無ければ `{ }` を書かない |
+| `scenario` | `usecase` | `scenario 名前`、`scenario 名前 { … }` | ここまでの場合の名前。テスト1つにあたる。`{ }` には `manual`、`e2e`、`setup`、`meanwhile`、`given … is …`、`new` と、アノテーションだけを書く。書くものが無ければ `{ }` を書かない |
 | `untested` | `usecase` | `untested "理由"` | ここまでの場合をテストしないと、人が決めたこと |
 | `manual` | `scenario` | `manual "理由"` | 人が手で実施すると決めたテスト。1つまで |
-| `e2e` | `scenario` | `e2e`、`e2e { … }` | E2Eテスト（`-system` なし）で実行するシナリオに選ぶ。`{ }` には `setup` と `case` とアノテーションを書け、`setup` と `case` はE2Eテストの仕様書にだけ効く。アノテーションだけの `e2e { … }` は、ブロック無しの `e2e` と同じ。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。`e2e` の指定の無いシナリオは、E2Eテストの仕様書に載らない。候補は `furumo coverage` が出す |
+| `e2e` | `scenario` | `e2e`、`e2e { … }` | E2Eテスト（`-system` なし）で実行するシナリオに選ぶ。`{ }` には `setup`、`case`、`given … is …`、`new` とアノテーションを書け、どれもE2Eテストの仕様書にだけ効く。アノテーションだけの `e2e { … }` は、ブロック無しの `e2e` と同じ。ブロックは並べられ、ブロックどうしは「または」（ブロック無しの `e2e` とは並べない）。`e2e` の指定の無いシナリオは、E2Eテストの仕様書に載らない。候補は `furumo coverage` が出す |
 
 ### `values`
 
@@ -152,7 +153,8 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 | 構文 | 書ける場所 | 形 | 意味と規則 |
 |---|---|---|---|
-| `setup` | `scenario`、`e2e` | `setup シナリオ名`、`setup usecase名.シナリオ名` | 手順の最初に、そのシナリオを行う。名前だけで書けるのは、その名前の `scenario` が全体で1つのときだけ。別の `usecase` にもあれば、`usecase名.シナリオ名` と書く |
+| `setup` | `scenario`、`e2e` | `setup シナリオ名`、`setup usecase名.シナリオ名`、`setup シナリオ名 as 名前 { given 統合元 is 一回目.統合先; new 統合先 }` | 手順の最初に、そのシナリオを行う。名前だけで書けるのは、その名前の `scenario` が全体で1つのときだけ。別の `usecase` にもあれば、`usecase名.シナリオ名` と書く。あとの `setup` と最後のシナリオの `given` は、前の `setup` の `given` と名前が同じなら同じレコード。名前が違い、同じ `entity` の `given` が前にあれば、`given 名前 is setup名.名前`（`setup` が1つなら `setup名.` を省ける）か `new 名前` を、あとの側（`setup` の `{ }`、最後のシナリオなら `scenario` か `e2e` の `{ }`）に書く。関係で決まる `given` には書かない |
+| `new` | `scenario`、`e2e`、`setup` | `new 名前` | その `given` を、前の `setup` の `given` と別の、新しいレコードにする。名前が同じ `given` が前にあっても別になる。同じ `entity` の `given` が前に無ければ、エラー |
 | `meanwhile` | `scenario` | `meanwhile シナリオ名 by other actor`、`meanwhile usecase名.シナリオ名 by other actor` | ユースケースのトリガーの直前に、同じ `actor` の別の人がそのシナリオを行う。`by` は省けない。指し方は `setup` と同じ |
 
 ## 名前と参照
@@ -164,11 +166,10 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
   - `screen` の中: `on` と `do`、`process`、`policy`、`state`（値の中の `state` と、入れ子の画面の `state` も含む。親の画面の `state` と同じ名前にできない）
   - `entity` の中: `state`（値の中の `state` も含む。`many` の中は、`many` ごとに別の範囲）。`state` の中: 値
 - 画面の `state` は、名前だけで参照する。入れ子の画面からは、親の `state` と `given` を名前だけで使える。親から子の `state` は使えない。`entity` の `state` は、`given` か引数の名前から `注文.状況`。値の中の `state` も `注文.発送`。`many` は `注文.明細.状態`
-- ほかの `system` のものは、`system名.名前`。`call 決済.請求する()`、`send 通知.知らせる()`、`given 注文: データベース.注文 "…"`
-- 自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
+- ほかの `system` のものは、`system名.名前`。`call 決済.請求する()`、`send 通知.知らせる()`、`given 注文: データベース.注文 "…"`。自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
 - `from` のトリガーは、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
 - 引数は、`given` か引数の名前を `,` で区切って渡す。`actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
-- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `input` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe` `references` `inverse` `null` `add` `remove`
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `new` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `input` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe` `references` `inverse` `null` `add` `remove`
 - キーワードと同じ名前は、バッククォートで囲めば使える（`` `item` ``）。囲みは名前に含まれない。仕様書とエラーの文には、名前だけが出る。マーカーは、囲んでも囲まなくても合う
 - `values` のブロックの中と、トップレベルの `item`、`bound`、`range`、`rule`、`assume` の中でだけ、次の語も名前に使えない（ほかの場所では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 
@@ -194,7 +195,6 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 
 ## 文の区切り、コメント、アノテーション
 
-- 文は、改行か `;` で終わる。`}` で終わった文のあとは、区切りが無くてもよい。インデントに意味は無い
-- `//` から行の終わりまでは、コメント。仕様書に残したいことは、アノテーションに書く
+- 文は、改行か `;` で終わる。`}` で終わった文のあとは、区切りが無くてもよい。インデントに意味は無い。`//` から行の終わりまでは、コメント。仕様書に残したいことは、アノテーションに書く
 - アノテーションは `@note "…"`、`@ref "…"`、`@todo "…"`、`@exclude "…"` の4つ。囲むブロックのものについての話になる。`@todo` は未決事項の一覧に載る。`scenario` の `{ }` の中に書いたものは、仕様書には載らず、`furumo check` がその `scenario` を指す警告に添える
 - 文字列は `"` で囲む。途中で改行でき、2行目からの行頭の空白は取り除かれる。`"` は `\"` と書く

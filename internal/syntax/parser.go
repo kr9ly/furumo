@@ -86,6 +86,7 @@ const (
 	ctxBoundBlock
 	ctxRange
 	ctxEnumValue
+	ctxSetup
 )
 
 var ctxName = map[ctx]string{
@@ -93,7 +94,7 @@ var ctxName = map[ctx]string{
 	ctxEntity: "entity", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation", ctxDecision: "decision",
 	ctxOutcome: "operation result", ctxPolicy: "policy", ctxBody: "body", ctxUsecase: "usecase", ctxScenario: "scenario",
 	ctxGroup: "group", ctxE2E: "e2e",
-	ctxValues: "values", ctxItem: "item", ctxRule: "rule", ctxBoundBlock: "bound", ctxRange: "range", ctxEnumValue: "enumeration value",
+	ctxValues: "values", ctxItem: "item", ctxRule: "rule", ctxBoundBlock: "bound", ctxRange: "range", ctxEnumValue: "enumeration value", ctxSetup: "setup",
 }
 
 // ブロックの種類ごとの、書けるキーワード。アノテーションはどこにでも書ける。
@@ -112,9 +113,10 @@ var allowed = map[ctx]map[string]bool{
 	ctxBody: set("given", "invariant", "when", "move", "add", "remove", "call", "send", "cancel", "policy",
 		"result", "fail", "tx", "show", "go", "ignore", "never", "describe", KwFresh),
 	ctxUsecase:    set("from", "case", "scenario", "untested"),
-	ctxScenario:   set("manual", "setup", "meanwhile", "e2e"),
+	ctxScenario:   set("manual", "setup", "meanwhile", "e2e", "given", KwNew),
 	ctxGroup:      set("describe", "usecase"),
-	ctxE2E:        set("setup", "case"),
+	ctxE2E:        set("setup", "case", "given", KwNew),
+	ctxSetup:      set("given", KwNew),
 	ctxValues:     set("describe", "item", "bound", "range", "rule", "assume", "priority", "after", "owner"),
 	ctxItem:       set("describe", "item", "untested", "example", "unique"),
 	ctxRule:       set("describe", "requires", "example"),
@@ -532,6 +534,9 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		body, err := p.block(ctxBody)
 		return &Do{n, name, cond, body}, err
 	case "given":
+		if cx == ctxScenario || cx == ctxE2E || cx == ctxSetup {
+			return p.bind(n)
+		}
 		name, err := p.name("the given's name")
 		if err != nil {
 			return nil, err
@@ -722,6 +727,10 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 						b.Setups = append(b.Setups, x)
 					case *Case:
 						b.Conds = append(b.Conds, x)
+					case *Bind:
+						b.Binds = append(b.Binds, x)
+					case *NewRecord:
+						b.News = append(b.News, x)
 					case *Annotation:
 						b.Items = append(b.Items, x)
 					}
@@ -729,6 +738,10 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 				sc.E2EBlocks = append(sc.E2EBlocks, b)
 			case *Prior:
 				sc.Priors = append(sc.Priors, it)
+			case *Bind:
+				sc.Binds = append(sc.Binds, it)
+			case *NewRecord:
+				sc.News = append(sc.News, it)
 			case *Annotation:
 				sc.Items = append(sc.Items, it)
 			}
@@ -739,7 +752,7 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			return sc, p.errAt(open, "a scenario holds either one e2e without a block, which lists every end-to-end test case, or e2e blocks that each choose test cases. not both")
 		}
 		if count > 1 || count == 0 && e2e == 0 && len(sc.Priors) == 0 && len(sc.Items) == 0 {
-			return sc, p.errAt(open, "a scenario's block holds at most one \"manual \\\"reason\\\"\", e2e, any number of setup and meanwhile, and annotations. if there's nothing to write, omit the block")
+			return sc, p.errAt(open, "a scenario's block holds at most one \"manual \\\"reason\\\"\", e2e, any number of setup and meanwhile, given … is … and new for the givens of the setups, and annotations. if there's nothing to write, omit the block")
 		}
 		return sc, nil
 	case "setup", "meanwhile":
@@ -768,6 +781,36 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 				return pr, err
 			}
 		}
+		if p.atKw("as") {
+			if t.Text != "setup" {
+				return pr, p.errAt(p.peek(), "only setup takes a name with as")
+			}
+			p.pos++
+			if pr.As, err = p.name("the setup's name"); err != nil {
+				return pr, err
+			}
+		}
+		if p.hasBlock() {
+			open := p.peek()
+			if t.Text != "setup" {
+				return pr, p.errAt(open, "only setup takes a block, which binds the givens of its scenario to the records of earlier setups")
+			}
+			items, err := p.block(ctxSetup)
+			if err != nil {
+				return pr, err
+			}
+			for _, it := range items {
+				switch it := it.(type) {
+				case *Bind:
+					pr.Binds = append(pr.Binds, it)
+				case *NewRecord:
+					pr.News = append(pr.News, it)
+				}
+			}
+			if len(items) == 0 {
+				return pr, p.errAt(open, "a setup's block holds given … is … and new. if there's nothing to write, omit the block")
+			}
+		}
 		return pr, nil
 	case "e2e":
 		e := &E2E{Node: n}
@@ -781,9 +824,12 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		}
 		e.Items = items
 		if len(items) == 0 {
-			return e, p.errAt(open, "an e2e block holds setup, case, and annotations. if there's nothing to write, write e2e without the block")
+			return e, p.errAt(open, "an e2e block holds setup, case, given … is …, new, and annotations. if there's nothing to write, write e2e without the block")
 		}
 		return e, nil
+	case KwNew:
+		name, err := p.name("the given's name")
+		return &NewRecord{n, name}, err
 	case "manual":
 		reason, err := p.str("the reason the test is run manually")
 		return &Manual{n, reason}, err
@@ -1409,4 +1455,30 @@ func (p *parser) setChange(n Node, add bool) (Item, error) {
 	}
 	c.Target, err = p.dotted("the reference")
 	return c, err
+}
+
+// 「given 名前 is setup名.名前」か「given 名前 is 名前」（setup が1つのとき）。
+func (p *parser) bind(n Node) (Item, error) {
+	b := &Bind{Node: n}
+	var err error
+	if b.Given, err = p.name("the given's name"); err != nil {
+		return b, err
+	}
+	if !p.atKw("is") {
+		return b, p.errAt(p.peek(), "a given here binds a record of an earlier setup: given %s is setup.given", b.Given)
+	}
+	p.pos++
+	path, err := p.dotted("the given of an earlier setup")
+	if err != nil {
+		return b, err
+	}
+	switch len(path) {
+	case 1:
+		b.Target = path[0]
+	case 2:
+		b.Setup, b.Target = path[0], path[1]
+	default:
+		return b, p.errAt(p.peek(), "write the given of an earlier setup as \"setup.given\", or as \"given\" when there is one setup")
+	}
+	return b, nil
 }

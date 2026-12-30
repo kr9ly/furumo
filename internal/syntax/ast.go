@@ -424,6 +424,9 @@ type Scenario struct {
 	Items []Item `json:"items,omitempty"`
 	// E2EBlocks は、e2e のブロック。書いた順。ブロックどうしは「または」で、ブロックごとにE2Eテストのテストケースを求める
 	E2EBlocks []*E2EBlock `json:"e2e_blocks,omitempty"`
+	// Binds と News は、scenario のブロックの直下に書いた結ぶ行と new。直下の setup の組に効く
+	Binds []*Bind      `json:"binds,omitempty"`
+	News  []*NewRecord `json:"news,omitempty"`
 }
 
 // e2e のブロック1つ。その中の setup と、E2Eテストで残すテストケースの条件（case。ブロックを持たない。全部が「かつ」）。
@@ -433,6 +436,9 @@ type E2EBlock struct {
 	Conds  []*Case  `json:"conds,omitempty"`
 	// Itemsは、ブロックに書いたアノテーション。このブロックを指す警告に添える
 	Items []Item `json:"items,omitempty"`
+	// Binds と News は、このブロックに書いた結ぶ行と new。このブロックの setup の組に効く
+	Binds []*Bind      `json:"binds,omitempty"`
+	News  []*NewRecord `json:"news,omitempty"`
 }
 
 // scenarioのブロックの中の「setup シナリオ名」と「meanwhile シナリオ名 by アクター」。
@@ -449,6 +455,28 @@ type Prior struct {
 	InE2E bool `json:"in_e2e,omitempty"`
 	// Blockは、InE2E のときの、e2e のブロックの番号（1から）
 	Block int `json:"block,omitempty"`
+	// Asは、「setup シナリオ名 as 名前」の名前。あとの結ぶ行が、この setup の given を「名前.given」で指す
+	As string `json:"as,omitempty"`
+	// Binds と News は、setup のブロックに書いた結ぶ行と new。この setup のシナリオの given が、前の setup のどのレコードかを書く
+	Binds []*Bind      `json:"binds,omitempty"`
+	News  []*NewRecord `json:"news,omitempty"`
+}
+
+// setup のブロック、scenario のブロック、e2e のブロックの中の「given 名前 is setup名.名前」。左の given（setup のブロックなら
+// その setup のシナリオの given、scenario と e2e のブロックなら最後のシナリオの given）が、前の setup の given と同じレコードで
+// あることを書く。Setupは、setup が1つのとき省ける（""）。
+type Bind struct {
+	Node
+	Given  string `json:"given"`
+	Setup  string `json:"setup,omitempty"`
+	Target string `json:"target"`
+}
+
+// setup のブロック、scenario のブロック、e2e のブロックの中の「new 名前」。その given が、前の setup の名前が同じ given と別の、
+// 新しいレコードであることを書く。
+type NewRecord struct {
+	Node
+	Given string `json:"given"`
 }
 
 // scenarioのブロックの中の「manual "理由"」。

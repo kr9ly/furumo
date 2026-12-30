@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -41,7 +42,17 @@ type setupCase struct {
 	// 名前が同じなら同じレコード、違えば別のレコードとして読む。手順の中で書いた値は、件が分からないので writes にだけある
 	recWrites map[string]recWrite
 	recNeed   map[string]map[int]bool
-	end       *stepState // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
+	// 関連端（もとの方向。多重度 * を除く）の、始める前に要る指す先。キーは件のキー（「given の名前.関連端の名前」）
+	recNeedRef map[string]refNeed
+	// 割り当て（setupCombos）: この手順の given の名前から、レコードの番号。組の最初の手順の corr は、最後のシナリオの
+	// given ごとの、setup の手順と given の候補（割り当てが2つ以上あれば、全部を集めたもの）
+	rec  map[string]string
+	corr map[string][]setupRef
+	// 組の最初の手順の multi: 最後のシナリオの given のうち、setup が同じ entity のレコードを2件以上使ったもの。対応の文を省かない
+	multi map[string]bool
+	// 組の最初の手順の made: 最後のシナリオの事前条件のデータのキーのうち、setup が準備したもの（割り当てたレコードに書いた値が合う）
+	made map[string]bool
+	end  *stepState // テストケースが終わったときの、アプリの状態。画面を動かさないシナリオならnil
 	// テストケースの手順が終わったあとに、見えるもの。テストケースが、応答を待つあいだの操作で終わったときの、その応答の続き
 	// （setupEnd）。setupの行の期待結果に書く
 	shows  []string
@@ -137,9 +148,13 @@ func (m *Model) unfilteredPaths(sq sequence, b int) []keptPath {
 	if len(prs) == 0 {
 		return sq.all
 	}
+	links := m.setupLinksOf(sq, prs, b)
+	if len(links.errs) > 0 {
+		return nil
+	}
 	var out []keptPath
 	for _, p := range sq.all {
-		for _, combo := range m.setupCombos(sq, prs, p) {
+		for _, combo := range m.setupCombos(prs, p, links) {
 			q := p
 			q.setup = combo
 			out = append(out, q)
@@ -148,8 +163,20 @@ func (m *Model) unfilteredPaths(sq sequence, b int) []keptPath {
 	return out
 }
 
-// 経路pの事前条件のデータと合う、setupのテストケースの組を、全部返す。
-func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]setupCase {
+// b番目（1から。0なら直下）の e2e のブロックの、setup の組の結び方。最後のシナリオの結ぶ行と new は、scenario の直下のものと、
+// そのブロックのもの。
+func (m *Model) setupLinksOf(sq sequence, prs []*syntax.Prior, b int) setupLinks {
+	binds, news := sq.scen.Binds, sq.scen.News
+	if b > 0 && b <= len(sq.scen.E2EBlocks) {
+		blk := sq.scen.E2EBlocks[b-1]
+		binds = append(append([]*syntax.Bind(nil), binds...), blk.Binds...)
+		news = append(append([]*syntax.NewRecord(nil), news...), blk.News...)
+	}
+	return m.linkSetups(sq, prs, binds, news)
+}
+
+// 経路pの事前条件のデータと合う、setupのテストケースの組を、全部返す。レコードは links で決まっている。
+func (m *Model) setupCombos(prs []*syntax.Prior, p keptPath, links setupLinks) [][]setupCase {
 	var cands [][]setupCase
 	for _, pr := range prs {
 		c := m.setupCandidates(pr)
@@ -190,19 +217,13 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 	var walk func(k int, chosen []setupCase, a acc)
 	walk = func(k int, chosen []setupCase, a acc) {
 		if k == len(cands) {
+			asg, ok := links.recordsOf(k, a.recWritten)
+			if !ok || !m.finalFits(p, asg, a.recWritten, a.recRequired, wrote2(a.recWritten, a.tracked, a.written)) {
+				return
+			}
 			for key, set := range p.origin {
 				v := p.vars[key]
-				if v == nil || v.many || v.prefix == "" {
-					continue
-				}
-				if m.recordStates[v.st] {
-					if i, ok := wrote(a, key, v.st); ok {
-						if !set[i] {
-							return
-						}
-					} else if req, ok := a.recRequired[key]; ok && !overlaps(req, set) {
-						return
-					}
+				if v == nil || v.many || v.prefix == "" || m.recordStates[v.st] || v.ref != nil {
 					continue
 				}
 				if i, ok := a.written[v.st]; ok {
@@ -213,13 +234,39 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 					return
 				}
 			}
-			out = append(out, append([]setupCase(nil), chosen...))
+			combo := append([]setupCase(nil), chosen...)
+			if len(combo) > 0 {
+				corr := map[string][]setupRef{}
+				// 2つ以上の手順が同じレコードを使ったときは、最後に使った手順の given で書く
+				for g, rid := range asg {
+					for idx := len(chosen) - 1; idx >= 0; idx-- {
+						found := false
+						for sg, r := range chosen[idx].rec {
+							if r == rid {
+								corr[g] = appendSetupRef(corr[g], setupRef{idx, sg})
+								found = true
+							}
+						}
+						if found {
+							break
+						}
+					}
+				}
+				combo[0].corr, combo[0].made = corr, m.finalMade(p, asg, a.recWritten)
+			}
+			out = append(out, combo)
 			return
 		}
-		for _, c := range cands[k] {
+		for _, c0 := range cands[k] {
+			c0 := c0
 			if expandSetups && k > 0 {
-				c = m.expandSetup(c, chosen)
+				c0 = m.expandSetup(c0, chosen)
 			}
+			asg, ok := links.recordsOf(k, a.recWritten)
+			if !ok {
+				continue
+			}
+			c := renameRecords(c0, asg)
 			// 要る値と、前の setup が書いた値か、ほかの setup が要る値が、重なるか。重なりを、次の要る値にする
 			narrow := func(have map[int]bool, need map[int]bool) map[int]bool {
 				if have == nil {
@@ -270,6 +317,19 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 					fits = false
 				}
 			}
+			// 関連端: 前の setup が書いた指す先が、この手順の要る指す先に合うか。書いていなければ、始める前のデータで用意する
+			if fits && len(c.recNeedRef) > 0 {
+				named := map[string]bool{}
+				for _, r := range asg {
+					named[r] = true
+				}
+				for key, n := range c.recNeedRef {
+					if w, ok := a.recWritten[key]; ok && w.from != nil && !refFits(w.to, n.to, named) {
+						fits = false
+						break
+					}
+				}
+			}
 			if !fits {
 				continue
 			}
@@ -317,6 +377,148 @@ func (m *Model) setupCombos(sq sequence, prs []*syntax.Prior, p keptPath) [][]se
 	}
 	walk(0, nil, acc{written: map[*syntax.State]int{}})
 	return out
+}
+
+func wrote2(recWritten map[string]recWrite, tracked map[*syntax.State]bool, written map[*syntax.State]int) func(string, *syntax.State) (int, bool) {
+	return func(key string, st *syntax.State) (int, bool) {
+		if w, ok := recWritten[key]; ok {
+			return w.i, true
+		}
+		if tracked[st] {
+			return 0, false
+		}
+		i, ok := written[st]
+		return i, ok
+	}
+}
+
+// 最後のシナリオの given をレコード asg に結んだとき、経路 p の事前条件のデータが、前の setup が書いた値と要る値に合うか。
+func (m *Model) finalFits(p keptPath, asg map[string]string, recWritten map[string]recWrite, recRequired map[string]map[int]bool, wrote func(string, *syntax.State) (int, bool)) bool {
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if v == nil || v.many || v.prefix == "" || !m.recordStates[v.st] {
+			continue
+		}
+		g := strings.TrimSuffix(v.prefix, ".")
+		rk := asg[g] + "." + v.st.Name
+		if i, ok := wrote(rk, v.st); ok {
+			if !set[i] {
+				return false
+			}
+		} else if req, ok := recRequired[rk]; ok && !overlaps(req, set) {
+			return false
+		}
+	}
+	// 関連端: 前の setup が書いた指す先が、最後のシナリオの要る指す先に合うか
+	named := map[string]bool{}
+	for _, r := range asg {
+		named[r] = true
+	}
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if !recordRef(v) || len(set) == len(v.st.Values) {
+			continue
+		}
+		w, ok := recWritten[asg[strings.TrimSuffix(v.prefix, ".")]+"."+v.st.Name]
+		if !ok || w.from == nil {
+			continue
+		}
+		need := map[string]bool{}
+		for i := range set {
+			if i >= 0 && i < len(v.st.Values) {
+				t := v.st.Values[i].Name
+				if r, ok := asg[t]; ok {
+					t = r
+				}
+				need[t] = true
+			}
+		}
+		if !refFits(w.to, need, named) {
+			return false
+		}
+	}
+	// 逆方向の条件（any 数える会員.統合元.状態 is 統合済み）: setup がその関連端を書いたなら、条件に合うレコード（最後の
+	// シナリオのどの given でもなく、指す先が合い、state も合うもの）が、setup の書いたレコードにあること
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if v == nil || v.ref == nil || v.member != "" || !strings.HasPrefix(v.prefix, "*") {
+			continue
+		}
+		want := map[string]bool{}
+		for i := range set {
+			if i > 1 && i < len(v.st.Values) {
+				if r, ok := asg[v.st.Values[i].Name]; ok {
+					want[r] = true
+				}
+			}
+		}
+		if len(want) == 0 {
+			continue
+		}
+		wroteRel, found := false, false
+		for wk, w := range recWritten {
+			if w.from != v.ref.from || !strings.HasSuffix(wk, "."+v.st.Name) {
+				continue
+			}
+			wroteRel = true
+			r := wk[:len(wk)-len(v.st.Name)-1]
+			if named[r] || !want[w.to] {
+				continue
+			}
+			ok := true
+			for sk, sset := range p.origin {
+				sv := p.vars[sk]
+				if sv == nil || sv.ref != nil || sv.prefix != v.prefix {
+					continue
+				}
+				if sw, has := recWritten[r+"."+sv.st.Name]; has && !sset[sw.i] {
+					ok = false
+				}
+			}
+			found = found || ok
+		}
+		if wroteRel && !found {
+			return false
+		}
+	}
+	return true
+}
+
+// 最後のシナリオの事前条件のデータのキーのうち、setup が準備したもの（結んだレコードに書いた値が、要る値に合う）。
+func (m *Model) finalMade(p keptPath, asg map[string]string, recWritten map[string]recWrite) map[string]bool {
+	made := map[string]bool{}
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if v == nil || v.many || v.prefix == "" || strings.HasPrefix(v.prefix, "*") {
+			continue
+		}
+		g := strings.TrimSuffix(v.prefix, ".")
+		rk := asg[g] + "." + v.st.Name
+		if recordRef(v) {
+			if w, ok := recWritten[rk]; ok && w.from != nil {
+				name := w.to
+				if w.to != syntax.Null {
+					name = otherRecord
+					for fg, r := range asg {
+						if r == w.to {
+							name = fg
+						}
+					}
+				}
+				if i := valueIndex(v.st, name); i != absent && set[i] {
+					made[key] = true
+				}
+			}
+			continue
+		}
+		if !m.recordStates[v.st] {
+			continue
+		}
+		if w, ok := recWritten[rk]; ok && set[w.i] {
+			made[key] = true
+		}
+	}
+	return made
 }
 
 // setupで指したシナリオの、E2Eテストのテストケースを、全部返す。求めたものは持っておく。
@@ -380,9 +582,16 @@ func (m *Model) setupCaseOf(ps *sequence, i int, c caseOf, p keptPath, sr stepRe
 				need[st] = set
 			}
 		}
-		recWrites, recNeed := m.recordWritesNeeds(p)
+		// 関連端の state（解析ごとに作るもの）は、件のキーで比べる（recWrites、recNeedRef）。state ごとの値では比べない
+		for _, v := range p.vars {
+			if v != nil && v.ref != nil {
+				delete(writes, v.st)
+				delete(need, v.st)
+			}
+		}
+		recWrites, recNeed, recNeedRef := m.recordWritesNeeds(p)
 		end, shows := m.setupEnd(*ps, p, sr)
-		return setupCase{recWrites: recWrites, recNeed: recNeed, ps: ps, c: caseOf{p: p, conds: c.conds, cells: c.cells, trig: c.trig, pick: c.pick, rowAt: c.rowAt, rowTrace: c.rowTrace, dos: c.dos, renum: c.renum, inputs: c.inputs}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
+		return setupCase{recWrites: recWrites, recNeed: recNeed, recNeedRef: recNeedRef, ps: ps, c: caseOf{p: p, conds: c.conds, cells: c.cells, trig: c.trig, pick: c.pick, rowAt: c.rowAt, rowTrace: c.rowTrace, dos: c.dos, renum: c.renum, inputs: c.inputs}, num: i, writes: writes, need: need, end: end, shows: shows, traces: m.stepTraces(*ps, p, sr)}
 	}
 }
 
@@ -419,7 +628,9 @@ func (m *Model) expandSetup(c setupCase, chosen []setupCase) setupCase {
 			out.pr = c.pr
 			// 要る値は、起動から行ったときのまま。前の setup が書いた値と合わない組を、いままでどおり外す（setup の組の選び方を変えない）。
 			// 導き直した経路で求めると、前の setup が書いた state を、要る値から外してしまい、合わない組まで選ぶ
-			out.need, out.recNeed = c.need, c.recNeed
+			out.need, out.recNeed, out.recNeedRef = c.need, c.recNeed, c.recNeedRef
+			// 件のキーで書いた値も、起動から行ったときのまま。導き直した経路の setup は前の手順の組で、そのレコードは割り当て済み
+			out.recWrites = c.recWrites
 			out.expanded, out.steps, out.path = true, sr2, p2
 		} else if c.pr != nil {
 			// 導けなければ、いまの1行のまま。check が警告する（checkUnexpandedSetups）
@@ -491,7 +702,11 @@ func setupStart(cs []setupCase, system string) *stepState {
 func setupID(cs []setupCase) string {
 	var parts []string
 	for _, c := range cs {
-		parts = append(parts, fmt.Sprintf("%p#%d", c.ps.scen, c.num))
+		part := fmt.Sprintf("%p#%d", c.ps.scen, c.num)
+		for _, g := range sortedKeys(c.rec) {
+			part += "/" + g + "=" + c.rec[g]
+		}
+		parts = append(parts, part)
 	}
 	return strings.Join(parts, ",")
 }
@@ -611,10 +826,36 @@ func sortedPriors(set map[*syntax.Prior]string) []*syntax.Prior {
 	return out
 }
 
-// サーバーの entity の state に、件のキーで書いた値。
+// サーバーの entity の state に、件のキーで書いた値。関連端なら、to に指す先（given の名前かレコードの番号。null は syntax.Null）と、
+// te に指す先の entity
 type recWrite struct {
-	st *syntax.State
-	i  int
+	st       *syntax.State
+	i        int
+	to       string
+	te, from *syntax.Entity
+}
+
+// 関連端の、始める前に要る指す先（given の名前かレコードの番号、syntax.Null、otherRecord）。te は指す先の entity、from は持ち主の entity
+type refNeed struct {
+	to       map[string]bool
+	te, from *syntax.Entity
+}
+
+// 件のキーで持つ関連端か（もとの方向で、多重度 * でなく、名前のある given のもの）。
+func recordRef(v *fvar) bool {
+	return v != nil && v.ref != nil && v.member == "" && v.ref.inverseOf == nil && !v.ref.multi() && v.prefix != "" && !strings.HasPrefix(v.prefix, "*")
+}
+
+// 書いた指す先 to が、要る指す先 need に合うか。named は、その手順の given に割り当てたレコード。どの given でもないレコード
+// （otherRecord）は、named に無いレコード。割り当てていない名前（レコードの番号でないもの）は、比べられないので合うとする
+func refFits(to string, need map[string]bool, named map[string]bool) bool {
+	if need[to] {
+		return true
+	}
+	if to != syntax.Null && !strings.HasPrefix(to, "\x07") {
+		return true
+	}
+	return to != syntax.Null && need[otherRecord] && !named[to]
 }
 
 // 件のキーの state。要る値のキーは、書いた値か、経路の変数から引く。
@@ -630,19 +871,41 @@ func (c setupCase) recState(key string) *syntax.State {
 
 // 経路が書いた値と、始める前に要る値のうち、サーバーの entity の state（recordStates）のものを、件のキーで返す。
 // 書いた値は、トリガーの経路と、経路の setup が書いたもの。要る値は、経路の事前条件のデータから、経路の setup が書いたものを除いたもの
-func (m *Model) recordWritesNeeds(p keptPath) (map[string]recWrite, map[string]map[int]bool) {
+func (m *Model) recordWritesNeeds(p keptPath) (map[string]recWrite, map[string]map[int]bool, map[string]refNeed) {
 	var writes map[string]recWrite
 	put := func(key string, st *syntax.State, i int) {
 		if writes == nil {
 			writes = map[string]recWrite{}
 		}
-		writes[key] = recWrite{st, i}
+		writes[key] = recWrite{st: st, i: i}
 	}
 	// 要る値から外すのは、経路の setup が書いた値だけ（writes と need と同じ。トリガーの経路が書く値は、始める前に要る値に残る）
 	ownSetup := map[string]bool{}
+	// 経路の setup が使ったレコードのうち、経路の given に決まったもの（候補が1つ）は、その given の名前のキーで持つ
+	same := map[string]string{}
+	if len(p.setup) > 0 {
+		for g, refs := range p.setup[0].corr {
+			if len(refs) == 1 {
+				if rid, ok := p.setup[refs[0].Setup].rec[refs[0].Given]; ok {
+					same[rid] = g
+				}
+			}
+		}
+	}
 	for _, s := range p.setup {
 		for key, w := range s.recWrites {
-			put(key, w.st, w.i)
+			if i := strings.LastIndex(key, "."); i >= 0 {
+				if g, ok := same[key[:i]]; ok {
+					key = g + key[i:]
+				}
+			}
+			if g, ok := same[w.to]; ok {
+				w.to = g
+			}
+			if writes == nil {
+				writes = map[string]recWrite{}
+			}
+			writes[key] = w
 			ownSetup[key] = true
 		}
 	}
@@ -651,11 +914,30 @@ func (m *Model) recordWritesNeeds(p keptPath) (map[string]recWrite, map[string]m
 			continue
 		}
 		v := p.vars[ev.key]
+		if recordRef(v) {
+			if i := valueIndex(v.st, ev.moved); i != absent {
+				if writes == nil {
+					writes = map[string]recWrite{}
+				}
+				writes[ev.key] = recWrite{st: v.st, i: i, to: ev.moved, te: v.ref.target, from: v.ref.from}
+			}
+			continue
+		}
 		if v == nil || v.many || !m.recordStates[v.st] {
 			continue
 		}
 		if i := valueIndex(v.st, ev.moved); i != absent {
 			put(ev.key, v.st, i)
+			// 入った値の中の state（move に書いた値か初期値）も、同じレコードに書いた値
+			inner := map[*syntax.State]int{}
+			writeInits(inner, v.st.Values[i], ev.inits)
+			for key, iv := range p.vars {
+				if iv != nil && !iv.many && iv.prefix == v.prefix {
+					if x, ok := inner[iv.st]; ok {
+						put(key, iv.st, x)
+					}
+				}
+			}
 		}
 	}
 	var need map[string]map[int]bool
@@ -672,7 +954,24 @@ func (m *Model) recordWritesNeeds(p keptPath) (map[string]recWrite, map[string]m
 		}
 		need[key] = set
 	}
-	return writes, need
+	var refs map[string]refNeed
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if !recordRef(v) || ownSetup[key] || len(set) == len(v.st.Values) {
+			continue
+		}
+		to := map[string]bool{}
+		for i := range set {
+			if i >= 0 && i < len(v.st.Values) {
+				to[v.st.Values[i].Name] = true
+			}
+		}
+		if refs == nil {
+			refs = map[string]refNeed{}
+		}
+		refs[key] = refNeed{to: to, te: v.ref.target, from: v.ref.from}
+	}
+	return writes, need, refs
 }
 
 // 画面を持たない system の entity の state を集める（値の中の state を含む）。
@@ -698,4 +997,419 @@ func (m *Model) collectRecordStates() {
 			walk(e.Items)
 		}
 	}
+}
+
+// 経路の、サーバーの entity の state を持つ given（名前から entity）。割り当てるもの。
+func recordGivens(p keptPath, rs map[*syntax.State]bool, infos map[*syntax.State]stateInfo) map[string]*syntax.Entity {
+	out := map[string]*syntax.Entity{}
+	for key := range p.origin {
+		v := p.vars[key]
+		// 逆方向の候補の、どれでもないレコード（「*.」）は、given ではないので割り当てない
+		if v == nil || v.many || v.prefix == "" || strings.HasPrefix(v.prefix, "*") || !rs[v.st] {
+			continue
+		}
+		if e := infos[v.st].entity; e != nil {
+			out[strings.TrimSuffix(v.prefix, ".")] = e
+		}
+	}
+	// 関連端の持ち主と、指す先の given。逆方向の関連端を読む given（「数える会員」の統合元）も、読むレコードとして割り当てる
+	for key, set := range p.origin {
+		v := p.vars[key]
+		if v != nil && v.ref != nil && v.prefix != "" && !strings.HasPrefix(v.prefix, "*") && v.ref.from != nil {
+			out[strings.TrimSuffix(v.prefix, ".")] = v.ref.from
+		}
+		// 逆方向の候補のレコード（「*.」）の関連端が指す given も、読むレコード
+		if v != nil && v.ref != nil && v.member == "" && strings.HasPrefix(v.prefix, "*") && v.ref.target != nil {
+			for i := range set {
+				if i > 1 && i < len(v.st.Values) {
+					out[v.st.Values[i].Name] = v.ref.target
+				}
+			}
+		}
+		if !recordRef(v) || len(set) == len(v.st.Values) {
+			continue
+		}
+		out[strings.TrimSuffix(v.prefix, ".")] = v.ref.from
+		for i := range set {
+			if i > 1 && i < len(v.st.Values) {
+				out[v.st.Values[i].Name] = v.ref.target
+			}
+		}
+	}
+	return out
+}
+
+// setup のテストケースの、件のキーを持つ given（名前から entity）。
+func recordGivensOf(c setupCase, rs map[*syntax.State]bool, infos map[*syntax.State]stateInfo) map[string]*syntax.Entity {
+	out := map[string]*syntax.Entity{}
+	add := func(key string) {
+		st := c.recState(key)
+		if st == nil {
+			return
+		}
+		if e := infos[st].entity; e != nil {
+			out[key[:strings.LastIndex(key, ".")]] = e
+		}
+	}
+	// 関連端は、持ち主と、指す先の given も割り当てる
+	addRef := func(key string, to []string, te, from *syntax.Entity) {
+		if from != nil {
+			out[key[:strings.LastIndex(key, ".")]] = from
+		}
+		for _, t := range to {
+			if te != nil && t != syntax.Null && t != otherRecord {
+				out[t] = te
+			}
+		}
+	}
+	for key, w := range c.recWrites {
+		if w.from != nil {
+			addRef(key, []string{w.to}, w.te, w.from)
+			continue
+		}
+		add(key)
+	}
+	for key := range c.recNeed {
+		add(key)
+	}
+	for key, n := range c.recNeedRef {
+		addRef(key, sortedKeys(n.to), n.te, n.from)
+	}
+	return out
+}
+
+// 割り当てで、件のキーを「レコードの番号.state」に付け替えた setupCase。
+func renameRecords(c setupCase, asg map[string]string) setupCase {
+	ren := func(key string) string {
+		g := key[:strings.LastIndex(key, ".")]
+		if r, ok := asg[g]; ok {
+			return r + key[len(g):]
+		}
+		return key
+	}
+	out := c
+	out.rec = asg
+	if len(c.recWrites) > 0 {
+		out.recWrites = make(map[string]recWrite, len(c.recWrites))
+		for k, w := range c.recWrites {
+			if r, ok := asg[w.to]; ok && w.from != nil {
+				w.to = r
+			}
+			out.recWrites[ren(k)] = w
+		}
+	}
+	if len(c.recNeedRef) > 0 {
+		out.recNeedRef = make(map[string]refNeed, len(c.recNeedRef))
+		for k, n := range c.recNeedRef {
+			to := make(map[string]bool, len(n.to))
+			for t := range n.to {
+				if r, ok := asg[t]; ok {
+					t = r
+				}
+				to[t] = true
+			}
+			n.to = to
+			out.recNeedRef[ren(k)] = n
+		}
+	}
+	if len(c.recNeed) > 0 {
+		out.recNeed = make(map[string]map[int]bool, len(c.recNeed))
+		for k, n := range c.recNeed {
+			out.recNeed[ren(k)] = n
+		}
+	}
+	return out
+}
+
+func appendSetupRef(list []setupRef, r setupRef) []setupRef {
+	for _, x := range list {
+		if x == r {
+			return list
+		}
+	}
+	return append(list, r)
+}
+
+// setup の組と最後のシナリオの given を、レコードに結んだもの。setup の手順ごと（最後の要素は最後のシナリオ）の、given から
+// レコードの番号。名前が同じなら同じレコード、結ぶ行（given 名前 is setup.名前）を書けばそのレコード、new を書けば新しい
+// レコード（2026-12-30）。関係で決まる given（given 先: 会員.統合先）は、ここでは決めない（derived。手順ごとに、前の setup
+// が書いた関連端から決める）。furumo は割り当てを選ばない。
+type setupLinks struct {
+	givens  []map[string]*syntax.Entity // 手順ごとの、レコードを持つ given（テストケースと経路の全部を合わせたもの）
+	ids     []map[string]string
+	derived []map[string]string // 関係で決まる given から、関連端のキー（「持ち主の given.state」）
+	fresh   []map[string]string // 関係で決まる given の、前の setup が関連端を書いていないときのレコード
+	errs    []linkErr
+	// byName は、名前の規則で前の setup の given と結んだもの（does not produce のエラーの文に、直し方と一緒に書く）
+	byName []string
+}
+
+type linkErr struct {
+	at  syntax.Item
+	msg string
+}
+
+// setup の組（prs）と、最後のシナリオの結ぶ行と new から、setupLinks を作る。
+func (m *Model) linkSetups(sq sequence, prs []*syntax.Prior, binds []*syntax.Bind, news []*syntax.NewRecord) setupLinks {
+	infos := m.stateInfos()
+	n := len(prs)
+	givens := make([]map[string]*syntax.Entity, n+1)
+	derived := make([]map[string]string, n+1)
+	addDerived := func(k int, rel map[string]string) {
+		for g, key := range rel {
+			if derived[k] == nil {
+				derived[k] = map[string]string{}
+			}
+			derived[k][g] = key
+		}
+	}
+	for k, pr := range prs {
+		givens[k] = map[string]*syntax.Entity{}
+		for _, c := range m.setupCandidates(pr) {
+			for g, e := range recordGivensOf(c, m.recordStates, infos) {
+				givens[k][g] = e
+			}
+			addDerived(k, c.c.p.relKeys)
+		}
+	}
+	givens[n] = map[string]*syntax.Entity{}
+	for _, p := range sq.all {
+		for g, e := range recordGivens(p, m.recordStates, infos) {
+			givens[n][g] = e
+		}
+		addDerived(n, p.relKeys)
+	}
+	out := setupLinks{givens: givens, ids: make([]map[string]string, n+1), derived: derived, fresh: make([]map[string]string, n+1)}
+	count := map[*syntax.Entity]int{}
+	newID := func(e *syntax.Entity) string {
+		count[e]++
+		return "\x07" + e.Name + "#" + strconv.Itoa(count[e])
+	}
+	errf := func(at syntax.Item, format string, args ...any) {
+		out.errs = append(out.errs, linkErr{at, fmt.Sprintf(format, args...)})
+	}
+	stepName := func(j int) string {
+		if prs[j].As != "" {
+			return prs[j].As
+		}
+		return m.priorSeq(prs[j]).fullName()
+	}
+	scenName := func(k int) string {
+		if k == n {
+			return sq.fullName()
+		}
+		return m.priorSeq(prs[k]).fullName()
+	}
+	for k := 0; k <= n; k++ {
+		out.ids[k] = map[string]string{}
+		out.fresh[k] = map[string]string{}
+		var bs []*syntax.Bind
+		var ns []*syntax.NewRecord
+		var at syntax.Item
+		if k < n {
+			bs, ns, at = prs[k].Binds, prs[k].News, prs[k]
+		} else {
+			bs, ns = binds, news
+			if n > 0 {
+				at = prs[n-1]
+			}
+		}
+		bound := map[string]*syntax.Bind{}
+		for _, b := range bs {
+			switch {
+			case givens[k][b.Given] == nil && derived[k][b.Given] == "":
+				errf(b, "scenario %q has no given %q", scenName(k), b.Given)
+			case derived[k][b.Given] != "":
+				errf(b, "given %q of scenario %q follows %q, so it cannot be bound. bind the given it follows from", b.Given, scenName(k), derived[k][b.Given])
+			case bound[b.Given] != nil:
+				errf(b, "given %q is bound twice", b.Given)
+			default:
+				bound[b.Given] = b
+			}
+		}
+		isNew := map[string]bool{}
+		for _, x := range ns {
+			switch {
+			case givens[k][x.Given] == nil && derived[k][x.Given] == "":
+				errf(x, "scenario %q has no given %q", scenName(k), x.Given)
+			case derived[k][x.Given] != "":
+				errf(x, "given %q of scenario %q follows %q, so it cannot be new. write new for the given it follows from", x.Given, scenName(k), derived[k][x.Given])
+			case bound[x.Given] != nil:
+				errf(x, "given %q has both a binding and new", x.Given)
+			default:
+				isNew[x.Given] = true
+			}
+		}
+		for _, g := range sortedKeys(givens[k]) {
+			if derived[k][g] != "" {
+				continue
+			}
+			e := givens[k][g]
+			if b := bound[g]; b != nil {
+				j := -1
+				if b.Setup == "" {
+					if k == 1 || k == n && n == 1 {
+						j = 0
+					} else {
+						errf(b, "there are %d setups before it. write the setup's name: given %s is setup.%s", k, b.Given, b.Target)
+						continue
+					}
+				} else {
+					for i := 0; i < k && i < n; i++ {
+						if prs[i].As == b.Setup {
+							j = i
+						}
+					}
+					if j < 0 {
+						errf(b, "no setup named %q is written before it. name a setup with \"setup scenario as %s\"", b.Setup, b.Setup)
+						continue
+					}
+				}
+				r, ok := out.ids[j][b.Target]
+				switch {
+				case !ok:
+					errf(b, "setup %q has no given %q", stepName(j), b.Target)
+					continue
+				case givens[j][b.Target] != e:
+					errf(b, "given %q is %q, but given %q of setup %q is %q", g, e.Name, b.Target, stepName(j), givens[j][b.Target].Name)
+					continue
+				}
+				out.ids[k][g] = r
+				continue
+			}
+			// 名前の規則: 前の全部の setup の、名前が同じ given
+			var same []int
+			sameIDs := map[string]bool{}
+			for j := 0; j < k && j < n; j++ {
+				if r, ok := out.ids[j][g]; ok {
+					same = append(same, j)
+					sameIDs[r] = true
+				}
+			}
+			if isNew[g] {
+				if len(same) == 0 && !m.sameEntityBefore(givens, derived, k, e) {
+					errf(at, "new %s has no effect: no setup before it has a given of %q", g, e.Name)
+				}
+				out.ids[k][g] = newID(e)
+				continue
+			}
+			switch {
+			case len(sameIDs) > 1:
+				var alts []string
+				for _, j := range same {
+					alts = append(alts, fmt.Sprintf("\"given %s is %s.%s\"", g, stepName(j), g))
+				}
+				errf(at, "given %q of scenario %q matches %d records by name, of setups %s. write %s", g, scenName(k), len(sameIDs), quoteSteps(same, stepName), strings.Join(alts, " or "))
+				out.ids[k][g] = newID(e)
+			case len(same) > 0:
+				out.ids[k][g] = out.ids[same[0]][g]
+				if k < n {
+					out.byName = append(out.byName, fmt.Sprintf("%q of setup %q is %q of setup %q", g, stepName(k), g, stepName(same[0])))
+				} else {
+					out.byName = append(out.byName, fmt.Sprintf("%q of scenario %q is %q of setup %q", g, scenName(k), g, stepName(same[0])))
+				}
+			default:
+				if cands := m.sameEntityGivens(givens, derived, k, e, stepName); len(cands) > 0 {
+					var alts []string
+					for _, c := range cands {
+						alts = append(alts, fmt.Sprintf("\"given %s is %s\"", g, c))
+					}
+					var qs []string
+					for _, c := range cands {
+						qs = append(qs, fmt.Sprintf("%q", c))
+					}
+					errf(at, "given %q of scenario %q has the same entity as given %s of the setups before it, and no given before it has the name %q. write %s, or \"new %s\"", g, scenName(k), strings.Join(qs, ", "), g, strings.Join(alts, ", "), g)
+				}
+				out.ids[k][g] = newID(e)
+			}
+		}
+		for g := range derived[k] {
+			if e := givens[k][g]; e != nil {
+				out.fresh[k][g] = newID(e)
+			}
+		}
+	}
+	return out
+}
+
+func quoteSteps(js []int, name func(int) string) string {
+	var out []string
+	for _, j := range js {
+		out = append(out, fmt.Sprintf("%q", name(j)))
+	}
+	return strings.Join(out, " and ")
+}
+
+// k番目より前の setup に、entity e の given（関係で決まるものを除く）があるか。
+func (m *Model) sameEntityBefore(givens []map[string]*syntax.Entity, derived []map[string]string, k int, e *syntax.Entity) bool {
+	for j := 0; j < k && j < len(givens)-1; j++ {
+		for g, x := range givens[j] {
+			if x == e && derived[j][g] == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// k番目より前の setup の、entity e の given（関係で決まるものを除く）を、結ぶ行の右に書く形で返す。
+func (m *Model) sameEntityGivens(givens []map[string]*syntax.Entity, derived []map[string]string, k int, e *syntax.Entity, stepName func(int) string) []string {
+	var out []string
+	n := len(givens) - 1
+	for j := 0; j < k && j < n; j++ {
+		for _, g := range sortedKeys(givens[j]) {
+			if givens[j][g] != e || derived[j][g] != "" {
+				continue
+			}
+			if n == 1 {
+				out = append(out, g)
+			} else {
+				out = append(out, stepName(j)+"."+g)
+			}
+		}
+	}
+	return out
+}
+
+// 手順 k の given の、レコードの番号。関係で決まる given は、前の setup が持ち主のレコードに書いた関連端の指す先（無ければ新しいレコード）。
+// 経路ごとに読む given が違っても、同じ名前の given は同じレコードにするので、手順の全部の given を結ぶ。
+func (l setupLinks) recordsOf(k int, written map[string]recWrite) (map[string]string, bool) {
+	givens := l.givens[k]
+	asg := map[string]string{}
+	for g := range givens {
+		if key := l.derived[k][g]; key != "" {
+			continue
+		}
+		r, ok := l.ids[k][g]
+		if !ok {
+			return nil, false
+		}
+		asg[g] = r
+	}
+	for g := range givens {
+		key := l.derived[k][g]
+		if key == "" {
+			continue
+		}
+		i := strings.LastIndex(key, ".")
+		if owner, ok := asg[key[:i]]; ok {
+			if w, ok := written[owner+key[i:]]; ok && w.from != nil && w.to != syntax.Null && strings.HasPrefix(w.to, "\x07") {
+				asg[g] = w.to
+				continue
+			}
+		}
+		asg[g] = l.fresh[k][g]
+	}
+	// 同じ手順の、関係で決まらない2つの given が、同じレコードになった（名前の規則か結ぶ行で）。いまは、そのテストケースを組まない
+	seen := map[string]bool{}
+	for g, r := range asg {
+		if l.derived[k][g] != "" {
+			continue
+		}
+		if seen[r] {
+			return nil, false
+		}
+		seen[r] = true
+	}
+	return asg, true
 }

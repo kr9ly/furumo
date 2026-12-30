@@ -102,7 +102,11 @@ describe references inverse null add remove`) {
 	keywords[ExitKeep], keywords[ExitReset] = true, true
 	keywords[KwFresh] = true
 	keywords[KwInput] = true
+	keywords[KwNew] = true
 }
+
+// setup の given を、名前が同じ前の given と別のレコードにする文のキーワード（2026-12-30）。
+const KwNew = "new"
 
 // 画面かトリガーの given を、まだ何もしていない別のレコードに付け替える文のキーワード（2026-12-28）。
 // 語を替えるときは、ここだけを替える。

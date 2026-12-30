@@ -1,0 +1,73 @@
+package model
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// setup の結ぶ行と new の、エラー。名前が違い、同じ entity の given が前の setup にあれば、結ぶ行か new が要る。
+func TestSetupBindErrors(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/furumo/testdata/references-setup-twice/merge.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := string(raw)
+	chain := `scenario 統合先も統合した { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }; given 会員 is 一回目.統合元 }`
+	for _, c := range []struct {
+		name, scenario, want string
+	}{
+		{"結ぶ行が無い", `scenario 統合先も統合した { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 } }`,
+			`given "会員" of scenario "統合先の統合先を調べる.統合先も統合した" has the same entity as given "一回目.統合元", "一回目.統合先", "二回目.統合元", "二回目.統合先" of the setups before it`},
+		{"関係で決まる given の new", `scenario 統合先も統合した { setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }; given 会員 is 一回目.統合元; new 先 }`,
+			`given "先" of scenario "統合先の統合先を調べる.統合先も統合した" follows "会員.統合先", so it cannot be new`},
+		{"意味の無い new", strings.Replace(chain, "as 一回目;", "as 一回目 { new 統合元 };", 1),
+			`new 統合元 has no effect`},
+		{"無い setup の名前", strings.Replace(chain, "一回目.統合先", "三回目.統合先", 1),
+			`no setup named "三回目" is written before it`},
+		{"結ぶ行と new の両方", strings.Replace(chain, "new 統合先", "new 統合元", 1),
+			`given "統合元" has both a binding and new`},
+		{"関係で決まる given を結ぶ", strings.Replace(chain, "given 会員 is 一回目.統合元", "given 会員 is 一回目.統合元; given 先 is 一回目.統合先", 1),
+			`given "先" of scenario "統合先の統合先を調べる.統合先も統合した" follows`},
+		{"名前の規則で同じレコードになり、2回目が始まらない", strings.Replace(chain, "setup 会員を統合する as 二回目 { given 統合元 is 一回目.統合先; new 統合先 }", "setup 会員を統合する as 二回目", 1),
+			`by name, "統合元" of setup "二回目" is "統合元" of setup "一回目", "統合先" of setup "二回目" is "統合先" of setup "一回目". to use another record`},
+		{"setup が2つで名前の無い結ぶ行", strings.Replace(chain, "given 会員 is 一回目.統合元", "given 会員 is 統合元", 1),
+			`there are 2 setups before it. write the setup's name`},
+	} {
+		src := strings.Replace(base, chain, c.scenario, 1)
+		if src == base && c.scenario != chain {
+			t.Fatalf("%s: 題材を置き換えられない", c.name)
+		}
+		var got []string
+		for _, d := range build(t, src) {
+			got = append(got, d.Msg)
+		}
+		if !strings.Contains(strings.Join(got, "\n"), c.want) {
+			t.Errorf("%s: %q が無い:\n%s", c.name, c.want, strings.Join(got, "\n"))
+		}
+	}
+}
+
+// 2つの setup に、名前が同じで別のレコードの given があると、名前の規則で決まらない。
+func TestSetupBindAmbiguous(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/furumo/testdata/references-setup-twice/merge.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := strings.Replace(string(raw), `entry 会員を取得する query by 店の端末 {
+    describe "会員を返す。統合済みの会員なら、統合先の会員を返す"
+    given 会員: 会員 "会員証の会員"`, `entry 会員を取得する query by 店の端末 {
+    describe "会員を返す。統合済みの会員なら、統合先の会員を返す"
+    given 統合先: 会員 "会員証の会員"`, 1)
+	src = strings.Replace(src, "case 会員.統合先 is null { scenario 統合していない会員を取得する }\n    case 会員.統合先 is not null {", "case 統合先.統合先 is null { scenario 統合していない会員を取得する }\n    case 統合先.統合先 is not null {", 1)
+	src = strings.Replace(src, "given 先: 会員.統合先\n    when 会員.統合先 is null { result 会員を返す }\n    when 会員.統合先 is not null {", "given 先: 統合先.統合先\n    when 統合先.統合先 is null { result 会員を返す }\n    when 統合先.統合先 is not null {", 1)
+	src = strings.Replace(src, "{ setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { new 統合元 }; given 会員 is 一回目.統合元 } }\n      case 先.状態 is 統合済み", "{ setup 会員を統合する as 一回目; setup 会員を統合する as 二回目 { new 統合元; new 統合先 } } }\n      case 先.状態 is 統合済み", 1)
+	var got []string
+	for _, d := range build(t, src) {
+		got = append(got, d.Msg)
+	}
+	want := `given "統合先" of scenario "会員を取得する.2回統合したあとで統合先を返す" matches 2 records by name, of setups "一回目" and "二回目". write "given 統合先 is 一回目.統合先" or "given 統合先 is 二回目.統合先"`
+	if !strings.Contains(strings.Join(got, "\n"), want) {
+		t.Errorf("%q が無い:\n%s", want, strings.Join(got, "\n"))
+	}
+}

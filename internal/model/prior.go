@@ -200,6 +200,7 @@ func (m *Model) checkPriors() {
 	}
 	// E2Eテストで、setupで指したシナリオのテストケースのどれを先に行っても、このシナリオの経路の事前条件のデータにならない。
 	// E2Eテストのテストケースが1つも無い（2026-12-24）。
+	reported := map[linkErr]bool{}
 	for _, sq := range m.seqs {
 		blocks := []int{0}
 		if len(sq.scen.E2EBlocks) > 0 {
@@ -210,14 +211,31 @@ func (m *Model) checkPriors() {
 		}
 		for _, b := range blocks {
 			prs := m.setupsPerformed(sq, b)
-			if len(prs) == 0 || len(sq.all) == 0 || len(m.unfilteredPaths(sq, b)) > 0 {
+			if len(prs) == 0 || len(sq.all) == 0 {
+				continue
+			}
+			links := m.setupLinksOf(sq, prs, b)
+			if len(links.errs) > 0 {
+				for _, e := range links.errs {
+					if !reported[e] {
+						reported[e] = true
+						m.errf(e.at, "%s", e.msg)
+					}
+				}
+				continue
+			}
+			if len(m.unfilteredPaths(sq, b)) > 0 {
 				continue
 			}
 			var names []string
 			for _, pr := range prs {
 				names = append(names, fmt.Sprintf("%q", m.priorSeq(pr).fullName()))
 			}
-			m.errf(prs[len(prs)-1], "no test case of setup %s ends in a state that scenario %q starts from, so the end-to-end scenario test spec has no test case of it. check that the setup makes the records this scenario reads", strings.Join(names, " then "), sq.fullName())
+			hint := ""
+			if len(links.byName) > 0 {
+				hint = fmt.Sprintf(". by name, %s. to use another record, write \"given … is setup.given\" or \"new …\" in the setup or the scenario", strings.Join(links.byName, ", "))
+			}
+			m.errf(prs[len(prs)-1], "no test case of setup %s ends in a state that scenario %q starts from, so the end-to-end scenario test spec has no test case of it. check that the setup makes the records this scenario reads%s", strings.Join(names, " then "), sq.fullName(), hint)
 		}
 	}
 }
