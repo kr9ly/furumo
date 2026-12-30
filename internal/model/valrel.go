@@ -529,7 +529,12 @@ func (m *Model) changePrefix(changes []collChange, tail string) string {
 		}
 		parts = append(parts, "「"+m.givenText(c.member)+"」の"+verb)
 	}
-	return strings.Join(parts, "と") + "後" + tail
+	// 2回以上は、「後」が最後の1つだけにかかって読めるので、まとめて「のあと」で受ける
+	after := "後"
+	if len(parts) > 1 {
+		after = "のあと"
+	}
+	return strings.Join(parts, "と") + after + tail
 }
 
 // given の説明。トリガーによって違うか、無ければ、given の名前。

@@ -375,7 +375,7 @@ func TestRelationCollectionTwoChanges(t *testing.T) {
 ` + src[j:]
 	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 2\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 2)\n}\n"
 	doc := collDoc(t, src)
-	for _, want := range []string{"の追加後の「追加する会員」のグループが2件 | 0件 |", "グループが3件 | 1件 |"} {
+	for _, want := range []string{"の追加のあとの「追加する会員」のグループが2件 | 0件 |", "グループが3件 | 1件 |"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
