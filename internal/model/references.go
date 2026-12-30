@@ -322,7 +322,15 @@ func (m *Model) putGiven(sc scope, g *syntax.Given) {
 // 名前の並びの途中の関係のたどりを、そこで決めた given の名前に置き換える（キー.端末.状態 は 端末.状態）。
 // 置き換えるのは、たどった先をさらに読む所だけ。関連端そのもの（キー.端末）は置き換えない。置き換えなければ path を返す。
 func canonPath(path []string, sc scope) []string {
-	if len(path) < 3 || len(sc.rels) == 0 && len(sc.now) == 0 {
+	// 多く呼ばれるので、置き換えの無い形は、呼び出し先を作らずに返せるように、分ける
+	if len(path) < 3 {
+		return path
+	}
+	return canonRelPath(path, sc)
+}
+
+func canonRelPath(path []string, sc scope) []string {
+	if len(sc.rels) == 0 && len(sc.now) == 0 {
 		return path
 	}
 next:

@@ -2853,7 +2853,8 @@ const earlyText = "応答が届く前に、"
 func (m *Model) selfDos(trace []traceEvent, from, to int) []string {
 	var out []string
 	for i := from; i < to && i < len(trace); i++ {
-		ev := trace[i]
+		// 出来事は大きいので、複製しない
+		ev := &trace[i]
 		if ev.kind != "self" || ev.inner || i == 0 || !m.inScope(ev.from) {
 			continue
 		}
