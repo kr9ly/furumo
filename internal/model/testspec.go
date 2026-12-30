@@ -1250,6 +1250,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く（2026-12-24）。前は、いつもの届け先を変える
 		// テストケースに「届け先が登録されている」「届け先が登録されていない」が、どちらの届け先かを書かずに並んだ。
 		name := strings.TrimSuffix(v.prefix, ".")
+		if p.saidBySubject(v, set) {
+			text = ""
+		}
 		if text != "" && v.st.Name == syntax.ExistState {
 			text = existText(p.subjectOf(name), strings.HasSuffix(text, "が存在する"))
 		} else if text != "" && v.subj == "" && v.ref == nil && (sameStateGivens(p)[v.st] || twins[v.st] || p.relSubj[name] != "") {
@@ -1819,7 +1822,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			if v == nil || v.prefix == "" || m.ownEntityState(sq.system, v.st) {
 				continue
 			}
-			if text, ok := originText(key, v, need[key]); ok && text != "" {
+			if text, ok := originText(key, v, need[key]); ok && text != "" && !ps.all[0].saidBySubject(v, need[key]) {
 				// 同じstateについての条件が、2つのgivenにあれば、どのgivenのことかを書く。経路の事前条件のデータ（origin）と同じ。
 				// 前は、指したシナリオが要るデータにだけ、付けていなかった（「返品していない注文」とだけ出た）
 				name := strings.TrimSuffix(v.prefix, ".")

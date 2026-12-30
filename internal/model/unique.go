@@ -53,15 +53,34 @@ func (m *Model) hasItemOf(sys, ent, name string) bool {
 	return found
 }
 
+// 値の項目 name の、仕様書の文の言い方。describe が無ければ名前。
+func (m *Model) itemLabel(name string) string {
+	label := name
+	m.valueItems(func(v *syntax.ValueItem) {
+		if v.Name == name {
+			label = orName(describeIn(v.Items), name)
+		}
+	})
+	return label
+}
+
 // sys.ent をデータソースにする項目を、順に渡す。
 func (m *Model) entityItems(sys, ent string, visit func(*syntax.ValueItem)) {
+	m.valueItems(func(v *syntax.ValueItem) {
+		if len(v.Of) == 1 && len(v.Of[0]) == 2 && v.Of[0][0] == sys && v.Of[0][1] == ent {
+			visit(v)
+		}
+	})
+}
+
+// 値の項目を、順に渡す。
+func (m *Model) valueItems(visit func(*syntax.ValueItem)) {
 	if m.vals == nil {
 		return
 	}
 	walk := func(items []syntax.Item) {
 		for _, it := range items {
-			v, ok := it.(*syntax.ValueItem)
-			if ok && len(v.Of) == 1 && len(v.Of[0]) == 2 && v.Of[0][0] == sys && v.Of[0][1] == ent {
+			if v, ok := it.(*syntax.ValueItem); ok {
 				visit(v)
 			}
 		}

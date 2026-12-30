@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -353,6 +355,8 @@ type walker struct {
 	tailAlts map[*syntax.Scenario]map[string][]keptPath
 	// 読んだgivenの説明。名前（fc.normで直したもの）から。同じレコードかどうかの条件を、furumospecの名前を出さずに書くのに使う
 	givenText map[string]string
+	// 条件で選ぶ given の名前から、entity と、条件の関連端や項目と右辺の名前。仕様書の文の主語を作る
+	condSubj  map[string]condSubject
 	givenEnts map[string]*syntax.Entity // 経路が通った、画面を持たない system の entity の given（関係で決まるものを除く）
 	// 読んだ、関係で決めた given（given 端末: キー.端末）。名前（fc.normで直したもの）から
 	relText map[string]*relGiven
@@ -884,6 +888,8 @@ type keptPath struct {
 	relSubj map[string]string
 	// 関係で決めた given の名前から、その関係を操作が変えたあとの事後条件の主語（「…端末」のいまの認証キーだった認証キー）
 	relWas map[string]string
+	// 条件で選ぶ given の主語の材料。主語が言う関連端の条件は、事前条件の行にしない
+	condSubj map[string]condSubject
 	// 関係で決めた given の名前から、その関係の関連端のキー。操作がその関連端を変えたかを、経路の記録で見る
 	relKeys map[string]string
 	// 同じレコードにして探索した given の組（given の名前から代表の名前）。経路の条件に「元 is 先」が無くても、この経路は同じレコードのときだけ通る
@@ -905,6 +911,28 @@ func (w *walker) relWas() map[string]string {
 	return out
 }
 
+// 事前条件のデータ（v の値が set のどれか）が、given の主語の条件と同じことを言うか。
+func (p keptPath) saidBySubject(v *fvar, set map[int]bool) bool {
+	if v.ref == nil || len(set) != 1 {
+		return false
+	}
+	c := p.condSubj[strings.TrimSuffix(v.prefix, ".")]
+	i := slices.Index(c.fields, v.ref.decl.Name)
+	if i < 0 {
+		return false
+	}
+	rep := func(name string) string {
+		if r, ok := p.same[name]; ok {
+			return r
+		}
+		return name
+	}
+	for val := range set {
+		return rep(v.st.Values[val].Name) == rep(c.names[i])
+	}
+	return false
+}
+
 // given の、仕様書の文の主語。関係で決めた given は「元の説明」の関連端。ほかは「説明」（説明が無ければ「名前」）。
 func (p keptPath) subjectOf(name string) string {
 	if s := p.relSubj[name]; s != "" {
@@ -912,6 +940,14 @@ func (p keptPath) subjectOf(name string) string {
 	}
 	return "「" + orName(p.givens[name], name) + "」"
 }
+
+// 条件で選ぶ given の主語の材料。names は、条件の右辺の名前（正規の名前）。右辺が値の項目なら、texts がその言い方。
+type condSubject struct {
+	entity               string
+	fields, names, texts []string
+}
+
+func (c condSubject) has(field string) bool { return slices.Contains(c.fields, field) }
 
 // given の、仕様書の文の主語（keptPath.subjectOf と同じ形）。
 func (w *walker) subject(name string) string {
@@ -922,15 +958,29 @@ func (w *walker) subject(name string) string {
 		}
 		return out
 	}
+	if c, ok := w.condSubj[name]; ok {
+		parts := make([]string, len(c.fields))
+		for i, field := range c.fields {
+			value := c.texts[i]
+			if value == "" {
+				value = w.subject(c.names[i])
+			}
+			parts[i] = field + "が" + value
+		}
+		return strings.Join(parts, "で") + "の" + c.entity
+	}
 	return "「" + orName(w.givenText[name], name) + "」"
 }
 
 func (w *walker) relSubjects() map[string]string {
-	if len(w.relText) == 0 {
+	if len(w.relText) == 0 && len(w.condSubj) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(w.relText))
+	out := make(map[string]string, len(w.relText)+len(w.condSubj))
 	for name := range w.relText {
+		out[name] = w.subject(name)
+	}
+	for name := range w.condSubj {
 		out[name] = w.subject(name)
 	}
 	return out
@@ -976,7 +1026,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same, givenEnts: w.givenEnts}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), condSubj: maps.Clone(w.condSubj), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same, givenEnts: w.givenEnts}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -1116,6 +1166,22 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 			f.subject = w.subject
 			f.m.putGiven(fc.sc, it)
+			if len(it.Where) > 0 {
+				c := condSubject{entity: it.Type[len(it.Type)-1]}
+				for _, cond := range it.Where {
+					c.fields = append(c.fields, cond.Field)
+					c.names = append(c.names, fc.norm(cond.Name))
+					text := ""
+					if f.m.refs[fc.sc.givens[it.Name]][cond.Field] == nil {
+						text = "「" + f.m.itemLabel(cond.Name) + "」"
+					}
+					c.texts = append(c.texts, text)
+				}
+				if w.condSubj == nil {
+					w.condSubj = map[string]condSubject{}
+				}
+				w.condSubj[fc.norm(it.Name)] = c
+			}
 			if rel := f.m.relGivens[it]; rel != nil {
 				st.env = f.bindRelation(st.env, it.Name, rel, fc)
 			}
@@ -2593,6 +2659,10 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 			default:
 				ev.changeFrom = "?"
 			}
+		}
+		// 作成で結ぶ関連端のうち、主語の条件に含まれるものは、「（主語）が作成される」の行が言っている
+		if len(mv.Target) == 2 && mv.Created && w.condSubj[fc.norm(mv.Target[0])].has(mv.Target[1]) {
+			return ev
 		}
 		if to := w.f.refIndex(v, refValue(mv.To, fc), fc); to != absent {
 			ev.label = refMoveText(v, to)

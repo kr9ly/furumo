@@ -1,0 +1,25 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別の画面で登録する"; state 状態: 有効 { describe "有効な会員" } }
+  entry 登録する command by 利用者 {
+    describe "登録する"
+    given 会員: 会員 [0..1] { 番号 is 入力した番号 }
+    when 会員 is not null { fail 登録済み }
+    when 会員 is null {
+      create 会員 { 状態 = 有効; 番号 = 1 }
+      result 登録完了
+    }
+  }
+}
+
+item 番号: int 1.. of サーバー.会員 { describe "会員番号"; example 1; unique }
+item 入力した番号: int 1.. by 利用者 { describe "入力した会員番号"; example 1; untested under "0は入力欄が受け付けない" }
+
+usecase 会員を登録する by 利用者 {
+  from サーバー.登録する
+  case 会員 is null { scenario 会員を登録する { e2e } }
+  case 会員 is not null { scenario 同じ番号では登録できない { e2e } }
+}
