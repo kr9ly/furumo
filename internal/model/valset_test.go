@@ -141,7 +141,7 @@ func TestSetGivenValueConditionOr(t *testing.T) {
 		}
 	}
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "対象（合計）") || strings.Contains(doc, "(500)") {
+	if !strings.Contains(doc, "合計が1000以上か10より小さい注文（合計）") || strings.Contains(doc, "(500)") {
 		t.Errorf("条件に合わない件を準備している:\n%s", doc)
 	}
 }
