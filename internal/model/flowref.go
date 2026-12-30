@@ -197,6 +197,10 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 	if to == absent {
 		return set
 	}
+	set = f.guardNull(set, mv, mv.Target, fc)
+	if fc.sc.givens[mv.To] != nil {
+		set = f.guardExist(set, mv, []string{mv.To}, fc)
+	}
 	for _, from := range mv.From {
 		f.refIndex(v, refValue(from, fc), fc)
 	}
@@ -300,10 +304,11 @@ func (f *flow) bindRelation(cur envSet, name string, rel *relGiven, fc fctx) env
 // 読むのは、関係をたどる名前（統合元.統合先.状態）と、関係で決めた given（given 前のキー: 端末.いまの認証キー の 前のキー.状態）。
 // 多重度 1 の関連端が指していないことは、状態のグラフが検査する。
 func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) envSet {
+	path = canonPath(path, fc.sc)
+	set = f.guardExist(set, at, path, fc)
 	if len(f.m.refs) == 0 {
 		return set
 	}
-	path = canonPath(path, fc.sc)
 	// 多重度 1 の関連端が指していないことは、状態のグラフ（初期値は null）でだけ起きる
 	guarded := func(r *refEnd) bool {
 		return r.decl.Mult == "0..1" || r.decl.Mult == "1" && f.initial
@@ -735,6 +740,8 @@ func (f *flow) setChange(set envSet, c *syntax.SetChange, fc fctx) envSet {
 	if r == nil {
 		return set
 	}
+	set = f.guardExist(set, c, c.Target, fc)
+	set = f.guardExist(set, c, []string{c.Item}, fc)
 	key, _ := f.memberVar(owner, r, fc.inst(c.Item))
 	if st := r.anchor(); st != nil {
 		if f.written == nil {

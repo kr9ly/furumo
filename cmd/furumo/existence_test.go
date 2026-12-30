@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -39,5 +41,57 @@ func TestRelationReadAfterMove(t *testing.T) {
 	// 変える前のレコードとして読むと、「遷移元が起きない」の警告が出る
 	if out := o.String() + e.String(); strings.Contains(out, "cannot occur") {
 		t.Errorf("変える前のレコードとして読んだ:\n%s", out)
+	}
+}
+
+// 存在しないかもしれないレコードを読む経路はエラー。0..1 の given を is null の分岐の外で読む、削除したあとに読む、削除したレコードを
+// 関連端の遷移先に書く。
+func TestReadMissingRecord(t *testing.T) {
+	const head = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 商品 { state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" } }
+  entity 会員 {
+    state 状態: 有効 { describe "会員" }
+    references 商品: 商品 0..1 "見ている商品"
+  }
+`
+	for name, c := range map[string]struct{ body, want string }{
+		"read outside the null branch": {`
+  entry 販売を終える command by 利用者 {
+    describe "販売を終える"
+    given 商品: 商品 0..1 "商品"
+    move 商品.販売: 販売中 | 販売終了 to 販売終了
+    result 終了
+  }`, `"商品" may be missing at this point, and "商品.販売" reads that record`},
+		"read after delete": {`
+  entry 削除する command by 利用者 {
+    describe "削除する"
+    given 商品: 商品 "商品"
+    delete 商品
+    move 商品.販売: 販売中 | 販売終了 to 販売終了
+    result 削除完了
+  }`, `"商品" may be missing at this point, and "商品.販売" reads that record`},
+		"point at a deleted record": {`
+  entry 削除する command by 利用者 {
+    describe "削除する"
+    given 会員: 会員 "会員"
+    given 商品: 商品 "商品"
+    delete 商品
+    move 会員.商品: null to 商品
+    result 削除完了
+  }`, `"商品" may be missing at this point, and "商品" reads that record`},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(head+c.body+"\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var o, e bytes.Buffer
+		run([]string{"check", dir}, &o, &e)
+		if out := o.String() + e.String(); !strings.Contains(out, c.want) {
+			t.Errorf("%s: %q が無い:\n%s", name, c.want, out)
+		}
 	}
 }
