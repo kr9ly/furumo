@@ -425,6 +425,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 			}
 		}
 	}
+	g.widenForSets()
 	g.widenForUnique(sl)
 	infos := m.stateInfos()
 	for st := range sl.states {

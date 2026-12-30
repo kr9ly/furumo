@@ -20,7 +20,7 @@ type scope struct {
 	stale     bool
 	inProcess bool
 	// 集合を受け取る given（[*]）。名前から entity へ。レコードの given とは別に持つ
-	sets map[string]*syntax.Entity
+	sets map[string]setOfRecords
 }
 
 func (s scope) child() scope {
@@ -39,7 +39,7 @@ func (s scope) child() scope {
 }
 
 func (m *Model) resolveSystem(sys *System) {
-	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]*syntax.Entity{}}
+	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}
 	for _, name := range sortedKeys(sys.Entries) {
 		e := sys.Entries[name]
 		m.checkBy(e, e.By)
@@ -329,7 +329,7 @@ func (m *Model) givenQuiet(g *syntax.Given, sc scope) error {
 
 // given を sc に足す。関係で決める given なら、たどった関係も返す。並行に動く処理からも呼べる（m を変えない）。
 func (m *Model) givenRel(g *syntax.Given, sc scope) (*relGiven, error) {
-	if sc.givens[g.Name] != nil || sc.sets[g.Name] != nil {
+	if sc.givens[g.Name] != nil || sc.sets[g.Name].entity != nil {
 		return nil, resolveErrf(g, "\"%s\" is duplicate. give given and parameter names different names", g.Name)
 	}
 	if g.Mult == "*" {
@@ -654,8 +654,12 @@ func (m *Model) resolveExpr(at syntax.Item, e syntax.Expr, sc scope) {
 		m.resolveExpr(at, e.Left, sc)
 		m.resolveExpr(at, e.Right, sc)
 	case *syntax.Atom:
-		if ent := sc.sets[e.Path[0]]; ent != nil {
-			m.resolveSetAtom(at, e, ent, sc)
+		if set, ok := sc.sets[e.Path[0]]; ok {
+			if m.setAtoms == nil {
+				m.setAtoms = map[*syntax.Atom]setOfRecords{}
+			}
+			m.setAtoms[e] = set
+			m.resolveSetAtom(at, e, set.entity, sc)
 			return
 		}
 		if len(e.Values) == 0 {

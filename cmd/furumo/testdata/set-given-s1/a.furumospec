@@ -1,0 +1,20 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 {
+    external "別で登録"
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会した会員" }
+  }
+  entry 退会する command by 利用者 {
+    describe "退会する"
+    given 一覧: 会員 [*] { 状態 is 有効 }
+    given 会員: 会員 "ログインしている会員"
+    when 会員.状態 is 退会済み { fail 退会済み }
+    when 会員.状態 is 有効 {
+      move 会員.状態: 有効 to 退会済み
+      when none 一覧 { result 有効な会員がいなくなった }
+      when any 一覧 { result 退会完了 }
+    }
+  }
+}

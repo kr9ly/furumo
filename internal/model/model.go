@@ -47,6 +47,8 @@ type Model struct {
 	refs  map[*syntax.Entity]map[string]*refEnd // entityごとの関連端（references.go）
 	// 関係で決めた given（given 端末: キー.端末）。名前の解決で決める
 	relGivens map[*syntax.Given]*relGiven
+	// 集合についての条件（any 一覧）から、その集合の given へ
+	setAtoms map[*syntax.Atom]setOfRecords
 	// move する1件を指す関連端の名前（movedRefs）
 	movedRefsMemo map[string][]string
 	// move で付け替えることのある関連端（movedEnds）

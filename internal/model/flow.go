@@ -774,6 +774,13 @@ func (f *flow) filter(set envSet, cond syntax.Expr, fc fctx) envSet {
 		if identity(a, fc.sc) {
 			continue
 		}
+		if set2, ok := f.m.setAtoms[a]; ok {
+			// 集合は、状態のグラフでだけ調べる。1つのトリガーの解析では、どちらの分岐も通る
+			if f.graph != nil {
+				set = f.expandSet(set, a, set2, fc)
+			}
+			continue
+		}
 		a = f.m.normAtom(a, fc.sc)
 		if r, owner := f.memberTarget(canonPath(a.Path, fc.sc), fc); r != nil {
 			for _, k := range f.memberKeys(a, r, owner, fc) {
@@ -817,6 +824,9 @@ func (f *flow) holds(e env, cond syntax.Expr, fc fctx) bool {
 	case *syntax.Atom:
 		if identity(c, fc.sc) {
 			return (fc.inst(c.Path[0]) == fc.inst(c.Values[0])) != c.Not
+		}
+		if set, ok := f.m.setAtoms[c]; ok {
+			return f.graph == nil || f.setHolds(e, c, set, fc)
 		}
 		c = f.m.normAtom(c, fc.sc)
 		if r, owner := f.memberTarget(canonPath(c.Path, fc.sc), fc); r != nil {

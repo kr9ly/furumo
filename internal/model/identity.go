@@ -84,7 +84,7 @@ func (m *Model) collectGivens(items []syntax.Item, sc scope, seen map[*syntax.Pr
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.Given:
-			if out[it.Name] == nil {
+			if out[it.Name] == nil && it.Mult != "*" {
 				if e, _ := m.givenEntity(it, sc); e != nil {
 					out[it.Name] = e
 				}

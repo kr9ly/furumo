@@ -307,7 +307,8 @@ func (m *Model) resolveRefCond(at syntax.Item, a *syntax.Atom, w walked, sc scop
 // 名前の解決のあとに、given を sc に足す（フロー解析、経路の探索、状態のグラフが、文を読む順に足す）。
 // 関係で決める given は、たどった関係も sc.rels に足す。
 func (m *Model) putGiven(sc scope, g *syntax.Given) {
-	if sc.givens[g.Name] != nil {
+	// 集合を受け取る given は、レコードの名前にしない
+	if sc.givens[g.Name] != nil || g.Mult == "*" {
 		return
 	}
 	if e, _ := m.givenEntity(g, sc); e != nil {
