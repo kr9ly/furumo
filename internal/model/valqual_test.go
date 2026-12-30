@@ -10,8 +10,8 @@ import (
 func TestQualifiedItemColumns(t *testing.T) {
 	doc := renderTestDataScope(t, loadRefundWith(t, mergeSpec), []string{"会員サーバー"})
 	for _, want := range []string{
-		"| 番号 | ID | テスト条件 | 統合先.会員番号 | 統合元.会員番号 | 期待値: 統合先.会員番号 | 期待値: 統合元.会員番号 |",
-		"| 4 | 4-b | 期待値の統合先.会員番号が1 | 1001 | 1 | 1 | 1001 |",
+		"| 番号 | ID | テスト条件 | 「統合先の会員」の会員番号 | 「統合元の会員」の会員番号 | 期待値: 「統合先の会員」の会員番号 | 期待値: 「統合元の会員」の会員番号 |",
+		"| 4 | 4-b | 期待値の「統合先の会員」の会員番号が1 | 1001 | 1 | 1 | 1001 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -124,7 +124,7 @@ usecase 会員の一覧を取得する by 店の端末 {
 func TestQualifiedItemAssume(t *testing.T) {
 	src := strings.Replace(mergeSpec, "  after 会員サーバー.統合する", "  assume 会員番号 >= 1000\n  after 会員サーバー.統合する", 1)
 	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
-	if !strings.Contains(doc, "| 4 | 4-b | 期待値の統合先.会員番号が99999999 | 1001 | 99999999 | 99999999 | 1001 |") {
+	if !strings.Contains(doc, "| 4 | 4-b | 期待値の「統合先の会員」の会員番号が99999999 | 1001 | 99999999 | 99999999 | 1001 |") {
 		t.Errorf("assume が当たっていない:\n%s", doc)
 	}
 	if strings.Contains(doc, "が1 |") {
@@ -190,7 +190,7 @@ func TestQualifiedItemEqualOnSingleGiven(t *testing.T) {
 	doc := renderTestDataScope(t, loadRefundWith(t, pointSpec), []string{"会員サーバー"})
 	for _, want := range []string{
 		"| 1 | 1-a | ポイントが100 | 100 | 100 | 0 |",
-		"| 2 | 2-a | 期待値の統合元.ポイントが0 | 500 | 500 | 1000 | 0 |",
+		"| 2 | 2-a | 期待値の「統合元の会員」のポイントが0 | 500 | 500 | 1000 | 0 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -263,8 +263,8 @@ func TestQualifiedMany(t *testing.T) {
 	src := strings.Replace(orderSpec, "    item 数量: int 1..99 { describe \"明細の数量\"; example 2 }\n", "    item 数量: int 1..99 { describe \"明細の数量\"; example 2 }\n    item 品名: text 1..20 { describe \"商品の名前\"; example \"りんご\" }\n", 1)
 	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"注文サーバー"})
 	for _, want := range []string{
-		`| 2 | 2-a | 統合先.明細の件数に統合元.明細の件数を足した数が3。統合先.明細が1件 | (2, "りんご") | (2, "りんご") (2, "りんご") |`,
-		`| 2 | 2-a | 明細が2件。数量が51の統合先.明細がある | (51, "りんご") (2, "りんご") | (51, "りんご") (2, "りんご") |`,
+		`| 2 | 2-a | 「統合先の注文」の明細の件数に「統合元の注文」の明細の件数を足した数が3。「統合先の注文」の明細が1件 | (2, "りんご") | (2, "りんご") (2, "りんご") |`,
+		`| 2 | 2-a | 明細が2件。数量が51の「統合先の注文」の明細がある | (51, "りんご") (2, "りんご") | (51, "りんご") (2, "りんご") |`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)

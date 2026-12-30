@@ -884,9 +884,9 @@ func givenItemsMsg(b *vBlock, items []int32, gs []twoGivens, entOf func(*vItem, 
 					}
 				}
 				if len(qs) == 0 {
-					return fmt.Sprintf("%q is not a given, and no given of %q is there. %q reads it", it.qual, ents[0].Name, it.name)
+					return fmt.Sprintf("%q is not a given, and no given of %q is there. %q reads it", it.qual, ents[0].Name, it.written)
 				}
-				return fmt.Sprintf("%q is not a given of %q. %q reads it. the givens of %q are %s", it.qual, ents[0].Name, it.name, ents[0].Name, strings.Join(qs, ", "))
+				return fmt.Sprintf("%q is not a given of %q. %q reads it. the givens of %q are %s", it.qual, ents[0].Name, it.written, ents[0].Name, strings.Join(qs, ", "))
 			}
 			continue
 		}

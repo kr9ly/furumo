@@ -133,6 +133,9 @@ type vItem struct {
 	// （given の名前か、関係をたどった名前「キー.端末」）。ほかは qual が空。範囲、example、列挙の値は、名前を付けない項目と同じ
 	base int32
 	qual string
+	// given の名前を付けた項目の、furumospec に書いた名前（「統合先.会員番号」）。name は、文書に出す名前（「「統合先の会員」の会員番号」。
+	// given の説明が決まらなければ、書いた名前のまま）。検査の文は written を使う
+	written string
 }
 
 // 式の項。item が -1 なら定数か計算（arith）。count は、一覧の件数。
@@ -879,6 +882,7 @@ func (m *Model) aliasQuals() {
 			}
 		}
 	}
+	defer m.labelQuals(multi)
 	alias := map[int32]int32{}
 	for k, id := range sh.qualOf {
 		keep := false
@@ -928,6 +932,57 @@ func (m *Model) aliasQuals() {
 	for _, pt := range vl.points {
 		for i := range pt.rows {
 			pt.rows[i].expr = ex(pt.rows[i].expr)
+		}
+	}
+}
+
+// 置き換えなかった、given の名前を付けた項目の、文書に出す名前を「「given の説明」の項目の名前」にする。説明は、同じ entity の given が
+// 2つ以上あるトリガーの、その名前の given の説明。トリガーによって説明が違えば、決まらないので、書いた名前のまま。
+func (m *Model) labelQuals(multi map[*syntax.Entity]map[string]bool) {
+	sh := m.vals.vShared
+	desc := map[qualKey]map[string]bool{}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			// このトリガーの、entity ごとの given の数
+			count := map[*syntax.Entity]int{}
+			for _, it := range sys.Entries[ename].Body {
+				if g, ok := it.(*syntax.Given); ok {
+					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
+						count[ent]++
+					}
+				}
+			}
+			for _, it := range sys.Entries[ename].Body {
+				g, ok := it.(*syntax.Given)
+				if !ok || g.Text == "" {
+					continue
+				}
+				ent, _ := m.givenEntity(g, scope{sys: sys})
+				if ent == nil || !multi[ent][g.Name] || count[ent] < 2 {
+					continue
+				}
+				for k, id := range sh.qualOf {
+					if k.qual != g.Name || sh.aliased[id] {
+						continue
+					}
+					for _, r := range sh.rootOf(id).srcRefs {
+						if r[0] == sname && sys.Entities[r[1]] == ent {
+							if desc[k] == nil {
+								desc[k] = map[string]bool{}
+							}
+							desc[k][g.Text] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	for k, id := range sh.qualOf {
+		it := &sh.items[id]
+		it.written = it.name
+		if ds := desc[k]; len(ds) == 1 {
+			it.name = "「" + sortedKeys(ds)[0] + "」の" + sh.items[k.base].name
 		}
 	}
 }
