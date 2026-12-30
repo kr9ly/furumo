@@ -45,6 +45,8 @@ type vPin struct {
 	added string
 	// node があれば、ほかの欄は使わず、この葉が成り立つ（条件で選んだ given の、項目の条件）
 	node *fNode
+	// node の項目を、列に出さない（2つの given の項目が同じ値という条件。読む経路だけが列に出す）
+	hidden bool
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。

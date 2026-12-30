@@ -93,6 +93,7 @@ func (m *Model) compileGivenConds() {
 		if !ok {
 			continue
 		}
+		itemsOf := map[*syntax.Given]map[string]int32{}
 		count := map[*syntax.Entity]int{}
 		var givens []*syntax.Given
 		walkLowerItems(body, func(it syntax.Item) {
@@ -152,13 +153,118 @@ func (m *Model) compileGivenConds() {
 					m.errf(g, "%q in the condition on %q is outside %s", c.Name, c.Field, (&vChecker{vl: vl, b: vl.top}).rangeText(it))
 					continue
 				}
+				if itemsOf[g] == nil {
+					itemsOf[g] = map[string]int32{}
+				}
+				itemsOf[g][c.Field] = left
 				if vl.givenConds == nil {
 					vl.givenConds = map[*syntax.Given][]*fNode{}
 				}
 				vl.givenConds[g] = append(vl.givenConds[g], f)
 			}
 		}
+		m.pairGivens(givens, sc, itemsOf)
 	}
+}
+
+// 同じ entity を、同じ組の条件で選ぶ given の2つ。
+type givenPair struct {
+	g1, g2 *syntax.Given
+	// 同じレコードのときの条件（全部の項目が同じ値）と、違うレコードのときの条件（組の項目のどれかが違う）。無ければ nil
+	same, differ *fNode
+	// 経路が分けないときの条件（組の値が全部同じなら、全部の項目が同じ値）。関連端の条件の名前が違えば nil
+	undivided *fNode
+}
+
+func (m *Model) pairGivens(givens []*syntax.Given, sc scope, itemsOf map[*syntax.Given]map[string]int32) {
+	vl := m.vals
+	for i, g1 := range givens {
+		for _, g2 := range givens[i+1:] {
+			e1, _ := m.entityQuiet(g1.Type, sc)
+			e2, _ := m.entityQuiet(g2.Type, sc)
+			if e1 == nil || e1 != e2 || len(g1.Where) != len(g2.Where) {
+				continue
+			}
+			sameSet, sameRefs := true, true
+			for _, c1 := range g1.Where {
+				j := slices.IndexFunc(g2.Where, func(c syntax.GivenCond) bool { return c.Field == c1.Field })
+				if j < 0 {
+					sameSet = false
+				} else if m.refs[e1][c1.Field] != nil && g2.Where[j].Name != c1.Name {
+					sameRefs = false
+				}
+			}
+			if !sameSet {
+				continue
+			}
+			// 両方の given の名前を付けた項目が、同じ値であることの葉
+			var all, keys []*fNode
+			var ids []int32
+			for k, id := range vl.qualOf {
+				if k.qual == g1.Name {
+					ids = append(ids, id)
+				}
+			}
+			slices.Sort(ids)
+			for _, a := range ids {
+				base := vl.items[a].base
+				b, ok := vl.qualOf[qualKey{base, g2.Name}]
+				if !ok || vl.aliased[a] || vl.aliased[b] || vl.items[a].parent >= 0 || vl.items[a].kind == vMany ||
+					!m.itemOfEntity(vl.items[base], m.owner[e1], e1) {
+					continue
+				}
+				if f := vl.itemEq(a, b, 0); f != nil {
+					all = append(all, f)
+					if x, ok := itemsOf[g1][vl.items[base].name]; ok && x == a {
+						keys = append(keys, f)
+					}
+				}
+			}
+			p := givenPair{g1: g1, g2: g2}
+			if len(all) > 0 {
+				p.same = fAndOf(all...)
+			}
+			if len(keys) > 0 {
+				var not []*fNode
+				for _, f := range keys {
+					not = append(not, negNode(f, vl.top))
+				}
+				p.differ = fOrOf(not...)
+			}
+			if p.same != nil && sameRefs {
+				if p.differ != nil {
+					p.undivided = fOrOf(p.differ, p.same)
+				} else if len(itemsOf[g1]) == 0 {
+					// 関連端だけの組で、名前も同じなら、同じレコードを選ぶ
+					p.undivided = p.same
+				}
+			}
+			vl.givenPairs = append(vl.givenPairs, p)
+		}
+	}
+}
+
+// 経路が、2つの given を同じレコードと分けたか（same）、違うレコードと分けたか（differ）。
+func givenSplit(sq *sequence, p *keptPath, n1, n2 string) (same, differ bool) {
+	rep := func(n string) string {
+		if r, ok := p.same[n]; ok {
+			return r
+		}
+		return n
+	}
+	x, y := min(n1, n2), max(n1, n2)
+	for _, ev := range p.trace {
+		switch {
+		case ev.same == [2]string{n1, n2} || ev.same == [2]string{n2, n1}:
+			return true, false
+		case ev.kind == "given" && ev.same[0] == "" && ev.to == "same\x00"+x+"="+y:
+			differ = true
+		}
+	}
+	if differ {
+		return false, true
+	}
+	return rep(n1) == rep(n2), false
 }
 
 // 経路が通るトリガーの、条件で選ぶ given のうち、レコードがある経路のもの。項目の条件を固める。
@@ -179,7 +285,37 @@ func (m *Model) givenPins(sq *sequence, p *keptPath) (out []vPin) {
 			}
 		})
 	}
+	for _, pr := range m.vals.givenPairs {
+		if !recordPresent(p, pr.g1.Name) || !recordPresent(p, pr.g2.Name) || !m.hasGiven(sq, p, pr.g1) {
+			continue
+		}
+		same, differ := givenSplit(sq, p, pr.g1.Name, pr.g2.Name)
+		f := pr.undivided
+		if same {
+			f = pr.same
+		} else if differ {
+			f = pr.differ
+		}
+		if f != nil {
+			out = append(out, vPin{node: f, hidden: true})
+		}
+	}
 	return out
+}
+
+func (m *Model) hasGiven(sq *sequence, p *keptPath, g *syntax.Given) bool {
+	for _, tr := range pathTriggers(sq, p) {
+		body, _, _, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		found := false
+		walkLowerItems(body, func(it syntax.Item) { found = found || it == syntax.Item(g) })
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 // 経路の始まりで、given の名前 name のレコードが、あると決まっているか。存在を分けない given は、いつもある。

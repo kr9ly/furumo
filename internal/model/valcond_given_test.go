@@ -111,3 +111,21 @@ func TestGivenItemConditionTwoGivens(t *testing.T) {
 		t.Errorf("given の名前を付けた列が無い:\n%s", data)
 	}
 }
+
+// 同じ組で選ぶ2つの given は、同じレコードと分けた経路では同じ値、違うレコードと分けた経路では組の値が違う。
+func TestGivenItemConditionSameRecord(t *testing.T) {
+	spec := strings.Replace(condItemSpec, "given 明細: 明細 [0..1] { 注文 is 注文 and 行番号 is 入力の行番号 }\n    when 明細 is null { fail 明細なし }\n    when 明細 is not null { result 明細あり }",
+		"given 元: 明細 { 注文 is 注文 and 行番号 is 入力の行番号 }\n    given 先: 明細 { 注文 is 注文 and 行番号 is 先の行番号 }\n    when 元 is 先 { fail 同じ明細 }\n    when 元 is not 先 { result 別の明細 }", 1)
+	spec = strings.Replace(spec, "values 明細の値 {", "usecase 明細を確かめる by 利用者 {\n  from サーバー.明細を確かめる {\n    case 元 is 先 { scenario 同じ }\n    case 元 is not 先 { scenario 違う }\n  }\n}\nvalues 明細の値 {\n  item 先の行番号: int 1..10 of environment { example 3 }", 1)
+	f, errs := syntax.Parse("g.furumospec", spec)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	data := renderTestDataScope(t, m, []string{"サーバー"})
+	for _, want := range []string{"| 1 | 1-a |  | 3 | 3 | 3 | 3 |", "| 2 | 2-a |  | 3 | 4 | 4 | 3 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+}

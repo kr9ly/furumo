@@ -94,6 +94,7 @@ type vShared struct {
 	samePair map[[2]int32]*fNode
 	// 条件で選ぶ given の、項目の条件の葉（valcond_given.go）
 	givenConds map[*syntax.Given][]*fNode
+	givenPairs []givenPair
 	// 関連端の集合の件数が 0 か、1以上であることの葉（sizePins）
 	sizeNode map[sizeKey]*fNode
 	// 関連端の集合の中に、ある名前の given のレコードがあることの葉（sizePins）

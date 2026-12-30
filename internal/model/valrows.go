@@ -631,11 +631,14 @@ func firstBit(x uint64) int32 {
 // テストケース1つの行。
 func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	// 条件で選んだレコードの項目と、比べる相手は、値の分岐が読まなくても準備する値
-	var eqs []*fNode
+	var eqs, shown []*fNode
 	for _, pins := range c.pins {
 		for _, p := range pins {
 			if p.node != nil && !slices.Contains(eqs, p.node) {
 				eqs = append(eqs, p.node)
+				if !p.hidden {
+					shown = append(shown, p.node)
+				}
 			}
 		}
 	}
@@ -645,7 +648,10 @@ func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
 	d.givenConds = fAndOf(eqs...)
 	defer func() { d.givenConds = nil }()
 	rows := d.caseRowsOf(ci, c)
-	items := d.readsOf(d.givenConds)
+	var items []int32
+	if len(shown) > 0 {
+		items = d.readsOf(fAndOf(shown...))
+	}
 	if len(rows) == 0 {
 		d.cur = nil
 		if r := d.solve(d.givenConds); r.status == solveSat {
