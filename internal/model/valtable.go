@@ -493,7 +493,8 @@ func (m *Model) prioCandidates(pm *pathMaps, all []sectionPath, ci int, hits []p
 func commonPrefix(a, b []traceEvent) int {
 	n := 0
 	for n < len(a) && n < len(b) {
-		x, y := a[n], b[n]
+		// 経路の出来事は大きいので、写さずに読む
+		x, y := &a[n], &b[n]
 		if x.kind != y.kind || x.from != y.from || x.to != y.to || x.label != y.label || x.callee != y.callee || x.fail != y.fail {
 			break
 		}

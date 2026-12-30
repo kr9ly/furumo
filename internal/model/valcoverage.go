@@ -71,12 +71,18 @@ func (m *Model) ValueCoverageAndGaps() ([]ValueCoverage, []E2EValueGap) {
 
 func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCoverage {
 	var out []ValueCoverage
+	// 文を書く道具と呼び出しの一覧は、節の Model ごとに1回作る（名前を付けた項目の無い節は、全部が同じ Model）
+	var made *Model
+	var rw *rowWriter
+	var calls map[[2]string]bool
+	var near map[int32]bool
 	for _, s := range secs {
 		m := s.m
 		vl := m.vals
-		rw := newRowWriter(vl)
-		calls := m.outgoingCalls()
-		near := m.nearItems(calls)
+		if m != made {
+			made, rw, calls = m, newRowWriter(vl), m.outgoingCalls()
+			near = m.nearItems(calls)
+		}
 		var sq *sequence
 		for i := range m.seqs {
 			if m.seqs[i].from == s.from {

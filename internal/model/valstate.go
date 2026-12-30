@@ -489,6 +489,10 @@ func stateRead(items []vItem, fs ...*fNode) *fNode {
 func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 	vl := m.vals
 	var out []vPin
+	// 集合が無ければ、件数のピンは無い
+	if len(vl.collOf) == 0 {
+		return nil
+	}
 	add := func(pin vPin) {
 		if !slices.Contains(out, pin) {
 			out = append(out, pin)
