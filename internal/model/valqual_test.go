@@ -836,3 +836,66 @@ func TestAfterWritesRangedText(t *testing.T) {
 		}
 	}
 }
+
+const namedRelGivenSpec = `actor 管理者
+
+shape ネットワーク越し { }
+
+system グループサーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 責任者: 会員 1 "グループの責任者"
+  }
+  decision 定員を判定する() {
+    describe "入れたあとの人数が定員を超えないかを確かめる"
+    result 定員内
+    fail 定員超過
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    given 責任者: 先.責任者
+    when any 会員.グループ is 先 { fail 入っている }
+    when none 会員.グループ is 先 {
+      add 先 to 会員.グループ
+      call 定員を判定する() {
+        when result 定員内 { result 入れた }
+        when fail 定員超過 { fail 定員超過 }
+      }
+    }
+  }
+}
+
+values 定員 {
+  describe "グループの定員"
+  item 人数の上限: int 1..5 of グループサーバー.グループ { describe "グループの定員"; example 3 }
+
+  item ポイント: int 0..100 of グループサーバー.会員 { describe "会員のポイント"; example 10 }
+  グループサーバー.定員を判定する is 定員内 when sum 先.会員.ポイント <= 責任者.ポイント
+  グループサーバー.定員を判定する is 定員超過 when sum 先.会員.ポイント > 責任者.ポイント
+}
+
+usecase グループに入れる by 管理者 {
+  from グループサーバー.グループに入れる {
+    case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+    case none 会員.グループ is 先 {
+      case グループサーバー.定員を判定する is 定員内 { scenario 会員をグループに入れる }
+      case グループサーバー.定員を判定する is 定員超過 { scenario 定員のグループには入れられない }
+    }
+  }
+}
+`
+
+// 関係で決めて名前を書いた given の項目は、もとの given の説明と関連端の名前で書く。
+func TestNamedRelGivenItemLabel(t *testing.T) {
+	doc := renderTestDataScope(t, loadRefundWith(t, namedRelGivenSpec), []string{"グループサーバー"})
+	if !strings.Contains(doc, "「入れる先のグループ」の責任者のポイント") || strings.Contains(doc, "責任者.ポイント") {
+		t.Errorf("見出しか文が、書いた名前のまま:\n%s", doc)
+	}
+}

@@ -1136,7 +1136,11 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 			}
 			for _, it := range sys.Entries[ename].Body {
 				g, ok := it.(*syntax.Given)
-				if !ok || g.Text == "" {
+				if !ok {
+					continue
+				}
+				phrase := m.givenPhrase(sys.Entries[ename].Body, g, 0)
+				if phrase == "" {
 					continue
 				}
 				ent, _ := m.givenEntity(g, scope{sys: sys})
@@ -1152,7 +1156,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 							if desc[k] == nil {
 								desc[k] = map[string]bool{}
 							}
-							desc[k]["「"+g.Text+"」"] = true
+							desc[k][phrase] = true
 						}
 					}
 				}
@@ -1753,4 +1757,33 @@ func editDistance(a, b string) int {
 		prev, cur = cur, prev
 	}
 	return prev[len(rb)]
+}
+
+// given g の呼び方。説明があれば「説明」、関係で決めた given は「（もとの given の説明）」の（関連端の名前）。どちらも無ければ空。
+func (m *Model) givenPhrase(body []syntax.Item, g *syntax.Given, depth int) string {
+	if g.Text != "" {
+		return "「" + g.Text + "」"
+	}
+	rel := m.relGivens[g]
+	if rel == nil || depth > 8 {
+		return ""
+	}
+	// もとは、given の名前か、そこから関連端をたどった名前の並び
+	segs := strings.Split(rel.base, ".")
+	for _, it := range body {
+		if b, ok := it.(*syntax.Given); ok && b.Name == segs[0] && b != g {
+			out := m.givenPhrase(body, b, depth+1)
+			if out == "" {
+				return ""
+			}
+			for _, s := range segs[1:] {
+				out += "の" + s
+			}
+			for _, e := range rel.ends {
+				out += "の" + e.decl.Name
+			}
+			return out
+		}
+	}
+	return ""
 }

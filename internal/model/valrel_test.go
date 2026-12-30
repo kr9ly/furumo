@@ -47,15 +47,15 @@ usecase 比べる by 管理者 {
 }
 `
 
-// 「キー.端末.番号」は、同じ関係で決めた given があればその given の値、無ければ「（キーの説明）の端末の番号」。
+// 「キー.端末.番号」は、同じ関係で決めた given があってもなくても「（キーの説明）の端末の番号」と呼ぶ。
 // 「キー.端末 is 指定」の経路では、指定した端末と同じ値になる。
 func TestRelationItem(t *testing.T) {
 	named := relSpec
 	byPath := strings.ReplaceAll(relSpec, "持ち主.番号", "キー.端末.番号")
 	noGiven := strings.Replace(byPath, "    given 持ち主: キー.端末\n", "", 1)
 	for _, c := range []struct{ src, column string }{
-		{named, "持ち主.番号"},
-		{byPath, "持ち主.番号"},
+		{named, "「添えたキー」の端末の番号"},
+		{byPath, "「添えたキー」の端末の番号"},
 		{noGiven, "「添えたキー」の端末の番号"},
 	} {
 		doc := renderTestDataScope(t, loadRefundWith(t, c.src), []string{"会員サーバー"})
