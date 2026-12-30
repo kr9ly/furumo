@@ -1123,6 +1123,21 @@ func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
 					}
 				}
 			}
+			// 同じ entity の given があるところで、別の名前を付けて作るレコードは、その given とは別のレコードになりうる。
+			// 名前を付けない項目にまとめると、given のレコードの値として扱う（given が存在しない経路で、書いた値が消える）
+			sc := scope{sys: sys}
+			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
+				c, ok := it.(*syntax.Create)
+				if !ok || len(c.Type) == 0 {
+					return
+				}
+				if ent, _ := m.entityQuiet(c.Type, sc); ent != nil && len(byEnt[ent]) > 0 && !slices.Contains(byEnt[ent], c.Name) {
+					if multi[ent] == nil {
+						multi[ent] = map[string]bool{}
+					}
+					multi[ent][c.Name] = true
+				}
+			})
 			for ent, names := range byEnt {
 				if len(names) < 2 {
 					continue
@@ -1239,6 +1254,21 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 					}
 				}
 			}
+			// create で作るレコードは、書いた説明で呼ぶ
+			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
+				c, ok := it.(*syntax.Create)
+				if !ok || c.Text == "" {
+					return
+				}
+				for k, id := range sh.qualOf {
+					if k.qual == c.Name && !sh.aliased[id] {
+						if desc[k] == nil {
+							desc[k] = map[string]bool{}
+						}
+						desc[k]["「"+c.Text+"」"] = true
+					}
+				}
+			})
 			members := collMembers(sys.Entries[ename].Body)
 			for _, it := range sys.Entries[ename].Body {
 				g, ok := it.(*syntax.Given)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kr9ly/furumo/internal/syntax"
+	"github.com/kr9ly/furumo/internal/view"
 )
 
 const setGivenSpec = `actor 担当者
@@ -978,11 +979,22 @@ usecase 商品を追加する by 購入者 {
 	if len(errs) > 0 {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
-	_, diags := Build([]*syntax.File{f})
+	m, diags := Build([]*syntax.File{f})
 	for _, d := range diags {
 		if strings.Contains(d.Msg, "is not a given of") {
 			t.Errorf("エラーが出る: %v", d)
 		}
+	}
+	// 作ったレコードの値は、given のレコードと別でも、同じ場合でも、事後条件に出る
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.testsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "「追加した明細」の数量が1になる"); n != 2 {
+		t.Errorf("事後条件の行が %d（期待は 2）:\n%s", n, data)
 	}
 }
 
