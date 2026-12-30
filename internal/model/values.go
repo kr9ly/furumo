@@ -67,6 +67,13 @@ type vShared struct {
 	auxFrozen bool
 	// assume の式を書いた位置（検査の文に使う）
 	assumeAt map[*vExpr]syntax.Item
+	// given の名前を前に付けた項目の番号。鍵は、名前を付けない項目の番号と、前に付けた名前（vResolver.qualItem）
+	qualOf map[qualKey]int32
+}
+
+type qualKey struct {
+	base int32
+	qual string
 }
 
 // 項目の型の種類。
@@ -118,6 +125,10 @@ type vItem struct {
 	untested []*syntax.UntestedAspect
 	// 補助の項目なら、つながり（vShared.links）の番号に1を足した数。ほかは0
 	aux int32
+	// given の名前を前に付けた項目（「統合先.会員番号」）なら、名前を付けない項目の番号と、前に付けた名前
+	// （given の名前か、関係をたどった名前「キー.端末」）。ほかは qual が空。範囲、example、列挙の値は、名前を付けない項目と同じ
+	base int32
+	qual string
 }
 
 // 式の項。item が -1 なら定数か計算（arith）。count は、一覧の件数。
@@ -671,6 +682,19 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 			return out
 		}
 	}
+	if !ok && len(o.Path) >= 2 {
+		// given の名前を前に付けた項目（「統合先.会員番号」）。前に付けた名前は、短いものから試す（「キー.端末.端末番号」は、
+		// 「キー」の項目「端末.端末番号」が無ければ、「キー.端末」の項目「端末番号」）。どの given かは、経路で決める
+		for k := 1; k < len(o.Path) && !ok; k++ {
+			if base, found := r.lookup(strings.Join(o.Path[k:], "."), itemNames); found {
+				if q, good := r.qualItem(at, base, strings.Join(o.Path[:k], ".")); good {
+					id, ok = q, true
+				} else {
+					return out
+				}
+			}
+		}
+	}
 	if !ok {
 		if strings.ContainsAny(name, "+-*/%") {
 			// 記号の前後に空白が無いと、式の全体が1つの名前になる
@@ -685,6 +709,60 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 	}
 	out.item = id
 	return out
+}
+
+// given の名前を前に付けた項目の番号。無ければ足す。名前を付けない項目のデータソースは entity でなければならない。
+// 一覧の中の項目なら、一覧にも同じ名前を付けた項目を足し、その中の項目にする。一覧なら、中の項目にも足す（count と any、all で読む）。
+func (r *vResolver) qualItem(at syntax.Item, base int32, qual string) (int32, bool) {
+	sh := r.b.vShared
+	it := &sh.items[base]
+	root := it
+	for root.parent >= 0 {
+		root = &sh.items[root.parent]
+	}
+	if root.src != srcEntity || it.aux > 0 || it.bound {
+		r.errf(at, "%q is written before item %q. a given name is written only before an item of an entity (of system.entity)", qual, it.name)
+		return 0, false
+	}
+	if it.qual != "" {
+		r.errf(at, "item %q already has a given name %q", it.name, it.qual)
+		return 0, false
+	}
+	return sh.addQual(base, qual), true
+}
+
+func (sh *vShared) addQual(base int32, qual string) int32 {
+	key := qualKey{base, qual}
+	if id, ok := sh.qualOf[key]; ok {
+		return id
+	}
+	if sh.qualOf == nil {
+		sh.qualOf = map[qualKey]int32{}
+	}
+	parent := sh.items[base].parent
+	if parent >= 0 {
+		parent = sh.addQual(parent, qual)
+		// 一覧に足したときに、中の項目にも足してある
+		if id, ok := sh.qualOf[key]; ok {
+			return id
+		}
+	}
+	it := sh.items[base]
+	it.name = qual + "." + it.name
+	it.parent = parent
+	it.base = base
+	it.qual = qual
+	id := int32(len(sh.items))
+	sh.items = append(sh.items, it)
+	sh.qualOf[key] = id
+	if it.decl != nil && it.decl.Type != nil && it.decl.Type.Kind == "many" {
+		for i := range sh.items {
+			if sh.items[i].parent == base {
+				sh.addQual(int32(i), qual)
+			}
+		}
+	}
+	return id
 }
 
 // 条件の式を、番号で項目を指す木に直す。

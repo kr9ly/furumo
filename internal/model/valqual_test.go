@@ -1,0 +1,99 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+// given の名前を前に付けた項目（「統合先.会員番号」）は、レコードごとの値として読む。テストデータは、レコードごとの列と期待値の列になる。
+// after の右側は、呼び出しの前の値（2つの会員の番号を入れ替える）。
+func TestQualifiedItemColumns(t *testing.T) {
+	doc := renderTestDataScope(t, loadRefundWith(t, mergeSpec), []string{"会員サーバー"})
+	for _, want := range []string{
+		"| 番号 | ID | テスト条件 | 統合先.会員番号 | 統合元.会員番号 | 期待値: 統合先.会員番号 | 期待値: 統合元.会員番号 |",
+		"| 4 | 4-b | 期待値の統合先.会員番号が1 | 1001 | 1 | 1 | 1001 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+// given の名前を前に付けられるのは、データソースが entity の項目だけ。
+func TestQualifiedItemNotEntity(t *testing.T) {
+	src := strings.Replace(mergeSpec, "    統合元.会員番号 to 統合先.会員番号\n", "    統合元.会員番号 to 統合先.今日\n", 1)
+	src = strings.Replace(src, "  item 会員番号:", "  item 今日: date of environment { describe \"統合した日\"; example 2027-01-15 }\n  item 会員番号:", 1)
+	var got []string
+	for _, d := range build(t, src) {
+		got = append(got, d.Msg)
+	}
+	want := `"統合先" is written before item "今日". a given name is written only before an item of an entity (of system.entity)`
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("got %q", got)
+	}
+}
+
+const mergeSpec = `
+actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+
+  entity 会員 {
+    state 状態: 確定 { describe "使える会員" }
+              | 統合済み { describe "ほかの会員にまとめた会員"; @note "統合元は、統合したあとは使わない" }
+              | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
+  }
+
+  entry 統合する command by 管理者 {
+    describe "同じ人の2つの会員を、1つにまとめる"
+    given 統合元: 会員 "まとめて使わなくする会員"
+    given 統合先: 会員 "まとめたあとも使う会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み | 退会済み { fail 統合元が確定でない }
+      when 統合元.状態 is 確定 {
+        when 統合先.状態 is 統合済み | 退会済み { fail 統合先が確定でない }
+        when 統合先.状態 is 確定 {
+          move 統合元.状態: 確定 to 統合済み
+          result 統合完了
+        }
+      }
+    }
+  }
+
+  entry 会員の一覧を取得する query by 店の端末 {
+    describe "確定の会員の一覧を返す"
+    result 一覧取得完了
+  }
+}
+
+values 会員番号 {
+  describe "会員証に書いてある番号"
+  item 会員番号: int 1..99999999 of 会員サーバー.会員 { describe "会員の番号"; example 1001 }
+  after 会員サーバー.統合する is 統合完了 {
+    統合先.会員番号 to 統合元.会員番号
+    統合元.会員番号 to 統合先.会員番号
+  }
+}
+
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 {
+      case 統合元.状態 is 統合済み | 退会済み { scenario 統合元が確定でないと統合できない }
+      case 統合元.状態 is 確定 {
+        case 統合先.状態 is 統合済み | 退会済み { scenario 統合先が確定でないと統合できない }
+        case 統合先.状態 is 確定 { scenario 会員を統合する }
+      }
+    }
+  }
+}
+
+usecase 会員の一覧を取得する by 店の端末 {
+  from 会員サーバー.会員の一覧を取得する
+  scenario 一覧を取得する { setup 会員を統合する }
+}
+`
