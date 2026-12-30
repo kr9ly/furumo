@@ -80,7 +80,12 @@ func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 			c.divisors = nil
 			c.afterEq(t, it, unit)
 			if a.born != nil && it.kind != vText {
-				t.bornEq = c.compare("is", vOperand{item: t.item}, t.val, "")
+				if i := indexOf(it.enum, t.val.lit); it.kind == vEnum && t.val.item < 0 && i >= 0 {
+					// 列挙の定数は、比べる式でなく、値の集合の式にする
+					t.bornEq = c.node(&vExpr{kind: exEnum, l: vOperand{item: t.item}, set: 1 << i})
+				} else {
+					t.bornEq = c.compare("is", vOperand{item: t.item}, t.val, "")
+				}
 			}
 		}
 		for i := range a.iss {

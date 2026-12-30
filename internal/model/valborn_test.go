@@ -181,3 +181,19 @@ func TestPreconditionReplacesBornValue(t *testing.T) {
 		t.Errorf("作成の値に置き換わっていない:\n%s", got)
 	}
 }
+
+// create の { } には、順序の無い列挙の値も書ける。
+func TestCreateSetsEnumItem(t *testing.T) {
+	src := strings.Replace(bornSpec, "ポイント = 0 }", "ポイント = 0; 種別 = 一般 }", 1)
+	src = strings.Replace(src, "values 会員の値 {", "values 会員の値 {\n  item 種別: 一般 | 優良 of サーバー.会員 { describe \"会員の種別\" }", 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "enumeration") {
+			t.Errorf("列挙の値を作成で書けない: %s", d.Msg)
+		}
+	}
+}
