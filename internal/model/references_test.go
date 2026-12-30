@@ -553,9 +553,305 @@ system S as 越し {
   }
 }
 `) {
-		found = found || strings.Contains(d.Msg, `"会員.グループ" may already contain "先" at this point. it happens when`)
+		found = found || strings.Contains(d.Msg, `"会員.グループ" may already contain "先" at this point. it happens when`) && strings.Contains(d.Msg, `"<S.会員#1>.グループ" contains "<S.グループ#1>"`)
 	}
 	if !found {
 		t.Errorf("同じグループに2回入れる経路を、報告していない")
+	}
+}
+
+// 関係を書いた invariant を、トリガーが成り立たなくする経路を報告する。
+func TestReferencesInvariant(t *testing.T) {
+	found := false
+	for _, d := range build(t, `actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+
+  entity 会員 {
+    state 状態: 確定 { describe "確定の会員" }
+              | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
+              | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
+    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+  }
+
+  entry 統合する command by 管理者 {
+    describe "2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
+    invariant 統合元.状態 is 統合済み implies 統合元.統合先 is not null
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み | 退会済み { fail 統合元が確定でない }
+      when 統合元.状態 is 確定 {
+        when 統合先.状態 is 統合済み | 退会済み { fail 統合先が確定でない }
+        when 統合先.状態 is 確定 {
+          when 統合元.統合先 is not null { never "確定の会員は、統合先を持たない" }
+          when 統合元.統合先 is null {
+            move 統合元.状態: 確定 to 統合済み
+            result 統合完了
+          }
+        }
+      }
+    }
+  }
+
+  entry 会員を取得する query by 店の端末 {
+    describe "会員を返す。統合済みの会員なら、統合先の会員を返す"
+    given 会員: 会員 "会員証の会員"
+    given 先: 会員.統合先
+    when 会員.統合先 is null { result 会員を返す }
+    when 会員.統合先 is not null {
+      when 先.状態 is 確定 { result 統合先を返す }
+      when 先.状態 is 統合済み | 退会済み { fail 統合先が使えない }
+    }
+  }
+
+  entry まとめた会員を数える query by 店の端末 {
+    describe "統合元の会員がいるかを返す"
+    given 会員: 会員 "数える会員"
+    when any 会員.統合元.状態 is 統合済み { result いる }
+    when none 会員.統合元.状態 is 統合済み { result いない }
+  }
+}
+
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 {
+      case 統合元.状態 is 統合済み | 退会済み { scenario 統合元が確定でないと統合できない }
+      case 統合元.状態 is 確定 {
+        case 統合先.状態 is 統合済み | 退会済み { scenario 統合先が確定でないと統合できない }
+        case 統合先.状態 is 確定 { scenario 会員を統合する }
+      }
+    }
+  }
+}
+
+usecase 会員を取得する by 店の端末 {
+  from 会員サーバー.会員を取得する {
+    case 会員.統合先 is null { scenario 統合していない会員を取得する }
+    case 会員.統合先 is not null {
+      case 先.状態 is 確定 { scenario 統合した会員は統合先を返す }
+      case 先.状態 is 統合済み | 退会済み { scenario 統合先が使えない }
+    }
+  }
+}
+
+usecase まとめた会員を数える by 店の端末 {
+  from 会員サーバー.まとめた会員を数える {
+    case any 会員.統合元.状態 is 統合済み { scenario まとめた会員がいる }
+    case none 会員.統合元.状態 is 統合済み { scenario まとめた会員がいない }
+  }
+}
+`) {
+		found = found || strings.Contains(d.Msg, `"統合元.統合先" is "null"`) && strings.Contains(d.Msg, "this invariant does not hold")
+	}
+	if !found {
+		t.Errorf("統合先を結ばない統合の、invariant の報告が無い")
+	}
+}
+
+// 分岐の検査が、多重度 * の関連端の any と none を数える（前向きと逆方向）。
+func TestReferencesSetFork(t *testing.T) {
+	want := map[string]bool{
+		`no when matches this combination: "会員.グループ" has none`: false,
+		`no when matches this combination: "消す.会員" has none`:   false,
+	}
+	for _, d := range build(t, `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      when any 会員.グループ is 先 { fail 入っている }
+    }
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+    }
+  }
+}
+`) {
+		for w := range want {
+			want[w] = want[w] || strings.Contains(d.Msg, w)
+		}
+	}
+	for w, ok := range want {
+		if !ok {
+			t.Errorf("%q の報告が無い", w)
+		}
+	}
+}
+
+// グラフでない解析も、逆方向の * を、見える given ごとに、もとの方向から導く。矛盾する入れ子の when を見つける。
+func TestReferencesInverseUnreachable(t *testing.T) {
+	found := false
+	for _, d := range buildAll(t, `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  describe "会員とグループを管理するサーバー"
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
+    references グループ: グループ * "会員が入っているグループ"
+  }
+  entity グループ {
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  entry グループに入れる command by 管理者 {
+    describe "会員をグループに入れる"
+    given 会員: 会員 "グループに入れる会員"
+    given 先: グループ "入れる先のグループ"
+    when 先.状態 is 削除済み { fail 削除済みのグループ }
+    when 先.状態 is 有効 {
+      when any 会員.グループ is 先 { fail 入っている }
+      when none 会員.グループ is 先 { add 先 to 会員.グループ; result 入れた }
+    }
+  }
+  entry グループから外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "グループから外す会員"
+    given 元: グループ "外すグループ"
+    when none 会員.グループ is 元 { fail 入っていない }
+    when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
+  }
+  entry 会員がいないグループを消す command by 管理者 {
+    describe "会員のいないグループを消す"
+    given 消す: グループ "消すグループ"
+    when 消す.状態 is 削除済み { fail 削除済みのグループ }
+    when 消す.状態 is 有効 {
+      when any 消す.会員 { fail 会員がいる }
+      when none 消す.会員 {
+        when any 消す.会員 { result 矛盾 }
+        when none 消す.会員 { move 消す.状態: 有効 to 削除済み; result 消した }
+      }
+    }
+  }
+}
+`) {
+		found = found || strings.Contains(d.Msg, "this when is unreachable")
+	}
+	if !found {
+		t.Errorf("none のあとの any の when を、到達しないと報告していない")
+	}
+}
+
+// furumo が作った値（関連端の null）に、describe が無いという警告を出さない。
+func TestReferencesNoDescribeWarning(t *testing.T) {
+	for _, d := range buildAll(t, `actor 管理者
+actor 店の端末
+shape ネットワーク越し { fail 届かない not applied }
+
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+
+  entity 会員 {
+    state 状態: 確定 { describe "確定の会員" }
+              | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
+              | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
+    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合元: 会員 * inverse 統合先 "統合元の会員"
+  }
+
+  entry 統合する command by 管理者 {
+    describe "2つの会員を統合する"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
+    when 統合元 is 統合先 { fail 同じ会員 }
+    when 統合元 is not 統合先 {
+      when 統合元.状態 is 統合済み | 退会済み { fail 統合元が確定でない }
+      when 統合元.状態 is 確定 {
+        when 統合先.状態 is 統合済み | 退会済み { fail 統合先が確定でない }
+        when 統合先.状態 is 確定 {
+          when 統合元.統合先 is not null { never "確定の会員は、統合先を持たない" }
+          when 統合元.統合先 is null {
+            move 統合元.状態: 確定 to 統合済み
+            move 統合元.統合先: null to 統合先
+            result 統合完了
+          }
+        }
+      }
+    }
+  }
+
+  entry 会員を取得する query by 店の端末 {
+    describe "会員を返す。統合済みの会員なら、統合先の会員を返す"
+    given 会員: 会員 "会員証の会員"
+    given 先: 会員.統合先
+    when 会員.統合先 is null { result 会員を返す }
+    when 会員.統合先 is not null {
+      when 先.状態 is 確定 { result 統合先を返す }
+      when 先.状態 is 統合済み | 退会済み { fail 統合先が使えない }
+    }
+  }
+
+  entry まとめた会員を数える query by 店の端末 {
+    describe "統合元の会員がいるかを返す"
+    given 会員: 会員 "数える会員"
+    when any 会員.統合元.状態 is 統合済み { result いる }
+    when none 会員.統合元.状態 is 統合済み { result いない }
+  }
+}
+
+usecase 会員を統合する by 管理者 {
+  from 会員サーバー.統合する {
+    case 統合元 is 統合先 { scenario 同じ会員は統合できない }
+    case 統合元 is not 統合先 {
+      case 統合元.状態 is 統合済み | 退会済み { scenario 統合元が確定でないと統合できない }
+      case 統合元.状態 is 確定 {
+        case 統合先.状態 is 統合済み | 退会済み { scenario 統合先が確定でないと統合できない }
+        case 統合先.状態 is 確定 { scenario 会員を統合する }
+      }
+    }
+  }
+}
+
+usecase 会員を取得する by 店の端末 {
+  from 会員サーバー.会員を取得する {
+    case 会員.統合先 is null { scenario 統合していない会員を取得する }
+    case 会員.統合先 is not null {
+      case 先.状態 is 確定 { scenario 統合した会員は統合先を返す }
+      case 先.状態 is 統合済み | 退会済み { scenario 統合先が使えない }
+    }
+  }
+}
+
+usecase まとめた会員を数える by 店の端末 {
+  from 会員サーバー.まとめた会員を数える {
+    case any 会員.統合元.状態 is 統合済み { scenario まとめた会員がいる }
+    case none 会員.統合元.状態 is 統合済み { scenario まとめた会員がいない }
+  }
+}
+`) {
+		if strings.Contains(d.Msg, "it has no describe") {
+			t.Errorf("警告が出た: %s", d.Msg)
+		}
 	}
 }

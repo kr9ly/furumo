@@ -142,6 +142,7 @@ func (p *perm) mirror(name, renamed string) {
 	}
 	nv := *src
 	nv.prefix = p.rep.Replace(src.prefix)
+	nv.member = p.rep.Replace(src.member)
 	if src.parent != "" {
 		nv.parent = p.rep.Replace(src.parent)
 		p.mirror(src.parent, nv.parent)

@@ -1672,6 +1672,17 @@ func describeValue(name string, v *fvar, cur int) string {
 	if v == nil || cur == absent {
 		return ""
 	}
+	if v.member != "" {
+		// 多重度 * の関連端が、相手を含むか（"<S.会員#1>.グループ" contains "<S.グループ#1>"）
+		owner, member := strings.TrimSuffix(v.prefix, ".")+"."+v.ref.decl.Name, v.member
+		if member == "*" {
+			member = otherRecord
+		}
+		if cur == 1 {
+			return "\"" + owner + "\" contains \"" + member + "\""
+		}
+		return "\"" + owner + "\" does not contain \"" + member + "\""
+	}
 	if !v.many {
 		return "\"" + name + "\" is \"" + v.st.Values[cur].Name + "\""
 	}

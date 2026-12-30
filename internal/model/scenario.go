@@ -1927,6 +1927,9 @@ func (m *Model) checkFrom(u *syntax.Usecase, from *syntax.From, items []syntax.I
 		m.notef(u, "usecase %q has a path that ends without reaching a scenario%s", u.Name, example(w.loose))
 	}
 	for v := range w.undescribed {
+		if path, _ := v.Pos(); path == "" {
+			continue // furumo が作った値（関連端の値、state を持たない many の件）。文は関係の言い方で書く
+		}
 		if !m.undescribed[v] {
 			m.undescribed[v] = true
 			m.notef(v, "value %q appears in a condition of a usecase's case. it has no describe, so the state's name appears as is in the document generated from the furumospec", v.Name)
@@ -3711,14 +3714,37 @@ func (w *walker) setEvent(c *syntax.SetChange, fc fctx) traceEvent {
 //   - 含むか: 「グループに入れる会員」のグループに「入れる先のグループ」が入っている、入っていない
 func (w *walker) setCondText(a *syntax.Atom, fc fctx) string {
 	m := w.f.m
-	if len(m.refs) == 0 || len(a.Path) != 2 || a.Quant == "" || fc.sc.givens[a.Path[0]] == nil {
+	if len(m.refs) == 0 || len(a.Path) < 2 || len(a.Path) > 3 || a.Quant == "" || fc.sc.givens[a.Path[0]] == nil {
 		return ""
 	}
 	r := m.refs[fc.sc.givens[a.Path[0]]][a.Path[1]]
-	if r == nil || !r.multi() {
+	if r == nil || !r.multi() || r.target == nil {
 		return ""
 	}
 	subj := w.subject(fc.norm(a.Path[0])) + "の" + r.decl.Name
+	if len(a.Path) == 3 {
+		// 多重度 * の関連端の先のレコードの state（「数える会員」の統合元に、統合済みの会員が1件以上ある）
+		st := findState(r.target.Items, a.Path[2])
+		if st == nil {
+			return ""
+		}
+		var texts []string
+		for _, name := range a.Values {
+			t := name
+			if i := valueIndex(st, name); i != absent {
+				t = orName(describeOf(st.Values[i]), name)
+			}
+			texts = append(texts, t)
+		}
+		what := strings.Join(texts, "か、")
+		switch a.Quant {
+		case "none":
+			return subj + "に、" + what + "が1件も無い"
+		case "any":
+			return subj + "に、" + what + "が1件以上ある"
+		}
+		return subj + "の全部が、" + what
+	}
 	if len(a.Values) == 0 {
 		if a.Quant == "none" {
 			return subj + "が1件も無い"

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -521,4 +522,23 @@ func hasState(items []syntax.Item) bool {
 		}
 	}
 	return false
+}
+
+// 分岐の検査で、多重度 * の関連端の軸の相手。分岐の条件にその名前で書いた given と、どれでもないレコード。
+func setAxisValues(all []*syntax.Atom, path string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range all {
+		if strings.Join(a.Path, ".") != path {
+			continue
+		}
+		for _, v := range a.Values {
+			if !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	sort.Strings(out)
+	return append(out, otherRecord)
 }

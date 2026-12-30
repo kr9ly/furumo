@@ -500,7 +500,18 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 		if len(m.refs) > 0 && len(a.Path) > 1 && sc.givens[a.Path[0]] != nil {
 			if w, err := m.walkPath(&syntax.Node{}, a.Path, sc); err == nil && w.ref != nil {
 				if w.multi {
-					return // 多重度 * の関連端の組み合わせは、まだ数えない
+					// 多重度 * の関連端は、many と同じく「相手ごとに、含むか」で数える。相手は、この分岐の条件に書いた
+					// given と、どれでもないレコード。右側を書かない none と any は、相手のどれかを含むか
+					ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), many: true, ref: true, outer: -1, values: setAxisValues(all, path)}
+					ax.points = 1 << len(ax.values)
+					if len(ax.values) > 12 {
+						return
+					}
+					if total *= ax.points; total > maxCombos {
+						return
+					}
+					axes = append(axes, ax)
+					continue
 				}
 				ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), ref: true, outer: -1, values: refAxisValues(w.ref, sc)}
 				ax.points = len(ax.values)
@@ -742,6 +753,9 @@ func eval(e syntax.Expr, axes []axis, point []int) bool {
 				continue
 			}
 			in := func(v string) bool {
+				if len(e.Values) == 0 {
+					return true // 右側を書かない none と any は、相手のどれかを含むか
+				}
 				for _, x := range e.Values {
 					if x == v {
 						return true
@@ -752,7 +766,7 @@ func eval(e syntax.Expr, axes []axis, point []int) bool {
 			if ax.absent(point[i]) {
 				return false
 			}
-			if ax.ref {
+			if ax.ref && !ax.many {
 				return in(ax.values[point[i]]) != e.Not
 			}
 			if !ax.many {

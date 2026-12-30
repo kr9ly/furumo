@@ -339,7 +339,7 @@ func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) env
 	return set
 }
 
-// 状態のグラフで、逆方向の関連端についての条件（any 会員.統合元.状態 is 統合済み、any 会員.統合元 is 元）を読む。
+// 逆方向の関連端についての条件（any 会員.統合元.状態 is 統合済み、any 会員.統合元 is 元）を読む。
 // 逆方向は、ノードに持たない。グラフが持つ件ごとに、もとの方向の関連端がその given を指すかを見て、導く。
 // 読めない形（グラフでない、given.逆方向.state か given.逆方向 でない）なら nil。
 type inverseRead struct {
@@ -354,7 +354,7 @@ type inverseRead struct {
 }
 
 func (f *flow) inverseOf(a *syntax.Atom, fc fctx) *inverseRead {
-	if f.graph == nil || len(f.m.refs) == 0 || len(a.Path) < 2 || len(a.Path) > 3 || fc.sc.givens[a.Path[0]] == nil {
+	if len(f.m.refs) == 0 || len(a.Path) < 2 || len(a.Path) > 3 || fc.sc.givens[a.Path[0]] == nil {
 		return nil
 	}
 	inv := f.m.refs[fc.sc.givens[a.Path[0]]][a.Path[1]]
@@ -369,8 +369,8 @@ func (f *flow) inverseOf(a *syntax.Atom, fc fctx) *inverseRead {
 			return nil
 		}
 	}
-	for i := 0; i <= f.graph.count[inv.target]; i++ {
-		x := f.graph.inst(inv.target, i)
+	// 件は、グラフでは件の全部。グラフでない解析では、その位置で見える given と、どれでもないレコード（"*"）
+	for _, x := range f.memberList(inv, fc) {
 		var key string
 		var v *fvar
 		if orig.multi() {
