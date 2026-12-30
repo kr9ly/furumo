@@ -96,7 +96,8 @@ usecase 未出荷の注文をまとめる by 担当者 {
 	}
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "出荷が「未出荷」の注文（合計）") || strings.Contains(doc, "注文が0件") {
+	if !strings.Contains(doc, "出荷が「未出荷」の注文（合計）") || strings.Contains(doc, "注文が0件") ||
+		!strings.Contains(doc, "出荷が「未出荷」の注文に、合計が0のものがある") {
 		t.Errorf("any を通る経路に0件の行がある:\n%s", doc)
 	}
 }

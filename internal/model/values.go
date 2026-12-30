@@ -174,6 +174,9 @@ type vItem struct {
 	written string
 }
 
+// 集合を受け取る given（[*]）の一覧か。名前は、関係の名前の並びでない。
+func (it *vItem) setGiven() bool { return it.coll != "" && !strings.Contains(it.coll, ".") }
+
 // 式の項。item が -1 なら定数か計算（arith）。count は、一覧の件数。
 type vOperand struct {
 	item  int32

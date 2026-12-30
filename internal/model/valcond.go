@@ -989,6 +989,9 @@ func (w *condWriter) quantify(x *vExpr, p condPhrase) condPhrase {
 	}
 	list := w.vl.items[it.parent].name
 	if x.quant == "any" {
+		if w.vl.items[it.parent].setGiven() {
+			return condPhrase{list + "に、" + p.attr() + "ものがある", endRu}
+		}
 		return condPhrase{p.attr() + list + "がある", endRu}
 	}
 	return condPhrase{"全部の" + list + "で" + p.text, p.end}
@@ -1148,7 +1151,19 @@ func (m *Model) unreachableTextOf(hits []pathHit, pins []vPin, p *keptPath) stri
 			by = vl.earlyLayer(vl.subs.shiftsAt(h.shift))
 		}
 		by, lead := by.writerFor(exprItems(x, nil))
-		texts = append(texts, lead+(&condWriter{vl: by}).sentence(x, false))
+		text := lead + (&condWriter{vl: by}).sentence(x, false)
+		if h.sub != 0 {
+			// 作成の値を読む条件は、事前条件と同じく置き換える。言うことが無くなる条件は、そのままの文にする
+			ars := vl.subs.at(h.sub)
+			prior := make([]*vAfter, len(ars))
+			for i, ar := range ars {
+				prior[i] = vl.blocks[ar.block].afters[ar.idx]
+			}
+			if t, ok := m.bornText(prior, condText{text: text, expr: x, reads: vl.readsOf(x)}); ok {
+				text = t.text
+			}
+		}
+		texts = append(texts, text)
 	}
 	why := ""
 	if bad != nil {

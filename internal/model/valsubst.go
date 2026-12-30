@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -321,6 +322,13 @@ func (k *vChecker) substTos(n *fNode, a *vAfter, ar afterRef, point int32, ok *b
 		return n
 	}
 	l := n.lit
+	if a.born != nil {
+		g, ok2 := k.substBorn(n, a)
+		if !ok2 {
+			*ok = false
+		}
+		return g
+	}
 	toOf := func(r vref) *vAfterTo {
 		if r.item < 0 {
 			return nil
@@ -373,18 +381,90 @@ func (k *vChecker) substTos(n *fNode, a *vAfter, ar afterRef, point int32, ok *b
 	}
 	// 代入の前の葉を覚える（すでに代入した葉なら、いちばん前の葉と、いちばん新しい after のまま）
 	sub, subAt := l.sub, l.subAt
-	switch {
-	case a.born != nil:
-		// 作成の値は、事前条件の文にそのまま書く（代入の前の葉は、まだ無いレコードの項目を言う）。作成のあとに、条件で値が変わる
-		// after を通った葉だけは、前の葉の文にする
-		if sub != 0 && !k.condAfter(k.vl.subs.prov(sub).after) {
-			sub, subAt = 0, 0
-		}
-	case sub == 0:
+	if sub == 0 {
 		sub = k.vl.subs.addProv(litProv{x: l.x, y: l.y, c: l.c, after: ar, point: point})
 		subAt = ar.block<<16 | ar.idx + 1
 	}
 	return leaf(lit{kind: lDiff, x: x, y: y, c: c, ops: (&compiler{b: k.b}).opsOf(x, y), sub: sub, subAt: subAt})
+}
+
+// 作成の値を、葉 n に代入する。代入の前の葉は覚えない（前の葉は、まだ無いレコードの項目を言うので、文にしない）。
+// 作成のあとの after を代入した葉（前の葉を覚えている）は、そのまま前の葉の文にする。ただし、その after が条件で値を
+// 変えないなら、作成の値を代入した葉の文にする。
+// 代入できるのは、値が定数か、1つの項目（と足す数）のとき。計算（「ポイントの2倍」の補助の項目）は、定数にまとまるときだけ
+func (k *vChecker) substBorn(n *fNode, a *vAfter) (*fNode, bool) {
+	l := n.lit
+	toOf := func(it int32) *vAfterTo {
+		for i := range a.tos {
+			if a.tos[i].item == it {
+				return &a.tos[i]
+			}
+		}
+		return nil
+	}
+	written := func(items []int32) bool {
+		return slices.ContainsFunc(items, func(it int32) bool { return toOf(it) != nil })
+	}
+	if l.kind == lEnum {
+		if t := toOf(l.x.item); t != nil {
+			if !t.eqOK || t.eqRef != zeroRef {
+				return n, false
+			}
+			if l.set&(1<<uint(t.eqC)) != 0 {
+				return nTrue, true
+			}
+			return nFalse, true
+		}
+	}
+	if l.kind != lDiff {
+		return n, !written(nodeItems(n, nil))
+	}
+	// 項 r を、作成の値にする。r = 返す項 + 返す定数
+	value := func(r vref) (vref, int64, bool) {
+		if r.item < 0 || r.count {
+			return r, 0, true
+		}
+		if t := toOf(r.item); t != nil {
+			return t.eqRef, t.eqC, t.eqOK
+		}
+		aux := k.vl.items[r.item].aux
+		if aux == 0 || !written(k.vl.links[aux-1].ops) {
+			return r, 0, true
+		}
+		ln := &k.vl.links[aux-1]
+		if ln.kind != linkSum {
+			return r, 0, false
+		}
+		sum := ln.c
+		for _, tm := range ln.ts {
+			t := toOf(tm.ref.item)
+			if t == nil || !t.eqOK || t.eqRef != zeroRef {
+				return r, 0, false
+			}
+			sum += tm.k * t.eqC
+		}
+		return zeroRef, sum, true
+	}
+	x, dx, okx := value(l.x)
+	y, dy, oky := value(l.y)
+	if !okx || !oky {
+		return n, false
+	}
+	if x == l.x && y == l.y && dx == 0 && dy == 0 {
+		return n, !written(l.ops)
+	}
+	c := l.c - dx + dy
+	if x == y {
+		if c >= 0 {
+			return nTrue, true
+		}
+		return nFalse, true
+	}
+	sub, subAt := l.sub, l.subAt
+	if sub != 0 && !k.condAfter(k.vl.subs.prov(sub).after) {
+		sub, subAt = 0, 0
+	}
+	return leaf(lit{kind: lDiff, x: x, y: y, c: c, ops: (&compiler{b: k.b}).opsOf(x, y), sub: sub, subAt: subAt}), true
 }
 
 // after ar が、条件で値が変わる代入を持つか。

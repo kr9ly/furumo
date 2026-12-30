@@ -611,6 +611,13 @@ func (rw *rowWriter) quantify(a vAtom, s string, noun bool) string {
 		return s
 	}
 	list := rw.vl.items[a.quant].name
+	if rw.vl.items[a.quant].setGiven() {
+		// 主語が条件の付いた名前なので、件を後ろに言う（「出荷が「未出荷」の注文に、合計が0のものがある」）
+		if noun {
+			s += "の"
+		}
+		return list + "に、" + s + "ものがある"
+	}
 	if !noun {
 		return s + list + "がある"
 	}
