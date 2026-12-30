@@ -224,13 +224,50 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 		return v, true
 	}
 	var out []vAfterVal
+	// 文字列の項目の値。文字列の定数か、行の値の組（無ければ例の値）の、別の文字列の項目
+	textVal := func(o vOperand) *string {
+		if o.str != nil {
+			return o.str
+		}
+		if o.item < 0 || o.arith != nil || len(o.terms) > 0 {
+			return nil
+		}
+		for i := range r.model.texts {
+			if r.model.texts[i].item == o.item {
+				if !containsInt32(used, o.item) {
+					used = append(used, o.item)
+				}
+				return &r.model.texts[i].s
+			}
+		}
+		// 行の値の組に無ければ、例の値を使い、行に足して列に出す（数の項目と同じ）
+		if !p.texHas[o.item] {
+			return nil
+		}
+		c := *r.model
+		c.texts = append(append([]tAssign(nil), r.model.texts...), tAssign{item: o.item, s: p.tex[o.item]})
+		d.formulas[&c] = d.formulas[r.model]
+		r.model = &c
+		r.afterReads = insertSorted(r.afterReads, o.item)
+		return &p.tex[o.item]
+	}
+	add := func(item int32, o vOperand) {
+		it := &b.items[item]
+		if it.kind == vText {
+			if s := textVal(o); s != nil {
+				out = append(out, vAfterVal{item: item, text: s})
+			}
+			return
+		}
+		if v, ok := val(it, o); ok {
+			out = append(out, vAfterVal{item: item, v: v})
+		}
+	}
 	var fix *fNode
 	for _, ar := range ars {
 		a := vl.blocks[ar.block].afters[ar.idx]
 		for _, t := range a.tos {
-			if v, ok := val(&b.items[t.item], t.val); ok {
-				out = append(out, vAfterVal{item: t.item, v: v})
-			}
+			add(t.item, t.val)
 		}
 		for _, is := range a.iss {
 			if containsAfterItem(out, is.item) || is.f == nil {
@@ -244,11 +281,11 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 				continue
 			}
 			// 満たす行は1つ（行どうしの重なりは検査がエラーにする）
-			v, ok := val(&b.items[is.item], is.val)
-			if !ok {
+			n := len(out)
+			add(is.item, is.val)
+			if len(out) == n {
 				continue
 			}
-			out = append(out, vAfterVal{item: is.item, v: v})
 			// 条件が、行の値の組では決まらない項目を読むなら（会員の種類で返却までの日数が決まる）、その項目の値を、
 			// 条件を満たす値に決めて行に足す。足さないと、事後条件の値がどの値から来たかを、表から読めない
 			for _, it := range nodeItems(is.f, nil) {

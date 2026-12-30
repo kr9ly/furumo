@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -127,6 +128,15 @@ type vValRow struct {
 type vAfterVal struct {
 	item int32
 	v    int64
+	text *string // 文字列の項目の値。ほかは nil
+}
+
+// 期待値の欄。
+func (a vAfterVal) cell(it *vItem) string {
+	if a.text != nil {
+		return strconv.Quote(*a.text)
+	}
+	return formatValue(it, a.v)
 }
 
 // テストケース1つの入力。

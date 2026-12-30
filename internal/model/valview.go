@@ -544,7 +544,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			v := "-"
 			for _, a := range r.afters {
 				if a.item == c {
-					v = formatValue(&vl.items[c], a.v)
+					v = a.cell(&vl.items[c])
 				}
 			}
 			row = append(row, v)

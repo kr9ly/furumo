@@ -205,7 +205,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		exp := map[int32]string{}
 		for _, a := range r.afters {
 			if m.afterShown(a.item, calls, near) {
-				exp[a.item] = formatValue(&vl.items[a.item], a.v)
+				exp[a.item] = a.cell(&vl.items[a.item])
 				if !containsInt32(t.expects, a.item) {
 					t.expects = append(t.expects, a.item)
 				}

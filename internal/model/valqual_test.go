@@ -1036,3 +1036,53 @@ func TestQualifiedItemCheckUsesWrittenName(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+const resultTextSpec = `
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+  }
+  entry 確かめる command by 利用者 {
+    describe "会員の内容を確かめる"
+    given 会員: 会員 "確かめる会員"
+    call 判定する() {
+      when result 通る { result 完了 }
+      when fail 通らない { fail 通らない }
+    }
+  }
+  decision 判定する() {
+    describe "通るかを確かめる"
+    result 通る
+    fail 通らない
+  }
+}
+values 判定 {
+  item 名前: text of サーバー.会員 { describe "会員の名前"; example "佐藤" }
+  item 案内の文: text of サーバー.確かめる { describe "案内の文"; example "完了しました" }
+  サーバー.判定する is 通る when 名前 is "佐藤"
+  サーバー.判定する is 通らない when not (名前 is "佐藤")
+  after サーバー.確かめる is 完了 { 案内の文 is "ようこそ" when 名前 is "佐藤"; 案内の文 is "またどうぞ" when not (名前 is "佐藤") }
+}
+usecase 確かめる by 利用者 {
+  from サーバー.確かめる {
+    case サーバー.判定する is 通る { scenario 通る }
+    case サーバー.判定する is 通らない { scenario 通らない }
+  }
+}
+`
+
+// 文字列の結果に付く値も、テストデータに期待値の列を出す。定数と、別の項目の値（行が読まなければ例の値を足す）。
+func TestAfterTextExpectedColumn(t *testing.T) {
+	other := strings.Replace(resultTextSpec, `案内の文 is "ようこそ" when 名前 is "佐藤"; 案内の文 is "またどうぞ" when not (名前 is "佐藤") }`, "案内の文 to 別名 }", 1)
+	other = strings.Replace(other, "  item 案内の文:", "  item 別名: text of サーバー.会員 { describe \"会員の別名\"; example \"さとう\" }\n  item 案内の文:", 1)
+	for src, want := range map[string]string{
+		resultTextSpec: `| 1 | 1-a |  | "佐藤" | "ようこそ" |`,
+		other:          `| 1 | 1-a |  | "佐藤" | "さとう" | "さとう" |`,
+	} {
+		if doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"サーバー"}); !strings.Contains(doc, want) {
+			t.Errorf("%s が無い:\n%s", want, doc)
+		}
+	}
+}
