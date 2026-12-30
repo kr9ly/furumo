@@ -741,6 +741,8 @@ type traceRel struct {
 	linked string
 	// "given"で、関連端がレコードを指していないという条件（「会員.所属 is null」）のとき、その名前の並び
 	unlinked string
+	// 「none 端 is given」「not any 端 is given」の条件のとき、その名前の並びと given の名前。given は集合に入らない
+	excluded [2]string
 	// "given"で、多重度 * の関連端が空か（none）空でないか（any）の条件のとき、その名前の並びと、空でないか
 	sized    string
 	nonEmpty bool
@@ -2912,6 +2914,9 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 			if a.Quant == "any" && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
 				ev.relw().member = a.Values[0]
 			}
+		}
+		if len(a.Path) > 1 && (a.Quant == "none" && !a.Not || a.Quant == "any" && a.Not) && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
+			ev.relw().excluded = [2]string{strings.Join(a.Path, "."), a.Values[0]}
 		}
 		if len(a.Path) > 1 && a.Quant == "all" && !a.Not && len(a.Values) == 1 && fc.sc.givens[a.Values[0]] != nil {
 			ev.relw().sized, ev.relw().member, ev.relw().memberAll = strings.Join(a.Path, "."), a.Values[0], true
