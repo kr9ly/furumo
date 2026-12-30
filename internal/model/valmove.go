@@ -154,6 +154,10 @@ func (m *Model) movedBad(sq *sequence, p *keptPath) (bad []staleHit) {
 		if ar != nil {
 			hit = staleHit{point: -1, after: *ar}
 			items = afterReads(m.vals.blocks[ar.block].afters[ar.idx])
+			// 呼び出しの結果の after は、返ったあとに読み書きする。その呼び出し自体を待ったことも数える
+			if p.trace[before].kind == "call" {
+				before++
+			}
 		} else {
 			for _, row := range m.vals.points[point].rows {
 				items = exprItems(row.expr, items)

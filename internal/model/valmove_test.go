@@ -308,7 +308,7 @@ func TestReadAfterReferenceMoveRewritten(t *testing.T) {
 		}
 		m, diags := Build([]*syntax.File{f})
 		for _, d := range diags {
-			if strings.Contains(d.Msg, "after the path moves") {
+			if strings.Contains(d.Error(), "after the path moves") {
 				t.Errorf("%s: %s", name, d.Msg)
 			}
 		}
@@ -405,6 +405,106 @@ usecase 届け先を変える by 会員本人 {
   from 注文サーバー.届け先を変える {
     case 注文サーバー.送料 is 無料 { scenario 無料になる { setup 住所の距離を書き換える as 移動; given 新しい住所 is 移動.住所; new 元の住所 } }
     case 注文サーバー.送料 is 有料 { scenario 有料になる }
+  }
+}
+`
+
+// ほかの system の呼び出しの結果に付く after は、待ったあとに読むので、ほかの操作が付け替えられる名前はエラーにする。
+func TestReadInAfterOfRemoteCall(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", movedRefRemoteAfterSpec)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Error(), "after the path moves") {
+			return
+		}
+	}
+	t.Errorf("エラーが無い: %d diags", len(diags))
+}
+
+const movedRefRemoteAfterSpec = `shape ネットワーク越し {
+  fail 通信エラー not applied
+}
+system 注文サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+    references 届け先: 住所 0..1 "既定の届け先"
+  }
+  entity 住所 {
+    state 状態: 登録済み { describe "登録した住所" }
+  }
+  entry 届け先を登録する command by 会員本人 {
+    describe "最初の届け先を登録する"
+    given 会員: 会員 "会員"
+    given 住所: 住所 "登録する住所"
+    when 会員.届け先 is null {
+      move 会員.届け先: null to 住所
+      result 登録した
+    }
+    when 会員.届け先 is not null { fail 登録済み }
+  }
+  entry 距離を測り直す command by 会員本人 {
+    describe "いまの届け先の距離を測り直す"
+    given 会員: 会員 "会員"
+    when 会員.届け先 is not null {
+      call 地図サーバー.測る() {
+        when result 測れた { result 測り直した }
+        when fail 通信エラー { fail 通信エラー }
+      }
+    }
+    when 会員.届け先 is null { fail 未登録 }
+  }
+  entry 届け先を変える command by 会員本人 {
+    describe "既定の届け先を変えて、送料を確かめる"
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+    when 会員.届け先 is 元の住所 {
+      call 送料() {
+        when result 無料 { result 変えた }
+        when result 有料 { result 送料がかかる }
+      }
+    }
+  }
+  entry 付け替える command by 会員本人 {
+    describe "届け先を付け替える"
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is 元の住所 {
+      move 会員.届け先: 元の住所 to 新しい住所
+      result 付け替えた
+    }
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+  }
+  decision 送料() { result 無料; result 有料 }
+
+}
+system 地図サーバー as ネットワーク越し {
+  entry 測る query by 注文サーバー {
+    describe "距離を測る"
+    result 測れた
+  }
+}
+actor 会員本人
+values 送料 {
+  item 距離: int 0..100 of 注文サーバー.住所 { describe "倉庫からの距離"; example 10 }
+  after 地図サーバー.測る is 測れた { 会員.届け先.距離 to 会員.届け先.距離 + 5 }
+  注文サーバー.送料 is 無料 when 会員.届け先.距離 <= 30
+  注文サーバー.送料 is 有料 when 会員.届け先.距離 > 30
+}
+usecase 届け先を変える by 会員本人 {
+  from 注文サーバー.届け先を変える {
+    case 注文サーバー.送料 is 無料 { scenario 無料になる }
+    case 注文サーバー.送料 is 有料 { scenario 有料になる }
+  }
+}
+usecase 距離を測り直す by 会員本人 {
+  from 注文サーバー.距離を測り直す {
+    case 地図サーバー.測る is 測れた { scenario 距離を測り直す }
   }
 }
 `
