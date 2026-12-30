@@ -92,7 +92,7 @@ shape ネットワーク越し { }
 
 system 会員サーバー as ネットワーク越し {
   entity 会員 {
-    state 状態: 確定 { describe "使える会員" }
+    state 状態: 確定 { describe "確定の会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合した会員は、あとで使わない" }
   }
   decision 合算の可否を判定する() {
