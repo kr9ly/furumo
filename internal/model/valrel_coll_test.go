@@ -35,8 +35,8 @@ system グループサーバー as ネットワーク越し {
   }
   entry グループに入れる command by 管理者 {
     describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     when 先.状態 is 削除済み { fail 削除済みのグループ }
     when 先.状態 is 有効 {
       when any 会員.グループ is 先 { fail 入っている }
@@ -45,8 +45,8 @@ system グループサーバー as ネットワーク越し {
   }
   entry グループから外す command by 管理者 {
     describe "会員をグループから外す"
-    given 会員: 会員 "グループから外す会員"
-    given 元: グループ "外すグループ"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
     when none 会員.グループ is 元 { fail 入っていない }
     when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
   }
@@ -187,7 +187,7 @@ func TestRelationCollectionMember(t *testing.T) {
 `
 	doc := collDoc(t, src)
 	if !strings.Contains(doc, "| 2-1 | 2-1-a | 実行不可能 |") {
-		t.Errorf("「外すグループ」が集合の中にあるのに、定員の条件が両立する行がある:\n%s", doc)
+		t.Errorf("「削除するグループ」が集合の中にあるのに、定員の条件が両立する行がある:\n%s", doc)
 	}
 }
 
@@ -216,14 +216,14 @@ func TestRelationCollectionAll(t *testing.T) {
 `
 	doc := collDoc(t, src)
 	if !strings.Contains(doc, "| 1-1 | 1-1-a | 実行不可能 |") {
-		t.Errorf("集合の全部が「外すグループ」なのに、定員の違う行がある:\n%s", doc)
+		t.Errorf("集合の全部が「削除するグループ」なのに、定員の違う行がある:\n%s", doc)
 	}
 }
 
 // 持ち主が別の given の端は、同じレコードか分からないので、変えたあとに読むとエラーにする。
 func TestRelationCollectionStale(t *testing.T) {
 	for _, read := range []string{"別.グループ"} {
-		src := strings.Replace(collSpec, "given 先: グループ \"入れる先のグループ\"", "given 先: グループ \"入れる先のグループ\"\n    given 別: 会員 \"別の会員\"", 1)
+		src := strings.Replace(collSpec, "given 先: グループ \"追加先のグループ\"", "given 先: グループ \"追加先のグループ\"\n    given 別: 会員 \"別の会員\"", 1)
 		src = strings.Replace(src, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
         call 上限() {
           when result 内 { result 入れた }
@@ -249,7 +249,7 @@ func TestRelationCollectionStale(t *testing.T) {
 	}
 }
 
-// add と remove のあとの呼び出しは、呼び出しの時点の集合で分かれる。表には変える前の値を書き、名前に「〜を入れたあとの」を付ける。
+// add と remove のあとの呼び出しは、呼び出しの時点の集合で分かれる。表には変える前の値を書き、名前に「〜の追加後の」を付ける。
 func TestRelationCollectionAfterChange(t *testing.T) {
 	src := strings.Replace(collSpec, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
         call 上限() {
@@ -273,9 +273,9 @@ func TestRelationCollectionAfterChange(t *testing.T) {
 	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 3\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 3)\n}\n"
 	doc := collDoc(t, src)
 	for _, want := range []string{
-		"「入れる先のグループ」を入れたあとの「グループに入れる会員」のグループが3件 | 2件 |",
-		"「外すグループ」を外したあとの「グループから外す会員」のグループが3件 | 4件 |",
-		"「外すグループ」を外したあとの「グループから外す会員」のグループが0件 | 1件 |",
+		"「追加先のグループ」の追加後の「追加する会員」のグループが3件 | 2件 |",
+		"「削除するグループ」の削除後の「削除する会員」のグループが3件 | 4件 |",
+		"「削除するグループ」の削除後の「削除する会員」のグループが0件 | 1件 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)
@@ -292,7 +292,7 @@ func TestRelationCollectionAllThenAdd(t *testing.T) {
           when result 超え { fail 超えた }
         }
       }`, 1)
-	src = strings.Replace(src, "    given 先: グループ \"入れる先のグループ\"\n", "    given 先: グループ \"入れる先のグループ\"\n    given 元: グループ \"元のグループ\"\n", 1)
+	src = strings.Replace(src, "    given 先: グループ \"追加先のグループ\"\n", "    given 先: グループ \"追加先のグループ\"\n    given 元: グループ \"元のグループ\"\n", 1)
 	src = strings.Replace(src, "case none 会員.グループ is 先 {", "case all 会員.グループ is 元 {", 1)
 	src = strings.Replace(src, "  decision 判定する() {", `  decision 上限() {
     describe "所属の上限を超えたか"
@@ -302,14 +302,14 @@ func TestRelationCollectionAllThenAdd(t *testing.T) {
   decision 判定する() {`, 1)
 	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 2\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 2)\n}\n"
 	doc := collDoc(t, src)
-	for _, want := range []string{"を入れたあとの「グループに入れる会員」のグループが2件 | 1件 |", "実行不可能"} {
+	for _, want := range []string{"の追加後の「追加する会員」のグループが2件 | 1件 |", "実行不可能"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
 	}
 }
 
-// 要素を読む条件は、「〜を入れたあとに、」を文の先頭に置く（名前に付けると、足すレコードの条件に読める）。
+// 要素を読む条件は、「〜の追加後に、」を文の先頭に置く（名前に付けると、足すレコードの条件に読める）。
 func TestRelationCollectionAfterChangeElements(t *testing.T) {
 	src := strings.Replace(collSpec, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
         call 上限() {
@@ -325,7 +325,7 @@ func TestRelationCollectionAfterChangeElements(t *testing.T) {
   decision 判定する() {`, 1)
 	src += "values 上限値 {\n  item 定員: int 0..1000 of グループサーバー.グループ { describe \"定員\" }\n  グループサーバー.上限 is 内 when any 会員.グループ.定員 >= 100\n  グループサーバー.上限 is 超え when not (any 会員.グループ.定員 >= 100)\n}\n"
 	doc := collDoc(t, src)
-	want := "「入れる先のグループ」を入れたあとに、定員が99の「グループに入れる会員」のグループがある"
+	want := "「追加先のグループ」の追加後に、定員が99の「追加する会員」のグループがある"
 	if !strings.Contains(doc, want) {
 		t.Errorf("行が無い: %s\n%s", want, doc)
 	}
@@ -333,7 +333,7 @@ func TestRelationCollectionAfterChangeElements(t *testing.T) {
 
 // 2件足したあとは、件数は2以上で、2件の行の足す前の件数は0。
 func TestRelationCollectionTwoChanges(t *testing.T) {
-	src := strings.Replace(collSpec, "given 先: グループ \"入れる先のグループ\"", "given 先: グループ \"入れる先のグループ\"\n    given 先2: グループ \"2つ目のグループ\"", 1)
+	src := strings.Replace(collSpec, "given 先: グループ \"追加先のグループ\"", "given 先: グループ \"追加先のグループ\"\n    given 先2: グループ \"2つ目のグループ\"", 1)
 	i := strings.Index(src, "      when any 会員.グループ is 先 { fail 入っている }")
 	j := strings.Index(src, "  entry グループから外す")
 	src = src[:i] + `      when 先 is 先2 { fail 入っている }
@@ -375,7 +375,7 @@ func TestRelationCollectionTwoChanges(t *testing.T) {
 ` + src[j:]
 	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 2\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 2)\n}\n"
 	doc := collDoc(t, src)
-	for _, want := range []string{"を入れたあとの「グループに入れる会員」のグループが2件 | 0件 |", "グループが3件 | 1件 |"} {
+	for _, want := range []string{"の追加後の「追加する会員」のグループが2件 | 0件 |", "グループが3件 | 1件 |"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
@@ -433,8 +433,8 @@ usecase U by 管理者 {
 
 func TestRelationCollectionAfterMove(t *testing.T) {
 	for _, c := range []struct{ read, want string }{
-		{"先", "「移す会員」を入れたあとの「移す先」の会員が3件 | 2件 |"},
-		{"元", "「移す会員」を外したあとの「移す前のグループ」の会員が0件 | 1件 |"},
+		{"先", "「移す会員」の追加後の「移す先」の会員が3件 | 2件 |"},
+		{"元", "「移す会員」の削除後の「移す前のグループ」の会員が0件 | 1件 |"},
 	} {
 		doc := renderTestDataScope(t, loadRefundWith(t, strings.ReplaceAll(moveSpec, "count 先.会員 <= 3", "count "+c.read+".会員 <= 3")), []string{"S"})
 		if !strings.Contains(doc, c.want) {
@@ -480,8 +480,8 @@ system グループサーバー as ネットワーク越し {
   }
   entry グループに入れる command by 管理者 {
     describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     given 社員: 社員 "担当の社員"
     when 先.状態 is 削除済み { fail 削除済みのグループ }
     when 先.状態 is 有効 {
@@ -494,8 +494,8 @@ system グループサーバー as ネットワーク越し {
   }
   entry グループから外す command by 管理者 {
     describe "会員をグループから外す"
-    given 会員: 会員 "グループから外す会員"
-    given 元: グループ "外すグループ"
+    given 会員: 会員 "削除する会員"
+    given 元: グループ "削除するグループ"
     when none 会員.グループ is 元 { fail 入っていない }
     when any 会員.グループ is 元 { remove 元 from 会員.グループ; result 外した }
   }
@@ -552,7 +552,7 @@ values 上限値 {
 `
 
 func TestRelationCollectionDeepAfterChange(t *testing.T) {
-	want := "「入れる先のグループ」を入れたあとの「担当の社員」の本人のグループが3件 | 2件 |"
+	want := "「追加先のグループ」の追加後の「担当の社員」の本人のグループが3件 | 2件 |"
 	doc := collDoc(t, deepSpec)
 	if !strings.Contains(doc, want) {
 		t.Errorf("行が無い: %s\n%s", want, doc)

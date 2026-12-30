@@ -517,22 +517,19 @@ func (m *Model) collChanges(sq *sequence, p *keptPath) (changes []collChange, ba
 	return changes, bad
 }
 
-// 集合の変化を言う語。tail が "の" なら件数の条件の項目の名前の前に付ける「「入れる先のグループ」を入れたあとの」、
-// "に、" なら要素を読む条件の文の先頭に置く「「入れる先のグループ」を入れたあとに、」（名前に付けると、要素の条件が、足す
-// レコードにかかるように読める）。
+// 集合の変化を言う語。add は「追加」、remove は「削除」。tail が "の" なら件数の条件の項目の名前の前に付ける
+// 「「追加先のグループ」の追加後の」、"に、" なら要素を読む条件の文の先頭に置く「「追加先のグループ」の追加後に、」
+// （名前に付けると、要素の条件が、足すレコードにかかるように読める）。
 func (m *Model) changePrefix(changes []collChange, tail string) string {
 	var parts []string
-	for i, c := range changes {
-		verb := "外し"
+	for _, c := range changes {
+		verb := "削除"
 		if c.add {
-			verb = "入れ"
+			verb = "追加"
 		}
-		if i == len(changes)-1 {
-			verb += "たあと" + tail
-		}
-		parts = append(parts, "「"+m.givenText(c.member)+"」を"+verb)
+		parts = append(parts, "「"+m.givenText(c.member)+"」の"+verb)
 	}
-	return strings.Join(parts, "")
+	return strings.Join(parts, "と") + "後" + tail
 }
 
 // given の説明。トリガーによって違うか、無ければ、given の名前。
@@ -616,7 +613,7 @@ func (vl *valueLayer) writerFor(items []int32) (*valueLayer, string) {
 	return vl, ""
 }
 
-// 経路の呼び出しより前に add と remove がある集合を読むなら、その文に「〜を入れたあと」を付ける Model。無ければ m。
+// 経路の呼び出しより前に add と remove がある集合を読むなら、その文に「〜の追加後」を付ける Model。無ければ m。
 func (m *Model) withChangedNames(sq *sequence, p *keptPath) *Model {
 	if m.vals == nil {
 		return m

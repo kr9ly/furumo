@@ -844,28 +844,28 @@ shape ネットワーク越し { }
 system グループサーバー as ネットワーク越し {
   entity 会員 {
     state 状態: 有効 { describe "有効な会員" }
-    references グループ: グループ * "会員が入っているグループ"
+    references グループ: グループ * "会員を追加したグループ"
   }
   entity グループ {
     state 状態: 有効 { describe "有効なグループ" }
-    references 会員: 会員 * inverse グループ "グループに入っている会員"
+    references 会員: 会員 * inverse グループ "グループに追加した会員"
     references 責任者: 会員 1 "グループの責任者"
   }
   decision 定員を判定する() {
-    describe "入れたあとの人数が定員を超えないかを確かめる"
+    describe "追加後の人数が定員以内かを確かめる"
     result 定員内
     fail 定員超過
   }
-  entry グループに入れる command by 管理者 {
-    describe "会員をグループに入れる"
-    given 会員: 会員 "グループに入れる会員"
-    given 先: グループ "入れる先のグループ"
+  entry グループに追加する command by 管理者 {
+    describe "会員をグループに追加する"
+    given 会員: 会員 "追加する会員"
+    given 先: グループ "追加先のグループ"
     given 責任者: 先.責任者
-    when any 会員.グループ is 先 { fail 入っている }
+    when any 会員.グループ is 先 { fail 追加済み }
     when none 会員.グループ is 先 {
       add 先 to 会員.グループ
       call 定員を判定する() {
-        when result 定員内 { result 入れた }
+        when result 定員内 { result 追加した }
         when fail 定員超過 { fail 定員超過 }
       }
     }
@@ -881,12 +881,12 @@ values 定員 {
   グループサーバー.定員を判定する is 定員超過 when sum 先.会員.ポイント > 責任者.ポイント
 }
 
-usecase グループに入れる by 管理者 {
-  from グループサーバー.グループに入れる {
-    case any 会員.グループ is 先 { scenario 入っているグループには入れられない }
+usecase グループに追加する by 管理者 {
+  from グループサーバー.グループに追加する {
+    case any 会員.グループ is 先 { scenario 追加済みのグループには追加できない }
     case none 会員.グループ is 先 {
-      case グループサーバー.定員を判定する is 定員内 { scenario 会員をグループに入れる }
-      case グループサーバー.定員を判定する is 定員超過 { scenario 定員のグループには入れられない }
+      case グループサーバー.定員を判定する is 定員内 { scenario 会員をグループに追加する }
+      case グループサーバー.定員を判定する is 定員超過 { scenario 定員のグループには追加できない }
     }
   }
 }
@@ -895,7 +895,7 @@ usecase グループに入れる by 管理者 {
 // 関係で決めて名前を書いた given の項目は、もとの given の説明と関連端の名前で書く。
 func TestNamedRelGivenItemLabel(t *testing.T) {
 	doc := renderTestDataScope(t, loadRefundWith(t, namedRelGivenSpec), []string{"グループサーバー"})
-	if !strings.Contains(doc, "| 「グループに入れる会員」のポイント |") || !strings.Contains(doc, "「入れる先のグループ」の責任者のポイント") || strings.Contains(doc, "責任者.ポイント") {
+	if !strings.Contains(doc, "| 「追加する会員」のポイント |") || !strings.Contains(doc, "「追加先のグループ」の責任者のポイント") || strings.Contains(doc, "責任者.ポイント") {
 		t.Errorf("見出しか文が、書いた名前のまま:\n%s", doc)
 	}
 }
