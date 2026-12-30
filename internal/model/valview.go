@@ -337,6 +337,15 @@ func (m *Model) nearItems(calls map[[2]string]bool) map[int32]bool {
 			})
 		}
 	}
+	// 条件で選んだレコードの項目と、比べる相手
+	for _, f := range m.givenCondNodes() {
+		for _, i := range nodeItems(f, nil) {
+			if p := vl.items[i].parent; p >= 0 {
+				i = p
+			}
+			out[i] = true
+		}
+	}
 	// テスト対象の system の呼び出しの after が読み書きする項目も、テスト対象のテストが値を決める（準備して、事後条件の値を検証する）
 	for _, bl := range vl.blocks {
 		for _, a := range bl.afters {

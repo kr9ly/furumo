@@ -36,7 +36,7 @@ values 明細の値 {
 func TestGivenItemConditionName(t *testing.T) {
 	for _, c := range []struct{ name, want string }{
 		{"入力の行番号", ""},
-		{"入力の行番ごう", `"入力の行番ごう" in the condition on "行番号" is not a value item`},
+		{"入力の行番ごう", `"入力の行番ごう" in the condition on "行番号" is not a constant or a value item`},
 		{"メモ", `"メモ" cannot be compared with "行番号" of entity "明細"`},
 	} {
 		f, errs := syntax.Parse("g.furumospec", strings.Replace(condItemSpec, "行番号 is 入力の行番号", "行番号 is "+c.name, 1))
@@ -53,6 +53,24 @@ func TestGivenItemConditionName(t *testing.T) {
 		got := strings.Join(all, "\n")
 		if (c.want == "" && got != "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+// 項目の条件は、テストデータの同じ値になる。値の分岐が読まなくても、列に出る。
+func TestGivenItemConditionInTestData(t *testing.T) {
+	spec := strings.Replace(condItemSpec, "values 明細の値 {", "usecase 明細を確かめる by 利用者 {\n  from サーバー.明細を確かめる {\n    case 明細 is null { scenario 無い }\n    case 明細 is not null { scenario ある }\n  }\n}\nvalues 明細の値 {", 1)
+	for _, c := range []struct{ name, want string }{
+		{"入力の行番号", "| 2 | 2-a |  | 2 | 2 |"},
+		{"3", "| 2 | 2-a |  | 3 |"},
+	} {
+		f, errs := syntax.Parse("g.furumospec", strings.Replace(spec, "行番号 is 入力の行番号", "行番号 is "+c.name, 1))
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		m, _ := Build([]*syntax.File{f})
+		if data := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(data, c.want) {
+			t.Errorf("%s: %q が無い:\n%s", c.name, c.want, data)
 		}
 	}
 }

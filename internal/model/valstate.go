@@ -43,6 +43,8 @@ type vPin struct {
 	delta int8
 	// memberAll のピンで、呼び出しより前に集合に足したレコードの given の名前（\x00 でつなぐ）
 	added string
+	// node があれば、ほかの欄は使わず、この葉が成り立つ（条件で選んだ given の、項目の条件）
+	node *fNode
 }
 
 // 名前 path（entity.state か system.entity.state）が state なら、その state と、値の名前の並びと、文に出す名前。
@@ -119,6 +121,9 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 		return nil
 	}
 	pins := append(m.stateOnlyPins(p), m.sizePins(sq, p)...)
+	if sq != nil {
+		pins = append(pins, m.givenPins(sq, p)...)
+	}
 	if sq != nil && len(vl.eqNode) > 0 {
 		return append(append(pins, m.qualPins(sq, p)...), m.samePins(p)...)
 	}
@@ -199,6 +204,10 @@ func (k *vChecker) pinNode(pins []vPin) *fNode {
 	}
 	var parts []*fNode
 	for _, p := range pins {
+		if p.node != nil {
+			parts = append(parts, p.node)
+			continue
+		}
 		if p.pair {
 			parts = append(parts, k.vl.samePair[[2]int32{p.item, p.other}])
 			continue
@@ -422,6 +431,10 @@ func (m *Model) samePins(p *keptPath) []vPin {
 func (vl *valueLayer) allPins(pins []vPin) *fNode {
 	var parts []*fNode
 	for _, p := range pins {
+		if p.node != nil {
+			parts = append(parts, p.node)
+			continue
+		}
 		if p.pair {
 			parts = append(parts, vl.samePair[[2]int32{p.item, p.other}])
 			continue

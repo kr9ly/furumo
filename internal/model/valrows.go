@@ -282,6 +282,7 @@ type rowDeriver struct {
 	seenText   map[vTextKey]bool   // 節の中で、行を出した文字列の変え方
 	seenAspect map[vAspectKey]bool // 節の中で、行を出した日付の観点
 	fixed      *fNode              // 例のある境界を、その値に固める条件
+	givenConds *fNode              // いま導いているテストケースの、条件で選んだレコードの項目の条件（どの行も満たす）
 	formulas   map[*vModel]*fNode  // 値の組と、それを解いた式（例の無い境界との関係を調べる）
 	unknown    bool
 	// いま導いている経路の、前の手順の値をつなぐ材料と、つなぐ式（材料ごとに1回作る）。無ければ nil
@@ -303,6 +304,9 @@ func (d *rowDeriver) solveAs(f *fNode, text *tAssign) solveResult {
 	g := d.k.withAssumes(f)
 	if d.fixed != nil {
 		g = fAndOf(g, d.fixed)
+	}
+	if d.givenConds != nil {
+		g = fAndOf(g, d.givenConds)
 	}
 	var r solveResult
 	if ch := d.chain(); ch != nil {
@@ -626,6 +630,39 @@ func firstBit(x uint64) int32 {
 
 // テストケース1つの行。
 func (d *rowDeriver) caseRows(ci int, c vRowCase) []vValRow {
+	// 条件で選んだレコードの項目と、比べる相手は、値の分岐が読まなくても準備する値
+	var eqs []*fNode
+	for _, pins := range c.pins {
+		for _, p := range pins {
+			if p.node != nil && !slices.Contains(eqs, p.node) {
+				eqs = append(eqs, p.node)
+			}
+		}
+	}
+	if len(eqs) == 0 {
+		return d.caseRowsOf(ci, c)
+	}
+	d.givenConds = fAndOf(eqs...)
+	defer func() { d.givenConds = nil }()
+	rows := d.caseRowsOf(ci, c)
+	items := d.readsOf(d.givenConds)
+	if len(rows) == 0 {
+		d.cur = nil
+		if r := d.solve(d.givenConds); r.status == solveSat {
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimRep, model: r.model})
+		}
+	}
+	for i := range rows {
+		reads := append([]int32(nil), rows[i].reads...)
+		for _, it := range items {
+			reads = insertSorted(reads, it)
+		}
+		rows[i].reads = reads
+	}
+	return rows
+}
+
+func (d *rowDeriver) caseRowsOf(ci int, c vRowCase) []vValRow {
 	var rows []vValRow
 	anySat, anyCond := false, false
 	var firstF *fNode
