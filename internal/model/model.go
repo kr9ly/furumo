@@ -290,7 +290,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 		m.checkUsecase(u)
 	}
 	m.collectCallers()
-	m.checkValuePaths()
+	m.withWrittenNames(m.checkValuePaths)
 	m.checkSteps()
 	m.checkPriors()
 	m.checkE2EConds()

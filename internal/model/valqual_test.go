@@ -1022,3 +1022,17 @@ func TestQualifiedItemDescriptionPerOperation(t *testing.T) {
 		}
 	}
 }
+
+// 検査の文は、仕様書の名前でなく、furumospec に書いた名前で言う。
+func TestQualifiedItemCheckUsesWrittenName(t *testing.T) {
+	src := strings.Replace(twoDescribeSpec, "統合先.ポイント to 統合先.ポイント + 統合元.ポイント", "統合先.ポイント to 統合先.ポイント + 統合元.ポイント + 1", 1)
+	var got []string
+	for _, d := range build(t, src) {
+		if !d.Note {
+			got = append(got, d.Msg)
+		}
+	}
+	if len(got) != 1 || !strings.Contains(got[0], `"統合先.ポイント" can become 100001`) || strings.Contains(got[0], "「") {
+		t.Errorf("got %q", got)
+	}
+}

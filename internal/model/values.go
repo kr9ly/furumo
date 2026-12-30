@@ -385,7 +385,7 @@ func (m *Model) resolveValues() {
 		return
 	}
 	if !vl.broken {
-		m.checkValueBlocks()
+		m.withWrittenNames(m.checkValueBlocks)
 	}
 	// まだ検査しない構文を使うブロックに、その構文の名前を並べて知らせる。黙って通すと、検査されたと読み違えるため。
 	for _, b := range m.vals.blocks {
@@ -1112,6 +1112,29 @@ func (m *Model) labelQuals() {
 		i := len(it.name) - len(sh.items[k.base].name)
 		it.prior = it.name[:i] + "前の" + it.name[i:]
 	}
+}
+
+// 検査の文は furumospec を書く側が読むので、仕様書の名前（「「統合先の会員」のポイント」）でなく、書いた名前（統合先.ポイント）で言う。
+// check の間だけ、項目の名前を書いた名前に戻す。
+func (m *Model) withWrittenNames(check func()) {
+	labels := map[int]string{}
+	if m.vals != nil {
+		for i := range m.vals.items {
+			if it := &m.vals.items[i]; it.written != "" && it.written != it.name {
+				labels[i] = it.name
+				it.name = it.written
+			}
+		}
+	}
+	check()
+	if len(labels) == 0 {
+		return
+	}
+	for i, name := range labels {
+		m.vals.items[i].name = name
+	}
+	// テストケースの文は項目の名前を含むので、検査が持っておいた結果は使わない
+	m.casesCache = nil
 }
 
 // 置き換えなかった、given の名前を付けた項目の、文書に出す名前。「「given の説明」の項目の名前」。説明は、triggers（nil なら全部の
