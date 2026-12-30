@@ -1,0 +1,42 @@
+actor 利用者
+shape ネットワーク越し { }
+shape 中 { }
+
+system データベース as 中 {
+  operation 商品を確認する query { describe "商品を確認する"; result 購入可; result 購入不可 }
+}
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート { external "別の画面で作る"; state 中身: 空 { describe "空のカート" } | 商品あり { describe "商品のあるカート" } }
+  entity 会員 { external "別の画面で作る"; references カート: カート [1] "会員のカート" }
+
+  entry カートに入れる command by 利用者 {
+    describe "カートに入れる"
+    given カート: カート "会員のカート"
+    move カート.中身: 空 | 商品あり to 商品あり
+    result 追加完了
+  }
+
+  entry カートを割り当てる command by 利用者 {
+    describe "カートを割り当てる"
+    given 会員: 会員 "ログインしている会員"
+    given カート: カート "会員のカート"
+    when カート.中身 is 空 { move 会員.カート: null | others to カート; result 割り当て完了 }
+    when カート.中身 is 商品あり { fail 使用中 }
+  }
+
+  entry カートを取得する query by 利用者 {
+    describe "カートを取得する"
+    given 会員: 会員 "ログインしている会員"
+    given カート: 会員.カート
+
+    when カート.中身 is 空 { result カートが空 }
+    when カート.中身 is 商品あり {
+      call データベース.商品を確認する() {
+        when result 購入可 { result 商品あり }
+        when result 購入不可 { result 購入できない商品あり }
+      }
+    }
+  }
+}

@@ -566,6 +566,9 @@ func (g *graph) checkReaders() {
 		}
 		g.readers[u] = true
 		binds := g.bindings(u.givens)
+		// ここでは待つ所で区切らず、呼び出しのあとの読みまで続ける。グラフのノードは足さない
+		saved := g.w.remote
+		g.w.remote = nil
 		for _, n := range g.nodes {
 			if len(n.waits) > 0 {
 				continue
@@ -578,6 +581,7 @@ func (g *graph) checkReaders() {
 				g.w.walk(statements(u.body), 0, pstate{env: set, path: u.label}, fc, nil, func(pstate) {}, func(string, pstate) {})
 			}
 		}
+		g.w.remote = saved
 	}
 }
 

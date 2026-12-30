@@ -155,3 +155,11 @@ func TestSetConditionE2E(t *testing.T) {
 		}
 	}
 }
+
+// 多重度 1 の関連端の先を読んだあとで、ほかのsystemを呼び出すqueryを、ノードから読み直しても落ちない
+func TestReaderWithCall(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"check", "testdata/reader-after-call"}, &out, &out); code != 0 {
+		t.Errorf("exit %d\n%s", code, out.String())
+	}
+}
