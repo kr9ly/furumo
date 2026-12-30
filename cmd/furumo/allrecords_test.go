@@ -262,3 +262,17 @@ func TestRelationSumConditionText(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, out.String())
 	}
 }
+
+// 2つの版のディレクトリを含む親を渡すと、二重の宣言のエラーで打ち切る。手順の探索まで進むと、終わらない
+func TestDuplicateDeclarationsStop(t *testing.T) {
+	for _, args := range [][]string{{"check"}, {"coverage"}, {"views", "screens"}} {
+		var out bytes.Buffer
+		if code := run(append(args, "../../samples/meeting-room"), &out, &out); code != 1 {
+			t.Fatalf("%v: exit %d\n%s", args, code, out.String())
+		}
+		got := out.String()
+		if !strings.Contains(got, "duplicate entity") || !strings.Contains(got, "the other checks were not run because of duplicate declarations") {
+			t.Errorf("%v:\n%s", args, got)
+		}
+	}
+}

@@ -12,6 +12,8 @@ import (
 
 // 起点のディレクトリの下のfurumospecを統合したもの。
 type Model struct {
+	// 二重の宣言を見つけたか。stopped は、そのために名前の解決の途中で打ち切ったか
+	duplicated, stopped bool
 	// fresh の文ごとの、付け替えたレコードのキーの印（freshSuffix）から、その given の名前へ。drift の項目の文とハッシュで、
 	// キーに入っているファイルと行を外すのに使う（freshNames）。名前の解決で作る
 	freshSuffixes map[string]string
@@ -268,6 +270,11 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 			}
 		}
 	}
+	// 二重の宣言があると、2つのものが混ざったモデルになり、そのあとの検査の結果に意味が無い。手順の探索が終わらないこともある
+	if m.duplicated {
+		m.stopped = true
+		return m.diags
+	}
 	m.checkGroups()
 	m.placeScreens(refs)
 	m.resolveRefs()
@@ -391,6 +398,15 @@ func (m *Model) report(errs ...error) {
 func (m *Model) dup(at syntax.Item, kind, name string, first syntax.Item) {
 	path, line := first.Pos()
 	m.errf(at, "duplicate %s \"%s\". the other one is at %s:%d", kind, name, path, line)
+	m.duplicated = true
+}
+
+// 名前の解決の途中で打ち切ったときの、その理由。打ち切っていなければ ""。打ち切ったモデルは、途中までしかできていないので、仕様書などは作らない
+func (m *Model) Stopped() string {
+	if !m.stopped {
+		return ""
+	}
+	return "the other checks were not run because of duplicate declarations"
 }
 
 func sortedKeys[V any](m map[string]V) []string {

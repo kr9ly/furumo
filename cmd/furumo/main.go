@@ -346,8 +346,12 @@ func check(root string) int {
 	if errs > 0 {
 		out = stderr
 	}
-	for _, line := range m.Cuts() {
-		fmt.Fprintln(out, line)
+	if why := m.Stopped(); why != "" {
+		fmt.Fprintln(out, why)
+	} else {
+		for _, line := range m.Cuts() {
+			fmt.Fprintln(out, line)
+		}
 	}
 	if errs > 0 {
 		fmt.Fprintf(stderr, "%d error(s), %d warning(s)%s\n", errs, notes, skips)
@@ -367,13 +371,29 @@ func check(root string) int {
 // 分岐を書いた場所と一緒に出す。untestedと書いて、シナリオテストにしないと決めた分岐先は、欠落に数えない。
 // 欠落の無い分岐は、出さない。
 // 経路が複数流れ込むscenarioも出す。準備するものや検証するものの違う場合を、1つのscenarioにまとめている。
+// 名前の解決の途中で打ち切ったモデルからは、何も作らない。エラーを出して true を返す。
+func stopped(m *model.Model, diags []*syntax.Error) bool {
+	why := m.Stopped()
+	if why == "" {
+		return false
+	}
+	for _, d := range diags {
+		fmt.Fprintln(stderr, d)
+	}
+	fmt.Fprintln(stderr, why)
+	return true
+}
+
 // 欠落があっても、終了コードは0。欠落は、エラーではない。
 func coverage(root string) int {
 	files, _, code := load(root)
 	if code != 0 {
 		return code
 	}
-	m, _ := model.Build(files)
+	m, diags := model.Build(files)
+	if stopped(m, diags) {
+		return 1
+	}
 	// テスト条件のカバレッジ。usecase とトリガーごとに、分岐のカバレッジの下に出す
 	vcov := map[string][]model.ValueCoverage{}
 	vcovs, sysGaps := m.ValueCoverageAndGaps()
@@ -645,7 +665,10 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 	if code != 0 {
 		return code
 	}
-	m, _ := model.Build(files)
+	m, diags := model.Build(files)
+	if stopped(m, diags) {
+		return 1
+	}
 	if err := m.SetScope(scope); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -684,7 +707,10 @@ func views(root, out, only string, opts view.Options, since, beforeDir string, s
 		if code != 0 {
 			return code
 		}
-		old, _ := model.Build(before)
+		old, oldDiags := model.Build(before)
+		if stopped(old, oldDiags) {
+			return 1
+		}
 		// 変更の前のfurumospecに無いsystemを見ているときは、変更の前を、全体で見る。
 		if err := old.SetScope(scope); err != nil {
 			old.SetScope(nil)
@@ -778,7 +804,10 @@ func graph(root string) int {
 	if code != 0 {
 		return code
 	}
-	m, _ := model.Build(files)
+	m, diags := model.Build(files)
+	if stopped(m, diags) {
+		return 1
+	}
 	for i, g := range m.Graphs() {
 		note := ""
 		if g.Partial {
@@ -805,7 +834,10 @@ func slices(root string) int {
 	if code != 0 {
 		return code
 	}
-	m, _ := model.Build(files)
+	m, diags := model.Build(files)
+	if stopped(m, diags) {
+		return 1
+	}
 	for i, s := range m.Slices() {
 		note := ""
 		if s.Partial {

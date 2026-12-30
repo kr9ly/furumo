@@ -1,7 +1,3 @@
-actor 管理者
-actor 店の端末
-shape ネットワーク越し { fail 届かない not applied }
-
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
 
