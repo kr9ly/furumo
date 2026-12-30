@@ -46,6 +46,7 @@ func TestCorpus(t *testing.T) {
 		{"relations/merge-twice", true, []string{"会員サーバー"}, nil},
 		{"relations/nested-setup", true, []string{"会員サーバー"}, nil},
 		{"relations/key", true, []string{"サーバー"}, nil},
+		{"relations/key-setup", true, []string{"サーバー"}, nil},
 		{"relations/group", true, []string{"グループサーバー"}, nil},
 		{"relations/membership", true, []string{"所属サーバー"}, nil},
 		{"relation-values/key", true, []string{"サーバー"}, nil},

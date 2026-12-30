@@ -1600,6 +1600,12 @@ func (l setupLinks) recordsOf(k int, written map[string]recWrite) (map[string]st
 				asg[g] = w.to
 				continue
 			}
+			// 指す先を前の手順が書いていなければ、始める前のデータで、持ち主のレコードの関連端が指すレコード。
+			// 同じ持ち主の同じ関連端は、どの手順から読んでも同じレコードにする（前は、手順ごとに新しいレコードにしていた）
+			if e := givens[g]; e != nil && strings.HasPrefix(owner, "\x07") {
+				asg[g] = "\x07" + e.Name + "#" + owner[1:] + "/" + key[i+1:]
+				continue
+			}
 		}
 		asg[g] = l.fresh[k][g]
 	}
