@@ -420,14 +420,17 @@ type flow struct {
 	// when cancel を読んでいる間。遷移元が合わないことを、フロー解析では報告しない（グラフが報告する）
 	lenient int
 	// いま読んでいる経路が、ほかのsystemの呼び出しを待ったあとか
-	waited  bool
-	badEnv  env    // 遷移元の食い違いを見つけたときの組み合わせ。状態のグラフが、報告の例に使う
-	badKey  string // そのときの、食い違ったstateのキー。状態のグラフが、そのstateを変えたトリガーを探すのに使う
-	tab     *vartab
-	facts   *flowFacts // 分かったことの置き場所。トリガーごとに持ち、あとで統合する
-	origins bool       // stateごとに、事前条件のデータを持つ。経路ごとに、事前条件のデータの条件を出すのに使う
-	label   string     // 読んでいるトリガーの名前
-	ctx     string     // 同じレコードにしたgivenの組み合わせ。報告に付ける
+	waited bool
+	// いま読んでいる move の対象のキーを、トリガーが始まってから読んでも変えてもいないか（組み合わせにキーが無い）。
+	// 待ったあとでも、始まりの値のままの食い違いは、始まりの食い違いとして状態のグラフで確かめる（2026-12-30）
+	startVal bool
+	badEnv   env    // 遷移元の食い違いを見つけたときの組み合わせ。状態のグラフが、報告の例に使う
+	badKey   string // そのときの、食い違ったstateのキー。状態のグラフが、そのstateを変えたトリガーを探すのに使う
+	tab      *vartab
+	facts    *flowFacts // 分かったことの置き場所。トリガーごとに持ち、あとで統合する
+	origins  bool       // stateごとに、事前条件のデータを持つ。経路ごとに、事前条件のデータの条件を出すのに使う
+	label    string     // 読んでいるトリガーの名前
+	ctx      string     // 同じレコードにしたgivenの組み合わせ。報告に付ける
 	// 多重度 1 の関連端の先のレコードを読む所の候補を出した（mult1Candidates）
 	unlinked bool
 	// given の名前から、仕様書の文の主語（「givenの説明」、関係で決めた given は「元の説明」の関連端）。経路の探索だけが持つ
@@ -709,6 +712,16 @@ func (f *flow) split(e env, key string) []env {
 	return out
 }
 
+// 組み合わせのどれにも、キーが無いか（トリガーが始まってから、そのstateを読んでも変えてもいない）。
+func untouched(set envSet, key string) bool {
+	for _, e := range set {
+		if _, ok := e.get(key); ok {
+			return false
+		}
+	}
+	return true
+}
+
 func (f *flow) expand(set envSet, key string) envSet {
 	out := envSet{}
 	for _, e := range set {
@@ -840,7 +853,7 @@ func (f *flow) bad(at syntax.Item, fc fctx, format string, args ...any) {
 		msg += ". " + f.ctx
 	}
 	// トリガーの始まりの食い違いは、状態のグラフで検査してから報告する。
-	if !f.waited && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point") || strings.HasPrefix(format, mult1Unlinked) || format == memberAlready || format == memberMissing) {
+	if (!f.waited || f.startVal) && f.label != "" && (strings.HasPrefix(format, "%q may be %q at this point") || strings.HasPrefix(format, "%q may not exist at this point") || strings.HasPrefix(format, mult1Unlinked) || format == memberAlready || format == memberMissing) {
 		if f.facts.startBad[site] == nil {
 			f.facts.startBad[site] = map[string]map[string]bool{}
 		}
@@ -905,6 +918,8 @@ func (f *flow) move(set envSet, mv *syntax.Move, fc fctx) envSet {
 	target := strings.Join(mv.Target, ".")
 	to := valueIndex(v.st, mv.To)
 	out := envSet{}
+	f.startVal = untouched(set, key)
+	defer func() { f.startVal = false }()
 	for _, e := range f.expand(set, key) {
 		cur := e.val(key)
 		if v.many {
@@ -2032,10 +2047,17 @@ func (m *Model) reportStartBads() {
 		byLabel[u.label] = u
 	}
 	found := map[syntax.Item]map[string]string{}
+	// 待ったあとの続きで、グラフが例を見つけた食い違い。グラフが、変えたトリガーを添えて報告する
+	resumed := map[syntax.Item][]string{}
 	for _, sl := range m.slices() {
 		g := m.graphOf(sl)
 		if g == nil {
 			continue
+		}
+		for site, msgs := range g.bads {
+			for msg := range msgs {
+				resumed[site] = append(resumed[site], msg)
+			}
 		}
 		for site, msgs := range g.startBad {
 			if found[site] == nil {
@@ -2055,7 +2077,19 @@ func (m *Model) reportStartBads() {
 				verified = verified && m.verifiable(byLabel[l])
 			}
 			if !verified {
+				byGraph := false
+				for _, gmsg := range resumed[site] {
+					byGraph = byGraph || strings.HasPrefix(msg, gmsg)
+				}
+				if byGraph {
+					continue
+				}
 				names := sortedKeys(labels)
+				// 関連端の move には、除く書き方がもう添えてある（refMoveHint）
+				if strings.Contains(msg, "if it cannot happen") {
+					m.errf(site, "%s. this is read from the start of %s, where nothing in its while or when rules it out", msg, strings.Join(names, ", "))
+					continue
+				}
 				m.errf(site, "%s. this is read from the start of %s, where nothing in its while or when rules it out. if it cannot happen, write \"when ... { never \"...\" }\" before this move", msg, strings.Join(names, ", "))
 				continue
 			}

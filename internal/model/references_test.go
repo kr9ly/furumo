@@ -2,6 +2,7 @@ package model
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -925,9 +926,15 @@ system S as 越し {
 }
 `
 	}
+	// 遷移元 null: 待つ前に読んでも変えてもいない値なので、始まりの食い違いとして状態のグラフで確かめる。注文は1回しか確定しないので、
+	// 届け先は始まりの null のままで、食い違わない
+	for _, d := range build(t, src("null", "")) {
+		if strings.HasPrefix(d.Msg, `"注文.届け先"`) {
+			t.Errorf("遷移元 null: グラフで起きないと分かる食い違いが報告された: %s", d.Msg)
+		}
+	}
 	for _, c := range []struct{ from, given, want string }{
-		{"null", "", `if it cannot happen, write "when 注文.届け先 is not null { never "..." }" before this move, or "when 注文.届け先 is null" to split`},
-		{"前", "\n    given 前: 届け先 \"前の届け先\"", `if it cannot happen, write "when 注文.届け先 is not 前 { never "..." }" before this move, or "when 注文.届け先 is 前" to split`},
+		{"前", "\n    given 前: 届け先 \"前の届け先\"", `if it cannot happen, write "when 注文.届け先 is not 前 { never "..." }" before this move, or "when 注文.届け先 is 前" to split. it happens when S.確定する starts with this value, and nothing changes it while waiting for the call to another system`},
 	} {
 		found := false
 		for _, d := range build(t, src(c.from, c.given)) {
@@ -981,3 +988,115 @@ system S as 越し {
 		t.Errorf("同じ種類の given を2つ使うトリガーだけに、state が返らない")
 	}
 }
+
+// 外の呼び出しを待ったあとの move の、遷移元の食い違い。待つ前に読んでも変えてもいない値は、始まりの食い違いとして状態のグラフで
+// 確かめる（受付の state で、同じ注文の支払いは1回しか始まらない）。待つあいだにほかの操作が変える値は、いままでどおり報告する
+func TestMoveAfterCallStartValue(t *testing.T) {
+	for _, d := range build(t, moveAfterCallClear) {
+		if strings.HasPrefix(d.Msg, `"注文.状況"`) {
+			t.Errorf("グラフで起きないと分かる食い違いが報告された: %s", d.Msg)
+		}
+	}
+	var got []string
+	for _, d := range build(t, moveAfterCallInterleaved) {
+		if strings.HasPrefix(d.Msg, `"注文.状況"`) {
+			got = append(got, d.Msg)
+		}
+	}
+	want := `"注文.状況" may be "取消済み" at this point, which is not written as a source value. it happens when 店サーバー.取り消す changes the state while waiting for the call to another system`
+	if !slices.Contains(got, want) {
+		t.Errorf("待つあいだに取り消す操作が変える食い違いが無い: %q", got)
+	}
+}
+
+const moveAfterCallClear = `actor 客
+shape ネットワーク越し { fail 届かない not applied }
+
+system 決済サービス as ネットワーク越し {
+  describe "代金を引き落とすサービス"
+  entry 引き落とす command by 店サーバー {
+    describe "代金を引き落とす"
+    result 引き落とし完了
+  }
+}
+
+system 店サーバー as ネットワーク越し {
+  describe "注文を受けるサーバー"
+  entity 注文 {
+    state 状況: 未払い { describe "まだ払っていない注文" }
+              | 支払い済み { describe "払った注文"; @note "終わりの値" }
+    state 受付: 未受付 { describe "まだ支払いを受け付けていない注文" }
+              | 受付済み { describe "支払いを受け付けた注文"; @note "終わりの値" }
+  }
+  entry 支払う command by 客 {
+    describe "注文の代金を払う"
+    given 注文: 注文 "払う注文"
+    when 注文.受付 is 受付済み { fail 受付済み }
+    when 注文.受付 is 未受付 {
+      move 注文.受付: 未受付 to 受付済み
+      call 決済サービス.引き落とす() {
+        when result 引き落とし完了 { }
+        when fail 届かない { fail 届かない }
+      }
+      move 注文.状況: 未払い to 支払い済み
+      result 支払い完了
+    }
+  }
+}
+
+usecase 支払う by 客 {
+  from 店サーバー.支払う {
+    case 注文.受付 is 未受付 { scenario 払う }
+    case 注文.受付 is 受付済み { scenario 受付済みの注文は払えない }
+  }
+}
+`
+
+const moveAfterCallInterleaved = `actor 客
+shape ネットワーク越し { fail 届かない not applied }
+
+system 決済サービス as ネットワーク越し {
+  describe "代金を引き落とすサービス"
+  entry 引き落とす command by 店サーバー {
+    describe "代金を引き落とす"
+    result 引き落とし完了
+  }
+}
+
+system 店サーバー as ネットワーク越し {
+  describe "注文を受けるサーバー"
+  entity 注文 {
+    state 状況: 未払い { describe "まだ払っていない注文" }
+              | 支払い済み { describe "払った注文"; @note "終わりの値" }
+              | 取消済み { describe "取り消した注文"; @note "終わりの値" }
+  }
+  entry 支払う command by 客 {
+    describe "注文の代金を払う"
+    given 注文: 注文 "払う注文"
+    call 決済サービス.引き落とす() {
+      when result 引き落とし完了 { }
+      when fail 届かない { fail 届かない }
+    }
+    move 注文.状況: 未払い to 支払い済み
+    result 支払い完了
+  }
+  entry 取り消す command by 客 {
+    describe "注文を取り消す"
+    given 注文: 注文 "取り消す注文"
+    when 注文.状況 is 未払い { move 注文.状況: 未払い to 取消済み; result 取消完了 }
+    when 注文.状況 is 支払い済み | 取消済み { fail 取り消せない }
+  }
+}
+
+usecase 取り消す by 客 {
+  from 店サーバー.取り消す {
+    case 注文.状況 is 未払い { scenario 取り消す }
+    case 注文.状況 is 支払い済み | 取消済み { scenario 取り消せない }
+  }
+}
+usecase 支払う by 客 {
+  from 店サーバー.支払う {
+    scenario 払う
+  }
+}
+`

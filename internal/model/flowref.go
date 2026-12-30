@@ -208,6 +208,8 @@ func (f *flow) refMove(set envSet, mv *syntax.Move, key string, v *fvar, fc fctx
 	}
 	// 多重度 1 の関連端は、ふつうは null を取らない。遷移元に null を書いた move は、最初に結ぶ所なので、null からも読む
 	firstLink := v.ref.decl.Mult == "1" && contains(mv.From, syntax.Null)
+	f.startVal = untouched(set, key)
+	defer func() { f.startVal = false }()
 	expanded := envSet{}
 	for _, e := range set {
 		if _, ok := e.get(key); !ok && firstLink {

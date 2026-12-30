@@ -1594,6 +1594,16 @@ func (g *graph) noteBad(c badCall) {
 	}
 }
 
+// フロー解析が始まりの食い違いとした文のうち、グラフの文 gmsg で始まるもの（関連端の除く書き方が付いた文）と、トリガーの名前。
+func startValueBad(msgs map[string]map[string]bool, gmsg string) (string, []string) {
+	for _, fmsg := range sortedKeys(msgs) {
+		if strings.HasPrefix(fmsg, gmsg) {
+			return fmsg, sortedKeys(msgs[fmsg])
+		}
+	}
+	return "", nil
+}
+
 // 結果を受け取ったあとの、遷移元の食い違い1つ。
 type badCall struct {
 	site syntax.Item
@@ -2678,6 +2688,13 @@ func (m *Model) reportGraphs() {
 					// トリガーの始まりのエラー（reportStartBads）と同じ形で、そうなる経路を1つ添える（2026-12-24）。
 					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確認していた。
 					m.errf(site, "%s. it happens when %s changes the state while waiting for the call to another system", msg, by)
+					m.trail(g.trail(g.badAt[site][msg]))
+					continue
+				}
+				// 変えたトリガーが無く、フロー解析が始まりの値のままの食い違いとしたもの（待つ前に読んでも変えてもいない）は、
+				// トリガーが始まったときの値のまま食い違う
+				if fmsg, labels := startValueBad(m.flow.startBad[site], msg); fmsg != "" {
+					m.errf(site, "%s. it happens when %s starts with this value, and nothing changes it while waiting for the call to another system", fmsg, strings.Join(labels, ", "))
 					m.trail(g.trail(g.badAt[site][msg]))
 					continue
 				}
