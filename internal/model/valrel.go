@@ -166,6 +166,10 @@ func (r *vResolver) collItem(path string, ref [2]string, text string) int32 {
 	id := int32(len(sh.items))
 	sh.items = append(sh.items, vItem{name: path, written: path, kind: vMany, parent: -1, src: srcEntity, srcRefs: [][2]string{ref}, decl: decl, coll: path})
 	sh.collOf[path] = id
+	if sh.collEnd == nil {
+		sh.collEnd = map[int32]*refEnd{}
+	}
+	sh.collEnd[id] = r.m.collEnd(path)
 	return id
 }
 
@@ -385,4 +389,56 @@ func sortedBases(children map[qualKey]int32, path string) []int32 {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// path の集まりを指す関連端。relCollectionOf が読める path だけ。
+func (m *Model) collEnd(path string) *refEnd {
+	segs := strings.Split(path, ".")
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entries) {
+			for _, it := range sys.Entries[ename].Body {
+				g, ok := it.(*syntax.Given)
+				if !ok || g.Name != segs[0] {
+					continue
+				}
+				ent, _ := m.givenEntity(g, scope{sys: sys})
+				var last *refEnd
+				for _, s := range segs[1:] {
+					if last = m.refs[ent][s]; last == nil {
+						break
+					}
+					ent = last.target
+				}
+				if last != nil && last.multi() {
+					return last
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// 経路の p で、中身を変えたあとの呼び出しが、その関連端の集まりを読む分岐点と after。値は呼び出しの時点の集まりだが、
+// 経路の中で変わった件数と要素はまだ解けないので、エラーにする（黙って変える前の値で分けない）。
+// calls は、経路の記録の位置ごとの、その結果を返した呼び出しの位置。
+func (m *Model) staleRead(p *keptPath, items []int32, before int) string {
+	sh := m.vals.vShared
+	for _, id := range items {
+		it := &sh.items[id]
+		if it.coll == "" {
+			continue
+		}
+		parent := id
+		if it.parent >= 0 {
+			parent = it.parent
+		}
+		end := sh.collEnd[parent]
+		for _, ev := range p.trace[:before] {
+			if c := ev.changed; end != nil && c != nil && (c == end || c.inverse == end || c.inverseOf == end) {
+				return it.coll
+			}
+		}
+	}
+	return ""
 }

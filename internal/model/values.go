@@ -73,6 +73,8 @@ type vShared struct {
 	// 多重度 * の関連端の集まりの一覧の項目と、その中の項目（valrel.go）
 	collOf      map[string]int32
 	collChildOf map[qualKey]int32
+	// 集まりの一覧の項目ごとの、その中身を持つ関連端
+	collEnd map[int32]*refEnd
 	// 集まりの中のレコードに当てられない assume と、その集まりの名前
 	unapplied map[*vExpr]string
 	// 名前を付けない項目に置き換えた、given の名前を付けた項目（aliasQuals）

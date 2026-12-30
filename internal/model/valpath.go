@@ -42,6 +42,15 @@ type valuePath struct {
 	seq     int // m.seqs の番号
 	from    string
 	blocks  []int32 // 分岐か after のある、値のブロックの番号
+	// 中身を変えた関連端の集まりを読む分岐点と after（staleRead）
+	stale []staleHit
+}
+
+// 経路の中で中身を変えた関連端の集まりを読む、分岐点か after。
+type staleHit struct {
+	point int32 // after なら -1
+	after afterRef
+	path  string // 読んだ集まりの名前の並び
 }
 
 // 経路から分岐を読むための表。値のブロックの分岐点と after を、名前から引く。
@@ -52,6 +61,8 @@ type pathMaps struct {
 	// 同じ state を2つの given で読んだ分岐点と、その given の名前（報告のため）
 	sharedPts   []int32
 	sharedNames []string
+	// nil でなければ、分岐点か after を読むたびに呼ぶ。before は、その値を読んだ呼び出しの、経路の記録の位置
+	onRead func(point int32, after *afterRef, before int)
 }
 
 type afterRef struct{ block, idx int32 }
@@ -164,7 +175,10 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 		}
 	}
 	// 呼び出しと、返った結果。呼び出しを積み、返った結果で取り出す
-	type open struct{ sys, callee string }
+	type open struct {
+		sys, callee string
+		at          int
+	}
 	var stack []open
 	success = true
 	fromEntry := sq.from != nil && len(sq.from.Path) == 2 && m.Systems[sq.from.Path[0]] != nil && m.Systems[sq.from.Path[0]].Entries[sq.from.Path[1]] != nil
@@ -177,7 +191,7 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 				callee = sq.from.Path[1]
 			}
 			if callee != "" {
-				stack = append(stack, open{e.to, callee})
+				stack = append(stack, open{e.to, callee, ei})
 			}
 		case "decision":
 			// 自分の system の中の判断。呼び出しと返りの組は無く、記録1つに system、名前、結果がある
@@ -189,12 +203,18 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 					if at != nil {
 						*at = append(*at, ei)
 					}
+					if pm.onRead != nil {
+						pm.onRead(pi, nil, ei)
+					}
 				}
 			}
 			for _, ar := range pm.afterAt[key] {
 				if vl.blocks[ar.block].afters[ar.idx].result == e.label {
 					reached = append(reached, ar)
 					afterPos = append(afterPos, len(hits))
+					if pm.onRead != nil {
+						pm.onRead(-1, &ar, ei)
+					}
 				}
 			}
 		case "return":
@@ -215,12 +235,18 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 						if at != nil {
 							*at = append(*at, ei)
 						}
+						if pm.onRead != nil {
+							pm.onRead(pi, nil, top.at)
+						}
 					}
 				}
 				for _, ar := range pm.afterAt[top.sys+"\x00"+top.callee] {
 					if vl.blocks[ar.block].afters[ar.idx].result == e.label {
 						reached = append(reached, ar)
 						afterPos = append(afterPos, len(hits))
+						if pm.onRead != nil {
+							pm.onRead(-1, &ar, top.at)
+						}
 					}
 				}
 				break
@@ -260,6 +286,26 @@ func (m *Model) valuePaths() []valuePath {
 			paths = []keptPath{sq.path}
 		}
 		for pi := range paths {
+			var stale []staleHit
+			pm.onRead = nil
+			if len(vl.collOf) > 0 {
+				trace := &paths[pi]
+				pm.onRead = func(point int32, ar *afterRef, before int) {
+					var items []int32
+					h := staleHit{point: point}
+					if ar != nil {
+						h.after = *ar
+						items = afterReads(vl.blocks[ar.block].afters[ar.idx])
+					} else {
+						for _, row := range vl.points[point].rows {
+							items = exprItems(row.expr, items)
+						}
+					}
+					if h.path = m.staleRead(trace, items, before); h.path != "" {
+						stale = append(stale, h)
+					}
+				}
+			}
 			hits, reached, success := m.pathHitsOf(pm, sq, &paths[pi])
 			if len(hits) == 0 && len(reached) == 0 {
 				continue
@@ -268,7 +314,7 @@ func (m *Model) valuePaths() []valuePath {
 			if sq.from != nil {
 				from = strings.Join(sq.from.Path, ".")
 			}
-			vp := valuePath{hits: hits, pins: m.statePins(sq, &paths[pi]), success: success, seq: si, from: from}
+			vp := valuePath{hits: hits, pins: m.statePins(sq, &paths[pi]), success: success, seq: si, from: from, stale: stale}
 			for _, ar := range reached {
 				if !containsAfter(vp.afters, ar) {
 					vp.afters = append(vp.afters, ar)
@@ -864,20 +910,48 @@ func checkBlockPaths(vl *valueLayer, b *vBlock, ps *pathSolved, paths []valuePat
 				continue
 			}
 			a := b.afters[ar.idx]
-			items := append([]int32(nil), a.quals...)
-			for _, t := range a.tos {
-				items = operandItems(t.val, append(items, t.item))
-			}
-			for _, x := range a.iss {
-				items = exprItems(x.expr, operandItems(x.val, append(items, x.item)))
-			}
+			items := append(append([]int32(nil), a.quals...), afterReads(a)...)
 			if msg := givenItemsMsg(b, items, gs, entOf); msg != "" {
 				afterRep[ar.idx] = true
 				k.errf(a.decl, "after %q is %q is reached on a path where %s", strings.Join(a.decl.Call, "."), a.result, msg)
 			}
 		}
 	}
+	// 中身を変えた関連端の集まりを読む分岐点と after。分岐点と after ごとに1つ
+	staleRep := map[staleHit]bool{}
+	for _, i := range idxs {
+		for _, h := range paths[i].stale {
+			at, what := syntax.Item(nil), ""
+			switch {
+			case h.point >= 0 && vl.points[h.point].block == bi:
+				at, what = vl.points[h.point].at, fmt.Sprintf("%q", vl.points[h.point].label)
+			case h.point < 0 && h.after.block == bi:
+				a := b.afters[h.after.idx]
+				at, what = a.decl, fmt.Sprintf("after %q is %q", strings.Join(a.decl.Call, "."), a.result)
+			default:
+				continue
+			}
+			h.path = ""
+			if staleRep[h] {
+				continue
+			}
+			staleRep[h] = true
+			k.errf(at, "%s reads the records of a reference on a path that changes it before the call. this is not supported yet", what)
+		}
+	}
 	return k.out
+}
+
+// after の行が読む項目。
+func afterReads(a *vAfter) []int32 {
+	var items []int32
+	for _, t := range a.tos {
+		items = operandItems(t.val, append(items, t.item))
+	}
+	for _, x := range a.iss {
+		items = exprItems(x.expr, operandItems(x.val, append(items, x.item)))
+	}
+	return items
 }
 
 // 項目の並び items のうち、経路の given（gs）で読めないものの文。無ければ空。

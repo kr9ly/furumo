@@ -217,3 +217,31 @@ func TestRelationCollectionAll(t *testing.T) {
 		t.Errorf("集まりの全部が「外すグループ」なのに、定員の違う行がある:\n%s", doc)
 	}
 }
+
+// 中身を変えた関連端の集まりを、そのあとの呼び出しが読む経路は、エラーにする。逆方向の端の集まりも同じ。
+func TestRelationCollectionStale(t *testing.T) {
+	for _, read := range []string{"会員.グループ", "先.会員"} {
+		src := strings.Replace(collSpec, "add 先 to 会員.グループ; result 入れた }", `add 先 to 会員.グループ
+        call 上限() {
+          when result 内 { result 入れた }
+          when result 超え { fail 超えた }
+        }
+      }`, 1)
+		src = strings.Replace(src, "  decision 判定する() {", `  decision 上限() {
+    describe "所属の上限を超えたか"
+    result 内
+    result 超え
+  }
+  decision 判定する() {`, 1)
+		src += "values 上限値 {\n  グループサーバー.上限 is 内 when count " + read + " <= 3\n  グループサーバー.上限 is 超え when not (count " + read + " <= 3)\n}\n"
+		var got []string
+		for _, d := range build(t, src) {
+			if !d.Note {
+				got = append(got, d.Msg)
+			}
+		}
+		if !strings.Contains(strings.Join(got, "\n"), "changes it before the call") {
+			t.Errorf("%s: got %v", read, got)
+		}
+	}
+}

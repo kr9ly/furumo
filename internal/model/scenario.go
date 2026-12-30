@@ -686,15 +686,17 @@ type traceEvent struct {
 	// 「any 端 is given」「all 端 is given」の条件のとき、その given の名前。all なら memberAll
 	member    string
 	memberAll bool
-	moved     string // "move"で、変えた先の値
-	inner     bool   // 呼び出したentryの中で起きたこと
-	many      bool   // "move"と"given"で、対象がmanyのstate
-	file      string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
-	line      int
-	entry     bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
-	callee    string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
-	direct    bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
-	applied   bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
+	// "move"で、中身を変えた関連端（add、remove、関連端の move）
+	changed *refEnd
+	moved   string // "move"で、変えた先の値
+	inner   bool   // 呼び出したentryの中で起きたこと
+	many    bool   // "move"と"given"で、対象がmanyのstate
+	file    string // "call"と"send"で、その文を書いた場所。シナリオテスト仕様書の列を、furumospecに書いた順に並べるのに使う
+	line    int
+	entry   bool   // "call"で、呼び出し先のentryの中を、続けて読んでいる
+	callee  string // "call"で、ほかのsystemの呼び出し先の名前（entryかoperation）
+	direct  bool   // "return"で、entryの中を読まずに返ってきたfail。呼び出しそのものが届かなかった場合など
+	applied bool   // "return"で、entryが結果まで動いたあとに返ってきた、maybe appliedのfail
 	// "return"で、呼び出し元が待つのをやめた（cancelの文）あとに、entryが処理を終えて返した結果。呼び出し元は受け取らない。
 	// 呼ばれた側から見れば、ふつうの結果
 	cancelled bool
@@ -2466,6 +2468,7 @@ func (w *walker) moveEvent(mv *syntax.Move, fc fctx) traceEvent {
 	}
 	ev.key, ev.many, ev.moved, ev.inits = key, v.many, mv.To, mv.Inits
 	if v.ref != nil {
+		ev.changed = v.ref
 		if to := w.f.refIndex(v, refValue(mv.To, fc), fc); to != absent {
 			ev.label = refMoveText(v, to)
 		}
@@ -3733,7 +3736,7 @@ func (w *walker) setEvent(c *syntax.SetChange, fc fctx) traceEvent {
 	}
 	key, _ := w.f.memberVar(owner, r, fc.inst(c.Item))
 	subj := w.subject(fc.norm(c.Target[0])) + "の" + r.decl.Name
-	ev.key = key
+	ev.key, ev.changed = key, r
 	if c.Add {
 		ev.moved, ev.label = "含む", subj+"に"+w.subject(fc.norm(c.Item))+"が入る"
 	} else {
