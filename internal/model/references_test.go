@@ -11,8 +11,8 @@ shape 越し { fail 届かない not applied }
 system S as 越し {
   entity 会員 {
     state 状態: 確定 | 統合済み
-    references 統合先: 会員 0..1 "まとめた先の会員"
-    references 統合元: 会員 * inverse 統合先 "この会員にまとめた会員"
+    references 統合先: 会員 0..1 "統合先の会員"
+    references 統合元: 会員 * inverse 統合先 "統合元の会員"
   }
   entity 端末 {
     state 状態: 登録済み | 失効済み
@@ -39,8 +39,8 @@ func refErrs(t *testing.T, body string) []string {
 func TestReferencesResolve(t *testing.T) {
 	errs := refErrs(t, `
   entry 統合する command by 管理者 {
-    given 統合元: 会員 "まとめて使わなくする会員"
-    given 統合先: 会員 "まとめたあとも使う会員"
+    given 統合元: 会員 "統合元の会員"
+    given 統合先: 会員 "統合先の会員"
     when 統合元 is 統合先 { fail 同じ会員 }
     when 統合元 is not 統合先 {
       when 統合元.統合先 is null {
@@ -310,10 +310,10 @@ func TestReferencesStatelessEntity(t *testing.T) {
 shape 越し { fail 届かない not applied }
 system S as 越し {
   entity 会員 {
-    state 状態: 有効 { describe "使える会員" } | 退会済み { describe "退会した会員" }
+    state 状態: 有効 { describe "確定の会員" } | 退会済み { describe "退会済みの会員" }
   }
   entity グループ {
-    state 状態: 有効 { describe "使えるグループ" } | 削除済み { describe "消したグループ" }
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
   }
   entity 所属 {
     references 会員: 会員 1 "所属する会員"
@@ -333,9 +333,9 @@ system S as 越し {
     given 先: 所.グループ
     when 員.状態 is 有効 {
       when 先.状態 is 有効 { result 取得完了 }
-      when 先.状態 is 削除済み { fail 消したグループ }
+      when 先.状態 is 削除済み { fail 削除済みのグループ }
     }
-    when 員.状態 is 退会済み { fail 退会した会員 }
+    when 員.状態 is 退会済み { fail 退会済みの会員 }
   }
 }
 `) {
@@ -351,13 +351,13 @@ func TestReferencesLinkRecordWithState(t *testing.T) {
 shape 越し { fail 届かない not applied }
 system S as 越し {
   entity 会員 {
-    state 状態: 有効 { describe "使える会員" } | 退会済み { describe "退会した会員" }
+    state 状態: 有効 { describe "確定の会員" } | 退会済み { describe "退会済みの会員" }
   }
   entity グループ {
-    state 状態: 有効 { describe "使えるグループ" } | 削除済み { describe "消したグループ" }
+    state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
   }
   entity 所属 {
-    state 状態: 未作成 { describe "まだ作っていない所属" } | 作成済み { describe "作った所属" }
+    state 状態: 未作成 { describe "未作成の所属" } | 作成済み { describe "作成済みの所属" }
     references 会員: 会員 1 "所属する会員"
     references グループ: グループ 1 "所属先のグループ"
   }
@@ -381,9 +381,9 @@ system S as 越し {
     when 所.状態 is 作成済み {
     when 員.状態 is 有効 {
       when 先.状態 is 有効 { result 取得完了 }
-      when 先.状態 is 削除済み { fail 消したグループ }
+      when 先.状態 is 削除済み { fail 削除済みのグループ }
     }
-    when 員.状態 is 退会済み { fail 退会した会員 }
+    when 員.状態 is 退会済み { fail 退会済みの会員 }
     }
   }
 }

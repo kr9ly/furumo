@@ -6,16 +6,16 @@ system サーバー as ネットワーク越し {
   describe "店の端末を管理するサーバー"
 
   entity 端末 {
-    state 状態: 未登録 { describe "まだ登録していない端末" }
-              | 登録済み { describe "登録して、まだ取得していない端末" }
-              | 稼働中 { describe "商品の一覧を取得した端末" }
-              | 失効済み { describe "使えなくした端末" }
+    state 状態: 未登録 { describe "未登録の端末" }
+              | 登録済み { describe "登録済みの端末" }
+              | 稼働中 { describe "稼働中の端末" }
+              | 失効済み { describe "失効済みの端末" }
     references いまの認証キー: 認証キー 0..1 "端末がいま使っている認証キー"
   }
   entity 認証キー {
-    state 状態: 未発行 { describe "まだ発行していない認証キー" }
-              | 有効 { describe "使える認証キー" }
-              | 無効 { describe "再発行して使えなくなった認証キー" }
+    state 状態: 未発行 { describe "未発行の認証キー" }
+              | 有効 { describe "有効な認証キー" }
+              | 無効 { describe "無効な認証キー" }
     references 端末: 端末 1 "この認証キーを使う端末"
   }
 
@@ -24,7 +24,7 @@ system サーバー as ネットワーク越し {
     given キー: 認証キー "端末に発行する認証キー"
     when 端末.状態 is 登録済み | 稼働中 | 失効済み { fail 登録済み }
     when 端末.状態 is 未登録 {
-      when キー.状態 is 有効 | 無効 { never "発行するのは、まだ発行していない認証キー" }
+      when キー.状態 is 有効 | 無効 { never "発行するのは、未発行の認証キー" }
       when キー.状態 is 未発行 {
         move 端末.状態: 未登録 to 登録済み
         move キー.状態: 未発行 to 有効
@@ -45,7 +45,7 @@ system サーバー as ネットワーク越し {
       when 端末.いまの認証キー is not null {
         when 前のキー.状態 is 未発行 | 無効 { never "前のキーは、端末がいま使っているキー" }
         when 前のキー.状態 is 有効 {
-          when 新しいキー.状態 is 有効 | 無効 { never "新しく発行するのは、まだ発行していない認証キー" }
+          when 新しいキー.状態 is 有効 | 無効 { never "新しく発行するのは、未発行の認証キー" }
           when 新しいキー.状態 is 未発行 {
             move 前のキー.状態: 有効 to 無効
             move 新しいキー.状態: 未発行 to 有効
