@@ -171,3 +171,136 @@ func (m *Model) movedBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	m.pathHitsOf(pm, sq, p)
 	return bad
 }
+
+// 偽なら、読み替えた分岐点を作らない。読み替えは、まだ一部の形だけなので、テストでだけ真にする。
+var rewriteMovedReads = false
+
+// 読み替えた分岐点の鍵。path の項目を、given の項目にしたもの。
+type variantKey struct {
+	point int32
+	given string
+}
+
+// 分岐点の行が読む、関係をたどる名前。
+func (m *Model) movedPathsOf(pt *vPoint) (paths []string) {
+	for _, row := range pt.rows {
+		for _, id := range exprItems(row.expr, nil) {
+			if q := m.vals.items[id].qual; strings.Contains(q, ".") && !slices.Contains(paths, q) {
+				paths = append(paths, q)
+			}
+		}
+	}
+	return paths
+}
+
+// path の先を付け替える move の、遷移先の given の名前。
+func (m *Model) targetsOf(path string) (out []string) {
+	last := path[strings.LastIndexByte(path, '.')+1:]
+	refs := m.movedRefs()
+	for _, name := range sortedKeys(refs) {
+		if name[strings.LastIndexByte(name, '.')+1:] != last {
+			continue
+		}
+		for _, g := range refs[name] {
+			if !slices.Contains(out, g) {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
+// 関係をたどる名前を1つ読む分岐点を、遷移先の given ごとに複製し、項目をその given の項目にする。
+func (m *Model) movedVariants() {
+	vl := m.vals
+	n := len(vl.points)
+	for i := 0; i < n; i++ {
+		pt := vl.points[i]
+		if pt.state != nil {
+			continue
+		}
+		paths := m.movedPathsOf(pt)
+		if len(paths) != 1 {
+			continue
+		}
+		for _, g := range m.targetsOf(paths[0]) {
+			item := func(id int32) int32 {
+				if id >= 0 && vl.items[id].qual == paths[0] {
+					return vl.addQual(vl.items[id].base, g)
+				}
+				return id
+			}
+			c := *pt
+			c.variant = true
+			c.rows = slices.Clone(pt.rows)
+			for r := range c.rows {
+				c.rows[r].expr = rewriteItems(c.rows[r].expr, item)
+				c.rows[r].quals = slices.Clone(c.rows[r].quals)
+				for k, q := range c.rows[r].quals {
+					c.rows[r].quals[k] = item(q)
+				}
+			}
+			j := int32(len(vl.points))
+			vl.points = append(vl.points, &c)
+			b := vl.blocks[pt.block]
+			b.points = append(b.points, j)
+			if vl.variants == nil {
+				vl.variants = map[variantKey]int32{}
+			}
+			vl.variants[variantKey{int32(i), g}] = j
+		}
+	}
+}
+
+// 式の項目を item で置き換えた写し。
+func rewriteItems(e *vExpr, item func(int32) int32) *vExpr {
+	if e == nil {
+		return nil
+	}
+	c := *e
+	var operand func(o vOperand) vOperand
+	operand = func(o vOperand) vOperand {
+		if o.arith != nil {
+			a := *o.arith
+			a.l, a.r = operand(a.l), operand(a.r)
+			o.arith = &a
+		}
+		o.item = item(o.item)
+		return o
+	}
+	c.a, c.b = rewriteItems(e.a, item), rewriteItems(e.b, item)
+	c.l, c.r = operand(e.l), operand(e.r)
+	c.args = slices.Clone(e.args)
+	for i := range c.args {
+		c.args[i] = operand(c.args[i])
+	}
+	return &c
+}
+
+// 経路の記録の位置 before で読む分岐点 pi の、読み替えた分岐点。読み替えなければ pi。
+func (m *Model) variantAt(sq *sequence, p *keptPath, pi int32, before int) int32 {
+	vl := m.vals
+	if len(vl.variants) == 0 {
+		return pi
+	}
+	paths := m.movedPathsOf(vl.points[pi])
+	if len(paths) != 1 {
+		return pi
+	}
+	ends := m.pathEnds(sq, p, paths[0])
+	given := ""
+	for _, ev := range p.trace[:before] {
+		switch {
+		case ev.kind == "call" && ev.callee != "" && ev.from != ev.to:
+			return pi
+		case ev.changed != nil && len(ends) > 0 && ev.changed == ends[len(ends)-1]:
+			given = ev.changeItem
+		case ev.changed != nil && slices.Contains(ends, ev.changed):
+			return pi
+		}
+	}
+	if j, ok := vl.variants[variantKey{pi, given}]; ok {
+		return j
+	}
+	return pi
+}

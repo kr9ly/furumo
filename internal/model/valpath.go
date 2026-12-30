@@ -78,6 +78,9 @@ func (m *Model) newPathMaps() *pathMaps {
 	vl := m.vals
 	pm := &pathMaps{callPt: map[string]int32{}, statePt: map[*syntax.State]int32{}, afterAt: map[string][]afterRef{}}
 	for i, pt := range vl.points {
+		if pt.variant {
+			continue
+		}
 		if pt.state != nil {
 			pm.statePt[pt.state] = int32(i)
 		} else {
@@ -213,6 +216,7 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 			key := e.from + "\x00" + e.callee
 			// 判断の分岐を先に並べる。判断の after は、その判断の結果のあとに起きる
 			if pi, ok := pm.callPt[key]; ok {
+				pi = m.variantAt(sq, p, pi, ei)
 				if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 					hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
 					if changing {
@@ -248,6 +252,7 @@ func (m *Model) pathHitsPos(pm *pathMaps, sq *sequence, p *keptPath, at *[]int) 
 				// 呼び出しの結果の分岐を先に並べる。after は、その結果のあとに起きる
 				pi, ok := pm.callPt[top.sys+"\x00"+top.callee]
 				if ok {
+					pi = m.variantAt(sq, p, pi, top.at)
 					if d := indexOf(vl.points[pi].dests, e.label); d >= 0 && d < 64 {
 						hits = append(hits, pathHit{point: pi, dests: 1 << uint(d)})
 						if changing {

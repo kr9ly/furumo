@@ -296,3 +296,26 @@ usecase 届け先を変える by 会員本人 {
   }
 }
 `
+
+// 読み替えた分岐点では、付け替えたあとの値を、遷移先の given の項目として読む。
+func TestReadAfterReferenceMoveRewritten(t *testing.T) {
+	rewriteMovedReads = true
+	defer func() { rewriteMovedReads = false }()
+	for name, src := range map[string]string{"名前2つ": movedRefSpec, "名前3つ": movedRefMidSpec, "process の中": movedRefProcSpec} {
+		f, errs := syntax.Parse("g.furumospec", src)
+		if len(errs) > 0 {
+			t.Fatalf("%s: 構文のエラー: %v", name, errs[0])
+		}
+		m, diags := Build([]*syntax.File{f})
+		for _, d := range diags {
+			if strings.Contains(d.Msg, "after the path moves") {
+				t.Errorf("%s: %s", name, d.Msg)
+			}
+		}
+		scope := []string{"注文サーバー"}
+		data, design := renderTestDataScope(t, m, scope), renderTestDesign(t, m, scope)
+		if !strings.Contains(data, "の距離が31") || strings.Contains(data+design, "「会員」の届け先の") {
+			t.Errorf("%s: 読み替えた項目になっていない:\n%s\n%s", name, data, design)
+		}
+	}
+}

@@ -51,6 +51,8 @@ type valueLayer struct {
 // 値の層の全体で1つ持つもの。どのブロックも、同じものを指す。
 type vShared struct {
 	items []vItem
+	// 項目を読み替えて複製した分岐点（valmove.go）
+	variants map[variantKey]int32
 	// 集合を変える前と後の両方で読む合計の、解く集合に無いレコードを足した合計の項目（sumAfterItems）
 	sumAfter map[sumKey]int32
 	rules    []*vRule
@@ -241,6 +243,8 @@ type vPoint struct {
 	prioD *syntax.Priority
 	// 自分の system の中の判断（decision）。結果は値で決まると宣言したもの
 	decision bool
+	// 同じ分岐点の行を、項目を読み替えて複製したもの（valmove.go）。経路からは、元の分岐点を通して選ぶ
+	variant bool
 }
 
 type vRow struct {
@@ -376,6 +380,9 @@ func (m *Model) resolveValues() {
 	vl.broken = n1 > n0
 	vl.qualAssumes()
 	m.checkCollAssumes()
+	if rewriteMovedReads {
+		m.movedVariants()
+	}
 	m.aliasQuals()
 	m.uniqueAssumes()
 	m.collectValueUses()
