@@ -537,7 +537,7 @@ func (m *Model) memberNodes() {
 				sh.memberNode = map[memberKey]*fNode{}
 			}
 			// 集合の given は、2件以上のレコードが入るときに、要素の番号ごとに別のレコードにする
-			if !strings.Contains(path, ".") {
+			if !strings.Contains(path, ".") || m.singleRefSet(path, parent) {
 				for cp := int16(1); cp <= maxCopies; cp++ {
 					var at []*fNode
 					for _, base := range sortedBases(sh.collChildOf, path) {
@@ -669,7 +669,7 @@ func (c *collPath) offset(r collRead) (k int8, extra []string) {
 func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 	vl := m.vals
 	sh := vl.vShared
-	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().changed != nil || ev.rel().record != "" }) {
+	if len(sh.collOf) == 0 || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return ev.rel().changed != nil || deletedRecord(&ev) != "" }) {
 		return
 	}
 	var changes []collChange
@@ -709,6 +709,10 @@ func (m *Model) collReads(sq *sequence, p *keptPath) (res collPath) {
 					return ev.rel().changed != nil && m.onCollPath(it.coll, ev.rel().changed)
 				})
 				for _, ev := range p.trace[:before] {
+					// delete したレコードは、集合から抜ける。始めから入っていたか、前の変化で入っていれば
+					if name := deletedRecord(&ev); name != "" && m.inCollection(sq, p, it.coll, parent, name, cs) {
+						cs = append(cs, collChange{parent, false, name})
+					}
 					c := ev.rel().changed
 					if end == nil || c == nil || c != end && c.inverse != end && c.inverseOf != end {
 						continue

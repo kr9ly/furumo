@@ -272,13 +272,16 @@ values 会員の値 {
 	if len(errs) > 0 {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
-	_, diags := Build([]*syntax.File{f})
+	m, diags := Build([]*syntax.File{f})
 	for _, d := range diags {
-		if strings.Contains(d.Msg, "is one of its records") {
-			return
+		if strings.Contains(d.Msg, "values read") || strings.Contains(d.Msg, "reads the set") {
+			t.Errorf("集合に入る given を読めない: %v", d)
 		}
 	}
-	t.Error("集合に入る given のエラーが出ない")
+	// 調べる会員は、人数に入る。0件のテストデータは無い
+	if data := renderTestData(t, m); strings.Contains(data, "0件") {
+		t.Errorf("調べる会員の入らない値を準備している:\n%s", data)
+	}
 }
 
 // 「delete all」のあとに集合を読むとエラー。消す前に読むのはよい。
@@ -1326,5 +1329,305 @@ usecase 確定 by 購入者 {
 	data := renderTestData(t, m)
 	if want := "| 100 | (99) (100) |"; !strings.Contains(data, want) {
 		t.Errorf("%q が無い:\n%s", want, data)
+	}
+}
+
+// 関連端の集合を読むとき、同じ entity の given が入るかを経路が言わなければエラー。言えば、その件を集合に入れて解く。
+func TestRelationCollectionAndGiven(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{`actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+  }
+  decision 合計を確かめる() { result 超える; result 超えない }
+  entry 変える command by 購入者 {
+    describe "明細の数量を確かめる"
+    given カート: カート "購入者のカート"
+    given 対象: 明細 "選んだ明細"
+    call 合計を確かめる() {
+      when result 超える { result 超える }
+      when result 超えない { result 超えない }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.合計を確かめる is 超える when 対象.数量 > 10 and all カート.明細.数量 <= 10
+  サーバー.合計を確かめる is 超えない when 対象.数量 <= 10 or any カート.明細.数量 > 10
+}
+usecase 変える by 購入者 {
+  from サーバー.変える {
+    case サーバー.合計を確かめる is 超える { scenario 超える }
+    case サーバー.合計を確かめる is 超えない { scenario 超えない }
+  }
+}
+`, `does not say whether the given "対象" is in it. split with "when 対象.カート is カート"`},
+		// 数量が11以上の対象が入るので、全部が10以下の分岐は起きない
+		{`actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+  }
+  decision 合計を確かめる() { result 超える; result 超えない }
+  entry 変える command by 購入者 {
+    describe "明細の数量を確かめる"
+    given カート: カート "購入者のカート"
+    given 対象: 明細 "選んだ明細"
+    when 対象.カート is カート {
+      call 合計を確かめる() {
+        when result 超える { result 超える }
+        when result 超えない { result 超えない }
+      }
+    }
+    when 対象.カート is not カート { fail 失敗 }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.合計を確かめる is 超える when 対象.数量 > 10 and all カート.明細.数量 <= 10
+  サーバー.合計を確かめる is 超えない when 対象.数量 <= 10 or any カート.明細.数量 > 10
+}
+usecase 変える by 購入者 {
+  from サーバー.変える {
+    case サーバー.合計を確かめる is 超える { scenario 超える }
+    case サーバー.合計を確かめる is 超えない { scenario 超えない }
+  }
+}
+`, `scenario "超える" has no values that reach it`},
+	} {
+		f, errs := syntax.Parse("g.furumospec", c.src)
+		if len(errs) > 0 {
+			t.Fatalf("構文のエラー: %v", errs[0])
+		}
+		_, diags := Build([]*syntax.File{f})
+		if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, c.want) }) {
+			t.Errorf("%q が無い: %v", c.want, diags)
+		}
+	}
+}
+
+// 関連端の集合に入るレコードを delete したあとの件数は、そのレコードの分だけ少ない。
+func TestRelationCollectionAfterDelete(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+  }
+  decision 件数を確かめる() { result 空; result 残る }
+  entry 変える command by 購入者 {
+    describe "明細を変える"
+    given カート: カート "移す前のカート"
+    given 先: カート "移す先のカート"
+    given 対象: 明細 "選んだ明細"
+    when 先 is カート { fail 失敗 }
+    when 先 is not カート {
+      when 対象.カート is not カート { fail 失敗 }
+      when 対象.カート is カート {
+        delete 対象
+        call 件数を確かめる() {
+          when result 空 { result 空 }
+          when result 残る { result 残る }
+        }
+      }
+    }
+  }
+}
+values カートの値 {
+  サーバー.件数を確かめる is 空 when count カート.明細 is 0
+  サーバー.件数を確かめる is 残る when count カート.明細 >= 1
+}
+usecase 変える by 購入者 {
+  from サーバー.変える {
+    case 先 is カート { scenario 同じ }
+    case 先 is not カート {
+      case サーバー.件数を確かめる is 空 { scenario 空になる }
+      case サーバー.件数を確かめる is 残る { scenario 残る }
+    }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if data, want := renderTestData(t, m), "「選んだ明細」の削除後の「移す前のカート」の明細が0件 | 1件 |"; !strings.Contains(data, want) {
+		t.Errorf("%q が無い:\n%s", want, data)
+	}
+}
+
+// 関連端の集合に2件が入れば、別の要素にする。同じレコードかを経路が言わなければエラー。
+func TestRelationCollectionTwoGivens(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+  }
+  decision 合計を確かめる() { result 超える; result 超えない }
+  entry 変える command by 購入者 {
+    describe "明細の数量を確かめる"
+    given カート: カート "購入者のカート"
+    given 対象: 明細 "選んだ明細"
+    given 別: 明細 "もう1件"
+    when 対象 is 別 { fail 失敗 }
+    when 対象 is not 別 {
+    when 対象.カート is not カート { fail 失敗 }
+    when 対象.カート is カート {
+    when 別.カート is not カート { fail 失敗 }
+    when 別.カート is カート {
+    call 合計を確かめる() {
+      when result 超える { result 超える }
+      when result 超えない { result 超えない }
+    }
+    }
+    }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.合計を確かめる is 超える when 対象.数量 > 10 and all カート.明細.数量 <= 10
+  サーバー.合計を確かめる is 超えない when 対象.数量 <= 10 or any カート.明細.数量 > 10
+}
+usecase 変える by 購入者 {
+  from サーバー.変える {
+    case 対象 is 別 { scenario 同じ }
+    case 対象 is not 別 {
+      case サーバー.合計を確かめる is 超える { scenario 超える }
+      case サーバー.合計を確かめる is 超えない { scenario 超えない }
+    }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	if data, want := renderTestData(t, m), "| (11) (3) |"; !strings.Contains(data, want) {
+		t.Errorf("%q が無い:\n%s", want, data)
+	}
+	f, errs = syntax.Parse("g.furumospec", `actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+  }
+  decision 合計を確かめる() { result 超える; result 超えない }
+  entry 変える command by 購入者 {
+    describe "明細の数量を確かめる"
+    given カート: カート "購入者のカート"
+    given 対象: 明細 "選んだ明細"
+    given 別: 明細 "もう1件"
+    when 対象.カート is not カート { fail 失敗 }
+    when 対象.カート is カート {
+    when 別.カート is not カート { fail 失敗 }
+    when 別.カート is カート {
+    call 合計を確かめる() {
+      when result 超える { result 超える }
+      when result 超えない { result 超えない }
+    }
+    }
+    }
+  }
+}
+values カートの値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.合計を確かめる is 超える when 対象.数量 > 10 and all カート.明細.数量 <= 10
+  サーバー.合計を確かめる is 超えない when 対象.数量 <= 10 or any カート.明細.数量 > 10
+}
+usecase 変える by 購入者 {
+  from サーバー.変える {
+    case サーバー.合計を確かめる is 超える { scenario 超える }
+      case サーバー.合計を確かめる is 超えない { scenario 超えない }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	want := `the givens "対象" and "別" are the same record`
+	if !slices.ContainsFunc(diags, func(d *syntax.Error) bool { return strings.Contains(d.Msg, want) }) {
+		t.Errorf("%q が無い: %v", want, diags)
+	}
+}
+
+// 経路が「when 会員.所属 is null」と言えば、その会員は集合に入っていない。
+func TestRelationCollectionUnlinkedGiven(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", `actor 管理者
+shape 内部 { fail 失敗 not applied }
+system S as 内部 {
+  describe "サーバー"
+  entity 会員 {
+    references 所属: グループ [0..1] "所属するグループ"
+  }
+  entity グループ {
+    references 会員: 会員 [*] inverse 所属 "所属する会員"
+  }
+  decision 上限() { result 内; result 超え }
+  entry 入れる command by 管理者 {
+    describe "会員を入れる"
+    given 会員: 会員 "入れる会員"
+    given 先: グループ "入れる先"
+    when 会員.所属 is not null { fail 所属がある }
+    when 会員.所属 is null {
+      call 上限() {
+        when result 内 { move 会員.所属: null to 先; result 入れた }
+        when result 超え { result 超えた }
+      }
+    }
+  }
+}
+values V {
+  S.上限 is 内 when count 先.会員 <= 2
+  S.上限 is 超え when count 先.会員 > 2
+}
+usecase U by 管理者 {
+  from S.入れる {
+    case 会員.所属 is not null { scenario 所属がある }
+    case 会員.所属 is null {
+      case S.上限 is 内 { scenario 入れる }
+      case S.上限 is 超え { scenario 超えた }
+    }
+  }
+}
+`)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "reads the set") {
+			t.Errorf("エラーが出る: %v", d)
+		}
 	}
 }

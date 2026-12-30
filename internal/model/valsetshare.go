@@ -59,32 +59,178 @@ func (m *Model) checkSharedSetGivens() {
 				m.errf(other, "values read the set %q, and the given %q has the same entity. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as a record that is missing from a set it belongs to. give the two conditions different values of one state, or do not read the set in values. to read both, split the records into sets whose state conditions do not overlap, and add or subtract their counts (\"furumo guide value-records\")", set.Name, other.Name)
 			}
 		}
-		m.checkMemberGivens(givens, sc)
 	}
 }
 
-// 値が関連端の集合「元.会員」を読むのに、その集合に入ると決まる given がある操作は、エラーにする。会員の「グループ」が 元 だと
-// 条件で言う形と、元 を「一件.グループ」と決める形。件数と合計が、その1件を含まない値で解かれる。
-func (m *Model) checkMemberGivens(givens []*syntax.Given, sc scope) {
-	for _, x := range givens {
+// 関連端の集合「元.会員」に、1件の given が入るか。
+type relationMember struct {
+	record, field string
+	in, stated    bool
+}
+
+// 経路のトリガーの given のうち、関連端の集合 set（「given の名前.関連端」で、相手の references の逆方向）の
+// 相手と同じ entity のもの。集合に入るかは、given の条件（「関連端 is 元」と、型の「元.関連端」）か、経路の条件で決まる。
+func (m *Model) relationMembers(sq *sequence, p *keptPath, set string) (out []relationMember) {
+	owner, rel, ok := strings.Cut(set, ".")
+	if !ok || strings.Contains(rel, ".") || sq == nil {
+		return nil
+	}
+	for _, tr := range pathTriggers(sq, p) {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		var givens []*syntax.Given
+		var x *syntax.Given
+		walkLowerItems(body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				givens = append(givens, g)
+				if g.Name == owner {
+					x = g
+				}
+			}
+		})
+		if x == nil {
+			continue
+		}
 		e, _ := m.givenEntity(x, sc)
-		for _, rel := range sortedKeys(m.refs[e]) {
-			r := m.refs[e][rel]
-			if _, read := m.vals.collOf[x.Name+"."+rel]; !read || r.inverseOf == nil {
+		r := m.refs[e][rel]
+		// 多重度 * の references の逆方向は、入るかを any と none の条件で言う（件数と中身のピンが、別にある）
+		if r == nil || r.inverseOf == nil || r.inverseOf.decl.Mult == "*" {
+			continue
+		}
+		field := r.inverseOf.decl.Name
+		for _, g := range givens {
+			if g.Mult == "*" {
 				continue
 			}
-			field := r.inverseOf.decl.Name
-			for _, g := range givens {
-				in := len(x.Type) == 2 && x.Type[0] == g.Name && x.Type[1] == field
-				for _, c := range g.Where {
-					in = in || c.Field == field && c.Name == x.Name
-				}
-				if in {
-					m.errf(g, "values read %q, and the given %q is one of its records. furumo does not yet relate them in values, so it could prepare values that cannot happen, such as an empty %q. do not read it in values", x.Name+"."+rel, g.Name, x.Name+"."+rel)
+			deleted := func() bool {
+				return slices.ContainsFunc(p.trace, func(ev traceEvent) bool { return deletedRecord(&ev) == g.Name })
+			}
+			// はじめから存在しないレコードは、入らない。経路の中で delete するレコードは、delete するまで存在する
+			if ent, _ := m.givenEntity(g, sc); ent != r.target || recordAbsent(p, g.Name, len(p.trace)) && !deleted() {
+				continue
+			}
+			y := ""
+			if len(g.Type) == 2 && g.Type[1] == field {
+				y = g.Type[0]
+			}
+			for _, c := range g.Where {
+				if c.Field == field {
+					y = c.Name
 				}
 			}
+			mem := relationMember{record: g.Name, field: field}
+			switch {
+			// 元を「g.関連端」で決めた形
+			case y == owner || len(x.Type) == 2 && x.Type[0] == g.Name && x.Type[1] == field:
+				mem.in, mem.stated = true, true
+			case y != "":
+				mem.in, mem.stated = sameEither(p.trace, owner, y)
+			default:
+				mem.in, mem.stated = sameEither(p.trace, g.Name+"."+field, owner)
+				// 経路の条件が、指す先をほかの given と言えば、その given が元かで決まる
+				for _, z := range givens {
+					if mem.stated || z.Name == owner {
+						continue
+					}
+					if ent, _ := m.givenEntity(z, sc); ent != e {
+						continue
+					}
+					if same, ok := sameEither(p.trace, g.Name+"."+field, z.Name); ok && same {
+						mem.in, mem.stated = sameEither(p.trace, owner, z.Name)
+					}
+				}
+				// 経路が、はじめはどこも指していないと言う
+				if !mem.stated && unlinkedAtStart(p.trace, g.Name, field) {
+					mem.stated = true
+				}
+			}
+			out = append(out, mem)
 		}
 	}
+	return out
+}
+
+// 経路の条件が、record の関連端 field を、変える前に「is null」と言っているか。
+func unlinkedAtStart(trace []traceEvent, record, field string) bool {
+	for i := range trace {
+		r := trace[i].rel()
+		if r.unlinked == record+"."+field {
+			return true
+		}
+		if r.changed != nil && (r.changeOwner == record || r.changeItem == record) {
+			return false
+		}
+	}
+	return false
+}
+
+// sameGiven は名前の順を見るので、両方の順で引く。
+func sameEither(trace []traceEvent, a, b string) (same, decided bool) {
+	if same, decided = sameGiven(trace, a, b); decided {
+		return
+	}
+	return sameGiven(trace, b, a)
+}
+
+// 経路の判断か after が、集合 set を読むか。読まない経路には、件数の条件を足さない（テストデータに、関係の無い列が出る）。
+func (m *Model) pathReadsSet(sq *sequence, p *keptPath, set string) bool {
+	vl := m.vals
+	parent := vl.collOf[set]
+	reads := func(ids []int32) bool {
+		return slices.ContainsFunc(ids, func(id int32) bool { return id >= 0 && (id == parent || vl.items[id].parent == parent) })
+	}
+	hits, reached, _ := m.pathHitsOf(m.newPathMaps(), sq, p)
+	for _, h := range hits {
+		var items []int32
+		for _, row := range vl.points[h.point].rows {
+			items = exprItems(row.expr, items)
+		}
+		if reads(items) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(reached, func(a afterRef) bool { return reads(afterReads(vl.blocks[a.block].afters[a.idx])) })
+}
+
+// ev が1件のレコードの delete なら、その given の名前。
+func deletedRecord(ev *traceEvent) string {
+	if ev.kind != "move" || ev.moved != syntax.ExistNo {
+		return ""
+	}
+	name, _ := strings.CutSuffix(ev.key, "."+syntax.ExistState)
+	if name == ev.key {
+		return ""
+	}
+	return name
+}
+
+// 集合 parent が、多重度 1 か 0..1 の references の逆方向か。
+func (m *Model) singleRefSet(path string, parent int32) bool {
+	end := m.vals.collEnd[parent]
+	return end != nil && strings.Count(path, ".") == 1 && end.inverseOf != nil && end.inverseOf.decl.Mult != "*"
+}
+
+// 経路の、変化 cs のあとで、record が集合にあるか。
+func (m *Model) inCollection(sq *sequence, p *keptPath, set string, parent int32, record string, cs []collChange) bool {
+	for i := len(cs) - 1; i >= 0; i-- {
+		if cs[i].item == parent && cs[i].member == record {
+			return cs[i].add
+		}
+	}
+	return slices.ContainsFunc(m.relationMembers(sq, p, set), func(x relationMember) bool { return x.record == record && x.in })
+}
+
+// 経路で、集合 set に入る given の名前（given の集合は経路の記録から、関連端の集合は given と経路の条件から）。
+func (m *Model) membersOn(sq *sequence, p *keptPath, set string) []string {
+	names := setMembers(p.trace, set)
+	for _, x := range m.relationMembers(sq, p, set) {
+		if x.in && !slices.Contains(names, x.record) {
+			names = append(names, x.record)
+		}
+	}
+	return names
 }
 
 // 2つの given の条件が、同じ項目の違う値を言うので、同じレコードにならないか。
@@ -135,7 +281,7 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	if m.vals == nil || !slices.ContainsFunc(p.trace, func(ev traceEvent) bool {
 		r := ev.rel()
 		return r.cleared != "" || r.bulkDelete || len(r.members) > 0
-	}) && !slices.ContainsFunc(m.vals.items, func(it vItem) bool { return it.hop != "" }) {
+	}) && !slices.ContainsFunc(m.vals.items, func(it vItem) bool { return it.hop != "" || it.coll != "" && strings.Contains(it.coll, ".") }) {
 		return nil
 	}
 	sh := m.vals.vShared
@@ -184,8 +330,10 @@ func (m *Model) setReadBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			case m.unstatedMember(sq, p, it.coll) != "":
 				record := m.unstatedMember(sq, p, it.coll)
 				hit.why = fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with %s on the state that the condition of the set reads", it.coll, record, setSplitExample(p, it.coll, record))
-			case it.parent >= 0 && it.kind == vText && len(setMembers(p.trace, it.coll)) > 1:
-				hit.why = fmt.Sprintf("reads a text item of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(setMembers(p.trace, it.coll)))
+			case len(m.relationMembers(sq, p, it.coll)) > 0 && m.relationBad(sq, p, it.coll) != "":
+				hit.why = m.relationBad(sq, p, it.coll)
+			case it.parent >= 0 && it.kind == vText && len(m.membersOn(sq, p, it.coll)) > 1:
+				hit.why = fmt.Sprintf("reads a text item of the set %q, which contains %s. furumo could count one of them for both. read only the count of the set", it.coll, quotedList(m.membersOn(sq, p, it.coll)))
 			default:
 				continue
 			}
@@ -257,6 +405,25 @@ func cutLast(path string) (head, last string, ok bool) {
 
 // 経路が集合 set に入るかを言わない、1件の given の名前。集合の条件が読む state の値を、経路の条件が決めていないと、テスト
 // データを準備する人は、そのレコードを集合に入れるかを決められない。無ければ空。
+func (m *Model) relationBad(sq *sequence, p *keptPath, set string) string {
+	owner, _, _ := strings.Cut(set, ".")
+	for _, x := range m.relationMembers(sq, p, set) {
+		if !x.stated {
+			return fmt.Sprintf("reads the set %q, and the path does not say whether the given %q is in it. split with \"when %s.%s is %s\"", set, x.record, x.record, x.field, owner)
+		}
+	}
+	// 2件が同じレコードかを言わないと、件数が決まらない
+	names := m.membersOn(sq, p, set)
+	for i, a := range names {
+		for _, b := range names[i+1:] {
+			if _, decided := sameEither(p.trace, a, b); !decided {
+				return fmt.Sprintf("reads the set %q, and the path does not say whether the givens %q and %q are the same record. split with \"when %s is not %s\"", set, a, b, b, a)
+			}
+		}
+	}
+	return ""
+}
+
 func (m *Model) unstatedMember(sq *sequence, p *keptPath, set string) string {
 	for _, ev := range p.trace {
 		for _, x := range ev.rel().members {

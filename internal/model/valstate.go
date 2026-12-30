@@ -576,6 +576,19 @@ func (m *Model) sizePins(sq *sequence, p *keptPath) []vPin {
 			}
 		}
 	}
+	// 関連端の集合は、経路の記録でなく、given と経路の条件で決まる
+	for _, path := range sortedKeys(vl.collOf) {
+		id := vl.collOf[path]
+		rm := m.relationMembers(sq, p, path)
+		if len(rm) == 0 || !m.pathReadsSet(sq, p, path) {
+			continue
+		}
+		for _, x := range rm {
+			if x.in && !removed(id, x.record) && !slices.Contains(members[id], x.record) {
+				members[id] = append(members[id], x.record)
+			}
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(members)) {
 		names := members[id]
 		add(vPin{item: id, size: 1, delta: int8(min(len(names), maxChanges+2)) - 1})
