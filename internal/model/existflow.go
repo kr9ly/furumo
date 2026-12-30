@@ -16,9 +16,24 @@ func (f *flow) exists(set envSet, it *syntax.Exists, fc fctx) envSet {
 	if it.Yes {
 		want = valueIndex(v.st, syntax.ExistYes)
 	}
+	// 関係で決める given は、指す先が無い組み合わせを残す（bindRelation と同じ）。そのとき、given の件は決まらないので、
+	// その件が存在しないことを理由に外すと、指す先の件が1つも無い組み合わせで、トリガーが実行されなくなる
+	link, none := "", func(env) bool { return false }
+	if it.Optional != nil {
+		if rel := f.m.relGivens[it.Optional]; rel != nil {
+			path := []string{rel.base}
+			for _, r := range rel.ends {
+				path = append(path, r.decl.Name)
+			}
+			if k, lv := f.key(path, fc); lv != nil && lv.ref != nil {
+				link, none = k, func(e env) bool { return e.val(k) == 0 }
+				set = f.expand(set, link)
+			}
+		}
+	}
 	out := envSet{}
 	for _, e := range f.expand(set, key) {
-		if e.val(key) == want {
+		if e.val(key) == want || none(e) {
 			out.add(e)
 		}
 	}

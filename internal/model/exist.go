@@ -68,9 +68,14 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 		}
 	}
 	names := make([]map[string]*syntax.Entity, len(bodies))
+	// 無いことがある given の名前。これをたどって決める given も、無いことがある
+	optional := make([]map[string]bool, len(bodies))
 	for i, b := range bodies {
-		names[i] = map[string]*syntax.Entity{}
+		names[i], optional[i] = map[string]*syntax.Entity{}, map[string]bool{}
 		if p := parents[i]; p >= 0 {
+			for name, v := range optional[p] {
+				optional[i][name] = v
+			}
 			for name, e := range names[p] {
 				names[i][name] = e
 			}
@@ -84,7 +89,11 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			switch it := it.(type) {
 			case *syntax.Given:
 				if e := givenTypeEntity(it.Type, names[i], ents); e != nil {
+					if len(it.Type) > 1 {
+						it.Optional = optional[i][it.Type[0]] || mayBeUnlinked(it.Type, names[i], ents)
+					}
 					names[i][it.Name] = e
+					optional[i][it.Name] = it.Optional || it.Mult == "0..1"
 					if it.Mult == "0..1" {
 						need[e] = true
 					}
@@ -215,7 +224,11 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 			out = append(out, it)
 			next, _ := elemAt(items, i+1).(*syntax.Exists)
 			if e := names[it.Name]; e != nil && m.existStates[e] != nil && it.Mult == "" && !it.Created && next == nil {
-				out = append(out, exist(it.Node, it.Name, true))
+				x := exist(it.Node, it.Name, true)
+				if it.Optional {
+					x.Optional = it
+				}
+				out = append(out, x)
 			}
 			continue
 		case *syntax.Create:
@@ -343,6 +356,25 @@ func triggerBodies(items []syntax.Item, parent int, out []*[]syntax.Item, parent
 		}
 	}
 	return out, parents
+}
+
+// たどる関連端のどれかが、指す先が無いことがある（多重度が 1 でない）か。
+func mayBeUnlinked(typ []string, names, ents map[string]*syntax.Entity) bool {
+	e := names[typ[0]]
+	for _, seg := range typ[1:] {
+		if e == nil {
+			return false
+		}
+		r, _ := entityItem(e, seg).(*syntax.Reference)
+		if r == nil || len(r.Type) != 1 {
+			return false
+		}
+		if r.Mult != "1" {
+			return true
+		}
+		e = ents[r.Type[0]]
+	}
+	return false
 }
 
 // given の型が指す entity。関係で決める given（会員.カート）は、関連端をたどった先。

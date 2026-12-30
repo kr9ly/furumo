@@ -12,7 +12,8 @@ import (
 // 状態のグラフのノードは増えない。
 func TestCreateAndDelete(t *testing.T) {
 	for dir, want := range map[string]string{
-		"member": "graph 1: 4 node(s) (0 waiting), 8 edge(s)",
+		// 退会した会員はカートが無い。そのままでも、追加と退会は実行される（失敗する）
+		"member": "graph 1: 4 node(s) (0 waiting), 10 edge(s)",
 		// 待ったあとの create が、もう作れないレコードに当たった呼び出しは、そこで終わる。待ったまま残らない
 		"create-after-wait": "graph 2: 8 node(s) (6 waiting), 9 edge(s)",
 		"favorite":          "graph 2: 2 node(s) (0 waiting), 4 edge(s)",

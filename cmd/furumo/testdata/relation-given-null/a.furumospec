@@ -1,0 +1,26 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { }
+  entity セッション {
+    external "端末ごと"
+    references 会員: 会員 [0..1] "ログインしている会員"
+    state 開: 未 { describe "未" } | 済 { describe "済" }
+  }
+  entry 開く command by 利用者 {
+    describe "開く"
+    given セッション: セッション "この端末のログイン"
+    given 前の会員: セッション.会員
+    move セッション.開: 未 | 済 to 済
+    when セッション.会員 is null { never "会員が無いまま開くことはない" }
+    when セッション.会員 is not null { result 完了 }
+  }
+  entry 登録する command by 利用者 {
+    describe "登録する"
+    given セッション: セッション "この端末のログイン"
+    create 会員: 会員 "新しい会員" { }
+    move セッション.会員: null | others to 会員
+    result 完了
+  }
+}

@@ -243,6 +243,8 @@ type Given struct {
 	Set Expr `json:"set,omitempty"`
 	// Created は、create が作った given（furumospec には書いていない）
 	Created bool `json:"-"`
+	// Optional は、0..1 の関連端をたどって決める given。指す先が無いことがあるので、存在すると仮定しない
+	Optional bool `json:"-"`
 }
 
 // 条件で選ぶ given の条件の1つ。Field は、その entity の関連端か項目。Name は、比べる相手の名前。
@@ -281,6 +283,8 @@ type Exists struct {
 	Yes   bool   `json:"yes"`
 	// Create は、この文を作った create。create が作る「存在しないこと」の文にだけ付く
 	Create *Create `json:"-"`
+	// Optional は、0..1 の関連端をたどって決める given の、存在するという仮定の、その given
+	Optional *Given `json:"-"`
 }
 
 // レコードの値（存在するかのほかの、state と関連端）を全部外す。外したあとは、初期値と null に戻る。delete が作る。
