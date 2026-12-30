@@ -261,3 +261,14 @@ func TestTopLevelValueWordsAsNames(t *testing.T) {
 		}
 	}
 }
+
+// count のあとの一覧の名前は、given の名前を前に付けて書ける（「count 統合先.明細」）。
+func TestCountQualified(t *testing.T) {
+	items := parseValues(t, `サーバー.確かめる is 少ない when count 統合先.明細 + count 統合元.明細 <= 3`)
+	got := js(items[0])
+	for _, want := range []string{`{"path":["統合先","明細"],"count":true}`, `{"path":["統合元","明細"],"count":true}`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s が無い: %s", want, got)
+		}
+	}
+}

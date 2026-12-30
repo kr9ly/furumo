@@ -948,31 +948,72 @@ func (vl *valueLayer) eqNodes() {
 	sh := vl.vShared
 	for k, id := range sh.qualOf {
 		it := &sh.items[id]
-		if sh.aliased[id] || it.parent >= 0 || it.kind == vMany {
+		if sh.aliased[id] || it.parent >= 0 {
 			continue
 		}
-		x, y := vref{item: id}, vref{item: k.base}
 		var f *fNode
-		switch it.kind {
-		case vEnum:
-			var parts []*fNode
-			for v := range it.enum {
-				ex := leaf(lit{kind: lEnum, x: x, set: 1 << uint(v)})
-				ey := leaf(lit{kind: lEnum, x: y, set: 1 << uint(v)})
-				parts = append(parts, fOrOf(negNode(ex, vl.all), ey), fOrOf(negNode(ey, vl.all), ex))
+		if it.kind == vMany {
+			// 件数が等しく、件数までの要素ごとに、中の項目が等しい
+			cx, cy := vref{item: id, count: true}, vref{item: k.base, count: true}
+			parts := []*fNode{leaf(lit{kind: lDiff, x: cx, y: cy}), leaf(lit{kind: lDiff, x: cy, y: cx})}
+			top := int16(maxCopies)
+			if it.high != nil && it.high.item < 0 && len(it.high.terms) == 0 {
+				var n int
+				if _, err := fmt.Sscan(it.high.lit, &n); err == nil && n < int(top) {
+					top = int16(n)
+				}
+			}
+			for ci := range sh.items {
+				ch := &sh.items[ci]
+				if ch.parent != id {
+					continue
+				}
+				for cp := int16(1); cp <= top; cp++ {
+					e := vl.itemEq(int32(ci), ch.base, cp)
+					if e == nil {
+						continue
+					}
+					// 件数が cp より少なければ（件数 - 0 <= cp - 1）、その要素は無い
+					parts = append(parts, fOrOf(leaf(lit{kind: lDiff, x: cx, y: zeroRef, c: int64(cp) - 1}), e))
+				}
 			}
 			f = fAndOf(parts...)
-		case vText:
-			c := &compiler{b: vl.top}
-			f = c.textCompare("is", vOperand{item: id}, vOperand{item: k.base})
-		default:
-			f = fAndOf(leaf(lit{kind: lDiff, x: x, y: y}), leaf(lit{kind: lDiff, x: y, y: x}))
+		} else {
+			f = vl.itemEq(id, k.base, 0)
+		}
+		if f == nil {
+			continue
 		}
 		if sh.eqNode == nil {
 			sh.eqNode = map[int32]*fNode{}
 		}
 		sh.eqNode[id] = f
 	}
+}
+
+// 項目 a と b（同じ型。一覧の中の項目なら、要素の番号 cp）が等しいことの葉。作れない型（一覧の中の文字列）は nil。
+func (vl *valueLayer) itemEq(a, b int32, cp int16) *fNode {
+	it := &vl.items[a]
+	x, y := vref{item: a, copy: cp}, vref{item: b, copy: cp}
+	switch it.kind {
+	case vEnum:
+		var parts []*fNode
+		for v := range it.enum {
+			ex := leaf(lit{kind: lEnum, x: x, set: 1 << uint(v)})
+			ey := leaf(lit{kind: lEnum, x: y, set: 1 << uint(v)})
+			parts = append(parts, fOrOf(negNode(ex, vl.all), ey), fOrOf(negNode(ey, vl.all), ex))
+		}
+		return fAndOf(parts...)
+	case vText:
+		if cp > 0 {
+			return nil
+		}
+		c := &compiler{b: vl.top}
+		return c.textCompare("is", vOperand{item: a}, vOperand{item: b})
+	case vMany:
+		return nil
+	}
+	return fAndOf(leaf(lit{kind: lDiff, x: x, y: y}), leaf(lit{kind: lDiff, x: y, y: x}))
 }
 
 // 一覧の中の項目なら、その一覧。ほかは項目そのもの。

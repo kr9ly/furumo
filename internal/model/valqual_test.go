@@ -255,3 +255,105 @@ usecase ポイントを使う by 会員 {
   }
 }
 `
+
+// 一覧に given の名前を付けると、レコードごとの一覧になる（count、sum、any、all で読める）。given が1つのトリガーでは、
+// 名前を付けた一覧と付けない一覧の、件数と要素ごとの中の項目が等しい。
+func TestQualifiedMany(t *testing.T) {
+	doc := renderTestDataScope(t, loadRefundWith(t, orderSpec), []string{"注文サーバー"})
+	for _, want := range []string{
+		"| 2 | 2-a | 統合先.明細の件数に統合元.明細の件数を足した数が3。統合先.明細が1件 | (2) | (2) (2) |",
+		"| 2 | 2-a | 明細が2件。数量が51の統合先.明細がある | (51) (2) | (51) (2) |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+const orderSpec = `
+actor 店員
+shape ネットワーク越し { fail 届かない not applied }
+
+system 注文サーバー as ネットワーク越し {
+  describe "注文を管理するサーバー"
+  entity 注文 { @note "値のデータソース" }
+  decision まとめられるかを確かめる() {
+    describe "2つの注文の明細を、1つの注文に入れられるかを確かめる"
+    result まとめられる
+    result 明細が多すぎる
+    result 数量が多すぎる
+  }
+  decision 明細を足せるかを確かめる() {
+    describe "明細を1つ足せるかを確かめる"
+    result 足せる
+    result 足せない
+  }
+  decision 大口かを確かめる() {
+    describe "数量の多い明細があるかを確かめる"
+    result 大口
+    result 小口
+  }
+  entry 明細を足す command by 店員 {
+    describe "まとめた注文に明細を足す"
+    given 統合先: 注文 "明細を足す注文"
+    call 明細を足せるかを確かめる() {
+      when result 足せない { fail 明細の上限超え }
+      when result 足せる {
+        call 大口かを確かめる() {
+          when result 大口 { result 大口の追加完了 }
+          when result 小口 { result 追加完了 }
+        }
+      }
+    }
+  }
+  entry 注文をまとめる command by 店員 {
+    describe "同じ客の2つの注文を、1つの注文にまとめる"
+    given 統合元: 注文 "まとめて取り消す注文"
+    given 統合先: 注文 "明細を受け取る注文"
+    when 統合元 is 統合先 { fail 同じ注文 }
+    when 統合元 is not 統合先 {
+      call まとめられるかを確かめる() {
+        when result まとめられる { result 統合完了 }
+        when result 明細が多すぎる { fail 明細の上限超え }
+        when result 数量が多すぎる { fail 数量の上限超え }
+      }
+    }
+  }
+}
+
+values 明細 {
+  item 明細: many 1..3 of 注文サーバー.注文 {
+    describe "注文の明細"
+    item 数量: int 1..99 { describe "明細の数量"; example 2 }
+    example count 1
+  }
+  注文サーバー.まとめられるかを確かめる is まとめられる when count 統合先.明細 + count 統合元.明細 <= 3 and sum 統合先.明細.数量 + sum 統合元.明細.数量 <= 99
+  注文サーバー.まとめられるかを確かめる is 明細が多すぎる when count 統合先.明細 + count 統合元.明細 > 3
+  注文サーバー.まとめられるかを確かめる is 数量が多すぎる when count 統合先.明細 + count 統合元.明細 <= 3 and sum 統合先.明細.数量 + sum 統合元.明細.数量 > 99
+  注文サーバー.明細を足せるかを確かめる is 足せる when count 明細 < 3
+  注文サーバー.明細を足せるかを確かめる is 足せない when count 明細 >= 3
+  注文サーバー.大口かを確かめる is 大口 when any 統合先.明細.数量 > 50
+  注文サーバー.大口かを確かめる is 小口 when all 統合先.明細.数量 <= 50
+}
+
+usecase 明細を足す by 店員 {
+  from 注文サーバー.明細を足す {
+    case 注文サーバー.明細を足せるかを確かめる is 足せない { scenario 明細が多いと足せない }
+    case 注文サーバー.明細を足せるかを確かめる is 足せる {
+      case 注文サーバー.大口かを確かめる is 大口 { scenario 大口の明細を足す }
+      case 注文サーバー.大口かを確かめる is 小口 { scenario 小口の明細を足す }
+    }
+  }
+}
+
+usecase 注文をまとめる by 店員 {
+  from 注文サーバー.注文をまとめる {
+    case 統合元 is 統合先 { scenario 同じ注文はまとめられない }
+    case 統合元 is not 統合先 {
+      case 注文サーバー.まとめられるかを確かめる is まとめられる { scenario 注文をまとめる }
+      case 注文サーバー.まとめられるかを確かめる is 明細が多すぎる { scenario 明細が多すぎるとまとめられない }
+      case 注文サーバー.まとめられるかを確かめる is 数量が多すぎる { scenario 数量が多すぎるとまとめられない }
+    }
+  }
+}
+`

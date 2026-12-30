@@ -992,12 +992,20 @@ func (p *parser) factor() (*Operand, error) {
 		s := t.Text
 		op.Str = &s
 	case p.atKw("count"):
+		// 「count 明細」。given の名前を前に付けた一覧も読む（「count 統合先.明細」）
 		p.pos++
 		n, err := p.name("the list item")
 		if err != nil {
 			return nil, err
 		}
 		op.Count, op.Path = true, []string{n}
+		for p.at(TokPunct, ".") && !(p.toks[p.pos+1].Kind == TokPunct && p.toks[p.pos+1].Text == ".") {
+			p.pos++
+			if n, err = p.name("the list item"); err != nil {
+				return nil, err
+			}
+			op.Path = append(op.Path, n)
+		}
 	case t.Kind == TokIdent && !t.Quoted && isLiteral(t.Text):
 		p.pos++
 		lit := t.Text
