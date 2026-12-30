@@ -162,3 +162,86 @@ func TestCreateWritesUniqueItem(t *testing.T) {
 		t.Errorf("同じ値で確かめているのにエラー:\n%s", got)
 	}
 }
+
+const uniqueCompositeSpec = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
+  entity 明細 {
+    unique 行番号, 枝番
+    state 出荷: 未出荷 { describe "未出荷の明細" }
+    references 注文: 注文 [1] "明細の注文"
+  }
+  decision 数を判定する() { result 多い; result 少ない }
+  entry 行番号を変える command by 利用者 {
+    describe "明細の行番号を変える"
+    given 注文: 注文 "開いている注文"
+    given 別の注文: 注文 "別の注文"
+    given 明細: 明細 "開いている明細"
+    given 重複: 明細 [0..1] { 行番号 is 新しい行番号 and 枝番 is 他の枝番 }
+    when 重複 is not null { fail 使用中 }
+    when 重複 is null {
+      call 変えられるか() {
+        when result 変える { result 変えた }
+        when result 変えない { result 変えない }
+      }
+    }
+  }
+  decision 変えられるか() { result 変える; result 変えない }
+  entry 明細を確かめる query by 利用者 {
+    describe "明細を確かめる"
+    given 注文: 注文 "開いている注文"
+    given 明細: 明細 [0..1] { 行番号 is 入力の行番号 and 枝番 is 他の枝番 }
+    when 明細 is null { fail 明細なし }
+    when 明細 is not null {
+      call 数を判定する() {
+        when result 多い { result 多い }
+        when result 少ない { result 少ない }
+      }
+    }
+  }
+}
+values 明細の値 {
+  item 入力の行番号: int 1..10 of environment { describe "入力した行番号"; example 2 }
+  item 行番号: int 1..10 of サーバー.明細 { describe "明細の行番号"; example 1 }
+  item 新しい行番号: int 1..10 of environment { example 4 }
+  item 他の枝番: int 1..10 of environment { example 5 }
+  item 枝番: int 1..10 of サーバー.明細 { example 1 }
+  item 許可: あり | なし of environment
+  サーバー.変えられるか is 変える when 許可 is あり
+  サーバー.変えられるか is 変えない when 許可 is なし
+  after サーバー.変えられるか is 変える { 明細.行番号 to 新しい行番号 }
+  サーバー.数を判定する is 多い when 明細.行番号 > 5
+  サーバー.数を判定する is 少ない when 明細.行番号 <= 5
+}
+usecase 明細を確かめる by 利用者 {
+  from サーバー.明細を確かめる {
+    case 明細 is null { scenario 無い }
+    case 明細 is not null {
+      case サーバー.数を判定する is 多い { scenario 多い }
+      case サーバー.数を判定する is 少ない { scenario 少ない }
+    }
+  }
+}
+usecase 行番号を変える by 利用者 {
+  from サーバー.行番号を変える {
+    case 重複 is not null { scenario 使用中 }
+    case 重複 is null {
+      case サーバー.変えられるか is 変える { scenario 変える }
+      case サーバー.変えられるか is 変えない { scenario 変えない }
+    }
+  }
+}
+`
+
+// 組のほかの項目のいまの値は、given の条件で言えないので、同じ after が書かなければエラー。
+func TestAfterChangesOneItemOfUnique(t *testing.T) {
+	if got := uniqueErrors(t, uniqueCompositeSpec); !strings.Contains(got, `no given can choose by the value of "枝番"`) {
+		t.Errorf("ほかの項目を書かない形がエラーでない:\n%s", got)
+	}
+	both := strings.Replace(uniqueCompositeSpec, "明細.行番号 to 新しい行番号 }", "明細.行番号 to 新しい行番号; 明細.枝番 to 他の枝番 }", 1)
+	if got := uniqueErrors(t, both); got != "" {
+		t.Errorf("組の項目を両方書いて確かめた形がエラー:\n%s", got)
+	}
+}

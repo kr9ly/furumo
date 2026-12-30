@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -70,7 +71,8 @@ func (f *flow) uniqueWrites(c *syntax.Call, result string, fc fctx) []uniqueWrit
 
 // after が一意の組の項目を変える前に、書く値で選んだ given が存在しないことを確かめているか。
 func (f *flow) checkAfterUnique(set envSet, c *syntax.Call, w *syntax.When, fc fctx) {
-	for _, wr := range f.uniqueWrites(c, w.Name, fc) {
+	writes := f.uniqueWrites(c, w.Name, fc)
+	for _, wr := range writes {
 		e := fc.sc.givens[wr.name]
 		for _, unique := range f.m.uniqueSets(e) {
 			if !slices.Contains(unique, wr.field) {
@@ -78,10 +80,24 @@ func (f *flow) checkAfterUnique(set envSet, c *syntax.Call, w *syntax.When, fc f
 			}
 			// ほかの system から返る結果では、after の前に確かめ直す位置が無い
 			waits := len(c.Target) == 2 && !c.Inline
+			// 組のほかの項目は、レコードのいまの値を given の条件で言えないので、同じ after が書く必要がある
+			own := ""
+			values := map[string]string{}
+			for _, x := range writes {
+				if x.name == wr.name {
+					values[x.field] = x.value
+				}
+			}
+			for _, field := range unique {
+				if f.m.refs[e][field] == nil && values[field] == "" && field != wr.field {
+					own = field
+				}
+			}
 			rest := set
 			for _, name := range sortedKeys(fc.sc.givens) {
 				g := f.condGivens[fc.norm(name)]
-				if waits || g == nil || fc.sc.givens[name] != e || !f.checksMove(e, g, unique, wr.field, wr.value, fc) {
+				if waits || own != "" || g == nil || fc.sc.givens[name] != e || !f.checksMove(e, g, unique, wr.field, wr.value, fc) ||
+					slices.ContainsFunc(g.Where, func(c syntax.GivenCond) bool { return f.m.refs[e][c.Field] == nil && c.Name != values[c.Field] }) {
 					continue
 				}
 				rest = f.notChecked(rest, g, e, &syntax.Move{Target: []string{wr.name, wr.field}}, fc)
@@ -91,6 +107,8 @@ func (f *flow) checkAfterUnique(set envSet, c *syntax.Call, w *syntax.When, fc f
 				switch {
 				case waits:
 					how = "a check before the call is not enough, because another system is waited for. change it with an after on a decision that follows the check"
+				case own != "":
+					how = fmt.Sprintf("no given can choose by the value of %q that the record already has. write it in the same after", own)
 				case wr.value == "":
 					how = "no given can be chosen by the value this after writes. write an item or a constant"
 				}
