@@ -393,3 +393,91 @@ system S as 越し {
 		}
 	}
 }
+
+// add、remove と、右側を書かない none、any の名前の解決。
+func TestReferencesSetChange(t *testing.T) {
+	sys := `actor 管理者
+shape 越し { fail 届かない not applied }
+system S as 越し {
+  entity 会員 {
+    state 状態: 有効 | 退会済み
+    references グループ: グループ * "会員が入っているグループ"
+    references 推薦者: 会員 0..1 "推薦者の会員"
+    many 連絡先 { state 種類: 電話 | メール }
+  }
+  entity グループ {
+    state 状態: 有効 | 削除済み
+    references 会員: 会員 * inverse グループ "グループに入っている会員"
+  }
+  entry 退会する command by 管理者 {
+    given 員: 会員 "退会する会員"
+    move 員.状態: 有効 | 退会済み to 退会済み
+    result 退会した
+  }
+`
+	cases := []struct {
+		name, body, want string
+	}{
+		{"add", `entry e command by 管理者 {
+    given 会員: 会員 "入れる会員"
+    given 先: グループ "入れる先のグループ"
+    add 先 to 会員.グループ
+    result 済み }`, ``},
+		{"remove", `entry e command by 管理者 {
+    given 会員: 会員 "外す会員"
+    given 元: グループ "外すグループ"
+    remove 元 from 会員.グループ
+    result 済み }`, ``},
+		{"右側を書かないnoneとany", `entry e query by 管理者 {
+    given 消す: グループ "消すグループ"
+    given 員: 会員 "会員"
+    when none 消す.会員 { result 空 }
+    when any 消す.会員 {
+      when none 員.連絡先 { result 連絡先が無い }
+      when any 員.連絡先 { result 連絡先がある }
+    }
+  }`, ``},
+		{"逆方向にadd", `entry e command by 管理者 {
+    given 員: 会員 "会員"
+    given 先: グループ "グループ"
+    add 員 to 先.会員
+    result 済み }`, `an inverse cannot be changed`},
+		{"多重度0..1にadd", `entry e command by 管理者 {
+    given 員: 会員 "会員"
+    given 推: 会員 "推薦者"
+    add 推 to 員.推薦者
+    result 済み }`, `has multiplicity 0..1. add changes a reference of multiplicity *`},
+		{"種類の違う1件", `entry e command by 管理者 {
+    given 員: 会員 "会員"
+    given 他: 会員 "会員"
+    add 他 to 員.グループ
+    result 済み }`, `"員.グループ" points at entity "グループ". "他" is a given of entity "会員"`},
+		{"stateに右側を書かないnone", `entry e query by 管理者 {
+    given 員: 会員 "会員"
+    when none 員.状態 { result 空 }
+    when any 員.状態 { result ある }
+  }`, `without "is" can be written only for a many or a reference of multiplicity *`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			for _, d := range build(t, sys+c.body+"\n}\n") {
+				if !d.Note {
+					got = append(got, d.Msg)
+				}
+			}
+			if c.want == "" {
+				for _, g := range got {
+					t.Errorf("エラーが出た: %s", g)
+				}
+				return
+			}
+			for _, g := range got {
+				if strings.Contains(g, c.want) {
+					return
+				}
+			}
+			t.Errorf("%q を含む報告が無い。報告: %q", c.want, got)
+		})
+	}
+}

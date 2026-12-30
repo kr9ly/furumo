@@ -107,9 +107,9 @@ var allowed = map[ctx]map[string]bool{
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show", KwInput),
 	ctxOperation:  set("result", "fail", "describe"),
 	ctxDecision:   set("result", "fail", "describe"),
-	ctxOutcome:    set("move"),
+	ctxOutcome:    set("move", "add", "remove"),
 	ctxPolicy:     set("when"),
-	ctxBody: set("given", "invariant", "when", "move", "call", "send", "cancel", "policy",
+	ctxBody: set("given", "invariant", "when", "move", "add", "remove", "call", "send", "cancel", "policy",
 		"result", "fail", "tx", "show", "go", "ignore", "never", "describe", KwFresh),
 	ctxUsecase:    set("from", "case", "scenario", "untested"),
 	ctxScenario:   set("manual", "setup", "meanwhile", "e2e"),
@@ -556,6 +556,8 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		return p.when(c, n)
 	case "move":
 		return p.move(n)
+	case "add", "remove":
+		return p.setChange(n, t.Text == "add")
 	case "call":
 		return p.call(n)
 	case "send":
@@ -1261,6 +1263,10 @@ func (p *parser) atom() (*Atom, error) {
 		return nil, err
 	}
 	if !p.atKw("is") {
+		// 右側を書かない none と any（集合が空か、1件以上あるか）
+		if a.Quant == "none" || a.Quant == "any" {
+			return a, nil
+		}
 		return nil, p.errAt(p.peek(), "a condition is written as \"name is value\". found %s", p.describe(p.peek()))
 	}
 	p.pos++
@@ -1385,4 +1391,22 @@ func (p *parser) reference(n Node) (Item, error) {
 	}
 	r.Text, _ = p.str("the description")
 	return r, nil
+}
+
+// 「add 1件 to 名前.関連端」か「remove 1件 from 名前.関連端」。
+func (p *parser) setChange(n Node, add bool) (Item, error) {
+	c := &SetChange{Node: n, Add: add}
+	var err error
+	if c.Item, err = p.name("the record to add or remove"); err != nil {
+		return nil, err
+	}
+	kw := "from"
+	if add {
+		kw = "to"
+	}
+	if err = p.kw(kw); err != nil {
+		return nil, err
+	}
+	c.Target, err = p.dotted("the reference")
+	return c, err
 }

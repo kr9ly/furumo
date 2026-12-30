@@ -454,6 +454,8 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			m.resolveBody(it.Body, sc)
 		case *syntax.Move:
 			m.resolveMove(it, sc)
+		case *syntax.SetChange:
+			m.resolveSetChange(it, sc)
 		case *syntax.Call:
 			m.resolveCall(it, sc)
 			nested(it.Body)
@@ -635,6 +637,17 @@ func (m *Model) resolveExpr(at syntax.Item, e syntax.Expr, sc scope) {
 		m.resolveExpr(at, e.Left, sc)
 		m.resolveExpr(at, e.Right, sc)
 	case *syntax.Atom:
+		if len(e.Values) == 0 {
+			if n := m.normAtom(e, sc); n != e {
+				m.resolveExpr(at, n, sc)
+				return
+			}
+			if w, err := m.walkPath(at, e.Path, sc); err == nil && w.ref != nil && w.multi {
+				return // 多重度 * の関連端が空か、1件以上あるか
+			}
+			m.errf(at, "%s without \"is\" can be written only for a many or a reference of multiplicity *. %q is neither", e.Quant, strings.Join(e.Path, "."))
+			return
+		}
 		if identity(e, sc) {
 			if e.Path[0] == e.Values[0] {
 				m.errf(at, "\"%s\" is being compared with itself", e.Path[0])
@@ -926,7 +939,7 @@ func changesState(sys *System) bool {
 func hasMove(items []syntax.Item) bool {
 	for _, it := range items {
 		switch it := it.(type) {
-		case *syntax.Move:
+		case *syntax.Move, *syntax.SetChange:
 			return true
 		case *syntax.When:
 			if hasMove(it.Body) {

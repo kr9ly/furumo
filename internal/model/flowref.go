@@ -391,8 +391,10 @@ func (f *flow) inverseHolds(e env, ir *inverseRead, a *syntax.Atom, fc fctx) boo
 		if cur < 0 || cur >= len(ir.refv[i].st.Values) || ir.refv[i].st.Values[cur].Name != self {
 			continue
 		}
-		in := false
-		if ir.states != nil {
+		// 右側を書かない none と any は、件があるかだけを見る
+		in := len(a.Values) == 0
+		if in {
+		} else if ir.states != nil {
 			if sv := e.val(ir.states[i]); sv >= 0 && sv < len(ir.vars[i].st.Values) {
 				in = contains(a.Values, ir.vars[i].st.Values[sv].Name)
 			}

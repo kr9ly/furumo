@@ -342,32 +342,32 @@ func refAxisValues(r *refEnd, sc scope) []string {
 
 // 分岐の when と、囲む when の条件の、関係をたどる名前を、関係で決めた given の名前に置き換えたものを返す。
 // 置き換えるものが無ければ、そのまま返す。
-func canonFork(fork []*syntax.When, outer []syntax.Expr, sc scope) ([]*syntax.When, []syntax.Expr) {
-	if len(sc.rels) == 0 {
+func (m *Model) canonFork(fork []*syntax.When, outer []syntax.Expr, sc scope) ([]*syntax.When, []syntax.Expr) {
+	if len(sc.rels) == 0 && !hasEmptyAtom(fork) {
 		return fork, outer
 	}
 	nf := make([]*syntax.When, len(fork))
 	for i, w := range fork {
 		c := *w
-		c.Cond = canonExpr(w.Cond, sc)
+		c.Cond = m.canonExpr(w.Cond, sc)
 		nf[i] = &c
 	}
 	no := make([]syntax.Expr, len(outer))
 	for i, o := range outer {
-		no[i] = canonExpr(o, sc)
+		no[i] = m.canonExpr(o, sc)
 	}
 	return nf, no
 }
 
-func canonExpr(e syntax.Expr, sc scope) syntax.Expr {
+func (m *Model) canonExpr(e syntax.Expr, sc scope) syntax.Expr {
 	switch e := e.(type) {
 	case *syntax.Atom:
-		c := *e
-		c.Path = canonPath(e.Path, sc)
+		c := *m.normAtom(e, sc)
+		c.Path = canonPath(c.Path, sc)
 		return &c
 	case *syntax.Binary:
 		c := *e
-		c.Left, c.Right = canonExpr(e.Left, sc), canonExpr(e.Right, sc)
+		c.Left, c.Right = m.canonExpr(e.Left, sc), m.canonExpr(e.Right, sc)
 		return &c
 	}
 	return e
@@ -402,4 +402,90 @@ func sliceState(v *fvar) *syntax.State {
 		return v.ref.anchor()
 	}
 	return v.st
+}
+
+// 右側を書かない none と any（none 注文.明細、any 消す.会員）を、読める形にする。many は、その many の最初の state の
+// 値の全部を書いた条件にする（子は、どの state もどれかの値を持つので、1件も無いことと同じ）。それ以外はそのまま返す。
+func (m *Model) normAtom(a *syntax.Atom, sc scope) *syntax.Atom {
+	if len(a.Values) > 0 || len(a.Path) < 2 || sc.givens[a.Path[0]] == nil {
+		return a
+	}
+	e := sc.givens[a.Path[0]]
+	for _, seg := range a.Path[1 : len(a.Path)-1] {
+		r := m.refs[e][seg]
+		if r == nil || r.target == nil {
+			return a
+		}
+		e = r.target
+	}
+	last := a.Path[len(a.Path)-1]
+	for _, it := range e.Items {
+		mn, ok := it.(*syntax.Many)
+		if !ok || mn.Name != last {
+			continue
+		}
+		for _, x := range mn.Items {
+			if st, ok := x.(*syntax.State); ok {
+				c := *a
+				c.Path = append(append([]string(nil), a.Path...), st.Name)
+				c.Values = nil
+				for _, v := range st.Values {
+					c.Values = append(c.Values, v.Name)
+				}
+				return &c
+			}
+		}
+	}
+	return a
+}
+
+// 分岐に、右側を書かない none か any があるか。
+func hasEmptyAtom(fork []*syntax.When) bool {
+	for _, w := range fork {
+		for _, a := range atoms(w.Cond) {
+			if len(a.Values) == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// add と remove（多重度 * の関連端に、1件を足すか外す）を確かめる。対象は、多重度 * のもとの方向の関連端。
+// 1件は、指す先と同じ entity の given か引数。
+func (m *Model) resolveSetChange(c *syntax.SetChange, sc scope) {
+	name := strings.Join(c.Target, ".")
+	verb := "remove"
+	if c.Add {
+		verb = "add"
+	}
+	if len(c.Target) < 2 || sc.givens[c.Target[0]] == nil {
+		m.errf(c, "%s changes a reference of multiplicity *. write \"%s record to given.reference\"", verb, verb)
+		return
+	}
+	w, err := m.walkPath(c, c.Target, sc)
+	if err != nil {
+		m.report(err)
+		return
+	}
+	switch {
+	case w.ref == nil:
+		m.errf(c, "%q is not a reference. %s changes a reference of multiplicity *", name, verb)
+		return
+	case w.ref.decl.Mult != "*":
+		m.errf(c, "%q has multiplicity %s. %s changes a reference of multiplicity *. to change it, write move", name, w.ref.decl.Mult, verb)
+		return
+	case w.ref.inverseOf != nil:
+		m.errf(c, "%q is the inverse of \"%s.%s\". an inverse cannot be changed. change \"%[2]s.%[3]s\"", name, w.ref.target.Name, w.ref.inverseOf.decl.Name)
+		return
+	}
+	if owner := m.owner[w.entity]; owner != sc.sys.Name {
+		m.errf(c, "%q is a reference of an entity owned by system \"%s\". it cannot be changed from system \"%s\". to change it, call an entry or operation of system \"%[2]s\"", name, owner, sc.sys.Name)
+	}
+	switch g := sc.givens[c.Item]; {
+	case g == nil:
+		m.errf(c, "%q is not a given or a parameter. %s takes a record of entity %q", c.Item, verb, w.ref.target.Name)
+	case g != w.ref.target:
+		m.errf(c, "%q points at entity %q. %q is a given of entity %q", name, w.ref.target.Name, c.Item, g.Name)
+	}
 }

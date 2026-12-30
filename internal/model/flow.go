@@ -726,6 +726,7 @@ func (f *flow) filter(set envSet, cond syntax.Expr, fc fctx) envSet {
 		if identity(a, fc.sc) {
 			continue
 		}
+		a = f.m.normAtom(a, fc.sc)
 		if ir := f.inverseOf(a, fc); ir != nil {
 			for i := range ir.insts {
 				set = f.expand(set, ir.refs[i])
@@ -763,6 +764,7 @@ func (f *flow) holds(e env, cond syntax.Expr, fc fctx) bool {
 		if identity(c, fc.sc) {
 			return (fc.inst(c.Path[0]) == fc.inst(c.Values[0])) != c.Not
 		}
+		c = f.m.normAtom(c, fc.sc)
 		if ir := f.inverseOf(c, fc); ir != nil {
 			return f.inverseHolds(e, ir, c, fc)
 		}

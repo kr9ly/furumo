@@ -81,6 +81,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 | `when` | 本体 | `when 条件 { … }` | 条件の分岐。続けて並べた `when` が1つの分岐で、重ならず、全部の組み合わせを受けること。読み終えたら分岐の次の文へ進む。進むだけなら `{ }` |
 | `never` | 本体 | `never "理由"` | その組み合わせが起きないこと。同じブロックには、アノテーションしか書けない。`move` や呼び出しのあとに着くとエラー |
 | `move` | 本体、結果 | `move 名前: 元 \| 元 to 先`、`move all 名前: 元 to 先`、`move 名前: 元 to 先 { 中の名前 = 値 }`、`move 名前: 元 to 先 { 中 = 値 { 中の中 = 値 } }`、`move 名前: 元 { 中の名前 is 値 } to 先` | `state` の遷移。遷移元は省けない。遷移元に遷移先と同じ値を並べてよい。`many` は `move all`。`{ }` で、中に `state` を持つ値の、中の値を決める。中の中も、定義と同じ入れ子で決める。書かなければ初期値。値が変わらない `move` では、書かなかった中の値はそのまま残る。値の中の兄弟の `state` を1つの文で変えるときは、親を同じ値に移して中を書く。遷移元の値の `{ }` は条件で、中がその値のときだけ、その遷移元から移る（`is`、値は `\|` で並べる） |
+| `add`、`remove` | 本体、結果 | `add 1件 to 名前.関連端`、`remove 1件 from 名前.関連端` | 多重度 `*` のもとの方向の関連端に、1件を足すか外す。1件は、指す先と同じ種類の `given`。変える前の値は書かない。`add` の前は含まず、`remove` の前は含む。そうでない経路は、`move` の遷移元と同じ検査の対象 |
 
 ### `call`
 
@@ -167,15 +168,14 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 - 自分の `system` の `process` は `call 名前()`。`process` と `policy` は、その画面、親の画面、`system` の直下の順に探す
 - `from` のトリガーは、`system.画面.トリガー`、`system.on名`、`system.entry名`。入れ子の画面は `system.親.子.トリガー`
 - 引数は、`given` か引数の名前を `,` で区切って渡す。`actor` と `system` に、同じ名前を付けられない。`given` と引数に、同じ名前を付けられない
-- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `input` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe` `references` `inverse` `null`
+- 次の語はキーワードなので、名前に使えない: `actor` `shape` `system` `usecase` `group` `entity` `entry` `operation` `screen` `process` `decision` `policy` `state` `many` `given` `invariant` `idempotent` `on` `do` `when` `never` `external` `transient` `move` `call` `send` `cancel` `result` `fail` `fresh` `tx` `show` `go` `ignore` `from` `case` `scenario` `untested` `manual` `e2e` `setup` `meanwhile` `other` `by` `as` `while` `is` `to` `and` `or` `implies` `input` `none` `any` `all` `self` `back` `exit` `push` `replace` `reset` `keep` `leave` `not` `maybe` `applied` `command` `query` `describe` `references` `inverse` `null` `add` `remove`
 - キーワードと同じ名前は、バッククォートで囲めば使える（`` `item` ``）。囲みは名前に含まれない。仕様書とエラーの文には、名前だけが出る。マーカーは、囲んでも囲まなくても合う
 - `values` のブロックの中と、トップレベルの `item`、`bound`、`range`、`rule`、`assume` の中でだけ、次の語も名前に使えない（ほかの場所では使える）: `values` `item` `bound` `range` `rule` `example` `assume` `priority` `after` `owner` `requires` `matches` `count` `in`
 
 ## 条件の式
 
-- `名前 is 値`。同じ `state` の値は `名前 is 値 | 値`。`|` は `is` の右にだけ書ける
-- `and` と `or` でつなぐ。`and` のほうが強く結びつく。順序を変えるときは `( )`
-- `many` は、先頭に `none`（1件も無い）、`any`（1件以上）、`all`（全部。0件でも成り立つ）を付ける
+- `名前 is 値`。同じ `state` の値は `名前 is 値 | 値`。`|` は `is` の右にだけ書ける。`and` と `or` でつなぐ。`and` のほうが強く結びつく。順序を変えるときは `( )`
+- `many` と多重度 `*` の関連端は、先頭に `none`（1件も無い）、`any`（1件以上）、`all`（全部。0件でも成り立つ）を付ける。`none` と `any` は、右側を書かずに、空か1件以上あるかを言える（`none 注文.明細`）
 - `given` どうしは `前 is 後`（同じレコード）、`前 is not 後`（別のレコード）
 - `invariant` だけ、`条件 implies 条件` と書ける。比べるのは `is`。`=` は、`move` の `{ }` で中の値を決めるときだけ
 

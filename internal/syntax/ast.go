@@ -86,6 +86,15 @@ type Reference struct {
 	Text    string   `json:"text"`
 }
 
+// 多重度 * の関連端に、1件を足すか外す文。「add 1件 to 名前.関連端」「remove 1件 from 名前.関連端」。
+// 変える前の値は書かない。add の前は含まない、remove の前は含む（そうでない経路は、move の遷移元と同じ検査）
+type SetChange struct {
+	Node
+	Add    bool     `json:"add,omitempty"`
+	Item   string   `json:"item"`
+	Target []string `json:"target"`
+}
+
 // 関連端が指すレコードが無いことを表す値（move の遷移元と遷移先、条件の値）。
 const Null = "null"
 

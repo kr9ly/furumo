@@ -472,7 +472,7 @@ const maxCombos = 1 << 16
 
 // 分岐のwhenが、重複せず、すべての組み合わせに一致するかを検査する。
 func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
-	fork, outer = canonFork(fork, outer, sc)
+	fork, outer = m.canonFork(fork, outer, sc)
 	var axes []axis
 	total := 1
 	var all []*syntax.Atom
