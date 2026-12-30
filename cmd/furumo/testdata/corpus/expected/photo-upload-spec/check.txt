@@ -1,5 +1,7 @@
 exit 0
 == stdout
+system "アプリ": paths with more than 2 calls in progress at the same time were not searched
+system "サーバー": paths with more than 2 calls in progress at the same time were not searched
 no errors. 15 warning(s). 4 file(s), 5 system(s), 2 screen(s), 8 usecase(s)
 == stderr
 testdata/corpus/photo-upload/spec/server.furumospec:34: warning: "サーバー.写真.状況" can stay "検査中", which is declared transient: no call is waiting and nothing in progress moves it out. example: in screen "送信画面", "<サーバー.写真#1>.状況" is "検査中", "アプリ.送信画面.表示" is "中断"

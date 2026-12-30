@@ -564,7 +564,7 @@ func (f *flow) member(envs envSet, set setOfRecords, ic fctx) (bool, bool) {
 // 値の層の列の見出しとテスト条件の文も、これを呼ぶ。
 func (m *Model) setSubject(set setOfRecords, givenText func(name string) string) (string, bool) {
 	// and は「で」、or は「か」でつなぐ。and の中の or は、どこまでが or かが読めないので、主語にしない
-	var parts []string
+	var parts, fields []string
 	var add func(x syntax.Expr) bool
 	add = func(x syntax.Expr) bool {
 		switch x := x.(type) {
@@ -575,6 +575,9 @@ func (m *Model) setSubject(set setOfRecords, givenText func(name string) string)
 		case *syntax.Compare:
 			part, ok := m.setSubjectPart(x, set.entity, givenText)
 			parts = append(parts, part)
+			if ok {
+				fields = append(fields, x.Left.Path[0])
+			}
 			return ok
 		}
 		return false
@@ -598,6 +601,12 @@ func (m *Model) setSubject(set setOfRecords, givenText func(name string) string)
 	}
 	if len(parts) == 0 {
 		return set.entity.Name, true
+	}
+	// 「か」でつなぐ、同じ項目の条件は、項目の名前を1回だけ言う（「進みが「取消」か「確定」の注文」）
+	for i := len(parts) - 1; i > 0 && sep == "か"; i-- {
+		if fields[i] == fields[i-1] {
+			parts[i] = strings.TrimPrefix(parts[i], fields[i]+"が")
+		}
 	}
 	return joinSubject(parts, sep) + set.entity.Name, true
 }

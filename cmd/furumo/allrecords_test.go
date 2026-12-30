@@ -60,9 +60,25 @@ func TestSetBulkStatementsInARow(t *testing.T) {
 	var out bytes.Buffer
 	run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/set-bulk-two"}, &out, &out)
 	got := out.String()
-	for _, want := range []string{"合計が1000以上か合計が10より小さい注文が全部削除される", "進みが「取消」か進みが「確定」の注文が全部削除される"} {
+	for _, want := range []string{"合計が1000以上か10より小さい注文が全部削除される", "進みが「取消」か「確定」の注文が全部削除される"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
+
+// 状態のグラフが上限で探索しなかった経路があれば、system ごとに1行で知らせる。
+func TestCutLines(t *testing.T) {
+	for dir, want := range map[string]string{
+		"existence/group":   `system "サーバー": paths with more than 1 record of "グループ" were not searched`,
+		"overflow/order-a":  `system "サーバー": paths with more than 2 calls in progress at the same time, or more than 1 record of "注文", were not searched`,
+		"overflow/order-b":  `system "サーバー": paths with more than 1 record of "注文" were not searched`,
+		"overflow/inflight": `system "サーバー": paths with more than 2 calls in progress at the same time were not searched`,
+	} {
+		var out bytes.Buffer
+		run([]string{"check", "testdata/" + dir}, &out, &out)
+		if got := out.String(); !strings.Contains(got, want) {
+			t.Errorf("%s:\n%s", dir, got)
 		}
 	}
 }

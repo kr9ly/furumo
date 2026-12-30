@@ -112,6 +112,14 @@ server.furumospec:15: warning: "状況" has no outgoing transition from "予約�
 - `has no outgoing transition from` のような、値を指す警告には、その値の `{ }` に書いたものが添えられる
 - `scenario` を指す警告には、`scenario 名前 { @note "…" }` のように、`scenario` のブロックに書いたものが添えられる
 
+### `paths with … were not searched` は、その範囲の外を検査していない
+
+```
+system "サーバー": paths with more than 2 calls in progress at the same time, or more than 1 record of "注文", were not searched
+```
+
+状態のグラフの上限は2つ。同時に進む呼び出しの数（2）と、`entity` ごとのレコードの数（1つのトリガーが持つ `given` の数の最大）。上限に当たった `system` は、この行が出る。エラーでも警告でもなく、数に入らず、終了コードも変わらない。`@note` は付けられない。行が出たら、その範囲の外の経路は検査していない。
+
 ## `coverage`
 
 `furumo coverage <furumospecのディレクトリ>` は、`usecase` のトリガーごとに、分岐の数と、`scenario` に入るもの、`untested` のもの、どちらでもないもの（`neither`）を出す。

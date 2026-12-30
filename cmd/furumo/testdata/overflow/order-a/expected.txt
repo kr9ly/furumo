@@ -2,6 +2,7 @@ order.furumospec:7: warning: "状態" has no incoming transition into "取消", 
 order.furumospec:7: warning: "状態" has no outgoing transition from "取消"
 order.furumospec:7: warning: "状態" has no outgoing transition from "受付"
 order.furumospec:12: call 決済.支払う() does not handle "通信エラー", the fail of shape "ネットワーク越し"
+system "サーバー": paths with more than 2 calls in progress at the same time, or more than 1 record of "注文", were not searched
 1 error(s), 3 warning(s)
 graph 1: 8 node(s) (6 waiting), 13 edge(s). 1 combination(s) not explored because a reference points to a record beyond the record limit
   state: サーバー.注文.状態

@@ -196,6 +196,8 @@ type graph struct {
 	busy      int             // いま読んでいる経路のほかに、進んでいる呼び出しの数
 	bounded   bool            // 同時に進んでいる呼び出しの数の上限か、レコードの数の上限で、探索しなかったエッジがある
 	untracked map[string]bool // レコードの数の上限で、ノードにしなかった組み合わせ（overflow.go）
+	// 上限で探索しなかったもの。system ごと（cut.go）
+	cuts map[string]*cut
 	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
 	bads map[syntax.Item]map[string]string
 	// ノードごとの、初めて着いたエッジ。初期のノードと、まだ着いていないノードは from が -1。
@@ -1716,6 +1718,7 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 	if wait != 0 {
 		if len(waits) >= maxInFlight {
 			g.bounded = true
+			g.cutOf(g.cur.sc.sys.Name).calls = true
 			return
 		}
 		waits = with(waits, wait)
@@ -2618,6 +2621,7 @@ func (m *Model) buildGraphs() {
 			panic(built[j].memoFail)
 		}
 		m.graphs[sl] = built[j]
+		m.addCuts(built[j])
 	}
 }
 

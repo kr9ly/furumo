@@ -16,6 +16,7 @@ seat.furumospec:24: "席.状態" may be "予約済み" at this point, which is n
     4. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する", then waits for "データベース.書き込む"
     5. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する", which ends with "予約完了"
     6. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する"
+system "サーバー": paths with more than 2 calls in progress at the same time were not searched
 3 error(s), 4 warning(s)
 graph 1: 10 node(s) (8 waiting), 17 edge(s)
   state: サーバー.席.状態, サーバー.予約.支払い

@@ -26,6 +26,9 @@ func (g *graph) noRoom(full envSet, e *syntax.Entity) envSet {
 			out[k] = x
 		}
 	}
+	if len(out) > 0 {
+		g.cutRecords(e)
+	}
 	return out
 }
 
@@ -69,6 +72,7 @@ func (g *graph) dropOverflow(x env) (env, bool) {
 		}
 		g.untracked[x.encode()] = true
 		g.bounded = true
+		g.cutRecords(v.ref.target)
 		return x, false
 	}
 	return x, true

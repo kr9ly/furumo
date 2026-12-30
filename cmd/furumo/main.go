@@ -340,7 +340,16 @@ func check(root string) int {
 	if skipped > 0 {
 		skips = fmt.Sprintf(". %d check(s) skipped", skipped)
 	}
-	if errs := failed + len(diags) - notes; errs > 0 {
+	errs := failed + len(diags) - notes
+	// 上限で探索しなかったものは、最後の行の直前に書く
+	out := stdout
+	if errs > 0 {
+		out = stderr
+	}
+	for _, line := range m.Cuts() {
+		fmt.Fprintln(out, line)
+	}
+	if errs > 0 {
 		fmt.Fprintf(stderr, "%d error(s), %d warning(s)%s\n", errs, notes, skips)
 		return 1
 	}

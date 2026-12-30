@@ -53,6 +53,8 @@ type Model struct {
 	starSets []setOfRecords
 	// 「delete all」の文から、消す関係の関連端へ
 	deleteAlls map[*syntax.Delete]*refEnd
+	// 状態のグラフが、上限で探索しなかったもの。system ごと（cut.go）
+	cuts map[string]*cut
 	// 集合を受け取る given を指す「delete all 一覧」と「move all 一覧.状態」
 	setDeletes map[*syntax.Delete]setOfRecords
 	setMoves   map[*syntax.Move]setOfRecords

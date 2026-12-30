@@ -4,6 +4,7 @@ order.furumospec:7: warning: "状態" has no outgoing transition from "受付"
 order.furumospec:7: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.会員#1>.注文" contains "<サーバー.注文#1>", "<サーバー.注文#1>" exists
   one path from the initial state (other paths may lead there too):
     1. "サーバー.注文する" runs and ends with "注文完了"
+system "サーバー": paths with more than 1 record of "注文" were not searched
 no errors. 4 warning(s). 1 file(s), 1 system(s), 0 screen(s), 0 usecase(s)
 graph 1: 2 node(s) (0 waiting), 1 edge(s). 1 combination(s) not explored because a reference points to a record beyond the record limit
   state: サーバー.注文.状態
