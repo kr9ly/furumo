@@ -74,3 +74,26 @@ func TestGivenItemConditionInTestData(t *testing.T) {
 		}
 	}
 }
+
+// 範囲の外の定数はエラー。範囲の中の定数は、条件の文の書き方で返る。
+func TestGivenItemConditionConstant(t *testing.T) {
+	f, errs := syntax.Parse("g.furumospec", strings.Replace(condItemSpec, "行番号 is 入力の行番号", "行番号 is 30", 1))
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, diags := Build([]*syntax.File{f})
+	all := ""
+	for _, d := range diags {
+		all += d.Msg + "\n"
+	}
+	if !strings.Contains(all, `"30" in the condition on "行番号" is outside 1..10`) {
+		t.Errorf("範囲の外の定数がエラーでない:\n%s", all)
+	}
+	ent := m.Systems["サーバー"].Entities["明細"]
+	if got, ok := m.conditionConstText("サーバー", ent, "行番号", "3"); !ok || got != "3" {
+		t.Errorf("定数の文: %q %v", got, ok)
+	}
+	if _, ok := m.conditionConstText("サーバー", ent, "行番号", "入力の行番号"); ok {
+		t.Errorf("項目の名前を定数にしている")
+	}
+}

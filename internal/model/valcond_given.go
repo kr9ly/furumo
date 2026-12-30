@@ -146,6 +146,12 @@ func (m *Model) compileGivenConds() {
 					m.errf(g, "%q in the condition on %q cannot be compared with entity %q", c.Name, c.Field, ent.Name)
 					continue
 				}
+				// 範囲の外の定数に合うレコードは無い
+				if x.r.item < 0 && (&vChecker{vl: vl, b: vl.top}).solve(f).status == solveUnsat {
+					it := &vl.items[field]
+					m.errf(g, "%q in the condition on %q is outside %s", c.Name, c.Field, (&vChecker{vl: vl, b: vl.top}).rangeText(it))
+					continue
+				}
 				if vl.givenConds == nil {
 					vl.givenConds = map[*syntax.Given][]*fNode{}
 				}
@@ -207,4 +213,22 @@ func (m *Model) givenCondNodes() (out []*fNode) {
 		}
 	}
 	return out
+}
+
+// 項目の条件の定数を、条件の文と同じ書き方にする（given の主語の文）。field は entity の項目の名前。
+// 定数でない（相手が項目の名前）か、書けない定数なら偽。
+func (m *Model) conditionConstText(sys string, ent *syntax.Entity, field, constant string) (string, bool) {
+	i, others := m.givenCondItems(syntax.GivenCond{Field: field, Name: constant}, sys, ent)
+	if i < 0 || len(others) > 0 {
+		return "", false
+	}
+	it := &m.vals.items[i]
+	if it.kind == vEnum {
+		return constant, indexOf(it.enum, constant) >= 0
+	}
+	v, msg := parseConst(constant, it.kind, it.unit)
+	if msg != "" {
+		return "", false
+	}
+	return formatValue(it, v), true
 }
