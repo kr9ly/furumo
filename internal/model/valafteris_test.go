@@ -218,3 +218,41 @@ func TestAfterIsOverlapWithTerms(t *testing.T) {
 		t.Errorf("同じ値の行の重なり: %q", got)
 	}
 }
+
+// after の「項目 to 定数」は、範囲の端も定数なら、比べた結果も定数で読む。前は「both sides are constants」のエラーになった。
+func TestAfterToConstant(t *testing.T) {
+	var got []string
+	for _, d := range build(t, afterConstSpec) {
+		got = append(got, d.Msg)
+	}
+	if len(got) != 0 {
+		t.Errorf("定数: %q", got)
+	}
+	got = nil
+	for _, d := range build(t, strings.Replace(afterConstSpec, "{ ポイント to 0 }", "{ ポイント to 2000000 }", 1)) {
+		got = append(got, d.Msg)
+	}
+	want := `after "会員サーバー.ポイントを消す" is "消去完了", "ポイント" can become more than 1000000, outside 0..1000000, when any value. add a branch that handles it, or narrow the condition that leads to "消去完了"`
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("範囲の外の定数: %q", got)
+	}
+}
+
+const afterConstSpec = `
+actor 会員
+shape ネットワーク越し { fail 届かない not applied }
+system 会員サーバー as ネットワーク越し {
+  describe "会員を管理するサーバー"
+  entity 会員 { @note "値のデータソース" }
+  entry ポイントを消す command by 会員 {
+    describe "会員のポイントを0にする"
+    given 会員: 会員 "ポイントを消す会員"
+    result 消去完了
+  }
+}
+values ポイント {
+  item ポイント: int 0..1000000 of 会員サーバー.会員 { describe "会員のポイントの残り"; example 500 }
+  after 会員サーバー.ポイントを消す is 消去完了 { ポイント to 0 }
+}
+usecase ポイントを消す by 会員 { from 会員サーバー.ポイントを消す { scenario ポイントを消す } }
+`

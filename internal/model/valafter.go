@@ -40,16 +40,23 @@ func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 				return o
 			}
 			c.divisors = nil
+			// 式も範囲の端も定数なら（「数 to 0」と、定数の範囲）、比べた結果も定数（compare は、両辺が定数の比較をエラーにする）
+			cmp := func(op string, l, r vOperand) *fNode {
+				if f, ok := c.constCompare(op, l, r, it.kind, it.unit); ok {
+					return f
+				}
+				return c.compare(op, l, r, "")
+			}
 			if it.high != nil {
-				t.atHi = c.compare("is", t.val, *it.high, "")
-				t.hiEq = c.compare("is", t.val, step(*it.high, 1), "")
-				t.hiGt = c.compare(">", t.val, *it.high, "")
+				t.atHi = cmp("is", t.val, *it.high)
+				t.hiEq = cmp("is", t.val, step(*it.high, 1))
+				t.hiGt = cmp(">", t.val, *it.high)
 				t.hiText = endPlus(b, it, *it.high, 1)
 			}
 			if it.low != nil {
-				t.atLo = c.compare("is", t.val, *it.low, "")
-				t.loEq = c.compare("is", t.val, step(*it.low, -1), "")
-				t.loLt = c.compare("<", t.val, *it.low, "")
+				t.atLo = cmp("is", t.val, *it.low)
+				t.loEq = cmp("is", t.val, step(*it.low, -1))
+				t.loLt = cmp("<", t.val, *it.low)
 				t.loText = endPlus(b, it, *it.low, -1)
 			}
 			if it.high == nil && it.low == nil && t.val.arith != nil && it.kind == vInt {
@@ -85,6 +92,41 @@ func (c *compiler) compileAfters(flush func(at syntax.Item)) {
 		}
 		flush(a.decl)
 	}
+}
+
+// 両辺が項目を含まない定数（計算でない）なら、比べた結果の葉（nTrue か nFalse）。ほかは ok が偽。
+func (c *compiler) constCompare(op string, l, r vOperand, k vKind, u string) (*fNode, bool) {
+	val := func(o vOperand) (int64, bool) {
+		if o.item >= 0 || o.arith != nil || o.str != nil || o.count {
+			return 0, false
+		}
+		v, ok := c.constValue(o, k, u)
+		if !ok {
+			return 0, false
+		}
+		t, ok := c.termsValue(o.terms, k, u, o.lit)
+		return v + t, ok
+	}
+	a, ok1 := val(l)
+	bv, ok2 := val(r)
+	if !ok1 || !ok2 {
+		return nil, false
+	}
+	var res bool
+	switch op {
+	case "is":
+		res = a == bv
+	case ">":
+		res = a > bv
+	case "<":
+		res = a < bv
+	default:
+		return nil, false
+	}
+	if res {
+		return nTrue, true
+	}
+	return nFalse, true
 }
 
 // 範囲の端の1つ外を、文に出す形にする。端が項目なら「"名前" + 1」。端の足し引きも含める（端が「名前 - 1」なら「"名前"」）。
