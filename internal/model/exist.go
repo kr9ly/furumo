@@ -180,7 +180,9 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 			if len(it.Type) > 0 {
 				out = append(out, &syntax.Given{Node: syntax.Node{Kind: "given", Line: it.Line, Path: it.Path}, Name: it.Name, Type: it.Type, Text: it.Text, Created: true})
 			}
-			out = append(out, exist(it.Node, it.Name, false),
+			missing := exist(it.Node, it.Name, false)
+			missing.Create = it
+			out = append(out, missing,
 				move(it.Node, []string{it.Name, syntax.ExistState}, []string{syntax.ExistNo}, syntax.ExistYes, nil))
 			for _, in := range it.Inits {
 				switch d := entityItem(e, in.Name).(type) {
@@ -189,7 +191,9 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 						out = append(out, move(it.Node, []string{it.Name, in.Name}, []string{d.Values[0].Name}, in.Value, in.Inner))
 					}
 				case *syntax.Reference:
-					out = append(out, move(it.Node, []string{it.Name, in.Name}, []string{syntax.Null}, in.Value, nil))
+					link := move(it.Node, []string{it.Name, in.Name}, []string{syntax.Null}, in.Value, nil)
+					link.Created = true
+					out = append(out, link)
 				default:
 					m.errf(it, "entity %q has no state or reference %q", e.Name, in.Name)
 				}

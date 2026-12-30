@@ -415,7 +415,8 @@ func newFlowFacts() flowFacts {
 }
 
 type flow struct {
-	m *Model
+	condGivens map[string]*syntax.Given // 条件で選ぶ given。名前（fc.norm）から（condgiven.go）
+	m          *Model
 	// 読んでいる tx の入れ子の深さ。tx が始まる時点の値を写すキーの名前に使う
 	txDepth int
 	// 初期値ではなく、どの値でもよいものとして読むstate。グラフで、スライスの外のstateを読む、外から起きるentryに使う。
@@ -1187,6 +1188,9 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 			if rel := f.m.relGivens[it]; rel != nil {
 				cur = f.bindRelation(cur, it.Name, rel, fc)
 			}
+			if len(it.Where) > 0 {
+				cur = f.bindCondition(cur, it, fc)
+			}
 		case *syntax.When:
 			if it.Cond == nil {
 				continue
@@ -1233,6 +1237,9 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		case *syntax.SetChange:
 			cur = f.setChange(cur, it, fc)
 		case *syntax.Exists:
+			if it.Create != nil {
+				f.checkCreateUnique(cur, it, fc)
+			}
 			cur = f.exists(cur, it, fc)
 		case *syntax.Forget:
 			cur = f.markDeleted(f.forget(cur, it, fc), it.Target, fc)

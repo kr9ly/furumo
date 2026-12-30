@@ -334,6 +334,9 @@ func (m *Model) givenRel(g *syntax.Given, sc scope) (*relGiven, error) {
 		}
 		return rel, err
 	}
+	if len(g.Where) > 0 {
+		return nil, m.conditionGiven(g, sc)
+	}
 	if g.Text == "" {
 		return nil, resolveErrf(g, "given needs a description, in quotes, of which one it refers to")
 	}

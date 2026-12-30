@@ -48,25 +48,95 @@ func (m *Model) checkUniques() {
 
 // sys.ent をデータソースにする項目があるか。
 func (m *Model) hasItemOf(sys, ent, name string) bool {
+	found := false
+	m.entityItems(sys, ent, func(v *syntax.ValueItem) { found = found || v.Name == name })
+	return found
+}
+
+// sys.ent をデータソースにする項目を、順に渡す。
+func (m *Model) entityItems(sys, ent string, visit func(*syntax.ValueItem)) {
 	if m.vals == nil {
-		return false
+		return
 	}
-	has := func(items []syntax.Item) bool {
+	walk := func(items []syntax.Item) {
 		for _, it := range items {
 			v, ok := it.(*syntax.ValueItem)
-			if ok && v.Name == name && len(v.Of) == 1 && len(v.Of[0]) == 2 && v.Of[0][0] == sys && v.Of[0][1] == ent {
-				return true
+			if ok && len(v.Of) == 1 && len(v.Of[0]) == 2 && v.Of[0][0] == sys && v.Of[0][1] == ent {
+				visit(v)
 			}
 		}
-		return false
 	}
-	if has(m.vals.topDecls) {
-		return true
-	}
+	walk(m.vals.topDecls)
 	for _, b := range m.vals.blocks {
-		if has(b.decl.Items) {
+		walk(b.decl.Items)
+	}
+}
+
+// entity の、一意の組。entity の unique と、unique を書いた項目。
+func (m *Model) uniqueSets(e *syntax.Entity) [][]string {
+	var out [][]string
+	for _, it := range e.Items {
+		if u, ok := it.(*syntax.Unique); ok {
+			out = append(out, u.Names)
+		}
+	}
+	m.entityItems(m.owner[e], e.Name, func(v *syntax.ValueItem) {
+		for _, in := range v.Items {
+			if _, ok := in.(*syntax.ValueUnique); ok {
+				out = append(out, []string{v.Name})
+			}
+		}
+	})
+	return out
+}
+
+func (m *Model) inUnique(e *syntax.Entity, name string) bool {
+	for _, set := range m.uniqueSets(e) {
+		if slices.Contains(set, name) {
 			return true
 		}
 	}
 	return false
+}
+
+// 条件で選ぶ given（given x: 種類 0..1 { 会員 is 会員 }）を確かめて、sc に足す。条件は、一意の組の1つと同じ並びにする
+// （ほかの条件があると、null は「条件に合うレコードが無い」になり、同じ組のレコードが無いことを言わない）。
+func (m *Model) conditionGiven(g *syntax.Given, sc scope) error {
+	if g.Text != "" {
+		return resolveErrf(g, "a given chosen by a condition takes no description")
+	}
+	if sc.screen != nil {
+		return resolveErrf(g, "a given chosen by a condition cannot be written in a screen. write it in an operation or an entry")
+	}
+	e, err := m.entityAt(g, g.Type, sc)
+	if e == nil {
+		return err
+	}
+	var fields []string
+	for _, c := range g.Where {
+		if slices.Contains(fields, c.Field) {
+			return resolveErrf(g, "\"%s\" is written twice in the condition", c.Field)
+		}
+		fields = append(fields, c.Field)
+		r := m.refs[e][c.Field]
+		switch {
+		case r == nil && !m.hasItemOf(m.owner[e], e.Name, c.Field):
+			return resolveErrf(g, "\"%s\" is neither a reference nor an item of entity \"%s\"", c.Field, e.Name)
+		case r != nil && sc.givens[c.Name] == nil:
+			return resolveErrf(g, "\"%s\" is not a given written before this one", c.Name)
+		case r != nil && r.target != nil && sc.givens[c.Name] != r.target:
+			return resolveErrf(g, "\"%s.%s\" points at entity \"%s\". \"%s\" is a record of entity \"%s\"", e.Name, c.Field, r.target.Name, c.Name, sc.givens[c.Name].Name)
+		}
+	}
+	slices.Sort(fields)
+	sets := m.uniqueSets(e)
+	if !slices.ContainsFunc(sets, func(set []string) bool {
+		s := slices.Clone(set)
+		slices.Sort(s)
+		return slices.Equal(s, fields)
+	}) {
+		return resolveErrf(g, "the condition must list exactly the names of one unique of entity \"%s\"", e.Name)
+	}
+	sc.givens[g.Name] = e
+	return nil
 }

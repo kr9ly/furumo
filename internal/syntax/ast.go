@@ -234,8 +234,16 @@ type Given struct {
 	Text string   `json:"text"`
 	// 多重度。"" は、行が1件ある（テストする人が用意する）。"0..1" は、無いかもしれない（読む前に is null の分岐を書く）
 	Mult string `json:"mult,omitempty"`
+	// Where は、条件で選ぶ given の条件（given x: 種類 0..1 { 会員 is 会員 and 商品 is 商品 }）
+	Where []GivenCond `json:"where,omitempty"`
 	// Created は、create が作った given（furumospec には書いていない）
 	Created bool `json:"-"`
+}
+
+// 条件で選ぶ given の条件の1つ。Field は、その entity の関連端か項目。Name は、比べる相手の名前。
+type GivenCond struct {
+	Field string `json:"field"`
+	Name  string `json:"name"`
 }
 
 // レコードを作る文。「create 名前: 種類 "説明" { state = 値; 関連端 = 名前 }」。
@@ -266,6 +274,8 @@ type Exists struct {
 	Node
 	Given string `json:"given"`
 	Yes   bool   `json:"yes"`
+	// Create は、この文を作った create。create が作る「存在しないこと」の文にだけ付く
+	Create *Create `json:"-"`
 }
 
 // レコードの値（存在するかのほかの、state と関連端）を全部外す。外したあとは、初期値と null に戻る。delete が作る。
@@ -313,6 +323,8 @@ type Move struct {
 	Inits  []Init   `json:"inits,omitempty"`
 	// 遷移元の値に書いた、中のstateの条件（move 読み込み状態: 読み込み済み { 取消状態 is 取消中 } to 読み込み中）
 	FromConds []FromCond `json:"fromConds,omitempty"`
+	// Created は、create の { } の関連端から作った move
+	Created bool `json:"-"`
 }
 
 // 遷移元の値1つと、その値の中のstateの条件。中がその値のときだけ、その遷移元から移る。

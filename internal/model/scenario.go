@@ -1105,8 +1105,14 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			if rel := f.m.relGivens[it]; rel != nil {
 				st.env = f.bindRelation(st.env, it.Name, rel, fc)
 			}
+			if len(it.Where) > 0 {
+				st.env = f.bindCondition(st.env, it, fc)
+			}
 		case *syntax.Exists:
 			before := st.env
+			if it.Create != nil {
+				f.checkCreateUnique(before, it, fc)
+			}
 			st.env = f.exists(st.env, it, fc)
 			// 作るレコードは、トリガーの始めに決める。状態のグラフで、そのレコードがもう存在して空きが無い組み合わせは、
 			// ノードに持たないレコードに向けて、残りの文を読む（overflow.go）

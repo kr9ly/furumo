@@ -477,7 +477,7 @@ func (d *drifter) write(b *strings.Builder, v reflect.Value, sc scope, expanding
 			// leave to の外側のstateと、move の遷移元の条件（2026-12-28）も同じ。
 			if (t.Name() == "Go" && f.Name == "Mode" || t.Name() == "Case" && (f.Name == "Cancel" || f.Name == "By") ||
 				t.Name() == "LeaveTo" && f.Name == "State" || t.Name() == "Move" && f.Name == "FromConds" || t.Name() == "Init" && f.Name == "Inner" ||
-				t.Name() == "Given" && f.Name == "Mult") && v.Field(i).IsZero() {
+				t.Name() == "Given" && (f.Name == "Mult" || f.Name == "Where")) && v.Field(i).IsZero() {
 				continue
 			}
 			// model が作ったかを表す欄（create が作った given、隠れた state に置き換えた create と delete）は、furumospec の文ではない

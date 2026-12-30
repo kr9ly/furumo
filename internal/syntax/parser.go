@@ -555,12 +555,18 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 			mult = "0..1"
 			p.pos += 4
 		}
+		var where []GivenCond
+		if p.hasBlock() {
+			if where, err = p.givenConds(); err != nil {
+				return nil, err
+			}
+		}
 		// 関係で決める given（given 端末: キー.端末）は、説明を書かない。書くかどうかは、名前の解決が確かめる
 		text := ""
 		if p.at(TokString, "") {
 			text, _ = p.str("the description")
 		}
-		return &Given{Node: n, Name: name, Type: typ, Text: text, Mult: mult}, nil
+		return &Given{Node: n, Name: name, Type: typ, Text: text, Mult: mult, Where: where}, nil
 	case "create":
 		return p.create(n)
 	case "delete":
@@ -1464,6 +1470,33 @@ func (p *parser) entityUnique(n Node) (Item, error) {
 		}
 		p.pos++
 	}
+}
+
+// 条件で選ぶ given の「{ 名前 is 名前 and 名前 is 名前 }」。
+func (p *parser) givenConds() ([]GivenCond, error) {
+	if err := p.punct("{"); err != nil {
+		return nil, err
+	}
+	var out []GivenCond
+	for {
+		field, err := p.name("the name of a reference or an item")
+		if err != nil {
+			return nil, err
+		}
+		if err := p.kw("is"); err != nil {
+			return nil, err
+		}
+		name, err := p.name("the name to compare with")
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, GivenCond{field, name})
+		if !p.atKw("and") {
+			break
+		}
+		p.pos++
+	}
+	return out, p.punct("}")
 }
 
 // 多重度の「0..1」が続くか。
