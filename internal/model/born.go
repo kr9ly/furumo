@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -103,10 +104,9 @@ func (g *graph) sharesUnique(e env, ent *syntax.Entity, self int) bool {
 	return false
 }
 
-// グラフの始めの組み合わせを、全部返す。外で作られるレコードのうち、始めから存在するもの（create も delete も無く、
-// 存在するかをノードに持たない entity）は、スライスが読むか変える関連端が、存在するレコードを指している。
-// 指し方が1つも無ければ（指す先が始めに存在しない、unique の組が足りない）、null のままにする。
-func (g *graph) starts(sl *slice) []env {
+// 始めから存在する、外で作られるレコード（create も delete も無く、存在するかをノードに持たない entity）の、スライスが
+// 読むか変える関連端。entity と、関連端の名前の順。
+func (g *graph) outsideRefs(sl *slice) ([]*syntax.Entity, map[*syntax.Entity][]string) {
 	used := map[*syntax.Entity]map[string]bool{}
 	for _, u := range sl.units {
 		for r := range u.refs {
@@ -121,14 +121,58 @@ func (g *graph) starts(sl *slice) []env {
 			used[e][r.decl.Name] = true
 		}
 	}
-	out := []env{g.f.newEnv()}
 	var ents []*syntax.Entity
+	names := map[*syntax.Entity][]string{}
 	for e := range used {
 		ents = append(ents, e)
+		names[e] = sortedKeys(used[e])
 	}
 	sort.Slice(ents, func(a, b int) bool { return ents[a].Path+ents[a].Name < ents[b].Path+ents[b].Name })
+	return ents, names
+}
+
+// 始めから存在する、外で作られるレコードが、unique の組を全部違えて関連端を指せるように、指す先の件数を増やす。
+// 多重度 0..1 を含む組は、null があるので増やさない。自分の entity を指す組は、増やすと自分の件数も増えるので、除く。
+func (g *graph) widenForUnique(sl *slice) {
+	ents, used := g.outsideRefs(sl)
+	for changed := true; changed; {
+		changed = false
+		for _, e := range ents {
+			for _, set := range g.m.uniqueSets(e) {
+				combos, targets := 1, []*syntax.Entity(nil)
+				for _, name := range set {
+					r := g.m.refs[e][name]
+					if r == nil || r.decl.Mult != "1" || r.target == e || !slices.Contains(used[e], name) {
+						targets = nil
+						break
+					}
+					targets = append(targets, r.target)
+					combos *= g.count[r.target]
+				}
+				if len(targets) == 0 || combos >= g.count[e] {
+					continue
+				}
+				// 件数の少ない指す先を、1件増やす
+				least := targets[0]
+				for _, t := range targets[1:] {
+					if g.count[t] < g.count[least] {
+						least = t
+					}
+				}
+				g.count[least]++
+				changed = true
+			}
+		}
+	}
+}
+
+// グラフの始めの組み合わせを、全部返す。外で作られるレコードのうち、始めから存在するものは、スライスが読むか変える
+// 関連端が、存在するレコードを指している。指し方が1つも無ければ、null のままにする。
+func (g *graph) starts(sl *slice) []env {
+	ents, used := g.outsideRefs(sl)
+	out := []env{g.f.newEnv()}
 	for _, e := range ents {
-		names := sortedKeys(used[e])
+		names := used[e]
 		for i := 0; i < g.count[e]; i++ {
 			var next []env
 			for _, x := range out {

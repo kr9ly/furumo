@@ -1,0 +1,30 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別の画面で登録する"; state 状態: 有効 { describe "有効な会員" } }
+  entity 商品 { external "管理画面で登録する"; state 販売: 販売中 { describe "販売中の商品" } }
+  entity お気に入り {
+    external "別の画面で登録する"
+    references 会員: 会員 [1] "お気に入りに入れた会員"
+    references 商品: 商品 [1] "お気に入りに入れた商品"
+    state 表示: 表示中 { describe "表示中" } | 非表示 { describe "非表示" }
+    unique 会員, 商品
+  }
+
+  entry 2件を見比べる command by 利用者 {
+    describe "2件を見比べる"
+    given 前: お気に入り "前に見るお気に入り"
+    given 後: お気に入り "後に見るお気に入り"
+    given 会員: 前.会員
+    given 商品: 前.商品
+    when 後.表示 is 表示中 {
+      when 商品.販売 is 販売中 {
+        move 後.表示: 表示中 to 非表示
+        result 表示した
+      }
+    }
+    when 後.表示 is 非表示 { fail 非表示 }
+  }
+}

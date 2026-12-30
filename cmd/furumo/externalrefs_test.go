@@ -27,3 +27,12 @@ func TestExternalRecordWaitsForItsTarget(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// 外で作られる2件のレコードが unique の組を違えられないときは、指す先の件数を増やす。
+func TestExternalRecordsGetDistinctUniqueValues(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/external-refs/widen"}, &out, &out)
+	if got := out.String(); !strings.Contains(got, "no errors") {
+		t.Error(got)
+	}
+}
