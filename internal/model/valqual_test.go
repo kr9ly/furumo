@@ -359,3 +359,13 @@ usecase 注文を統合する by 店員 {
   }
 }
 `
+
+// 2つの given の説明が同じなら、列の見出しは書いた名前のままにする
+func TestQualifiedItemSameGivenText(t *testing.T) {
+	src := strings.NewReplacer(`"統合元の会員"`, `"会員"`, `"統合先の会員"`, `"会員"`).Replace(mergeSpec)
+	doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"会員サーバー"})
+	want := "| 番号 | ID | テスト条件 | 統合先.会員番号 | 統合元.会員番号 | 期待値: 統合先.会員番号 | 期待値: 統合元.会員番号 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}

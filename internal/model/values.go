@@ -937,7 +937,7 @@ func (m *Model) aliasQuals() {
 }
 
 // 置き換えなかった、given の名前を付けた項目の、文書に出す名前を「「given の説明」の項目の名前」にする。説明は、同じ entity の given が
-// 2つ以上あるトリガーの、その名前の given の説明。トリガーによって説明が違えば、決まらないので、書いた名前のまま。
+// 2つ以上あるトリガーの、その名前の given の説明。トリガーによって説明が違うか、ほかの項目と同じ名前になれば、書いた名前のまま。
 func (m *Model) labelQuals(multi map[*syntax.Entity]map[string]bool) {
 	sh := m.vals.vShared
 	desc := map[qualKey]map[string]bool{}
@@ -978,11 +978,19 @@ func (m *Model) labelQuals(multi map[*syntax.Entity]map[string]bool) {
 			}
 		}
 	}
+	// 2つ以上の項目が同じ名前になると、どの given の値か読めないので、書いた名前のままにする
+	label := map[qualKey]string{}
+	same := map[string]int{}
 	for k, id := range sh.qualOf {
-		it := &sh.items[id]
-		it.written = it.name
+		sh.items[id].written = sh.items[id].name
 		if ds := desc[k]; len(ds) == 1 {
-			it.name = "「" + sortedKeys(ds)[0] + "」の" + sh.items[k.base].name
+			label[k] = "「" + sortedKeys(ds)[0] + "」の" + sh.items[k.base].name
+			same[label[k]]++
+		}
+	}
+	for k, l := range label {
+		if same[l] == 1 {
+			sh.items[sh.qualOf[k]].name = l
 		}
 	}
 }
