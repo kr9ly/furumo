@@ -210,7 +210,7 @@ usecase 会員の一覧を取得する by 店の端末 {
 
 func TestRelationItemChainHead(t *testing.T) {
 	doc := renderTestDataScope(t, loadRefundWith(t, mergeChainSpec), []string{"会員サーバー"})
-	want := "手順1: 「統合元の会員」のポイント | 手順1: 「統合先の会員」のポイント |"
+	want := "最初: 「統合元の会員」のポイント | 最初: 「統合先の会員」のポイント | 期待値: 「統合元の会員」のポイント | 期待値: 「統合先の会員」のポイント |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("列見出しが無い: %s\n%s", want, doc)
 	}

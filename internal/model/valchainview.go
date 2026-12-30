@@ -76,7 +76,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		chReads := map[[2]int32]bool{}
 		chRead := map[int32]bool{}
 		for ref := range ch.reads {
-			chReads[[2]int32{root(ref.item), int32(ref.at)}] = true
+			chReads[[2]int32{ch.same.of(root(ref.item)), int32(ref.at)}] = true
 			chRead[root(ref.item)] = true
 		}
 		// 行が読む項目（トリガーの時点）
@@ -117,6 +117,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		if r.full != nil {
 			for _, a := range append(append([]vAssign(nil), r.full.ints...), r.full.enums...) {
 				i := root(a.ref.item)
+				// 同じレコードの項目は、near にある列にする項目にまとめる
+				if t := ch.same.of(i); t != i && near[t] {
+					i = t
+				}
 				if a.ref.count && vl.items[a.ref.item].kind != vMany || !ok(i) {
 					continue
 				}
@@ -198,6 +202,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		if r.full != nil && r.model != nil && len(r.afters) == 0 && s.cases[r.tcase].succ {
 			for it, es := range tm.ends {
 				if len(es) < 2 {
+					continue
+				}
+				// 同じレコードの項目は、列にする項目の1つの列
+				if t := ch.same.of(it); t != it && near[t] {
 					continue
 				}
 				if _, done := exp[it]; done || !m.afterShown(it, calls, near) {
@@ -284,7 +292,11 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			}
 		}
 		for _, e := range t.expects {
-			heads = append(heads, "期待値: "+vl.items[e].name)
+			name := vl.items[e].name
+			if n := allNames[e]; n != "" && name == vl.items[e].written {
+				name = n
+			}
+			heads = append(heads, "期待値: "+name)
 		}
 		for i := range t.rows {
 			for _, e := range t.expects {

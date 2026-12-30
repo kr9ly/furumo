@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -81,6 +82,8 @@ type stepPath struct {
 	givens map[[2]string]int
 	// setup の経路の given のレコード。entity の種類ごとの、レコードの番号（テストケースの全部の setup で通しの番号）
 	recs map[[2]string][]string
+	// given の名前から、レコードの番号
+	named map[string]string
 }
 
 // 経路を取れなかった手順。what は文に出す。
@@ -147,14 +150,15 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 				cs.prior = append(cs.prior, sp)
 			}
 		}
-		recs := map[[2]string][]string{}
+		recs, named := map[[2]string][]string{}, map[string]string{}
 		refs := m.givenRefs(s.ps, s.c.p.trace)
 		for g, r := range s.rec {
 			if ref, ok := refs[g]; ok {
 				recs[ref] = append(recs[ref], id(r))
+				named[g] = id(r)
 			}
 		}
-		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace), recs: recs})
+		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace), recs: recs, named: named})
 	}
 	rowsOf := setupRows(p.setup)
 	setupLines := 0
@@ -181,13 +185,14 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 	cs.trigger = stepPath{num: trig, trace: p.trace, seq: sq, state: p, givens: m.traceGivens(sq, p.trace)}
 	if len(p.setup) > 0 && sq != nil {
 		refs := m.givenRefs(sq, p.trace)
-		recs := map[[2]string][]string{}
+		recs, named := map[[2]string][]string{}, map[string]string{}
 		for g, r := range p.setup[0].final {
 			if ref, ok := refs[g]; ok {
 				recs[ref] = append(recs[ref], r)
+				named[g] = r
 			}
 		}
-		cs.trigger.recs = recs
+		cs.trigger.recs, cs.trigger.named = recs, named
 	}
 	return cs
 }
@@ -203,6 +208,26 @@ func (m *Model) anyAfter() bool {
 }
 
 // 経路が呼んだ entry の given の、entity の種類ごとの数。
+// 手順の分岐と after が、読み書きする項目。
+func (vl *valueLayer) stepItemsUsed(hits []pathHit, afters []afterRef) []int32 {
+	var out []int32
+	for _, h := range hits {
+		for _, row := range vl.points[h.point].rows {
+			out = exprItems(row.expr, out)
+		}
+	}
+	for _, ar := range afters {
+		a := vl.blocks[ar.block].afters[ar.idx]
+		for _, t := range a.tos {
+			out = appendUnique(out, t.item)
+		}
+		for _, x := range afterReads(a) {
+			out = appendUnique(out, x)
+		}
+	}
+	return slices.DeleteFunc(out, func(i int32) bool { return i < 0 || len(vl.items[i].srcRefs) == 0 })
+}
+
 // 経路が呼んだ entry の given の名前から、entity の種類。
 func (m *Model) givenRefs(sq *sequence, trace []traceEvent) map[string][2]string {
 	out := map[string][2]string{}
@@ -297,6 +322,8 @@ type vChain struct {
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
 	broken bool
+	// 同じレコードの項目の対応
+	same chainSame
 	// 前の手順の条件と after の式が読む変数（時点つき）。表の最初の値の列は、読む値だけを出す。
 	// つなぐ式を作るとき（行の導出。まとまりごとに1つの処理）に書く
 	reads map[vref]bool
@@ -379,6 +406,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 	for gi := range vl.groups {
 		var steps []chainStep
 		writes := false
+		used := map[*stepPath][]int32{}
 		for _, r := range rs {
 			// 表の前の文は、setup で行うシナリオだけを書く。導いた手順の行の文は、どのテストケースも行う手順の1つで、
 			// 表を分ける見出しにならない（どの手順の値かは、列の見出しにある）
@@ -397,6 +425,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			if len(st.hits) == 0 && len(st.afters) == 0 {
 				continue
 			}
+			used[r.sp] = vl.stepItemsUsed(st.hits, st.afters)
 			steps = append(steps, st)
 		}
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
@@ -425,10 +454,11 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 		}
 		g := vl.groups[gi]
+		ch.same = m.sameRecordItems(used, &cs.trigger)
 		for _, it := range g.use {
 			item := &vl.items[it]
 			for _, ref := range item.srcRefs {
-				if item.src == srcEntity && (multi[ref] || several[ref]) && !tm.stepItems[it] {
+				if item.src == srcEntity && (multi[ref] || several[ref]) && !ch.same.entities[ref] && !tm.stepItems[it] {
 					tm.stepItems[it] = true
 					format := "%sは、手順のあいだで同じ%sの値か決まらないので、前の手順の値とつないでいない"
 					if !multi[ref] {
@@ -466,6 +496,21 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 						continue
 					}
 					tm.ends[t.item] = append(tm.ends[t.item], st.at)
+				}
+			}
+		}
+		// 同じレコードの項目は、区間を合わせる（どちらに書いても、両方の値が変わる）
+		if pairs := ch.same.pairs(); len(pairs) > 0 {
+			joined := map[int32][]int8{}
+			for _, p := range pairs {
+				if _, ok := joined[p[1]]; !ok {
+					joined[p[1]] = append(joined[p[1]], tm.ends[p[1]]...)
+				}
+				joined[p[1]] = append(joined[p[1]], tm.ends[p[0]]...)
+			}
+			for _, p := range pairs {
+				if es := joined[p[1]]; len(es) > 0 {
+					tm.ends[p[0]], tm.ends[p[1]] = slices.Clone(es), slices.Clone(es)
 				}
 			}
 		}
@@ -604,6 +649,18 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 			all = append(all, tm.shiftNode(b, d.k.withAssumes(fAndOf(parts...)), st.at))
 		}
 		all = append(all, eqs...)
+	}
+	// 同じレコードの項目は、全部の区間で値が同じ
+	for _, p := range ch.same.pairs() {
+		ends := tm.ends[p[1]]
+		if len(ends) == 0 {
+			ends = []int8{0}
+		}
+		for _, e := range ends {
+			x, y := tm.ref(b, vref{item: p[0]}, e), tm.ref(b, vref{item: p[1]}, e)
+			ops := (&compiler{b: b}).opsOf(x, y)
+			all = append(all, leaf(lit{kind: lDiff, x: x, y: y, ops: ops}), leaf(lit{kind: lDiff, x: y, y: x, ops: ops}))
+		}
 	}
 	return fAndOf(all...)
 }
