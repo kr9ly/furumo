@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -77,7 +78,9 @@ func (g *graph) finishInner(e env, keys []int32, busy int, base string) []finish
 				if r.got.name != "" {
 					lab += finishSep + r.got.text()
 				}
-				next = append(next, finished{env: r.env, label: lab, pend: append(append([]int32{}, f.pend...), r.pend...)})
+				// r.env は作業用の領域にあるので、次の finishOne で上書きされる。写してから持つ
+				kept := &envData{tab: r.env.tab, v: slices.Clone(r.env.v)}
+				next = append(next, finished{env: kept, label: lab, pend: append(append([]int32{}, f.pend...), r.pend...)})
 			}
 		}
 		out = next
