@@ -52,6 +52,7 @@ func TestCorpus(t *testing.T) {
 		{"relation-values/key", true, []string{"サーバー"}, nil},
 		{"relation-values/group", true, []string{"グループサーバー"}, nil},
 		{"relation-values/count", true, []string{"グループサーバー"}, nil},
+		{"relation-values/nested", true, []string{"ポイントサーバー"}, nil},
 	}
 	muts, _ := filepath.Glob("testdata/corpus/bike-rental/mutations/*")
 	for _, m := range muts {

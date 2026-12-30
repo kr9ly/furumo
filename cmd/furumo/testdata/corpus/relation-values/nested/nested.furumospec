@@ -1,0 +1,74 @@
+actor 店員
+shape ネットワーク越し { }
+
+system ポイントサーバー as ネットワーク越し {
+  describe "会員のポイントを管理するサーバー"
+  entity 会員 {
+    state ポイントカード: 有効 { describe "使えるポイントカード"; @note "ポイントカードは無効にならない" }
+  }
+  decision 残高() {
+    describe "交換に足りるかを判定する"
+    result 足りる
+    result 足りない
+  }
+  decision 上限() {
+    describe "付与すると、保有できる上限を超えるかを判定する"
+    result 超えない
+    result 超える
+  }
+  entry ポイントを付与する command by 店員 {
+    describe "会員にポイントを付与する"
+    given 会員: 会員 "付与する会員"
+    call 上限() {
+      when result 超えない { result 付与した }
+      when result 超える { fail 保有の上限 }
+    }
+  }
+  entry ポイントを交換する command by 店員 {
+    describe "ポイントを景品と交換する"
+    given 会員: 会員 "交換する会員"
+    call 残高() {
+      when result 足りる { result 交換した }
+      when result 足りない { fail 残高不足 }
+    }
+  }
+  entry 残高を確かめる query by 店員 {
+    describe "交換に足りる残高があるかを確かめる"
+    given 会員: 会員 "確かめる会員"
+    call 残高() {
+      when result 足りる { result まだ交換できる }
+      when result 足りない { result もう交換できない }
+    }
+  }
+}
+
+values 景品 {
+  item ポイント: int 0..1000 of ポイントサーバー.会員 { describe "会員のポイント"; example 100 }
+  item 付与量: int 1..100 of environment { describe "付与するポイント"; example 50 }
+  item 景品の点数: int 100..100 of environment { describe "景品に要るポイント"; example 100 }
+  after ポイントサーバー.ポイントを付与する is 付与した { ポイント to ポイント + 付与量 }
+  after ポイントサーバー.ポイントを交換する is 交換した { ポイント to ポイント - 景品の点数 }
+  ポイントサーバー.上限 is 超えない when ポイント + 付与量 <= 1000
+  ポイントサーバー.上限 is 超える when ポイント + 付与量 > 1000
+  ポイントサーバー.残高 is 足りる when ポイント >= 景品の点数
+  ポイントサーバー.残高 is 足りない when ポイント < 景品の点数
+}
+
+usecase 付与する by 店員 {
+  from ポイントサーバー.ポイントを付与する {
+    case ポイントサーバー.上限 is 超えない { scenario ポイントを付与する }
+    case ポイントサーバー.上限 is 超える { scenario 上限を超えて付与できない }
+  }
+}
+usecase 交換する by 店員 {
+  from ポイントサーバー.ポイントを交換する {
+    case ポイントサーバー.残高 is 足りる { scenario 景品と交換する { setup ポイントを付与する } }
+    case ポイントサーバー.残高 is 足りない { scenario 残高が足りない }
+  }
+}
+usecase 確かめる by 店員 {
+  from ポイントサーバー.残高を確かめる {
+    case ポイントサーバー.残高 is 足りる { scenario 交換したあとも足りる { setup 景品と交換する } }
+    case ポイントサーバー.残高 is 足りない { scenario 交換したあとは足りない { setup 景品と交換する } }
+  }
+}
