@@ -70,6 +70,7 @@ func TestCreateSetsValueItem(t *testing.T) {
 // create の値の項目の書き誤り。
 func TestCreateValueItemErrors(t *testing.T) {
 	for _, c := range []struct{ to, want string }{
+		{`ポイント = "a"`, `"ポイント" is not a text`},
 		{"名前 = 1", "nor a value item of it"},
 		{"ポイント = 有効", "is not a constant"},
 		{"ポイント = 2000", `"サーバー.create 会員", "ポイント" can become more than 1000`},
@@ -92,5 +93,21 @@ func TestPreconditionAfterConstant(t *testing.T) {
 	spec := fmt.Sprint(pre.Rows, tbl.Rows)
 	if !strings.Contains(spec, "会員を登録する") || strings.Contains(spec, "ポイントが99以下") || strings.Contains(spec, "（「」") {
 		t.Errorf("代入した値の条件が、事前条件に残っている:\n%s", spec)
+	}
+}
+
+// create の { } に、文字列と時刻の定数を書ける。
+func TestCreateSetsTextAndTime(t *testing.T) {
+	src := strings.Replace(bornSpec, "ポイント = 0 }", `ポイント = 0; 名 = "新規"; 受付 = 23:59 }`, 1)
+	src = strings.Replace(src, "values 会員の値 {", "values 会員の値 {\n  item 名: text 1..8 of サーバー.会員 { example \"a\" }\n  item 受付: time minute of サーバー.会員 { example 10:00 }", 1)
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "constant") || strings.Contains(d.Msg, "text") || strings.Contains(d.Msg, "string") {
+			t.Errorf("エラーがある: %s", d.Msg)
+		}
 	}
 }

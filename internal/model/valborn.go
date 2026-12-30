@@ -140,6 +140,15 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 	case it.kind == vMany:
 		report("%q is a many. create cannot set a many or its count", in.Name)
 		return
+	case in.Str != nil:
+		if it.kind != vText {
+			report("%q is not a text. %s is a string", in.Name, in.Value)
+			return
+		}
+		v = vOperand{item: -1, str: in.Str}
+	case it.kind == vText:
+		report("%q is a text. write a string in quotes, not %q", in.Name, in.Value)
+		return
 	case it.kind == vEnum:
 		if indexOf(it.enum, in.Value) < 0 {
 			report("%q is not a value of %q%s", in.Value, it.name, nearName(in.Value, it.enum))
