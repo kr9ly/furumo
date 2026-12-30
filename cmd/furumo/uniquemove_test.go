@@ -20,3 +20,12 @@ func TestMoveUniqueReference(t *testing.T) {
 		}
 	}
 }
+
+// どの組み合わせでも起きる食い違いは、「同じインスタンスなら」を添えた行を重ねて出さない。
+func TestSameInstanceErrorIsNotRepeated(t *testing.T) {
+	var out bytes.Buffer
+	run([]string{"check", "testdata/unique-twice"}, &out, &out)
+	if got := strings.Count(out.String(), "may already exist"); got != 1 {
+		t.Error(out.String())
+	}
+}

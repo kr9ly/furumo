@@ -1869,6 +1869,10 @@ func directAnnotations(at syntax.Item) []*syntax.Annotation {
 func (m *Model) reportFlow() {
 	for site, msgs := range m.flow.bad {
 		for msg := range msgs {
+			// どの組み合わせでも起きる食い違いは、「同じインスタンスなら」を添えた行を重ねて出さない
+			if i := strings.LastIndex(msg, `. when "`); i >= 0 && strings.HasSuffix(msg, " are the same instance") && msgs[msg[:i]] {
+				continue
+			}
 			m.errf(site, "%s", msg)
 		}
 	}

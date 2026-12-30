@@ -1,0 +1,24 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別で登録"; state 状態: 有効 { describe "有効" } }
+  entity 商品 { external "別で登録"; state 販売: 販売中 { describe "販売中" } }
+entity お気に入り {
+  references 会員: 会員 [1] "お気に入りに入れた会員"
+  references 商品: 商品 [1] "お気に入りに入れた商品"
+  unique 会員, 商品
+}
+  entry 登録する command by 利用者 {
+    describe "登録する"
+given 会員: 会員 "ログインしている会員"
+given 商品: 商品 "お気に入りに入れる商品"
+given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+when お気に入り is not null { fail 登録済み }
+when お気に入り is null {
+  create お気に入り { 会員 = 会員; 商品 = 商品 }
+  create 新: お気に入り "もう1件" { 会員 = 会員; 商品 = 商品 }
+  result 登録完了
+}
+  }
+}
