@@ -2987,7 +2987,7 @@ func setupRefText(p keptPath, g string, refs []setupRef) string {
 }
 
 // setup の手順 k の given のうち、前の setup の名前の違う given と同じレコードのもの（結ぶ行）と、new で別のレコードにしたものの文。
-// 「「統合元の会員」: 1の「統合先の会員」」「「統合先の会員」: 1の会員とは別の会員」。
+// 「「統合元の会員」: 1の「統合先の会員」」「「統合先の会員」: ここまでの手順で使っていない会員」。
 func setupStepRefs(p keptPath, k int) []string {
 	s := p.setup[k]
 	var out []string
@@ -3021,7 +3021,8 @@ func setupStepRefs(p keptPath, k int) []string {
 	return out
 }
 
-// new で別のレコードにした given（subj）の文。手順 k より前の setup で、同じ entity のレコードを使った手順を並べる。
+// new で別のレコードにした given（subj）の文。手順 k より前の setup で、同じ entity のレコードを使っていれば
+// 「「統合先の会員」: ここまでの手順で使っていない会員」。手順の番号は並べない（手順の数に依らず同じ文にする）。
 func newRecordText(p keptPath, k int, subj, g string) string {
 	var entity string
 	if k < len(p.setup) {
@@ -3032,19 +3033,14 @@ func newRecordText(p keptPath, k int, subj, g string) string {
 	if entity == "" {
 		return ""
 	}
-	var steps []string
 	for j := 0; j < k && j < len(p.setup); j++ {
 		for _, r := range p.setup[j].rec {
 			if recordEntity(r) == entity {
-				steps = append(steps, strconv.Itoa(j+1))
-				break
+				return subj + ": ここまでの手順で使っていない" + entity
 			}
 		}
 	}
-	if len(steps) == 0 {
-		return ""
-	}
-	return subj + ": " + strings.Join(steps, "と") + "の" + entity + "とは別の" + entity
+	return ""
 }
 
 // レコードの番号（「\x07会員#2」）の entity の名前。
