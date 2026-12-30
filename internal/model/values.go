@@ -795,7 +795,7 @@ func (r *vResolver) operand(at syntax.Item, o *syntax.Operand) vOperand {
 	}
 	if !ok {
 		if _, set, one := r.m.setGivens(o.Path[0]); set && !one {
-			r.errf(at, "%q is a set of records in one operation and something else in another. give the given of [*] a name used for one set only", o.Path[0])
+			r.errf(at, "%q is a set of records in one operation and something else in another. values cannot yet use one name for sets of two kinds of records, or for a set and a single record, so give the given of [*] a name used for one set only", o.Path[0])
 		}
 	}
 	if !ok && len(o.Path) >= 2 {
