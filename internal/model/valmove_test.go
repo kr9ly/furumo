@@ -319,3 +319,92 @@ func TestReadAfterReferenceMoveRewritten(t *testing.T) {
 		}
 	}
 }
+
+// setup で書き換えた値は、付け替えたあとに読む遷移先の given の項目につながる。
+func TestReadAfterReferenceMoveChained(t *testing.T) {
+	rewriteMovedReads = true
+	defer func() { rewriteMovedReads = false }()
+	f, errs := syntax.Parse("g.furumospec", movedRefSetupSpec)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	m, _ := Build([]*syntax.File{f})
+	data := renderTestDataScope(t, m, []string{"注文サーバー"})
+	for _, want := range []string{"手順1のあと: 「新しい届け先の住所」の距離", "| 25 | 30 | 30 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+}
+
+const movedRefSetupSpec = `shape ネットワーク越し {
+  fail 通信エラー not applied
+}
+system 注文サーバー as ネットワーク越し {
+  entity 会員 {
+    state 状態: 有効 { describe "有効な会員" }
+    references 届け先: 住所 0..1 "既定の届け先"
+  }
+  entity 住所 {
+    state 状態: 登録済み { describe "登録した住所" }
+  }
+  entry 届け先を登録する command by 会員本人 {
+    describe "最初の届け先を登録する"
+    given 会員: 会員 "会員"
+    given 住所: 住所 "登録する住所"
+    when 会員.届け先 is null {
+      move 会員.届け先: null to 住所
+      result 登録した
+    }
+    when 会員.届け先 is not null { fail 登録済み }
+  }
+  entry 倉庫を移す command by 会員本人 {
+    describe "住所の距離を書き換える"
+    given 住所: 住所 "書き換える住所"
+    when 住所.状態 is 登録済み {
+      call 移す() {
+        when result 移した { result 移した }
+        when result 移せない { result 移せない }
+      }
+    }
+  }
+  decision 移す() { result 移した; result 移せない }
+  entry 届け先を変える command by 会員本人 {
+    describe "既定の届け先を変えて、送料を確かめる"
+    given 会員: 会員 "会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is not 元の住所 { fail 変わっていた }
+    when 会員.届け先 is 元の住所 {
+      move 会員.届け先: 元の住所 to 新しい住所
+      call 送料() {
+        when result 無料 { result 変えた }
+        when result 有料 { result 送料がかかる }
+      }
+    }
+  }
+  decision 送料() { result 無料; result 有料 }
+
+}
+actor 会員本人
+values 送料 {
+  item 距離: int 0..100 of 注文サーバー.住所 { describe "倉庫からの距離"; example 10 }
+  注文サーバー.移す is 移した when 住所.距離 <= 90
+  注文サーバー.移す is 移せない when 住所.距離 > 90
+  after 注文サーバー.移す is 移した { 住所.距離 to 住所.距離 + 5 }
+  注文サーバー.送料 is 無料 when 会員.届け先.距離 <= 30
+  注文サーバー.送料 is 有料 when 会員.届け先.距離 > 30
+}
+usecase 倉庫を移す by 会員本人 {
+  from 注文サーバー.倉庫を移す {
+    case 注文サーバー.移す is 移した { scenario 住所の距離を書き換える }
+    case 注文サーバー.移す is 移せない { scenario 距離が大きいと書き換えない }
+  }
+}
+usecase 届け先を変える by 会員本人 {
+  from 注文サーバー.届け先を変える {
+    case 注文サーバー.送料 is 無料 { scenario 無料になる { setup 住所の距離を書き換える as 移動; given 新しい住所 is 移動.住所; new 元の住所 } }
+    case 注文サーバー.送料 is 有料 { scenario 有料になる }
+  }
+}
+`
