@@ -1086,6 +1086,22 @@ func (m *Model) labelQuals() {
 		}
 		it.name = names[id]
 	}
+	// 名前を付けない項目のうち、集合の中の1件の given の呼び方があるもの
+	quals := map[int32]bool{}
+	for _, id := range sh.qualOf {
+		quals[id] = true
+	}
+	for id, n := range names {
+		it := &sh.items[id]
+		if quals[id] || n == it.name {
+			continue
+		}
+		if it.written == "" {
+			it.written = it.name
+		}
+		it.prior = strings.TrimSuffix(n, it.name) + "前の" + it.name
+		it.name = n
+	}
 	// 事後条件の文で、呼び出しの前の値を言う名前。「「統合元の会員」の前の会員番号」
 	for k, id := range sh.qualOf {
 		it := &sh.items[id]
@@ -1105,6 +1121,8 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 	sh := m.vals.vShared
 	multi := m.multiGivens()
 	desc := map[qualKey]map[string]bool{}
+	// 集合の中の1件の given ごとの呼び方（鍵は、名前を付けない項目と given の名前）
+	member := map[qualKey]map[string]bool{}
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
@@ -1134,6 +1152,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 					}
 				}
 			}
+			members := collMembers(sys.Entries[ename].Body)
 			for _, it := range sys.Entries[ename].Body {
 				g, ok := it.(*syntax.Given)
 				if !ok {
@@ -1146,6 +1165,25 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 				ent, _ := m.givenEntity(g, scope{sys: sys})
 				if ent == nil || !multi[ent][g.Name] || count[ent] < 2 {
 					continue
+				}
+				// 集合に足す（入っている）1件の値は、名前を付けた項目が無ければ、名前を付けない項目で持つ
+				for ck := range sh.collChildOf {
+					parent, ok := sh.collOf[ck.qual]
+					if !ok || parent < 0 || !members[g.Name] {
+						continue
+					}
+					if q, ok := sh.qualOf[qualKey{ck.base, g.Name}]; ok && !sh.aliased[q] {
+						continue
+					}
+					for _, r := range sh.rootOf(ck.base).srcRefs {
+						if r[0] == sname && sys.Entities[r[1]] == ent {
+							k := qualKey{ck.base, g.Name}
+							if member[k] == nil {
+								member[k] = map[string]bool{}
+							}
+							member[k][phrase] = true
+						}
+					}
 				}
 				for k, id := range sh.qualOf {
 					if k.qual != g.Name || sh.aliased[id] {
@@ -1175,6 +1213,22 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 		}
 		if ds := desc[k]; len(ds) == 1 {
 			label[id] = sortedKeys(ds)[0] + "の" + sh.items[k.base].name
+			same[label[id]]++
+		}
+	}
+	// 名前を付けない項目は、呼び方が1つに決まるときだけ呼び直す
+	phrases := map[int32]map[string]bool{}
+	for k, ds := range member {
+		if phrases[k.base] == nil {
+			phrases[k.base] = map[string]bool{}
+		}
+		for d := range ds {
+			phrases[k.base][d] = true
+		}
+	}
+	for id, ds := range phrases {
+		if len(ds) == 1 {
+			label[id] = sortedKeys(ds)[0] + "の" + sh.items[id].name
 			same[label[id]]++
 		}
 	}
@@ -1786,4 +1840,36 @@ func (m *Model) givenPhrase(body []syntax.Item, g *syntax.Given, depth int) stri
 		}
 	}
 	return ""
+}
+
+// 集合に足すか外すか、集合に入っているかを言う文に出る名前（given の名前を含む）。
+func collMembers(body []syntax.Item) map[string]bool {
+	out := map[string]bool{}
+	var walk func(e syntax.Expr)
+	walk = func(e syntax.Expr) {
+		switch e := e.(type) {
+		case *syntax.Binary:
+			walk(e.Left)
+			walk(e.Right)
+		case *syntax.Atom:
+			if e.Quant != "" && len(e.Values) > 0 && len(e.Path) > 0 {
+				out[e.Path[0]] = true
+				for _, v := range e.Values {
+					out[v] = true
+				}
+			}
+		}
+	}
+	walkItems(body, func(it syntax.Item) {
+		switch it := it.(type) {
+		case *syntax.SetChange:
+			out[it.Item] = true
+			if len(it.Target) > 0 {
+				out[it.Target[0]] = true
+			}
+		case *syntax.When:
+			walk(it.Cond)
+		}
+	})
+	return out
 }

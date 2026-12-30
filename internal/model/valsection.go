@@ -71,6 +71,9 @@ func (m *Model) withSection(items []int32, triggers map[string]bool, made map[st
 	for _, id := range sh.qualOf {
 		changed = changed || !sh.aliased[id] && names[id] != sh.items[id].name
 	}
+	for id, n := range names {
+		changed = changed || n != sh.items[id].name
+	}
 	for id, label := range m.collLabels(triggers) {
 		changed = changed || label != sh.items[id].name
 	}

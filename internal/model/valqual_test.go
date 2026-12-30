@@ -895,7 +895,7 @@ usecase グループに入れる by 管理者 {
 // 関係で決めて名前を書いた given の項目は、もとの given の説明と関連端の名前で書く。
 func TestNamedRelGivenItemLabel(t *testing.T) {
 	doc := renderTestDataScope(t, loadRefundWith(t, namedRelGivenSpec), []string{"グループサーバー"})
-	if !strings.Contains(doc, "「入れる先のグループ」の責任者のポイント") || strings.Contains(doc, "責任者.ポイント") {
+	if !strings.Contains(doc, "| 「グループに入れる会員」のポイント |") || !strings.Contains(doc, "「入れる先のグループ」の責任者のポイント") || strings.Contains(doc, "責任者.ポイント") {
 		t.Errorf("見出しか文が、書いた名前のまま:\n%s", doc)
 	}
 }
