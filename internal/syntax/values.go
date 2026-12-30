@@ -1015,13 +1015,7 @@ func (p *parser) factor() (*Operand, error) {
 		}
 	case t.Kind == TokIdent && !t.Quoted && isLiteral(t.Text):
 		p.pos++
-		lit := t.Text
-		// 「:」と数字が空白をはさまずに続けば、時刻の続き
-		for p.at(TokPunct, ":") && p.adjacent(p.pos-1) && p.toks[p.pos+1].Kind == TokIdent && p.adjacent(p.pos) && isDigits(p.toks[p.pos+1].Text) {
-			lit += ":" + p.toks[p.pos+1].Text
-			p.pos += 2
-		}
-		op.Lit = lit
+		op.Lit = p.clock(t.Text)
 	default:
 		if t.Kind == TokIdent && !t.Quoted && strings.Contains(" < > + - * / % ", " "+t.Text+" ") {
 			return nil, p.errAt(t, "expected an item, a bound, or a constant. found %s", p.describe(t))
@@ -1080,6 +1074,15 @@ func (p *parser) operand() (*Operand, error) {
 		return nil, p.errAt(p.peek(), "a calculation is written only in a comparison or after to. found %q", p.peek().Text)
 	}
 	return op, nil
+}
+
+// 定数 lit のあとに、「:」と数字が空白をはさまずに続けば、時刻の続きとして読む。
+func (p *parser) clock(lit string) string {
+	for p.at(TokPunct, ":") && p.adjacent(p.pos-1) && p.toks[p.pos+1].Kind == TokIdent && p.adjacent(p.pos) && isDigits(p.toks[p.pos+1].Text) {
+		lit += ":" + p.toks[p.pos+1].Text
+		p.pos += 2
+	}
+	return lit
 }
 
 // i番目の字句と、i+1番目の字句が、空白をはさまずに続いているか。

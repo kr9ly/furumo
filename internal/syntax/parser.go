@@ -3,6 +3,7 @@ package syntax
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -1113,11 +1114,10 @@ func (p *parser) inits() ([]Init, error) {
 		if err := p.punct("="); err != nil {
 			return nil, err
 		}
-		value, err := p.name("a value")
-		if err != nil {
+		in := Init{Name: name}
+		if err := p.initValue(&in); err != nil {
 			return nil, err
 		}
-		in := Init{Name: name, Value: value}
 		if p.at(TokPunct, "{") {
 			if in.Inner, err = p.inits(); err != nil {
 				return nil, err
@@ -1130,6 +1130,27 @@ func (p *parser) inits() ([]Init, error) {
 	}
 	p.pos++ // }
 	return out, nil
+}
+
+// { 名前 = 値 } の値。名前か数のほかに、時刻（23:59）と文字列の定数を書ける（create の値の項目）。
+func (p *parser) initValue(in *Init) error {
+	t := p.peek()
+	switch {
+	case t.Kind == TokString:
+		p.pos++
+		s := t.Text
+		in.Value, in.Str = strconv.Quote(s), &s
+	case t.Kind == TokIdent && !t.Quoted && isLiteral(t.Text):
+		p.pos++
+		in.Value = p.clock(t.Text)
+	default:
+		v, err := p.name("a value")
+		if err != nil {
+			return err
+		}
+		in.Value = v
+	}
+	return nil
 }
 
 // { 中のstate is 値 | 値; … }。値が1つなら、そのあとに { … } で、その値の中のstateの条件を書ける。

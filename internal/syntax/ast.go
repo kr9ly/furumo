@@ -310,6 +310,8 @@ type When struct {
 type Init struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// 値が文字列の定数なら、その中身。Value は、引用符つきの書き方
+	Str *string `json:"str,omitempty"`
 	// その値の中のstateに決めた値（{ 商品の有無 = あり { 注文可否 = 注文不可 } }）。定義と同じ入れ子に書く
 	Inner []Init `json:"inner,omitempty"`
 }
