@@ -144,6 +144,10 @@ func (g *graph) stepText(label, name string, got recv, from, to []int32, fromAct
 	case strings.HasPrefix(label, labelExt):
 		rest := strings.TrimPrefix(label, labelExt)
 		if i := strings.LastIndex(rest, "が"); i >= 0 {
+			if record, ok := strings.CutSuffix(rest[:i], "."+syntax.ExistState); ok {
+				text = fmt.Sprintf("outside the furumospec, %q is created", record)
+				break
+			}
 			text = fmt.Sprintf("outside the furumospec, %q becomes %q", rest[:i], rest[i+len("が"):])
 		} else {
 			text = "outside the furumospec, " + rest
@@ -243,6 +247,9 @@ func (g *graph) changerBase(label string, got recv) string {
 	case strings.HasPrefix(label, labelExt):
 		rest := strings.TrimPrefix(label, labelExt)
 		if i := strings.LastIndex(rest, "が"); i >= 0 {
+			if record, ok := strings.CutSuffix(rest[:i], "."+syntax.ExistState); ok {
+				return fmt.Sprintf("a change outside the furumospec (%q being created)", record)
+			}
 			return fmt.Sprintf("a change outside the furumospec (%q becoming %q)", rest[:i], rest[i+len("が"):])
 		}
 		return "a change outside the furumospec"

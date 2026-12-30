@@ -117,10 +117,29 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 		}
 		m.existStates[e] = st
 		m.existTracked[st] = tracked[e]
+		// 外で作られるレコードを削除か作成する entity は、存在するかをノードに持つので、状態のグラフに、外で作られて
+		// 存在するようになるエッジを足す（値の external と同じ）。create も delete も無ければ、ノードに持たず、読むたびに
+		// どちらでもありうる値として読むので、足さない
+		if x := externalOf(e); x != nil && tracked[e] {
+			yes := st.Values[1]
+			if len(yes.Items) == 0 {
+				yes.Items = []syntax.Item{&syntax.External{Node: x.Node, Reason: x.Reason}}
+			}
+		}
 	}
 	for i, b := range bodies {
 		*b = m.lowerItems(*b, names[i])
 	}
+}
+
+// entity の「external "理由"」。無ければ nil。
+func externalOf(e *syntax.Entity) *syntax.External {
+	for _, it := range e.Items {
+		if x, ok := it.(*syntax.External); ok {
+			return x
+		}
+	}
+	return nil
 }
 
 // entity が持つ隠れた state。まだ足していなければ nil。

@@ -170,3 +170,44 @@ system サーバー as ネットワーク越し {
 		t.Errorf("%q が無い:\n%s", want, out)
 	}
 }
+
+// 外で作られる entity を削除する操作は、外で作られたレコードについて調べる。
+func TestExternalRecordIsCreatedOutside(t *testing.T) {
+	const head = `actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 商品 {
+    external "管理者が管理画面で登録する"
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity お気に入り { references 商品: 商品 0..1 "お気に入りの商品" }
+
+  entry お気に入りに入れる command by 利用者 {
+    describe "お気に入りに入れる"
+    given 商品: 商品 "商品"
+    create お気に入り: お気に入り "お気に入り" { 商品 = 商品 }
+    result 追加完了
+  }
+  entry 商品を削除する command by 利用者 {
+    describe "商品を削除する"
+    given 商品: 商品 "商品"
+    delete 商品
+    result 削除完了
+  }
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(head), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	run([]string{"check", dir}, &o, &e)
+	out := o.String() + e.String()
+	for _, want := range []string{`"お気に入り.商品" still points at a deleted record`, `outside the furumospec, "<サーバー.商品#1>" is created`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q が無い:\n%s", want, out)
+		}
+	}
+}
