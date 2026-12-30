@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -25,15 +26,15 @@ func (m *Model) checkGivenItemConds() {
 			}
 			for _, c := range g.Where {
 				if m.refs[ent][c.Field] == nil {
-					m.checkGivenItemCond(g, c, tr[0], ent)
+					m.checkGivenItemCond(g, c, tr[0], ent, body, sc)
 				}
 			}
 		})
 	}
 }
 
-func (m *Model) checkGivenItemCond(g *syntax.Given, c syntax.GivenCond, sys string, ent *syntax.Entity) {
-	field, others := m.givenCondItems(c, sys, ent)
+func (m *Model) checkGivenItemCond(g *syntax.Given, c syntax.GivenCond, sys string, ent *syntax.Entity, body []syntax.Item, sc scope) {
+	field, others, _ := m.givenCondRight(c, sys, ent, body, sc)
 	// 項目が無いことは、graph の検査が言う
 	if field < 0 {
 		return
@@ -71,6 +72,26 @@ func (m *Model) givenCondItems(c syntax.GivenCond, sys string, ent *syntax.Entit
 		}
 	}
 	return field, others
+}
+
+// givenCondItems に、右が「given の名前.項目の名前」の形を足したもの。その形なら、others はその given の entity の項目で、
+// qual は given の名前。同じ名前の値の項目があれば、そちらを読む。
+func (m *Model) givenCondRight(c syntax.GivenCond, sys string, ent *syntax.Entity, body []syntax.Item, sc scope) (field int32, others []int32, qual string) {
+	field, others = m.givenCondItems(c, sys, ent)
+	name, item, ok := strings.Cut(c.Name, ".")
+	if len(others) > 0 || !ok || constantValue.MatchString(c.Name) {
+		return field, others, ""
+	}
+	walkLowerItems(body, func(it syntax.Item) {
+		if g, ok := it.(*syntax.Given); ok && g.Name == name && others == nil {
+			if e, _ := m.entityQuiet(g.Type, sc); e != nil {
+				if f, _ := m.givenCondItems(syntax.GivenCond{Field: item}, sys, e); f >= 0 {
+					others, qual = []int32{f}, name
+				}
+			}
+		}
+	})
+	return field, others, qual
 }
 
 // 右の名前の項目のうち、左の項目と型が同じもの。無ければ -1。
@@ -116,7 +137,7 @@ func (m *Model) compileGivenConds() {
 				if m.refs[ent][c.Field] != nil {
 					continue
 				}
-				field, others := m.givenCondItems(c, tr[0], ent)
+				field, others, qual := m.givenCondRight(c, tr[0], ent, body, sc)
 				if field < 0 {
 					continue
 				}
@@ -133,6 +154,9 @@ func (m *Model) compileGivenConds() {
 				}
 				x := &vExpr{kind: exCompare, op: "is", l: vOperand{item: left}, r: vOperand{item: -1, lit: c.Name}}
 				if o := givenCondOther(vl, field, others); o >= 0 {
+					if q, ok := vl.qualOf[qualKey{o, qual}]; ok && qual != "" && !vl.aliased[q] {
+						o = q
+					}
 					x.r = vOperand{item: o}
 				} else if it := &vl.items[field]; it.kind == vEnum {
 					d := indexOf(it.enum, c.Name)
@@ -395,6 +419,10 @@ func (m *Model) resolveGivenCondItems(resolvers []*vResolver) {
 					continue
 				}
 				resolvers[max(bi, 0)].operand(g, &syntax.Operand{Path: []string{g.Name, c.Field}})
+				// 相手が「given の名前.項目」なら、その項目も作る
+				if _, others, qual := m.givenCondRight(c, tr[0], ent, body, sc); qual != "" && len(others) > 0 {
+					resolvers[max(bi, 0)].operand(g, &syntax.Operand{Path: strings.SplitN(c.Name, ".", 2)})
+				}
 			}
 		})
 	}

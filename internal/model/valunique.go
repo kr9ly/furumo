@@ -123,11 +123,23 @@ func (f *flow) checkAfterUnique(set envSet, sys, callee, result string, waits bo
 					own = field
 				}
 			}
+			// 書かない項目は、given の条件が、レコードのいまの値（「明細.枝番」）を相手にしていればよい
+			current := func(c syntax.GivenCond) bool { return values[c.Field] == "" && c.Name == wr.name+"."+c.Field }
+			if own != "" {
+				for _, name := range sortedKeys(fc.sc.givens) {
+					if g := f.condGivens[fc.norm(name)]; g != nil && fc.sc.givens[name] == e && slices.ContainsFunc(g.Where, func(c syntax.GivenCond) bool { return c.Field == own && current(c) }) {
+						own = ""
+						break
+					}
+				}
+			}
 			rest := set
 			for _, name := range sortedKeys(fc.sc.givens) {
 				g := f.condGivens[fc.norm(name)]
 				if waits || own != "" || g == nil || fc.sc.givens[name] != e || !f.checksMove(e, g, unique, wr.field, wr.value, fc) ||
-					slices.ContainsFunc(g.Where, func(c syntax.GivenCond) bool { return f.m.refs[e][c.Field] == nil && c.Name != values[c.Field] }) {
+					slices.ContainsFunc(g.Where, func(c syntax.GivenCond) bool {
+						return f.m.refs[e][c.Field] == nil && c.Name != values[c.Field] && !current(c)
+					}) {
 					continue
 				}
 				rest = f.notChecked(rest, g, e, &syntax.Move{Target: []string{wr.name, wr.field}}, fc)
@@ -138,7 +150,7 @@ func (f *flow) checkAfterUnique(set envSet, sys, callee, result string, waits bo
 				case waits:
 					how = "a check before the call is not enough, because another system is waited for. change it with an after on a decision that follows the check"
 				case own != "":
-					how = fmt.Sprintf("no given can choose by the value of %q that the record already has. write it in the same after", own)
+					how = fmt.Sprintf("check that a given chosen by \"%s is %s.%s\", the value that the record already has, is null", own, wr.name, own)
 				case wr.value == "":
 					how = "no given can be chosen by the value this after writes. write an item or a constant"
 				}

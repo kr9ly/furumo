@@ -237,7 +237,7 @@ usecase 行番号を変える by 利用者 {
 
 // 組のほかの項目のいまの値は、given の条件で言えないので、同じ after が書かなければエラー。
 func TestAfterChangesOneItemOfUnique(t *testing.T) {
-	if got := uniqueErrors(t, uniqueCompositeSpec); !strings.Contains(got, `no given can choose by the value of "枝番"`) {
+	if got := uniqueErrors(t, uniqueCompositeSpec); !strings.Contains(got, `"枝番 is 明細.枝番"`) {
 		t.Errorf("ほかの項目を書かない形がエラーでない:\n%s", got)
 	}
 	both := strings.Replace(uniqueCompositeSpec, "明細.行番号 to 新しい行番号 }", "明細.行番号 to 新しい行番号; 明細.枝番 to 他の枝番 }", 1)
@@ -292,5 +292,23 @@ func TestAfterOfEntryResultChangesUniqueItem(t *testing.T) {
 	}
 	if got := uniqueErrors(t, strings.Replace(uniqueEntrySpec, "番号 is 払い出した番号 }", "番号 is 7 }", 1)); got == "" {
 		t.Errorf("別の値で確かめた形がエラーでない")
+	}
+}
+
+// 変えない項目は、条件の相手に、レコードのいまの値を書く。テストデータは、その値をそろえる。
+func TestGivenConditionByOwnItem(t *testing.T) {
+	src := strings.Replace(uniqueCompositeSpec, "{ 行番号 is 新しい行番号 and 枝番 is 他の枝番 }", "{ 行番号 is 新しい行番号 and 枝番 is 明細.枝番 }", 1)
+	if got := uniqueErrors(t, src); got != "" {
+		t.Errorf("レコードのいまの値で確かめた形がエラー:\n%s", got)
+	}
+	f, errs := syntax.Parse("g.furumospec", src)
+	if len(errs) > 0 {
+		t.Fatalf("構文のエラー: %v", errs[0])
+	}
+	_, diags := Build([]*syntax.File{f})
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "is not a constant") {
+			t.Errorf("条件の相手を読めない: %s", d.Msg)
+		}
 	}
 }
