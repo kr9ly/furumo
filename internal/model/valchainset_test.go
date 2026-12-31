@@ -287,3 +287,17 @@ func TestChainSetDeletedCountOnly(t *testing.T) {
 		t.Errorf("つないだ集合を、つないでいないと言っている:\n%s", doc)
 	}
 }
+
+// 逆方向の関連端の delete all と move all も、集合を変える手順。つながず、集合を読む行は出さない。
+func TestChainSetBulkRelation(t *testing.T) {
+	for dir, what := range map[string]string{
+		"testdata/chaindeleteallrel": "下書きを削除する",
+		"testdata/chainmoveallrel":   "下書きの状態を変える",
+	} {
+		doc := renderChainSetDir(t, dir)
+		want := "「会員の下書き一覧」は、手順1が" + what + "ので、前の手順の値とつないでいない。この値を読む行は出していない"
+		if !strings.Contains(doc, want) || strings.Contains(doc, "「会員の下書き一覧」（文字数）") {
+			t.Errorf("%s: %q が無いか、行がある:\n%s", dir, want, doc)
+		}
+	}
+}

@@ -1,0 +1,52 @@
+actor 社員
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "下書きのサーバー"
+  entity 会員 {
+    external "別の画面で作る"
+    references 下書き: 下書き [*] inverse 作成者 "会員の下書き"
+  }
+  entity 下書き {
+    references 作成者: 会員 [1] "作成した会員"
+  }
+  decision 追加できるか確かめる() {
+    describe "下書きの件数を確かめる"
+    result 追加できる
+    fail 上限
+  }
+  entry 下書きを消す command by 社員 {
+    describe "下書きを全部消す"
+    given 会員: 会員 "消す会員"
+    delete all 会員.下書き
+    result 消した
+  }
+  entry 追加できるか調べる query by 社員 {
+    describe "下書きを追加できるか調べる"
+    given 会員: 会員 "調べる会員"
+    given 下書き一覧: 下書き [*] "会員の下書き一覧" { 作成者 is 会員 }
+    call 追加できるか確かめる() {
+      when result 追加できる { result 追加できる }
+      when fail 上限 { fail 上限 }
+    }
+  }
+}
+
+usecase 消す by 社員 {
+  from サーバー.下書きを消す {
+    scenario 下書きを消す
+  }
+}
+
+usecase 調べる by 社員 {
+  from サーバー.追加できるか調べる {
+    case サーバー.追加できるか確かめる is 追加できる { scenario 消したあとに追加できる { e2e { setup 下書きを消す; given 会員 is 会員 } } }
+    case サーバー.追加できるか確かめる is 上限 { scenario 消しても追加できない { e2e { setup 下書きを消す; given 会員 is 会員 } } }
+  }
+}
+
+values 件数 {
+  item 文字数: int 0..100 of サーバー.下書き { describe "下書きの文字数"; example 10 }
+  サーバー.追加できるか確かめる is 追加できる when sum 下書き一覧.文字数 < 100
+  サーバー.追加できるか確かめる is 上限 when sum 下書き一覧.文字数 >= 100
+}

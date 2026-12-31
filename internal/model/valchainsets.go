@@ -152,8 +152,15 @@ func (m *Model) changeIn(body []syntax.Item, sc scope, ents map[*syntax.Entity]b
 			}
 		case *syntax.Delete:
 			if len(it.Target) > 0 {
-				if e, hit := touches(it.Target[0]); hit {
-					set(entityName(e, it.Target[0]) + "を削除する")
+				e, hit := touches(it.Target[0])
+				name := it.Target[0]
+				// delete all 名前.関連端 は、関連端の先のレコードを削除する
+				if it.All && len(it.Target) > 1 {
+					e = m.pathEntity(e, it.Target[1:])
+					hit, name = e == nil || ents[e], strings.Join(it.Target, "の")
+				}
+				if hit {
+					set(entityName(e, name) + "を削除する")
 				}
 			}
 		case *syntax.Forget:
@@ -169,7 +176,13 @@ func (m *Model) changeIn(body []syntax.Item, sc scope, ents map[*syntax.Entity]b
 			if field == syntax.ExistState {
 				return
 			}
-			if e, hit := touches(it.Target[0]); hit {
+			e, hit := touches(it.Target[0])
+			// move all 名前.関連端.state は、関連端の先のレコードを変える
+			if it.All && len(it.Target) > 2 {
+				e = m.pathEntity(e, it.Target[1:len(it.Target)-1])
+				hit = e == nil || ents[e]
+			}
+			if hit {
 				set(entityName(e, it.Target[0]) + "の" + field + "を変える")
 			}
 		case *syntax.SetChange:
@@ -226,4 +239,16 @@ func (m *Model) setLink(coll int32, cs *caseSteps, wrote map[int32]bool, multi m
 		}
 	}
 	return 0, "", true
+}
+
+// entity e から、関連端の名前 path をたどった先の entity。たどれなければ nil。
+func (m *Model) pathEntity(e *syntax.Entity, path []string) *syntax.Entity {
+	for _, seg := range path {
+		end := m.refs[e][seg]
+		if end == nil {
+			return nil
+		}
+		e = end.target
+	}
+	return e
 }
