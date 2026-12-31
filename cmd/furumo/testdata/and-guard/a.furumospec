@@ -1,0 +1,18 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 届け先 {
+    external "別の画面で登録する"
+    state 種類: 自宅 { describe "自宅の届け先" } | 勤務先 { describe "勤務先の届け先" }
+  }
+
+  entry 確かめる query by 利用者 {
+    describe "届け先を確かめる"
+    given 届け先: 届け先 [0..1] "届け先"
+    when 届け先 is not null and 届け先.種類 is 自宅 { result 自宅 }
+    when 届け先 is not null and 届け先.種類 is 勤務先 { result 勤務先 }
+    when 届け先 is null { result なし }
+  }
+}

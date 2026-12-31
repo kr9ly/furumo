@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -314,6 +315,48 @@ func (f *flow) bindRelation(cur envSet, name string, rel *relGiven, fc fctx) env
 // 多重度 0..1 の関連端の先のレコードを読む所で、関連端が null の組み合わせを報告して外す。
 // 読むのは、関係をたどる名前（統合元.統合先.状態）と、関係で決めた given（given 前のキー: 端末.いまの認証キー の 前のキー.状態）。
 // 多重度 1 の関連端が指していないことは、状態のグラフが検査する。
+// 条件が読むレコードの存在を確かめる。and は左から読み、右の読みは、左が成り立つ組み合わせだけを対象にする
+// （when 届け先 is not null and 届け先.種類 is 自宅）。or と not の中の条件は、守りにしない。
+func (f *flow) guardCond(set envSet, at syntax.Item, cond syntax.Expr, fc fctx) envSet {
+	if b, ok := cond.(*syntax.Binary); ok && b.Kind == "and" {
+		outer := f.notNullRight
+		f.notNullRight = append(notNullNames(b.Right), outer...)
+		set = f.guardCond(set, at, b.Left, fc)
+		f.notNullRight = outer
+		return f.guardCond(f.filter(set, b.Left, fc), at, b.Right, fc)
+	}
+	for _, a := range atoms(cond) {
+		if !identity(a, fc.sc) {
+			set = f.guardNull(set, at, a.Path, fc)
+		}
+	}
+	return set
+}
+
+// 条件の中の「名前 is not null」の名前。
+func notNullNames(cond syntax.Expr) []string {
+	var out []string
+	for _, a := range atoms(cond) {
+		switch {
+		case len(a.Path) == 2 && a.Path[1] == syntax.ExistState:
+			if len(a.Values) == 1 && (a.Values[0] == syntax.ExistYes) != a.Not {
+				out = append(out, a.Path[0])
+			}
+		case len(a.Values) == 1 && a.Values[0] == syntax.Null && a.Not:
+			out = append(out, strings.Join(a.Path, "."))
+		}
+	}
+	return out
+}
+
+// 右に書いた「is not null」が守るはずだった読みなら、左に書くことを言う。
+func (f *flow) orderHint(name string) string {
+	if slices.Contains(f.notNullRight, name) {
+		return fmt.Sprintf(". \"and\" is read from left to right: write \"%s is not null\" on the left", name)
+	}
+	return ""
+}
+
 func (f *flow) guardNull(set envSet, at syntax.Item, path []string, fc fctx) envSet {
 	path = canonPath(path, fc.sc)
 	set = f.guardExist(set, at, path, fc)
@@ -409,7 +452,7 @@ func (f *flow) noRecord(at syntax.Item, fc fctx, r *refEnd, p, path []string) {
 		f.bad(at, fc, mult1Unlinked, strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
 		return
 	}
-	f.bad(at, fc, "%q may point at no record at this point, and %q reads that record. write when %q is null before reading it", strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."))
+	f.bad(at, fc, "%q may point at no record at this point, and %q reads that record. write when %q is null before reading it%s", strings.Join(p, "."), strings.Join(path, "."), strings.Join(p, "."), f.orderHint(strings.Join(p, ".")))
 }
 
 // 逆方向の関連端についての条件（any 会員.統合元.状態 is 統合済み、any 会員.統合元 is 元）を読む。

@@ -167,7 +167,7 @@ func (f *flow) guardExist(set envSet, at syntax.Item, path []string, fc fctx) en
 		}
 		if at != nil {
 			f.badEnv, f.badKey = e, key
-			f.bad(at, fc, "%q may be missing at this point, and %q reads that record. write when %q is null before reading it", path[0], strings.Join(path, "."), path[0])
+			f.bad(at, fc, "%q may be missing at this point, and %q reads that record. write when %q is null before reading it%s", path[0], strings.Join(path, "."), path[0], f.orderHint(path[0]))
 		}
 	}
 	return out

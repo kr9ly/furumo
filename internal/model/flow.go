@@ -429,7 +429,9 @@ type flow struct {
 	// when cancel を読んでいる間。遷移元が合わないことを、フロー解析では報告しない（グラフが報告する）
 	lenient int
 	// いま読んでいる経路が、ほかのsystemの呼び出しを待ったあとか
-	waited bool
+	// and の右に書いた「is not null」の名前。左の読みのエラーで、書く順を言う
+	notNullRight []string
+	waited       bool
 	// いま読んでいる move の対象のキーを、トリガーが始まってから読んでも変えてもいないか（組み合わせにキーが無い）。
 	// 待ったあとでも、始まりの値のままの食い違いは、始まりの食い違いとして状態のグラフで確かめる（2026-12-30）
 	startVal bool
@@ -1228,12 +1230,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 						f.noteAfterWait(w, a.Path, fc)
 					}
 				}
-				in := cur
-				for _, a := range atoms(w.Cond) {
-					if !identity(a, fc.sc) {
-						in = f.guardNull(in, w, a.Path, fc)
-					}
-				}
+				in := f.guardCond(cur, w, w.Cond, fc)
 				branch := f.filter(in, w.Cond, fc)
 				if len(cur) > 0 && f.quiet == 0 {
 					f.facts.whenVisited[w] = true

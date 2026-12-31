@@ -1522,11 +1522,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					at = wn
 				}
 				if len(f.m.refs) > 0 || len(f.m.existStates) > 0 {
-					for _, a := range atoms(wn.Cond) {
-						if !identity(a, fc.sc) {
-							in = f.guardNull(in, at, a.Path, fc)
-						}
-					}
+					in = f.guardCond(in, at, wn.Cond, fc)
 				}
 				branch := f.filter(in, wn.Cond, fc)
 				if len(branch) == 0 {
