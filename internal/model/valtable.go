@@ -241,13 +241,7 @@ func (m *Model) valueRows(g *Group) []vSectionRows {
 					rc.afters = append(rc.afters, ars)
 				}
 				if in.succ {
-					var made []eachColumn
-					for _, e := range m.eachColumns(from.Path) {
-						if createsEach(&in.paths[0], e.stmt) {
-							made = append(made, e)
-						}
-					}
-					rc.each = vl.eachSpecs(made, bi)
+					rc.each = vl.eachSpecs(vl.pathSets(&in.paths[0], m.eachColumns(from.Path)), bi)
 				}
 				rc.prio, rc.prioSame = prio, prioSame
 				rc.pins = in.pins

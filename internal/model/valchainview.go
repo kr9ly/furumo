@@ -428,7 +428,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 					r := &t.others[i]
 					cell := "-"
 					if slices.Contains(r.reads, col.item) {
-						cell = m.nonMatchCell(r, x, kids[col.item])
+						cell = m.bulkOtherCell(&s.cases[r.tcase], r, x, kids[col.item], m.nonMatchCell(r, x, kids[col.item]))
 					}
 					cells = append(cells, cell)
 					shown = shown || cell != "-"

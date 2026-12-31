@@ -46,7 +46,7 @@ func TestChainSetMemberName(t *testing.T) {
 // create [*] が写す値の期待値の列は、つないだ表にも出す。
 func TestChainSetCreateEach(t *testing.T) {
 	doc := renderChainSet(t)
-	if !strings.Contains(doc, "最初: カートが「注文するカート」の明細（数量） | 期待値: 注文数量 |") || !strings.Contains(doc, "| (99) | (99) |") {
+	if !strings.Contains(doc, "最初: カートが「注文するカート」の明細（数量） | 最初: カートがほかのカートの明細（数量） | 期待値: 注文数量 |") || !strings.Contains(doc, "| (99) | - | (99) |") {
 		t.Errorf("期待値の列が無い:\n%s", doc)
 	}
 }

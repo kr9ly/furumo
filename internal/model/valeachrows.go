@@ -3,6 +3,8 @@ package model
 import (
 	"slices"
 	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
 )
 
 // create [*] で作るテストケースは、元の集合が0件、1件、2件以上の行を持つ。2件以上の行は、写す項目の値をレコードごとに
@@ -14,30 +16,103 @@ type eachSpec struct {
 	kids []int32
 }
 
-// このブロックで行を足す集合。集合の項目を持つまとまりの番号が block。
-func (vl *valueLayer) eachSpecs(each []eachColumn, block int) []eachSpec {
+// 経路が、集合のレコードごとに処理する文（create [*]、delete all、move all）の集合。each は create [*] が値を写す項目。
+func (vl *valueLayer) pathSets(p *keptPath, each []eachColumn) []eachSpec {
 	var out []eachSpec
-	for _, e := range each {
+	for _, ev := range p.trace {
+		r := ev.rel()
+		name := r.cleared
+		switch {
+		case r.bulk != nil:
+			name = r.bulk.Name
+		case r.each != nil:
+			name = r.each.From
+		}
+		coll, ok := vl.collOf[name]
+		if !ok || slices.ContainsFunc(out, func(s eachSpec) bool { return s.coll == coll }) {
+			continue
+		}
+		s := eachSpec{coll: coll}
+		for _, e := range each {
+			if e.coll == coll && !slices.Contains(s.kids, e.kid) {
+				s.kids = append(s.kids, e.kid)
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// このブロックで行を足す集合。集合の項目を読むまとまりの番号が block（どれも読まなければ0）。
+func (vl *valueLayer) eachSpecs(specs []eachSpec, block int) []eachSpec {
+	var out []eachSpec
+	for _, s := range specs {
 		home := 0
 		for bi, b := range vl.groups {
-			if slices.Contains(b.use, e.coll) {
+			if slices.Contains(b.use, s.coll) {
 				home = bi
 				break
 			}
 		}
-		if home != block {
-			continue
-		}
-		i := slices.IndexFunc(out, func(s eachSpec) bool { return s.coll == e.coll })
-		if i < 0 {
-			out = append(out, eachSpec{coll: e.coll})
-			i = len(out) - 1
-		}
-		if !slices.Contains(out[i].kids, e.kid) {
-			out[i].kids = append(out[i].kids, e.kid)
+		if home == block {
+			out = append(out, s)
 		}
 	}
 	return out
+}
+
+// どれかの操作が delete all か move all を持つか。
+func (m *Model) hasBulkStatement() bool {
+	found := false
+	for _, tr := range m.allTriggers() {
+		body, _, _, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			switch it := it.(type) {
+			case *syntax.Move:
+				found = found || it.All
+			case *syntax.Delete:
+				found = found || it.All
+			}
+		})
+	}
+	return found
+}
+
+// delete all、move all、create [*] が処理する集合を、値の条件が読まなくても、値の層の項目にする（テストデータの列にする）。
+func (m *Model) registerBulkSets(resolvers []*vResolver) {
+	if len(resolvers) == 0 {
+		return
+	}
+	for _, tr := range m.allTriggers() {
+		body, _, _, ok := m.trigger(tr)
+		if !ok {
+			continue
+		}
+		walkLowerItems(body, func(it syntax.Item) {
+			path := ""
+			switch it := it.(type) {
+			case *syntax.Move:
+				if it.All && len(it.Target) == 2 {
+					path = it.Target[0]
+				}
+			case *syntax.Delete:
+				if it.All {
+					path = strings.Join(it.Target, ".")
+				}
+			case *syntax.Create:
+				path = it.From
+			}
+			if path == "" {
+				return
+			}
+			if ref, text, ok := m.relCollectionOf(path); ok {
+				resolvers[0].collItem(path, ref, text)
+			}
+		})
+	}
 }
 
 // 行の値の組の、集合 s の件数と、写す項目の値がレコードごとに違うか。件数を読まない行は、例の値の1件になる。
@@ -175,6 +250,10 @@ func (s eachSpec) note(vl *valueLayer, n int64) string {
 	case 1:
 		return name + "が1件"
 	}
+	// 値を写さない操作（delete all、move all）は、値の違いを言わない
+	if len(s.kids) == 0 {
+		return name + "が2件"
+	}
 	var ks []string
 	for _, k := range s.kids {
 		ks = append(ks, strings.TrimPrefix(vl.items[k].name, name+"."))
@@ -185,4 +264,81 @@ func (s eachSpec) note(vl *valueLayer, n int64) string {
 		each = refs[0][1]
 	}
 	return name + "が2件で、" + each + "ごとに" + strings.Join(ks, "と") + "が違う"
+}
+
+// レコードごとに処理する操作の、元の集合が2件以上の行には、条件に合わないレコードを1件入れる（処理されないことを
+// 確かめる。絞り込みの付け忘れを見つける）。cell はいまの欄で、値があればそのまま。集合 x.coll を経路が処理しない行と、
+// 2件より少ない行も、そのまま。
+func (m *Model) bulkOtherCell(tc *vTestCase, r *vValRow, x nonMatch, kids []int32, cell string) string {
+	vl := m.vals
+	if cell != "-" || r.model == nil || !tc.succ {
+		return cell
+	}
+	sets := vl.pathSets(&tc.path, nil)
+	if !slices.ContainsFunc(sets, func(s eachSpec) bool { return s.coll == x.coll }) {
+		return cell
+	}
+	n := int64(1)
+	for _, a := range r.model.ints {
+		if a.ref.item == x.coll && a.ref.count {
+			n = a.v
+		}
+	}
+	if n < 2 {
+		return cell
+	}
+	if x.unsupported {
+		return unsolvedCell
+	}
+	if len(kids) == 0 {
+		return "1件"
+	}
+	// 足すレコードの値は、例の値。条件に合う値が要るなら、解く
+	var pins []*fNode
+	for _, k := range kids {
+		it := &vl.items[k]
+		ref := vref{item: k, copy: 1}
+		switch {
+		case !vl.prep.exHas[k] || it.kind == vText:
+		case it.kind == vEnum && !it.ordered:
+			pins = append(pins, leaf(lit{kind: lEnum, x: ref, set: 1 << uint(vl.prep.ex[k])}))
+		default:
+			pins = append(pins, eqNode(vAtom{l: lit{kind: lDiff, x: ref, y: zeroRef, c: vl.prep.ex[k]}, quant: -1}))
+		}
+	}
+	b := r.block
+	if b == nil {
+		b = vl.all
+	}
+	k := &vChecker{vl: vl, b: b}
+	var elem []*fNode
+	if f := copyNode(vl, x.elem, x.coll, 1); f != nil {
+		elem = append(elem, f)
+	}
+	for _, parts := range [][]*fNode{append(slices.Clone(elem), pins...), elem} {
+		res := k.solve(k.withAssumes(fAndOf(parts...)))
+		if res.status != solveSat {
+			continue
+		}
+		var vs []string
+		for _, kid := range kids {
+			v := ""
+			for _, a := range res.model.ints {
+				if a.ref.item == kid && a.ref.copy == 1 {
+					v = formatValue(&vl.items[kid], a.v)
+				}
+			}
+			for _, a := range res.model.enums {
+				if a.ref.item == kid && a.ref.copy == 1 {
+					v = vl.items[kid].enum[a.v]
+				}
+			}
+			if v == "" {
+				v = exampleText(vl, kid)
+			}
+			vs = append(vs, v)
+		}
+		return "(" + strings.Join(vs, ", ") + ")"
+	}
+	return unsolvedCell
 }

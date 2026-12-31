@@ -2,8 +2,8 @@ screens: exit 0 furumospec has nothing for this document
 navigation: exit 0 furumospec has nothing for this document
 sequences: exit 0 
 scenario-tests: exit 0 
-test-data: exit 0 furumospec has nothing for this document
+test-data: exit 0 
 open-issues: exit 0 
 scenario-tests.サーバー: exit 0 
-test-data.サーバー: exit 0 furumospec has nothing for this document
+test-data.サーバー: exit 0 
 test-design.サーバー: exit 0 furumospec has nothing for this document

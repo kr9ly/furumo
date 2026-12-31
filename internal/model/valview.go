@@ -452,6 +452,19 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			}
 		}
 	}
+	// 件数の行がある集合は、条件が読まなくても列にする
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			if r.aim != aimEach {
+				continue
+			}
+			for _, i := range r.reads {
+				if vl.items[i].kind == vMany && vl.items[i].coll != "" {
+					used[i] = true
+				}
+			}
+		}
+	}
 	// create [*] が値を写す集合は、読む行があれば列にする
 	for _, e := range each {
 		if read[e.coll] {
@@ -506,7 +519,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 						sn.cells[[2]int{gi, i}] = "-"
 						continue
 					}
-					cell := m.nonMatchCell(r, x, kids[c])
+					cell := m.bulkOtherCell(&s.cases[r.tcase], r, x, kids[c], m.nonMatchCell(r, x, kids[c]))
 					sn.cells[[2]int{gi, i}] = cell
 					shown = shown || cell != "-"
 				}

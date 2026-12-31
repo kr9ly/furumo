@@ -390,6 +390,10 @@ func (m *Model) addTopValue(it syntax.Item) {
 
 // 名前の解決と番号づけ。トップレベルを先に解決し、ブロックはトップレベルの名前も引く。
 func (m *Model) resolveValues() {
+	// 値の定義が無くても、delete all と move all の操作があれば、件数の行のために値の層を作る
+	if m.vals == nil && m.hasBulkStatement() {
+		m.vals = &valueLayer{subs: &subTable{}, blocks: []*vBlock{{decl: &syntax.Values{}}}}
+	}
 	if m.vals == nil {
 		m.checkDecisions()
 		m.resolveCreated(nil)
@@ -418,6 +422,7 @@ func (m *Model) resolveValues() {
 		m.resolveCreated(resolvers)
 		m.checkCreateEachItems()
 		m.registerCreateEachItems(resolvers)
+		m.registerBulkSets(resolvers)
 		m.resolveGivenCondItems(resolvers)
 		m.resolveSetConds(resolvers)
 		m.checkGivenItemConds()

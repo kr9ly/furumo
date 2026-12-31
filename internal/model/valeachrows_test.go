@@ -40,3 +40,43 @@ func TestSumUpperBoundsCount(t *testing.T) {
 		t.Errorf("打ち切りになった:\n%s", doc)
 	}
 }
+
+// delete all と move all の操作も、元の集合が0件、1件、2件の行を持つ。値を写さないので、違う値は言わない。
+// 集合を値の条件が読まない操作にも出る。
+func TestBulkEachRows(t *testing.T) {
+	doc := renderValueTests(t, loadDirFiles(t, "testdata/eachbulk"))
+	for _, want := range []string{
+		"| 1 | 1-a | カートが「空にするカート」の明細が0件 | 0件 |",
+		"| 1 | 1-c | カートが「空にするカート」の明細が2件 |",
+		"| 1 | 1-c | 会員が「ログインしている会員」で出荷が「未出荷」の注文が2件 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "ごとにが違う") {
+		t.Errorf("写す項目の無い文が出た:\n%s", doc)
+	}
+}
+
+// 値の定義が1つも無くても、delete all の操作の行は出る。
+func TestBulkEachRowsWithoutValues(t *testing.T) {
+	doc := renderValueTests(t, loadDirFiles(t, "testdata/eachnovalues"))
+	if want := "| 1 | 1-c | カートが「空にするカート」の明細が2件 | 2件 |"; !strings.Contains(doc, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	}
+}
+
+// 2件以上の行には、条件に合わないレコードを1件入れる。0件と1件の行には入れない。
+func TestBulkRowsHaveNonMatchingRecord(t *testing.T) {
+	doc := renderValueTests(t, loadDirFiles(t, "testdata/eachbulk"))
+	for _, want := range []string{
+		"| 1 | 1-b | カートが「空にするカート」の明細が1件 | 1件 | - |",
+		"| 1 | 1-c | カートが「空にするカート」の明細が2件 | 2件 | 1件 |",
+		"| (3) (4) | (3) | (3) (4) |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}

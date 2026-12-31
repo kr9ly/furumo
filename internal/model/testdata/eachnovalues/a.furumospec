@@ -1,0 +1,19 @@
+actor 利用者
+shape 内部 { fail 条件不足 not applied }
+system サーバー as 内部 {
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+    external "外で作る"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    external "外で作る"
+  }
+  entry 空にする command by 利用者 {
+    given カート: カート "空にするカート"
+    given 中身: 明細 [*] { カート is カート }
+    delete all 中身
+    result 空にした
+  }
+}
+usecase 空にする by 利用者 { from サーバー.空にする { scenario 空にする } }
