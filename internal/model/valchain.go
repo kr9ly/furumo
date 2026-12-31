@@ -393,7 +393,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		var out []string
 		if vl.items[it].written == "" {
 			for k, x := range vl.items {
-				if x.base == it && int32(k) != it && x.parent >= 0 {
+				// base は、名前を付けた項目だけが持つ（ほかは 0 のままなので、番号0の項目と取り違えない）
+				if x.base == it && int32(k) != it && x.parent >= 0 && (x.qual != "" || vl.items[x.parent].qual != "" || vl.items[x.parent].coll != "") {
 					p := vl.items[x.parent].name
 					out = append(out, p+"の"+strings.TrimPrefix(x.name, p+"."))
 				}
@@ -603,7 +604,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					if vl.items[it].written == "" {
 						linked := map[string]bool{}
 						for k, x := range vl.items {
-							if x.base == it && int32(k) != it && x.parent >= 0 && linkOf(x.parent).ok {
+							if x.base == it && int32(k) != it && x.parent >= 0 && (x.qual != "" || vl.items[x.parent].qual != "" || vl.items[x.parent].coll != "") && linkOf(x.parent).ok {
 								p := vl.items[x.parent].name
 								linked[p+"の"+strings.TrimPrefix(x.name, p+".")] = true
 							}

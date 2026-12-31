@@ -165,7 +165,8 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 						continue
 					}
 					for _, st := range ch.steps {
-						if e := [3]int{st.num, int(i), int(st.at)}; st.at == a.ref.at && !entry[e] {
+						// 手順の after が書くだけの値は、テストする人が入れる値でも、準備する値でもない
+						if e := [3]int{st.num, int(i), int(st.at)}; st.at == a.ref.at && !entry[e] && !vl.writtenOnly(st, i) {
 							entry[e] = true
 							k := [2]int{st.num, int(i)}
 							count[k]++
@@ -884,4 +885,24 @@ func (ch *vChain) copiedFrom(from int32, num int) bool {
 		}
 	}
 	return false
+}
+
+// 手順 st で、項目 item を after が書くだけで、条件も式も読まないか。
+func (vl *valueLayer) writtenOnly(st chainStep, item int32) bool {
+	written := false
+	var reads []int32
+	for _, h := range st.hits {
+		for _, row := range vl.points[h.point].rows {
+			reads = exprItems(row.expr, reads)
+		}
+	}
+	for _, ar := range st.afters {
+		a := vl.blocks[ar.block].afters[ar.idx]
+		// afterReads は書く先も含むので、式が読む項目だけを集める
+		for _, t := range a.tos {
+			written = written || vl.unqualified(t.item) == item
+			reads = operandItems(t.val, reads)
+		}
+	}
+	return written && !slices.ContainsFunc(reads, func(r int32) bool { return r >= 0 && vl.unqualified(r) == item })
 }

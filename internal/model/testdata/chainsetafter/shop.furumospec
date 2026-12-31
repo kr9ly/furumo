@@ -1,0 +1,210 @@
+actor 購入者
+
+shape 内部 {
+  fail 対象外 not applied
+  fail 条件不足 not applied
+}
+
+system サーバー as 内部 {
+  describe "サーバー"
+
+  entity 会員 {
+    references 注文一覧: 注文 [*] inverse 会員 "会員の注文"
+    external "会員の管理の仕様で作る"
+  }
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+    external "カートの管理の仕様で作る"
+  }
+  entity 商品 {
+    external "商品の管理の仕様で作る"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+    unique カート, 商品
+  }
+  entity 注文明細 {
+    references 注文: 注文 [1] "この明細の注文"
+    references 商品: 商品 [1] "注文した商品"
+  }
+  entity 注文 {
+    references 注文明細: 注文明細 [*] inverse 注文 "注文の明細"
+    references 会員: 会員 [1] "注文した会員"
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+
+  entry 注文をまとめる command by 購入者 {
+    describe "未出荷の注文をまとめて発送する"
+    given 会員: 会員 "ログインしている会員"
+    given 未出荷一覧: 注文 [*] { 会員 is 会員 and 出荷 is 未出荷 }
+    when none 未出荷一覧 { fail 対象外 }
+    when any 未出荷一覧 {
+      call まとめて発送できるか確かめる() {
+        when result 発送する { result まとめて発送した }
+        when result 個別に発送する { fail 条件不足 }
+      }
+    }
+  }
+
+  entry 注文を取り下げる command by 購入者 {
+    describe "注文を取り下げる"
+    given 会員: 会員 "ログインしている会員"
+    given 取り下げる注文: 注文 "取り下げる注文"
+    given 未出荷一覧: 注文 [*] { 会員 is 会員 and 出荷 is 未出荷 }
+    when 取り下げる注文.会員 is not 会員 { fail 対象外 }
+    when 取り下げる注文.会員 is 会員 {
+      when 取り下げる注文.出荷 is 出荷済み { fail 対象外 }
+      when 取り下げる注文.出荷 is 未出荷 {
+        call 取り下げたあとの合計を確かめる() {
+          when result 取り下げる { result 取り下げた }
+          when result 取り下げない { fail 条件不足 }
+        }
+      }
+    }
+  }
+
+  entry 数量を確かめる command by 購入者 {
+    describe "カートの数量を確かめる"
+    given カート: カート "購入者のカート"
+    given 選んだ明細: 明細 "選んだ明細"
+    when 選んだ明細.カート is not カート { fail 対象外 }
+    when 選んだ明細.カート is カート {
+      call 数量の範囲を確かめる() {
+        when result 範囲内 { result 確かめた }
+        when result 範囲外 { fail 条件不足 }
+      }
+    }
+  }
+
+  entry カートに追加する command by 購入者 {
+    describe "商品をカートに追加する"
+    given カート: カート "購入者のカート"
+    given 商品: 商品 "追加する商品"
+    given 追加済み: 明細 [0..1] "追加済みの明細" { カート is カート and 商品 is 商品 }
+    when 追加済み is not null {
+      call 種類の数を確かめる() {
+        when result 上限内 { result 追加した }
+        when result 上限超え { fail 条件不足 }
+      }
+    }
+    when 追加済み is null { create 追加済み { カート = カート; 商品 = 商品 }; result 追加した }
+  }
+
+  entry 在庫を確かめる command by 購入者 {
+    describe "注文の前に在庫を確かめる"
+    given カート: カート "在庫を確かめるカート"
+    call 在庫を確かめる() {
+      when result 足りる { result 確かめた }
+      when result 足りない { fail 条件不足 }
+    }
+  }
+
+  entry 注文を確定する command by 購入者 {
+    describe "注文を確定する"
+    given 会員: 会員 "ログインしている会員"
+    given カート: カート "注文するカート"
+    given 中身: 明細 [*] { カート is カート }
+    call 確定できるか確かめる() {
+      when result 確定する {
+        create 新しい注文: 注文 "確定した注文" { 会員 = 会員; 出荷 = 未出荷 }
+        create 新しい明細: 注文明細 [*] from 中身 "注文の明細" { 注文 = 新しい注文; 商品 = 中身.商品; 注文数量 = 中身.数量 }
+        result 確定した
+      }
+      when result 確定しない { fail 条件不足 }
+    }
+  }
+
+  decision 確定できるか確かめる() { result 確定する; result 確定しない }
+  decision まとめて発送できるか確かめる() { result 発送する; result 個別に発送する }
+  decision 取り下げたあとの合計を確かめる() { result 取り下げる; result 取り下げない }
+  decision 数量の範囲を確かめる() { result 範囲内; result 範囲外 }
+  decision 種類の数を確かめる() { result 上限内; result 上限超え }
+  decision 在庫を確かめる() { result 足りる; result 足りない }
+}
+
+item 合計: int 0..100000 of サーバー.注文 { describe "合計金額"; example 500 }
+
+values 注文 {
+  サーバー.まとめて発送できるか確かめる is 発送する when count 未出荷一覧 >= 2 and sum 未出荷一覧.合計 >= 3000
+  サーバー.まとめて発送できるか確かめる is 個別に発送する when count 未出荷一覧 < 2 or sum 未出荷一覧.合計 < 3000
+  サーバー.取り下げたあとの合計を確かめる is 取り下げる when any 未出荷一覧.合計 >= 5000 or 取り下げる注文.合計 < 1000
+  サーバー.取り下げたあとの合計を確かめる is 取り下げない when all 未出荷一覧.合計 < 5000 and 取り下げる注文.合計 >= 1000
+}
+
+values 数量 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  サーバー.数量の範囲を確かめる is 範囲内 when all カート.明細.数量 >= 2 and all カート.明細.数量 <= 5
+  サーバー.数量の範囲を確かめる is 範囲外 when any カート.明細.数量 < 2 or any カート.明細.数量 > 5
+  サーバー.種類の数を確かめる is 上限内 when count カート.明細 <= 10
+  サーバー.種類の数を確かめる is 上限超え when count カート.明細 > 10
+  サーバー.確定できるか確かめる is 確定する when sum 中身.数量 >= 1
+  サーバー.確定できるか確かめる is 確定しない when sum 中身.数量 < 1
+  after サーバー.注文を確定する is 確定した { 新しい注文.合計 to sum 中身.数量 }
+}
+
+values 確定 {
+  item 注文数量: int 1..99 of サーバー.注文明細 { describe "注文した数量"; example 3 }
+}
+
+values 在庫 {
+  item 品目: many 0..5 of サーバー.カート {
+    describe "品目"
+    item 希望数: int 1..99 { example 3 }
+    item 在庫数: int 0..1000 { example 10 }
+  }
+  サーバー.在庫を確かめる is 足りる when all 品目.希望数 <= 品目.在庫数
+  サーバー.在庫を確かめる is 足りない when any 品目.希望数 > 品目.在庫数
+}
+
+usecase まとめる by 購入者 {
+  from サーバー.注文をまとめる {
+    case none 未出荷一覧 { scenario まとめる対象がない }
+    case any 未出荷一覧 {
+      case サーバー.まとめて発送できるか確かめる is 発送する { scenario まとめて発送する }
+      case サーバー.まとめて発送できるか確かめる is 個別に発送する { scenario まとめて発送しない { e2e { setup 注文を確定する; given 会員 is 会員 } } }
+    }
+  }
+}
+usecase 取り下げる by 購入者 {
+  from サーバー.注文を取り下げる {
+    case 取り下げる注文.会員 is not 会員 { scenario ほかの会員の注文 }
+    case 取り下げる注文.会員 is 会員 {
+      case 取り下げる注文.出荷 is 出荷済み { scenario 出荷した注文は取り下げない }
+      case 取り下げる注文.出荷 is 未出荷 {
+        case サーバー.取り下げたあとの合計を確かめる is 取り下げる { scenario 注文を取り下げる { e2e { setup 注文を確定する; given 取り下げる注文 is 新しい注文 } } }
+        case サーバー.取り下げたあとの合計を確かめる is 取り下げない { scenario 取り下げできない { e2e { setup 注文を確定する; given 取り下げる注文 is 新しい注文 } } }
+      }
+    }
+  }
+}
+usecase 数量を確かめる by 購入者 {
+  from サーバー.数量を確かめる {
+    case 選んだ明細.カート is not カート { scenario ほかのカートの明細 }
+    case 選んだ明細.カート is カート {
+      case サーバー.数量の範囲を確かめる is 範囲内 { scenario 数量が範囲内 }
+      case サーバー.数量の範囲を確かめる is 範囲外 { scenario 数量が範囲外 }
+    }
+  }
+}
+usecase カートに追加する by 購入者 {
+  from サーバー.カートに追加する {
+    case 追加済み is null { scenario 新しい商品を追加する }
+    case 追加済み is not null {
+      case サーバー.種類の数を確かめる is 上限内 { scenario 追加済みの商品を追加する }
+      case サーバー.種類の数を確かめる is 上限超え { scenario 追加できない }
+    }
+  }
+}
+usecase 在庫を確かめる by 購入者 {
+  from サーバー.在庫を確かめる {
+    case サーバー.在庫を確かめる is 足りる { scenario 在庫が足りる }
+    case サーバー.在庫を確かめる is 足りない { scenario 在庫が足りない }
+  }
+}
+usecase 確定する by 購入者 {
+  from サーバー.注文を確定する {
+    case サーバー.確定できるか確かめる is 確定する { scenario 注文を確定する { e2e } }
+    case サーバー.確定できるか確かめる is 確定しない { scenario 注文を確定できない }
+  }
+}

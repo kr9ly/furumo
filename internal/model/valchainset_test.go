@@ -205,3 +205,14 @@ func TestChainSetRemovedRecord(t *testing.T) {
 		t.Errorf("つないだ集合を、つないでいないと言っている:\n%s", doc)
 	}
 }
+
+// 手順の after が書くだけの値は、列にしない（前は例の値を出した）。名前を付けない項目が番号0でも、ほかの集合の項目を
+// その項目の読み替えと取り違えない（前は「品目の希望数は…同じ注文の値か決まらない」と言った）。
+func TestChainSetAfterWrittenColumn(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetafter")
+	for _, bad := range []string{"手順1: 合計", "品目の希望数は、手順", "品目の在庫数は、手順"} {
+		if strings.Contains(doc, bad) {
+			t.Errorf("%q がある:\n%s", bad, doc)
+		}
+	}
+}
