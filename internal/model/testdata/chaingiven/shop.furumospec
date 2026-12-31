@@ -1,0 +1,109 @@
+actor 購入者
+
+shape 内部 {
+  fail 対象外 not applied
+  fail 条件不足 not applied
+}
+
+system サーバー as 内部 {
+  describe "サーバー"
+
+  entity 会員 {
+    references 注文一覧: 注文 [*] inverse 会員 "会員の注文"
+    external "会員の管理の仕様で作る"
+  }
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+    external "カートの管理の仕様で作る"
+  }
+  entity 商品 {
+    external "商品の管理の仕様で作る"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+    unique カート, 商品
+  }
+  entity 注文明細 {
+    references 注文: 注文 [1] "この明細の注文"
+    references 商品: 商品 [1] "注文した商品"
+  }
+  entity 注文 {
+    references 注文明細: 注文明細 [*] inverse 注文 "注文の明細"
+    references 会員: 会員 [1] "注文した会員"
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+
+  entry 注文を取り下げる command by 購入者 {
+    describe "注文を取り下げる"
+    given 会員: 会員 "ログインしている会員"
+    given 取り下げる注文: 注文 "取り下げる注文"
+    given 未出荷一覧: 注文 [*] { 会員 is 会員 and 出荷 is 未出荷 }
+    when 取り下げる注文.会員 is not 会員 { fail 対象外 }
+    when 取り下げる注文.会員 is 会員 {
+      when 取り下げる注文.出荷 is 出荷済み { fail 対象外 }
+      when 取り下げる注文.出荷 is 未出荷 {
+        call 取り下げたあとの合計を確かめる() {
+          when result 取り下げる { result 取り下げた }
+          when result 取り下げない { fail 条件不足 }
+        }
+      }
+    }
+  }
+
+  entry 注文を確定する command by 購入者 {
+    describe "注文を確定する"
+    given 会員: 会員 "ログインしている会員"
+    given カート: カート "注文するカート"
+    given 中身: 明細 [*] { カート is カート }
+    call 確定できるか確かめる() {
+      when result 確定する {
+        create 新しい注文: 注文 "確定した注文" { 会員 = 会員; 出荷 = 未出荷 }
+        create 新しい明細: 注文明細 [*] from 中身 "注文の明細" { 注文 = 新しい注文; 商品 = 中身.商品; 注文数量 = 中身.数量 }
+        result 確定した
+      }
+      when result 確定しない { fail 条件不足 }
+    }
+  }
+
+  decision 確定できるか確かめる() { result 確定する; result 確定しない }
+  decision 取り下げたあとの合計を確かめる() { result 取り下げる; result 取り下げない }
+}
+
+item 合計: int 0..100000 of サーバー.注文 { describe "合計金額"; example 500 }
+
+values 注文 {
+  サーバー.取り下げたあとの合計を確かめる is 取り下げる when any 未出荷一覧.合計 >= 5000 or 取り下げる注文.合計 < 1000
+  サーバー.取り下げたあとの合計を確かめる is 取り下げない when all 未出荷一覧.合計 < 5000 and 取り下げる注文.合計 >= 1000
+}
+
+values 数量 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 金額: int 1..100000 of サーバー.明細 { describe "明細の金額"; example 300 }
+  サーバー.確定できるか確かめる is 確定する when sum 中身.数量 >= 1 and sum 中身.金額 <= 100000
+  サーバー.確定できるか確かめる is 確定しない when sum 中身.数量 < 1 or sum 中身.金額 > 100000
+  after サーバー.注文を確定する is 確定した { 新しい注文.合計 to sum 中身.金額 }
+}
+
+values 確定 {
+  item 注文数量: int 1..99 of サーバー.注文明細 { describe "注文した数量"; example 3 }
+}
+
+usecase 取り下げる by 購入者 {
+  from サーバー.注文を取り下げる {
+    case 取り下げる注文.会員 is not 会員 { scenario ほかの会員の注文 }
+    case 取り下げる注文.会員 is 会員 {
+      case 取り下げる注文.出荷 is 出荷済み { scenario 出荷した注文は取り下げない }
+      case 取り下げる注文.出荷 is 未出荷 {
+        case サーバー.取り下げたあとの合計を確かめる is 取り下げる { scenario 注文を取り下げる { e2e { setup 注文を確定する; given 取り下げる注文 is 新しい注文 } } }
+        case サーバー.取り下げたあとの合計を確かめる is 取り下げない { scenario 取り下げできない { e2e { setup 注文を確定する; given 取り下げる注文 is 新しい注文 } } }
+      }
+    }
+  }
+}
+usecase 確定する by 購入者 {
+  from サーバー.注文を確定する {
+    case サーバー.確定できるか確かめる is 確定する { scenario 注文を確定する { e2e } }
+    case サーバー.確定できるか確かめる is 確定しない { scenario 注文を確定できない }
+  }
+}

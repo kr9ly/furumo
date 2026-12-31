@@ -277,3 +277,58 @@ func TestChainSetUnwrittenRowsHold(t *testing.T) {
 		t.Errorf("coverage の報告: %q", got)
 	}
 }
+
+// 手順が作った注文を、トリガーの1件の given「取り下げる注文」が受け取る。行ごとに、手順1が作る注文の合計（明細の
+// 金額の和）を求めて、「手順1のあと:」の値と、テスト条件と、テストケースの分岐の条件を確かめる。
+func TestChainReceivedGivenRowsHold(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chaingiven")
+	_, table, found := strings.Cut(doc, "| 番号 | ID | テスト条件 | 最初: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 最初: カートが「注文するカート」の明細（金額） | 手順1のあと: 「取り下げる注文」の合計 |")
+	if !found {
+		t.Fatalf("つないだ表が無い:\n%s", doc)
+	}
+	const set = "会員が「ログインしている会員」で出荷が「未出荷」の注文"
+	seen := 0
+	for _, line := range strings.Split(table, "\n")[2:] {
+		if !strings.HasPrefix(line, "|") {
+			break
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		seen++
+		made := sum(cellValues(t, cells[4]))
+		if cells[5] != strconv.Itoa(made) {
+			t.Errorf("作る注文の合計は%d: %s", made, line)
+		}
+		orders := append(cellValues(t, cells[3]), made)
+		first := slices.ContainsFunc(orders, func(n int) bool { return n >= 5000 }) || made < 1000
+		// 番号3は取り下げる、番号4は取り下げできない
+		if first != (cells[0] == "3") {
+			t.Errorf("番号%sの分岐の条件に合わない（%v）: %s", cells[0], orders, line)
+		}
+		for _, text := range strings.Split(cells[2], "。") {
+			var holds bool
+			var n int
+			switch {
+			case text == set+"に「取り下げる注文」が含まれる":
+				holds = true
+			case strings.HasPrefix(text, set+"に、合計が"):
+				fmt.Sscanf(strings.TrimPrefix(text, set+"に、合計が"), "%d", &n)
+				holds = slices.Contains(orders, n)
+			case strings.HasPrefix(text, "「取り下げる注文」の合計が"):
+				fmt.Sscanf(strings.TrimPrefix(text, "「取り下げる注文」の合計が"), "%d", &n)
+				holds = made == n
+			}
+			if !holds {
+				t.Errorf("%q が成り立たない（%v）: %s", text, orders, line)
+			}
+		}
+	}
+	if seen != 6 {
+		t.Errorf("行が%d件:\n%s", seen, table)
+	}
+	if strings.Contains(doc, "手順のあいだで同じ注文の値か決まらない") || strings.Contains(doc, "手順1が注文を作成するので") {
+		t.Errorf("つないでいない文が出た:\n%s", doc)
+	}
+}

@@ -85,6 +85,8 @@ type stepPath struct {
 	recs map[[2]string][]string
 	// given の名前から、レコードの番号
 	named map[string]string
+	// setup の経路の、given でない名前（作るレコードの名前など）から、レコードの番号
+	others map[string]string
 }
 
 // 経路を取れなかった手順。what は文に出す。
@@ -135,13 +137,16 @@ func (m *Model) caseStepsOf(sq *sequence, p *keptPath, trig int, pick []string) 
 		}
 		recs, named := map[[2]string][]string{}, map[string]string{}
 		refs := m.givenRefs(s.ps, s.c.p.trace)
+		others := map[string]string{}
 		for g, r := range s.rec {
 			if ref, ok := refs[g]; ok {
 				recs[ref] = append(recs[ref], r)
 				named[g] = r
+			} else {
+				others[g] = r
 			}
 		}
-		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace), recs: recs, named: named})
+		cs.prior = append(cs.prior, stepPath{num: last, label: label, setup: true, trace: s.c.p.trace, seq: s.ps, state: &s.c.p, givens: m.traceGivens(s.ps, s.c.p.trace), recs: recs, named: named, others: others})
 	}
 	rowsOf := setupRows(p.setup)
 	setupLines := 0
@@ -318,6 +323,9 @@ type vChain struct {
 	free []freeKid
 	// 作るレコードの値が合計で読む、前の手順の集合の中の項目（集合の項目ごと）。列に、その値も出す
 	madeKids map[int32][]int32
+	// 前の手順が作ったレコードを受け取る、トリガーの given の名前と、その値の項目（valchaingiven.go）
+	madeGivens map[string]bool
+	madeItems  map[int32]bool
 	// このまとまりの前の手順を、ほかのまとまりの表が取り込んだ。前の手順の条件だけの行は、そちらの表の行が持つ
 	absorbed bool
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
@@ -460,7 +468,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 	}
 	for gi := range vl.groups {
 		var sources []int
-		if len(vl.groups) > 1 && len(vl.collOf) > 0 {
+		if len(vl.groups) > 1 && (len(vl.collOf) > 0 || len(madeRecords(&cs)) > 0) {
 			if trigHits == nil {
 				trigHits = m.triggerHits(pm, &cs.trigger)
 			}
@@ -664,8 +672,12 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 			return false
 		}
+		m.linkMadeGivens(ch, &cs, steps, g, tm)
 		for _, it := range g.use {
 			item := &vl.items[it]
+			if ch.madeItems[it] {
+				continue
+			}
 			for _, ref := range item.srcRefs {
 				if item.kind == vMany && item.coll != "" && linkOf(it).ok {
 					continue

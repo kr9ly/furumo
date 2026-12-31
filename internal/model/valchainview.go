@@ -294,6 +294,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				if t := ch.same.of(it); t != it && near[t] {
 					continue
 				}
+				// 手順が作ったレコードの値は、受け取る given の項目の列で言う
+				if ch.receivedAs(vl, it) {
+					continue
+				}
 				if _, done := exp[it]; done || !m.afterShown(it, calls, near) {
 					continue
 				}
@@ -652,7 +656,14 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 	}
 	if at == 0 {
 		if k := r.chain.created[c.item]; c.kind == colInit && k > 0 {
-			return setValue(vl, withoutCreated(vl, r.model, c.item, k), c.item, kids[c.item], nil)
+			v, included := setValue(vl, withoutCreated(vl, r.model, c.item, k), c.item, kids[c.item], nil)
+			// 手順が作ったレコードを受け取る given は、準備する組に出ないので、含まれることを文で言う
+			for _, x := range members {
+				if r.chain.madeGivens[x.name] {
+					included = append(included, vl.items[c.item].name+"に"+x.subject+"が含まれる")
+				}
+			}
+			return v, included
 		}
 		if names := r.chain.removed[c.item]; c.kind == colInit && len(names) > 0 {
 			return removedValue(vl, withRemoved(r.model, c.item, names), c.item, kids[c.item], members, names)

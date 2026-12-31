@@ -18,7 +18,7 @@ import (
 func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, trigHits []pathHit, priorReads map[int32]bool) (made *fNode, free []freeKid, k int, ok bool) {
 	vl := m.vals
 	it := &vl.items[coll]
-	if priorReads[coll] || !it.setGiven() || readsQuantified(vl, trigHits, coll) {
+	if priorReads[coll] || !it.setGiven() {
 		return nil, nil, 0, false
 	}
 	ents, _, _, found := m.setEntities(coll)
@@ -26,7 +26,16 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		return nil, nil, 0, false
 	}
 	entity, rels, states, ok := m.setRelations(it.coll)
-	if !ok || m.triggerHasRecord(&cs.trigger, entity) {
+	if !ok {
+		return nil, nil, 0, false
+	}
+	// トリガーの1件の given が作るレコードと同じ種類なら、前の手順が作ったレコードを受け取る形だけを扱う
+	received, ok := m.receivedRecords(cs, entity, steps, g, tm)
+	if !ok {
+		return nil, nil, 0, false
+	}
+	// 分岐の条件が集合を any か all で読む形は、受け取る given があるときだけ扱う
+	if len(received) == 0 && readsQuantified(vl, trigHits, coll) {
 		return nil, nil, 0, false
 	}
 	// 集合の中の項目
@@ -85,6 +94,10 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 				match = match && c.Inits[i].Value == st[1]
 			}
 			if !match {
+				// given が受け取るレコードは、トリガーの経路が集合に含まれると言う
+				if received[name] {
+					return nil, nil, 0, false
+				}
 				continue
 			}
 			names[name] = true
@@ -179,9 +192,15 @@ func withoutCreates(body []syntax.Item) []syntax.Item {
 // 手順 num で作るレコード name の、集合の中の項目 kid の値の式。create の { } か、同じ手順の after が書く。
 // after が書けば、そちらがあとの値。書かなければ nil。
 func (m *Model) createdValue(steps []chainStep, num int, name string, kid int32, g *vBlock, tm *vTimes) *fNode {
+	out, _ := m.writtenValue(steps, num, name, m.vals.unqualified(m.vals.items[kid].base), kid, g, tm)
+	return out
+}
+
+// 手順 num で作るレコード name の、元の項目 base の値を、項目 item に置いた式と、書く時点。
+func (m *Model) writtenValue(steps []chainStep, num int, name string, base, item int32, g *vBlock, tm *vTimes) (*fNode, int8) {
 	vl := m.vals
-	base := vl.unqualified(vl.items[kid].base)
 	var out *fNode
+	var at int8
 	for _, born := range []bool{true, false} {
 		for _, st := range steps {
 			if st.num != num {
@@ -195,14 +214,14 @@ func (m *Model) createdValue(steps []chainStep, num int, name string, kid int32,
 				for _, t := range a.tos {
 					if vl.unqualified(t.item) == base && (born || writesRecord(t, name)) {
 						x := t
-						x.item = kid
-						out = tm.afterEqNode(g, &x, st.at)
+						x.item = item
+						out, at = tm.afterEqNode(g, &x, st.at), st.at
 					}
 				}
 			}
 		}
 	}
-	return out
+	return out, at
 }
 
 // 作るレコードの式が読む、ほかの集合の要素の項目を ch.madeKids に入れる（合計が読む、前の手順の集合の項目）。
@@ -258,27 +277,6 @@ func (m *Model) setRelations(name string) (entity *syntax.Entity, rels, states [
 		}
 	}
 	return entity, rels, states, entity != nil
-}
-
-// トリガーが、entity の1件のレコードの given を持つか（作るレコードがその given なら、最初の準備が変わる）。
-func (m *Model) triggerHasRecord(sp *stepPath, entity *syntax.Entity) bool {
-	if sp.seq == nil {
-		return true
-	}
-	found := false
-	for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-		body, _, sc, ok := m.trigger(tr)
-		if !ok {
-			return true
-		}
-		walkLowerItems(body, func(x syntax.Item) {
-			if g, isGiven := x.(*syntax.Given); isGiven && g.Set == nil && g.Mult != "*" {
-				e, _ := m.givenEntity(g, sc)
-				found = found || e == entity
-			}
-		})
-	}
-	return found
 }
 
 // 分岐の条件が、集合 coll の any か all を読むか。
@@ -375,6 +373,25 @@ func withinCount(vl *valueLayer, md *vModel, colls map[int32]int) *vModel {
 func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []pathHit, priorReads map[int32]bool) []int {
 	vl := m.vals
 	var out []int
+	// 前の手順が作ったレコードを受け取る given の値を書く after が、ほかのまとまりにあれば、取り込む
+	made := madeRecords(cs)
+	for _, it := range vl.groups[gi].use {
+		_, mr, ok := m.madeGivenItem(cs, made, it)
+		if !ok {
+			continue
+		}
+		if f, _ := m.receivedValue(all, mr, it, vl.groups[gi], &vTimes{}); f == nil {
+			continue
+		}
+		for _, st := range all {
+			for _, ar := range st.afters {
+				a := vl.blocks[ar.block].afters[ar.idx]
+				if h := int(vl.groupOf[ar.block]); h != gi && !slices.Contains(out, h) && slices.ContainsFunc(a.tos, func(t vAfterTo) bool { return vl.unqualified(t.item) == vl.unqualified(it) }) {
+					out = append(out, h)
+				}
+			}
+		}
+	}
 	for _, c := range vl.stepItemsUsed(trigHits, nil) {
 		if x := &vl.items[c]; x.kind != vMany || x.coll == "" {
 			continue
