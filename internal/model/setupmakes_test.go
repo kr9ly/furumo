@@ -61,12 +61,25 @@ func TestSetupMakesByDeleteAndCreate(t *testing.T) {
 	other := strings.NewReplacer(
 		"entity 下書き {}", "entity 下書き {}\n  entity メモ {}",
 		"given 下書き: 下書き \"消す下書き\"\n    delete 下書き", "given メモ: メモ \"消すメモ\"\n    delete メモ")
+	// まとめて作る create [*] と、まとめて消す「delete all 一覧」。逆方向の関連端の delete all は、テストデータが削除を
+	// 反映しないので、数えない
+	deleteSet := strings.NewReplacer(
+		"given 下書き: 下書き \"消す下書き\"\n    delete 下書き", "given 消す一覧: 下書き [*] \"消す下書きの一覧\"\n    delete all 消す一覧")
+	createAll := strings.NewReplacer(
+		"entity 下書き {}", "entity 下書き {}\n  entity 原稿 { external \"別の仕様で作る\" }",
+		"given 下書き: 下書き \"消す下書き\"\n    delete 下書き", "given 原稿一覧: 原稿 [*] \"すべての原稿\"\n    create 下書き: 下書き [*] from 原稿一覧 \"写した下書き\"")
+	deleteAll := strings.NewReplacer(
+		"entity 下書き {}", "entity 箱 {\n    external \"別の仕様で作る\"\n    references 中身: 下書き [*] inverse 箱 \"箱の下書き\"\n  }\n  entity 下書き { references 箱: 箱 [1] \"入れた箱\" }",
+		"given 下書き: 下書き \"消す下書き\"\n    delete 下書き", "given 箱: 箱 \"空にする箱\"\n    delete all 箱.中身")
 	for _, c := range []struct {
 		name, src string
 		rejected  bool
 	}{
 		{"消す操作", setupMakesSrc, false},
 		{"作る操作", create.Replace(setupMakesSrc), false},
+		{"まとめて作る操作", createAll.Replace(setupMakesSrc), false},
+		{"一覧をまとめて消す操作", deleteSet.Replace(setupMakesSrc), false},
+		{"関連端の先をまとめて消す操作", deleteAll.Replace(setupMakesSrc), true},
 		{"受け取らない種類を消す操作", other.Replace(setupMakesSrc), true},
 	} {
 		rejected := false

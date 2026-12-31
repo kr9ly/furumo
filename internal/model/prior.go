@@ -88,7 +88,7 @@ func (m *Model) priorText(pr *syntax.Prior) string {
 	return who + "「" + pr.Scenario + "」を行う"
 }
 
-// scenarioのトリガーと、そこから呼ぶentryが、givenで受け取るレコードの種類。集合を受け取るgivenの種類も入れる。
+// scenarioのトリガーと、そこから呼ぶ処理が、givenで受け取るレコードの種類。集合を受け取るgivenの種類も入れる。
 func (m *Model) readEntities(sq sequence) map[*syntax.Entity]bool {
 	out := map[*syntax.Entity]bool{}
 	body, _, _, ok := m.trigger(sq.from.Path)
@@ -96,7 +96,29 @@ func (m *Model) readEntities(sq sequence) map[*syntax.Entity]bool {
 		return out
 	}
 	seen := map[*unit]bool{}
+	processes := map[*syntax.Process]bool{}
 	var add func(u *unit)
+	var sets func(items []syntax.Item, sc scope)
+	sets = func(items []syntax.Item, sc scope) {
+		walkLowerItems(items, func(it syntax.Item) {
+			switch it := it.(type) {
+			case *syntax.Given:
+				if it.Mult == "*" {
+					if e, _ := m.givenEntity(it, sc); e != nil {
+						out[e] = true
+					}
+				}
+			case *syntax.Call:
+				if !it.Self && !it.Inline && len(it.Target) == 1 {
+					f := &flow{m: m}
+					if p, _ := f.findProcess(it.Target[0], sc); p != nil && !processes[p] {
+						processes[p] = true
+						sets(p.Body, sc)
+					}
+				}
+			}
+		})
+	}
 	add = func(u *unit) {
 		if u == nil || seen[u] {
 			return
@@ -105,13 +127,7 @@ func (m *Model) readEntities(sq sequence) map[*syntax.Entity]bool {
 		for _, e := range u.givens {
 			out[e] = true
 		}
-		walkLowerItems(u.body, func(it syntax.Item) {
-			if g, ok := it.(*syntax.Given); ok && g.Mult == "*" {
-				if e, _ := m.givenEntity(g, u.sc); e != nil {
-					out[e] = true
-				}
-			}
-		})
+		sets(u.body, u.sc)
 		for e := range u.calls {
 			add(m.byEntry[e])
 		}
@@ -119,6 +135,31 @@ func (m *Model) readEntities(sq sequence) map[*syntax.Entity]bool {
 	for _, u := range m.units {
 		if len(u.body) > 0 && &u.body[0] == &body[0] {
 			add(u)
+		}
+	}
+	return out
+}
+
+// scenarioのどの経路でも、まとめて作るか消すレコードの種類（create … [*] と「delete all 一覧」）。
+// 逆方向の関連端の「delete all 名前.関連端」は数えない。テストデータが、この削除のあとの集合を、前の手順の値とつないで
+// いないと扱わず、準備した値のままの行を出すため
+func remadeByAll(sq *sequence) map[*syntax.Entity]bool {
+	var out map[*syntax.Entity]bool
+	for _, p := range sq.all {
+		here := map[*syntax.Entity]bool{}
+		for _, ev := range p.trace {
+			if e := ev.rel().remade; e != nil {
+				here[e] = true
+			}
+		}
+		if out == nil {
+			out = here
+			continue
+		}
+		for e := range out {
+			if !here[e] {
+				delete(out, e)
+			}
 		}
 	}
 	return out
@@ -323,6 +364,7 @@ func (m *Model) checkPriorNames() {
 					made = append(made, e2e)
 				}
 			}
+			remade := []map[*syntax.Entity]bool{remadeByAll(cands[0])}
 			// 入れ子の setup は、外側の手順に展開する。指したシナリオの setup が作るものも、準備するものとして数える
 			if pr.Kind == "setup" {
 				seen := map[*syntax.Scenario]bool{cands[0].scen: true}
@@ -335,6 +377,7 @@ func (m *Model) checkPriorNames() {
 						if is := m.priorSeq(ip); is != nil && !seen[is.scen] {
 							seen[is.scen] = true
 							made = append(made, produced(is))
+							remade = append(remade, remadeByAll(is))
 							inner(is)
 						}
 					}
@@ -345,6 +388,13 @@ func (m *Model) checkPriorNames() {
 			// どの経路でも作るか消すとき。集合を合計や件数で読むシナリオは、経路の条件に、存在のstateが出ない
 			read := m.readEntities(sq)
 			makesIn := func(p keptPath) bool {
+				for _, es := range remade {
+					for e := range es {
+						if read[e] {
+							return true
+						}
+					}
+				}
 				for _, mk := range made {
 					if len(madeFrom(mk, p)) > 0 {
 						return true

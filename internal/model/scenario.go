@@ -747,6 +747,8 @@ type traceRel struct {
 	members []setMember
 	// "member"で、始めに無いので集合の候補にしなかった組。同じ組で2回分けないために持つ
 	absent []setMember
+	// "move"が create … [*] か「delete all 一覧」なら、まとめて作るか消すレコードの種類。存在の state の遷移は記録に無いので、ここで持つ
+	remade *syntax.Entity
 	// "move"が「delete all 名前.関連端」なら、空になる集合の名前
 	cleared string
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
@@ -4258,6 +4260,9 @@ func (w *walker) setChangeEvent(set setOfRecords, rest string, deletes bool, fc 
 	}
 	ev := traceEvent{from: fc.sc.sys.Name, label: subj + rest, kind: "move"}
 	ev.relw().bulk, ev.relw().bulkDelete = set.given, deletes
+	if deletes {
+		ev.relw().remade = set.entity
+	}
 	if set.given.Set != nil {
 		ev.relw().others = othersUnchanged(set.entity)
 	}

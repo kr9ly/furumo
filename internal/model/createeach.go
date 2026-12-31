@@ -414,7 +414,7 @@ func (w *walker) createEachEvent(c *eachCreate, fc fctx) traceEvent {
 		label += ": " + strings.Join(values, "、")
 	}
 	ev := traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
-	ev.relw().each = c.stmt
+	ev.relw().each, ev.relw().remade = c.stmt, c.dst.entity
 	if c.src.given.Set != nil {
 		ev.relw().others = "条件に合わない" + c.src.entity.Name + "からは作成されない"
 	}
