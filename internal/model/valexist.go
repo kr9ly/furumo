@@ -109,3 +109,24 @@ func (m *Model) absentBad(sq *sequence, p *keptPath) (bad []staleHit) {
 	m.pathHitsOf(pm, sq, p)
 	return bad
 }
+
+// 経路が通った分岐先の行が、「is null」と「is not null」の両方を書いていて、経路が有無を言わないもの。
+func (m *Model) unsaidNullBad(p *keptPath, hits []pathHit) (bad []staleHit) {
+	if m.vals == nil || len(m.vals.existOf) == 0 {
+		return nil
+	}
+	known := map[int32]uint64{}
+	for _, pin := range m.existPins(p) {
+		known[pin.item] = pin.set
+	}
+	for _, h := range hits {
+		pt := m.vals.points[h.point]
+		for dest, name := range unsaidNulls(m.vals, pt, known) {
+			if name == "" || h.dests&(1<<uint(dest)) == 0 {
+				continue
+			}
+			bad = append(bad, staleHit{point: h.point, why: fmt.Sprintf("is %q has rows with both \"%s is null\" and \"%s is not null\", and this path does not say which. write \"when %s is null\" in the trigger to split the paths", pt.dests[dest], name, name, name)})
+		}
+	}
+	return bad
+}

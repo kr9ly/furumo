@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -79,5 +81,31 @@ func TestRowNullCondition(t *testing.T) {
 	scenario := views("scenario-tests")
 	if strings.Contains(scenario, "存在しないか") || !strings.Contains(scenario, "明細が存在する<br>- 数量が上限より小さい |") {
 		t.Errorf("経路が言う有無の条件が残る:\n%s", scenario)
+	}
+}
+
+// 経路が有無を言わないのに、同じ結果の行が「is null」と「is not null」の両方を書くとエラー。
+func TestRowNullUnsaid(t *testing.T) {
+	src, err := os.ReadFile("testdata/row-null/a.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(src), "        when 追加済み is null { create 追加済み { カート = カート; 商品 = 商品 } }\n        when 追加済み is not null { }\n", "", 1)
+	s = s[:strings.Index(s, "usecase ")] + `usecase 追加する by 購入者 {
+  from サーバー.追加する {
+    case サーバー.数を確かめる is 上限以内 { scenario 追加 }
+    case サーバー.数を確かめる is 上限に到達 { scenario 上限 }
+  }
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	run([]string{"check", dir}, &out, &errOut)
+	want := `"サーバー.数を確かめる" is "上限以内" has rows with both "追加済み is null" and "追加済み is not null"`
+	if got := out.String() + errOut.String(); !strings.Contains(got, want) {
+		t.Errorf("%q が無い:\n%s", want, got)
 	}
 }

@@ -348,6 +348,7 @@ func (m *Model) valuePaths() []valuePath {
 			if len(hits) == 0 && len(reached) == 0 {
 				continue
 			}
+			stale = append(stale, m.unsaidNullBad(&paths[pi], hits)...)
 			from := ""
 			if sq.from != nil {
 				from = strings.Join(sq.from.Path, ".")

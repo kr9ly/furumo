@@ -96,6 +96,53 @@ func existSubjects(text string, p *keptPath) string {
 	}
 }
 
+// 分岐先ごとに、行の条件が「is null」と「is not null」の両方を書いていて、経路が有無を言わない given の名前。無ければ空。
+func unsaidNulls(vl *valueLayer, pt *vPoint, known map[int32]uint64) []string {
+	if len(vl.existOf) == 0 {
+		return nil
+	}
+	seen := make([]map[int32]uint64, len(pt.dests))
+	var walk func(x *vExpr, neg bool, into map[int32]uint64)
+	walk = func(x *vExpr, neg bool, into map[int32]uint64) {
+		if x == nil {
+			return
+		}
+		switch x.kind {
+		case exEnum:
+			if x.l.item >= 0 && vl.items[x.l.item].src == srcExist {
+				if _, ok := known[x.l.item]; !ok {
+					set := x.set
+					if neg {
+						set ^= 3
+					}
+					into[x.l.item] |= set
+				}
+			}
+		case exNot:
+			walk(x.a, !neg, into)
+		default:
+			walk(x.a, neg, into)
+			walk(x.b, neg, into)
+		}
+	}
+	for _, r := range pt.rows {
+		if seen[r.dest] == nil {
+			seen[r.dest] = map[int32]uint64{}
+		}
+		walk(r.expr, false, seen[r.dest])
+	}
+	out := make([]string, len(pt.dests))
+	for dest, items := range seen {
+		for _, id := range slices.Sorted(maps.Keys(items)) {
+			if items[id] == 3 {
+				out[dest] = strings.Trim(vl.items[id].name, existMark)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // 経路の条件の文から、経路が有無を言う given の「is null」を消す。成り立つ側は文から落とし、成り立たない側は、その枝ごと
 // 落とす。経路が言わないものは残して、レコードの言い方を入れる。
 func (m *Model) existTexts(texts []condText, p *keptPath) []condText {

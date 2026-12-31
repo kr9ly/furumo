@@ -469,6 +469,14 @@ func (k *vChecker) modelText(m *vModel) string {
 	}
 	for _, a := range m.enums {
 		it := &k.b.items[a.ref.item]
+		if it.src == srcExist {
+			state := "does not exist"
+			if it.enum[a.v] == existYesText {
+				state = "exists"
+			}
+			parts = append(parts, fmt.Sprintf("the record of %q %s", strings.Trim(it.name, existMark), state))
+			continue
+		}
 		if it.src == srcState && int(a.v) == len(it.enum)-1 {
 			// 経路が読んでいない state（valstate.go の隠れた値）。文に出さない
 			continue
