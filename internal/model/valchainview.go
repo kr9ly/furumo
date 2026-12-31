@@ -265,10 +265,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 	}
 	var out []vShapedTable
 	// 前の手順の entry は、節のトリガーに無いことがある。その given の名前を付けた項目も、説明で呼ぶ
-	allNames := map[int32]string{}
-	if len(vl.qualOf) > 0 {
-		allNames = m.qualNames(nil)
-	}
+	allNames := m.allItemNames()
 	for _, t := range tables {
 		var nums []string
 		for _, c := range t.cases {
@@ -379,7 +376,7 @@ func colHead(vl *valueLayer, c vCol, sn stepNums, label string, kids map[int32][
 	if ks := kids[c.item]; len(ks) > 0 {
 		var ns []string
 		for _, k := range ks {
-			ns = append(ns, strings.TrimPrefix(vl.items[k].name, name+"."))
+			ns = append(ns, strings.TrimPrefix(vl.items[k].name, it.name+"."))
 		}
 		name += "（" + strings.Join(ns, ", ") + "）"
 	}
@@ -573,16 +570,25 @@ func plainTableText(sec valueTestSection) string {
 	return "番号" + strings.Join(nums, "・") + ": 前の手順は値を使わない"
 }
 
+// 節のトリガーに無い操作の、given の名前を付けた項目と、条件で選ぶ集合の呼び名。
+func (m *Model) allItemNames() map[int32]string {
+	names := map[int32]string{}
+	if len(m.vals.qualOf) > 0 {
+		names = m.qualNames(nil)
+	}
+	for id, label := range m.collLabels(nil) {
+		names[id] = label
+	}
+	return names
+}
+
 // データ項目の表に、つないだ行の表の列に出る項目を足す。
 func (m *Model) addItemRows(items *view.Table, shown []int32, kids map[int32][]int32) *view.Table {
 	vl := m.vals
 	if items == nil {
 		items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
 	}
-	var allNames map[int32]string
-	if len(vl.qualOf) > 0 {
-		allNames = m.qualNames(nil)
-	}
+	allNames := m.allItemNames()
 	for _, c := range shown {
 		it := &vl.items[c]
 		name := it.name
