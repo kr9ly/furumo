@@ -73,6 +73,10 @@ type vShared struct {
 	stateOf map[*syntax.State]int32
 	// 行の条件の「名前 is null」の、given の名前ごとの項目の番号（valnull.go）
 	existOf map[string]int32
+	// assume の関連端の条件ごとの項目の番号と、条件の中身（valrelcond.go）
+	relAssumeOf map[string]int32
+	relConds    map[string]relCond
+	relAt       map[string]syntax.Item // 条件を最初に書いた位置
 	// 補助の項目のつながり（valarith.go）。auxFrozen は、補助の項目を足し終えたフラグ。
 	// 足し終えたあと（並行の処理）は、同じつながりを引くだけで、足さない
 	links     []vLink
@@ -439,6 +443,7 @@ func (m *Model) resolveValues() {
 	m.movedVariants()
 	m.aliasQuals()
 	m.uniqueAssumes()
+	m.relExclusiveAssumes()
 	m.collectValueUses()
 	m.compileValues()
 	vl.joinBlocks()
@@ -1579,6 +1584,10 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 	case *syntax.IsNull:
 		return r.existCond(at, e)
 	case *syntax.Compare:
+		if (e.Op == "is" || e.Op == "is not") && e.Quant == "" && e.Values == nil && e.Left != nil && e.Right != nil &&
+			len(e.Right.Path) == 1 && r.m.givenReference(e.Left.Path) != nil && len(r.m.namedEntities(e.Right.Path[0])) > 0 {
+			return r.relCondExpr(at, e.Left.Path, e.Right.Path[0], e.Op == "is not")
+		}
 		l := r.operand(at, e.Left)
 		if e.Values != nil {
 			return r.quantEnum(r.enumIs(at, l, e.Values, e.Op == "is not"), e.Quant)

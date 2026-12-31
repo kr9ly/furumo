@@ -22,6 +22,9 @@ const (
 
 func (r *vResolver) existCond(at syntax.Item, e *syntax.IsNull) *vExpr {
 	name := e.Name
+	if strings.Contains(name, ".") {
+		return r.relCondExpr(at, strings.Split(name, "."), "", e.Not)
+	}
 	found, optional := false, false
 	for _, sname := range sortedKeys(r.m.Systems) {
 		sys := r.m.Systems[sname]
@@ -65,6 +68,9 @@ func (m *Model) existPins(p *keptPath) []vPin {
 	vl := m.vals
 	var out []vPin
 	for _, name := range slices.Sorted(maps.Keys(vl.existOf)) {
+		if _, rel := vl.relConds[name]; rel {
+			continue
+		}
 		for key, v := range p.vars {
 			if v.st.Name != syntax.ExistState || v.prefix != name+"." {
 				continue
@@ -78,6 +84,8 @@ func (m *Model) existPins(p *keptPath) []vPin {
 			break
 		}
 	}
+	out = append(out, vl.relPins(p, vl.existOf)...)
+	out = append(out, vl.relPins(p, vl.relAssumeOf)...)
 	return out
 }
 
@@ -92,7 +100,11 @@ func existSubjects(text string, p *keptPath) string {
 		if !ok {
 			return text
 		}
-		text = text[:i] + p.subjectOf(name) + rest
+		subject, ok := relSubject(p, name)
+		if !ok {
+			subject = p.subjectOf(name)
+		}
+		text = text[:i] + subject + rest
 	}
 }
 
@@ -147,7 +159,7 @@ func unsaidNulls(vl *valueLayer, pt *vPoint, known map[int32]uint64) []string {
 // 落とす。経路が言わないものは残して、レコードの言い方を入れる。
 func (m *Model) existTexts(texts []condText, p *keptPath) []condText {
 	vl := m.vals
-	if vl == nil || len(vl.existOf) == 0 {
+	if vl == nil || len(vl.existOf)+len(vl.relAssumeOf) == 0 {
 		return texts
 	}
 	known := map[int32]uint64{}

@@ -295,7 +295,7 @@ func stateValueErr(it *vItem, v string) string {
 // state を含まない assume は出さない（どのテストケースでも同じ関係なので、テストデータの値が満たしていればよい）。読むだけ。
 func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []condText {
 	vl := m.vals
-	if vl == nil || len(vl.stateOf) == 0 {
+	if vl == nil || len(vl.stateOf)+len(vl.relAssumeOf) == 0 {
 		return nil
 	}
 	pins := m.statePins(nil, p)
@@ -367,7 +367,7 @@ func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []c
 				continue
 			}
 			step := w.hasBy(x.b)
-			t := condText{text: w.sentence(x.b, step), step: step, reads: vl.readsOf(x.b)}
+			t := condText{text: existSubjects(w.sentence(x.b, step), p), step: step, reads: vl.readsOf(x.b)}
 			dup := false
 			for _, c := range out {
 				dup = dup || c.same(t)

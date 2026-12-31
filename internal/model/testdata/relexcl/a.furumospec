@@ -1,0 +1,30 @@
+actor 利用者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 利用 { external "このfurumospecの外で作る" }
+  entity 注文 {
+    external "このfurumospecの外で作る"
+    references 利用: 利用 [0..1] "注文に使っている利用"
+  }
+  decision 利用を判定する() { result 指定の利用; result ほか }
+  entry 調べる command by 利用者 {
+    describe "注文の利用を調べる"
+    given 注文: 注文 "調べる注文"
+    given 指定: 利用 "指定した利用"
+    call 利用を判定する() {
+      when result 指定の利用 { result 指定の利用です }
+      when result ほか { result ほかです }
+    }
+  }
+}
+values 値 {
+  サーバー.利用を判定する is 指定の利用 when 注文.利用 is 指定
+  サーバー.利用を判定する is ほか when 注文.利用 is null or 注文.利用 is not 指定
+}
+usecase 調べる by 利用者 {
+  from サーバー.調べる {
+    case サーバー.利用を判定する is 指定の利用 { scenario 指定の利用 }
+    case サーバー.利用を判定する is ほか { scenario ほか }
+  }
+}

@@ -871,11 +871,11 @@ func (p *parser) vPrimary() (Expr, error) {
 			op = "is not"
 		}
 		if p.atKw("null") {
-			if quant != "" || len(left.Path) != 1 || left.Count || len(left.Terms) > 0 {
-				return nil, p.errAt(p.peek(), "only the name of a given can be compared with null")
+			if quant != "" || left.Count || len(left.Terms) > 0 {
+				return nil, p.errAt(p.peek(), "only the name of a given or a reference of a given can be compared with null")
 			}
 			p.pos++
-			return &IsNull{Kind: "isNull", Name: left.Path[0], Not: op == "is not"}, nil
+			return &IsNull{Kind: "isNull", Name: strings.Join(left.Path, "."), Not: op == "is not"}, nil
 		}
 		right, err := p.arith()
 		if err != nil {

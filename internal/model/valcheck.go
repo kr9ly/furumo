@@ -469,6 +469,20 @@ func (k *vChecker) modelText(m *vModel) string {
 	}
 	for _, a := range m.enums {
 		it := &k.b.items[a.ref.item]
+		if key := strings.Trim(it.name, existMark); it.src == srcExist && strings.Contains(key, ".") {
+			// 関連端の条件（valrelcond.go）。成り立たない側は not を付ける
+			name, target, _ := strings.Cut(key, "=")
+			value := "null"
+			if target != "" {
+				value = target
+			}
+			not := ""
+			if a.v == 0 {
+				not = "not "
+			}
+			parts = append(parts, fmt.Sprintf("%q is %s%q", name, not, value))
+			continue
+		}
 		if it.src == srcExist {
 			state := "does not exist"
 			if it.enum[a.v] == existYesText {
