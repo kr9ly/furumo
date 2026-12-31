@@ -64,8 +64,23 @@ func (g *graph) quietRead(fn func()) {
 type memoNode struct {
 	idx  int
 	name string
-	kids map[int16]*memoNode
+	kids []memoKid
 	leaf *memoLeaf
+}
+
+type memoKid struct {
+	v int16
+	n *memoNode
+}
+
+// 値 v の子。無ければ nil。子の数は小さい（見本と大きい題材で最大10）ので、mapでなく配列を順に探す
+func (n *memoNode) child(v int16) *memoNode {
+	for _, k := range n.kids {
+		if k.v == v {
+			return k.n
+		}
+	}
+	return nil
 }
 
 type memoLeaf struct {
@@ -116,7 +131,7 @@ func memoLookup(n *memoNode, e env) *memoLeaf {
 		if n.leaf != nil {
 			return n.leaf
 		}
-		n = n.kids[n.value(e)]
+		n = n.child(n.value(e))
 	}
 	return nil
 }
@@ -140,9 +155,9 @@ func memoInsert(root **memoNode, e env, t *readTrace, leaf *memoLeaf) {
 			usedName[n.name] = true
 		}
 		v := n.value(e)
-		child := n.kids[v]
+		child := n.child(v)
 		if child == nil {
-			n.kids[v] = buildChain(e, restKeys(e, t, used, usedName), leaf)
+			n.kids = append(n.kids, memoKid{v, buildChain(e, restKeys(e, t, used, usedName), leaf)})
 			return
 		}
 		n = child
@@ -193,7 +208,7 @@ func buildChain(e env, keys []memoKey, leaf *memoLeaf) *memoNode {
 		return &memoNode{leaf: leaf}
 	}
 	n := &memoNode{idx: keys[0].idx, name: keys[0].name}
-	n.kids = map[int16]*memoNode{n.value(e): buildChain(e, keys[1:], leaf)}
+	n.kids = []memoKid{{n.value(e), buildChain(e, keys[1:], leaf)}}
 	return n
 }
 
