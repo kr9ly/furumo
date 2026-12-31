@@ -288,7 +288,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
   const keep = (result: Result<Expense>) => ({ write: false, result });
 
   return {
-    // furumo: 経費サーバー.利用者を登録する #1104ca
+    // furumo: 経費サーバー.利用者を登録する #4cc37e
     async registerUser(userId, approverId) {
       await modify<UserDoc, null>(userKey(userId), () => ({ approverId: null }), (doc) => {
         doc.approverId = approverId;
@@ -298,7 +298,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       return ok(null);
     },
 
-    // furumo: 経費サーバー.承認者を設定する #c70665
+    // furumo: 経費サーバー.承認者を設定する #520c08
     async setApprover(userId, approverId) {
       return modify<UserDoc, Result<null>>(userKey(userId), () => ({ approverId: null }), (doc, existed) => {
         // furumo: 経費サーバー.承認者を設定する.該当する利用者なし #49cffc
@@ -309,7 +309,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.ログインする #529295
+    // furumo: 経費サーバー.ログインする #f9759a
     async login(userId) {
       const { value } = await getValue<UserDoc>(userKey(userId));
       // furumo: 経費サーバー.ログインする.権限なし #b41b05
@@ -323,7 +323,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       }
     },
 
-    // furumo: 経費サーバー.下書きを作る #bb4038
+    // furumo: 経費サーバー.下書きを作る #3ffb8d
     async createDraft(token, requestId, input) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.下書きを作る.ログイン期限切れ #9eb006
@@ -358,7 +358,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.申請を変える #b88681
+    // furumo: 経費サーバー.申請を変える #083f0a
     async updateExpense(token, id, revision, input) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.申請を変える.ログイン期限切れ #9eb006
@@ -391,7 +391,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.下書きを削除する #0fcc93
+    // furumo: 経費サーバー.下書きを削除する #88e415
     async deleteDraft(token, id) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.下書きを削除する.ログイン期限切れ #9eb006
@@ -409,7 +409,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       return r.ok ? ok(null) : r;
     },
 
-    // furumo: 経費サーバー.申請する #77ffaa
+    // furumo: 経費サーバー.申請する #b3ce13
     async submit(token, id, requestId) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.申請する.ログイン期限切れ #9eb006
@@ -442,7 +442,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.取り下げる #a713cb
+    // furumo: 経費サーバー.取り下げる #6a9a50
     async withdraw(token, id) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.取り下げる.ログイン期限切れ #9eb006
@@ -459,7 +459,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.承認する #9a9614
+    // furumo: 経費サーバー.承認する #6e7a2e
     async approve(token, id, revision) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.承認する.ログイン期限切れ #9eb006
@@ -488,7 +488,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.差し戻す #78e56f
+    // furumo: 経費サーバー.差し戻す #96687c
     async sendBack(token, id, revision, comment) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.差し戻す.ログイン期限切れ #9eb006
@@ -512,7 +512,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.承認を取り消す #ea2a0b
+    // furumo: 経費サーバー.承認を取り消す #be7b59
     async revokeApproval(token, id, revision) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.承認を取り消す.ログイン期限切れ #9eb006
@@ -542,7 +542,7 @@ export const createServer: CreateServer = (deps: ServerDeps): Server => {
       });
     },
 
-    // furumo: 経費サーバー.申請を見る #592a70
+    // furumo: 経費サーバー.申請を見る #b4f090
     async getExpense(token, id) {
       const userId = await authenticate(token);
       // furumo: 経費サーバー.申請を見る.ログイン期限切れ #9eb006

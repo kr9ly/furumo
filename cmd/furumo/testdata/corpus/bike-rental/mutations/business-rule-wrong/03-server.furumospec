@@ -2,6 +2,7 @@ system サーバー as サーバー通信 {
   describe "レンタサイクルのサーバー"
 
   entity 利用枠 {
+    external "この題材の操作では作らない"
     state 利用状況: 貸出前 { describe "まだ貸し出していない利用枠" }
       | 解錠中 { describe "解錠指令の応答を待つ利用枠"; transient }
       | 解錠確認待ち { describe "解錠指令の結果が未確定の利用枠" }

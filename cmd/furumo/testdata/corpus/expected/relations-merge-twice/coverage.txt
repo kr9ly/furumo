@@ -6,15 +6,15 @@ usecase 会員を取得する / from 会員サーバー.会員を取得する
   3 branch(es). 3 reach a scenario, 0 marked untested, 0 neither
 usecase 統合先の統合先を調べる / from 会員サーバー.統合先の統合先を調べる
   2 branch(es). 2 reach a scenario, 0 marked untested, 0 neither
-  testdata/corpus/relations/merge-twice/merge.furumospec:109: scenario 統合先も統合した
+  testdata/corpus/relations/merge-twice/merge.furumospec:110: scenario 統合先も統合した
     2 path(s) reach it
 usecase 統合先を比べる / from 会員サーバー.統合先を比べる
   5 branch(es). 4 reach a scenario, 1 marked untested, 0 neither
-  testdata/corpus/relations/merge-twice/merge.furumospec:119: scenario 同じ統合先に2件
+  testdata/corpus/relations/merge-twice/merge.furumospec:120: scenario 同じ統合先に2件
     2 path(s) reach it
-  testdata/corpus/relations/merge-twice/merge.furumospec:120: scenario 別々の2組
+  testdata/corpus/relations/merge-twice/merge.furumospec:121: scenario 別々の2組
     3 path(s) reach it
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 5 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
 calls that no scenario covers in the e2e scenario-test spec: 1
-  testdata/corpus/relations/merge-twice/merge.furumospec:48: entry 会員サーバー.まとめた会員を数える, called from 店の端末
+  testdata/corpus/relations/merge-twice/merge.furumospec:49: entry 会員サーバー.まとめた会員を数える, called from 店の端末
 == stderr

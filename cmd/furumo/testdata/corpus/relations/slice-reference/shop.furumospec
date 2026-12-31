@@ -13,13 +13,16 @@ system データベース as ネットワーク越し {
 system サーバー as ネットワーク越し {
   describe "ネットショップのサーバー"
   entity カート {
+    external "この題材の操作では作らない"
     state 中身: 空 { describe "空のカート" } | 商品あり { describe "商品が入ったカート" }
   }
   entity 会員 {
+    external "この題材の操作では作らない"
     state 状態: 有効 { describe "ログインできる会員" }
     references カート: カート [0..1] "会員のカート"
   }
   entity セッション {
+    external "この題材の操作では作らない"
     state ログイン状態: 未ログイン { describe "ログインしていない" } | ログイン中 { describe "ログインしている" }
     references 会員: 会員 [0..1] "ログインしている会員"
   }
@@ -57,6 +60,7 @@ system サーバー as ネットワーク越し {
   }
 
   entity 注文 {
+    external "この題材の操作では作らない"
     state 状況: 未作成 { describe "まだ無い注文" } | 確定済み { describe "確定した注文" }
   }
 
@@ -79,6 +83,7 @@ system サーバー as ネットワーク越し {
   }
 
   entity お気に入り {
+    external "この題材の操作では作らない"
     state 登録: 未登録 { describe "お気に入りに入っていない" } | 登録済み { describe "お気に入りに入っている" }
   }
 

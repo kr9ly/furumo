@@ -10,10 +10,12 @@ system サーバー as ネットワーク越し {
   describe "図書館のサーバー"
 
   entity 本 {
+    external "この題材の操作では作らない"
     @note "値のデータソース。図書館の本の1冊"
   }
 
   entity 図書館 {
+    external "この題材の操作では作らない"
     state 休館: 開館中 { describe "開館している図書館"; external "開館日になる" }
               | 休館中 { describe "休館している図書館"; external "休館日になる" }
   }

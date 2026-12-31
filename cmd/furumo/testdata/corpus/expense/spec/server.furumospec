@@ -2,11 +2,13 @@ system 経費サーバー as ネットワーク越し {
   describe "経費の申請を受け付けるサーバー"
 
   entity 利用者 {
+    external "この題材の操作では作らない"
     state 登録: 未登録 { describe "登録していない利用者" }
               | 登録済み { describe "管理者が登録した利用者"; @note "利用者を消す操作は要件に無い" }
   }
 
   entity 申請 {
+    external "この題材の操作では作らない"
     state 状況: 未作成 { describe "まだ作っていない申請" }
               | 下書き { describe "申請者が作って、まだ申請していない申請" }
               | 申請中 { describe "承認を待っている申請" }
@@ -18,11 +20,13 @@ system 経費サーバー as ネットワーク越し {
   }
 
   entity 作成の依頼 {
+    external "この題材の操作では作らない"
     state 受付: 未受付 { describe "まだ下書きを作っていない作成の依頼" }
               | 受付済み { describe "下書きを作った作成の依頼"; @note "成功した requestId は、同じ結果を返すために残す" }
   }
 
   entity 申請の依頼 {
+    external "この題材の操作では作らない"
     state 受付: 未受付 { describe "まだ申請していない申請の依頼" }
               | 受付済み { describe "申請した申請の依頼"; @note "成功した requestId は、同じ結果を返すために残す" }
   }

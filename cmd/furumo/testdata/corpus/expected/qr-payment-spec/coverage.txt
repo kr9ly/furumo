@@ -148,10 +148,10 @@ usecase 支払いを取り消す / from サーバー.支払いを取り消す
 e2e: 7 scenario(s) marked e2e. they do not cover 4 of the 12 call(s) and entry(s). not an error
   testdata/corpus/qr-payment/spec/app.furumospec:331: call サーバー.履歴の次のページを取得する
     covered by the trigger of the usecase in: 履歴の続きを読み込む.続きを読み込むとまだ続きがある, 履歴の続きを読み込む.続きを最後まで読み込む, 履歴の続きを読み込む.通信できずに続きを読み込めない and 1 more
-  testdata/corpus/qr-payment/spec/server.furumospec:80: call 銀行.引き落としを照会する
+  testdata/corpus/qr-payment/spec/server.furumospec:85: call 銀行.引き落としを照会する
     covered by the trigger of the usecase in: 金額を入れてチャージする.もう1度試してもチャージできたかが分からない, 金額を入れてチャージする.もう1度試すとチャージできていた, 金額を入れてチャージする.もう1度試すとチャージされていなかった
-  testdata/corpus/qr-payment/spec/server.furumospec:150: entry サーバー.コードで支払う, called from 店の決済の窓口
+  testdata/corpus/qr-payment/spec/server.furumospec:155: entry サーバー.コードで支払う, called from 店の決済の窓口
     covered by the trigger of the usecase in: コードで支払いを受け付ける.読み取られたコードで支払う, コードで支払いを受け付ける.残高が足りなければコードでの支払いを断る, コードで支払いを受け付ける.1回の上限を超えればコードでの支払いを断る and 3 more
-  testdata/corpus/qr-payment/spec/server.furumospec:223: entry サーバー.支払いを取り消す, called from 店の決済の窓口
+  testdata/corpus/qr-payment/spec/server.furumospec:228: entry サーバー.支払いを取り消す, called from 店の決済の窓口
     covered by the trigger of the usecase in: 支払いを取り消す.支払いを取り消して残高に戻す, 支払いを取り消す.取り消し済みの支払いは二重に戻さない, 支払いを取り消す.受け付けていない支払いは取り消せない
 == stderr

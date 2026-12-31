@@ -3,7 +3,7 @@ exit 0
 usecase 貸出できる本の一覧を取得する / from サーバー.貸出できる本の一覧を取得する
   9 branch(es). 8 reach a scenario, 0 marked untested, 1 neither
   1 path(s) end without reaching a scenario. see the warning of check
-  testdata/corpus/same-result/expect-post-pairs/spec.furumospec:36: when 本.印
+  testdata/corpus/same-result/expect-post-pairs/spec.furumospec:37: when 本.印
     neither: 赤 | 青
   test conditions for the tests of "サーバー": 5 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers all of them
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 1 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"

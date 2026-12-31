@@ -45,9 +45,9 @@ usecase 定期的に確かめ直す / from サーバー.確認待ちを確かめ
   testdata/corpus/photo-upload/spec/usecases.furumospec:84: scenario 定期実行でもまだ分からない
     2 path(s) reach it
 e2e: 5 scenario(s) marked e2e. they do not cover 2 of the 5 call(s) and entry(s). not an error
-  testdata/corpus/photo-upload/spec/server.furumospec:101: call 検査サービス.検査の結果を調べる
+  testdata/corpus/photo-upload/spec/server.furumospec:104: call 検査サービス.検査の結果を調べる
     covered by the trigger of the usecase in: 定期的に確かめ直す.定期実行で保存する, 定期的に確かめ直す.定期実行で拒否する, 定期的に確かめ直す.定期実行で受付前に戻す and 1 more
-  testdata/corpus/photo-upload/spec/server.furumospec:131: entry サーバー.確認待ちを確かめ直す, called from 定期実行
+  testdata/corpus/photo-upload/spec/server.furumospec:134: entry サーバー.確認待ちを確かめ直す, called from 定期実行
     covered by the trigger of the usecase in: 定期的に確かめ直す.定期実行で確認が要らない写真, 定期的に確かめ直す.定期実行で保存する, 定期的に確かめ直す.定期実行で拒否する and 2 more
 e2e test data that cannot be made after the steps before the trigger of the usecase: 1
   testdata/corpus/photo-upload/spec/usecases.furumospec:17: scenario "やめたあとにもう1度送る", test case 4-4: after step 3, no values reach the test case

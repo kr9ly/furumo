@@ -6,6 +6,7 @@ system サーバー as ネットワーク越し {
   describe "店の端末を管理するサーバー"
 
   entity 端末 {
+    external "別の仕組みで作る"
     state 状態: 未登録 { describe "未登録の端末" }
               | 登録済み { describe "登録済みの端末" }
               | 稼働中 { describe "稼働中の端末" }

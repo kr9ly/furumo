@@ -11,5 +11,5 @@ usecase 確かめる / from ポイントサーバー.残高を確かめる
   test conditions for the tests of "ポイントサーバー": 2 equivalence partition(s), 2 boundary value(s), 0 decision table rule(s). the test data covers all of them
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 3 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
 test data for the tests of "ポイントサーバー" that cannot be made after the steps before the trigger of the usecase: 1
-  testdata/corpus/relation-values/nested/nested.furumospec:71: scenario "交換したあとも足りる", test case 1: after step 2, no values make "ポイントが1000"
+  testdata/corpus/relation-values/nested/nested.furumospec:72: scenario "交換したあとも足りる", test case 1: after step 2, no values make "ポイントが1000"
 == stderr

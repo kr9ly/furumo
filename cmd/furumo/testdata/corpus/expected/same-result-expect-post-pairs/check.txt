@@ -2,9 +2,9 @@ exit 0
 == stdout
 no errors. 4 warning(s). 1 file(s), 2 system(s), 0 screen(s), 1 usecase(s)
 == stderr
-testdata/corpus/same-result/expect-post-pairs/spec.furumospec:14: warning: there are 2 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.本#1>.印" is "赤" / "<サーバー.本#1>.印" is "青"
+testdata/corpus/same-result/expect-post-pairs/spec.furumospec:15: warning: there are 2 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.本#1>.印" is "赤" / "<サーバー.本#1>.印" is "青"
   one path from the initial state (other paths may lead there too):
     1. "サーバー.貸出できる本の一覧を取得する" runs and ends with "取得完了"
-testdata/corpus/same-result/expect-post-pairs/spec.furumospec:15: warning: "印" has no outgoing transition from "赤"
-testdata/corpus/same-result/expect-post-pairs/spec.furumospec:16: warning: "印" has no outgoing transition from "青"
-testdata/corpus/same-result/expect-post-pairs/spec.furumospec:75: warning: usecase "貸出できる本の一覧を取得する" has a path that ends without reaching a scenario
+testdata/corpus/same-result/expect-post-pairs/spec.furumospec:16: warning: "印" has no outgoing transition from "赤"
+testdata/corpus/same-result/expect-post-pairs/spec.furumospec:17: warning: "印" has no outgoing transition from "青"
+testdata/corpus/same-result/expect-post-pairs/spec.furumospec:76: warning: usecase "貸出できる本の一覧を取得する" has a path that ends without reaching a scenario

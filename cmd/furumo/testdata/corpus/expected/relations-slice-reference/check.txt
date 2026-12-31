@@ -1,10 +1,10 @@
 exit 1
 == stdout
 == stderr
-testdata/corpus/relations/slice-reference/shop.furumospec:19: warning: "状態" has no outgoing transition from "有効"
-testdata/corpus/relations/slice-reference/shop.furumospec:60: warning: "状況" has no outgoing transition from "確定済み"
-testdata/corpus/relations/slice-reference/shop.furumospec:82: warning: "登録" has no outgoing transition from "登録済み"
-testdata/corpus/relations/slice-reference/shop.furumospec:115: "カート.中身" may be "空" at this point, which is not written as a source value. it happens when "サーバー.注文する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/relations/slice-reference/shop.furumospec:21: warning: "状態" has no outgoing transition from "有効"
+testdata/corpus/relations/slice-reference/shop.furumospec:64: warning: "状況" has no outgoing transition from "確定済み"
+testdata/corpus/relations/slice-reference/shop.furumospec:87: warning: "登録" has no outgoing transition from "登録済み"
+testdata/corpus/relations/slice-reference/shop.furumospec:120: "カート.中身" may be "空" at this point, which is not written as a source value. it happens when "サーバー.注文する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. "サーバー.カートを作る" runs and ends with "作成完了"
     2. "サーバー.ログインする" runs and ends with "ログイン完了"
@@ -13,7 +13,7 @@ testdata/corpus/relations/slice-reference/shop.furumospec:115: "カート.中身
     5. the result of "サーバー.注文する" arrives at "アプリ.カート.注文する", then waits for "データベース.在庫を引き当てる"
     6. "サーバー.注文する" does its processing later, after its response did not arrive, and ends with result "注文完了"
     7. "データベース.在庫を引き当てる" returns result "引当完了" to "アプリ.カート.注文する"
-testdata/corpus/relations/slice-reference/shop.furumospec:116: "注文.状況" may be "確定済み" at this point, which is not written as a source value. it happens when "サーバー.注文する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/relations/slice-reference/shop.furumospec:121: "注文.状況" may be "確定済み" at this point, which is not written as a source value. it happens when "サーバー.注文する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. "サーバー.カートを作る" runs and ends with "作成完了"
     2. "サーバー.ログインする" runs and ends with "ログイン完了"
@@ -22,5 +22,5 @@ testdata/corpus/relations/slice-reference/shop.furumospec:116: "注文.状況" m
     5. the result of "サーバー.注文する" arrives at "アプリ.カート.注文する", then waits for "データベース.在庫を引き当てる"
     6. "サーバー.注文する" does its processing later, after its response did not arrive, and ends with result "注文完了"
     7. "データベース.在庫を引き当てる" returns result "引当完了" to "アプリ.カート.注文する"
-testdata/corpus/relations/slice-reference/shop.furumospec:167: warning: screen "カート" has no go leading out of it. there is no "go back" or "go exit"
+testdata/corpus/relations/slice-reference/shop.furumospec:172: warning: screen "カート" has no go leading out of it. there is no "go back" or "go exit"
 2 error(s), 4 warning(s)

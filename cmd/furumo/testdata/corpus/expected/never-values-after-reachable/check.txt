@@ -1,9 +1,9 @@
 exit 1
 == stdout
 == stderr
-testdata/corpus/never-values/after-reachable/spec.furumospec:5: warning: "状況" has no outgoing transition from "支払い済み"
-testdata/corpus/never-values/after-reachable/spec.furumospec:5: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<店.注文#1>.状況" is "支払い済み"
+testdata/corpus/never-values/after-reachable/spec.furumospec:6: warning: "状況" has no outgoing transition from "支払い済み"
+testdata/corpus/never-values/after-reachable/spec.furumospec:6: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<店.注文#1>" exists, "<店.注文#1>.状況" is "支払い済み"
   one path from the initial state (other paths may lead there too):
     1. "店.支払う" runs and ends with "支払った"
-testdata/corpus/never-values/after-reachable/spec.furumospec:25: a combination written as never has values that reach it: "店.回数を足す" returns 足した and "店.会員の種類を確かめる" returns 一般会員, under values "会員". write how the result is handled, or a condition in the values that rules this combination out
+testdata/corpus/never-values/after-reachable/spec.furumospec:26: a combination written as never has values that reach it: "店.回数を足す" returns 足した and "店.会員の種類を確かめる" returns 一般会員, under values "会員". write how the result is handled, or a condition in the values that rules this combination out
 1 error(s), 2 warning(s)

@@ -2,12 +2,12 @@ exit 0
 == stdout
 no errors. 5 warning(s). 1 file(s), 1 system(s), 0 screen(s), 3 usecase(s)
 == stderr
-testdata/corpus/relation-values/key/key.furumospec:9: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.端末#1>.いまの認証キー" is "<サーバー.認証キー#1>", "<サーバー.端末#1>.状態" is "稼働中", "<サーバー.認証キー#1>.状態" is "有効", "<サーバー.認証キー#1>.端末" is "<サーバー.端末#1>", "<サーバー.認証キー#2>.状態" is "無効", "<サーバー.認証キー#2>.端末" is "<サーバー.端末#1>"
+testdata/corpus/relation-values/key/key.furumospec:10: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.端末#1>" exists, "<サーバー.端末#1>.いまの認証キー" is "<サーバー.認証キー#1>", "<サーバー.端末#1>.状態" is "稼働中", "<サーバー.認証キー#1>.状態" is "有効", "<サーバー.認証キー#1>.端末" is "<サーバー.端末#1>", "<サーバー.認証キー#2>.状態" is "無効", "<サーバー.認証キー#2>.端末" is "<サーバー.端末#1>"
   one path from the initial state (other paths may lead there too):
     1. "サーバー.端末を登録する [キー=<サーバー.認証キー#2>, 端末=<サーバー.端末#1>]" runs and ends with "登録完了"
     2. "サーバー.商品の一覧を取得する [キー=<サーバー.認証キー#2>, 端末=<サーバー.端末#1>]" runs and ends with "一覧取得完了"
     3. "サーバー.認証キーを再発行する [前のキー=<サーバー.認証キー#2>, 新しいキー=<サーバー.認証キー#1>, 端末=<サーバー.端末#1>]" runs and ends with "再発行完了"
-testdata/corpus/relation-values/key/key.furumospec:11: warning: "状態" has no outgoing transition from "稼働中"
-testdata/corpus/relation-values/key/key.furumospec:12: warning: "状態" has no incoming transition into "失効済み", and no external either
-testdata/corpus/relation-values/key/key.furumospec:12: warning: "状態" has no outgoing transition from "失効済み"
-testdata/corpus/relation-values/key/key.furumospec:18: warning: "状態" has no outgoing transition from "無効"
+testdata/corpus/relation-values/key/key.furumospec:12: warning: "状態" has no outgoing transition from "稼働中"
+testdata/corpus/relation-values/key/key.furumospec:13: warning: "状態" has no incoming transition into "失効済み", and no external either
+testdata/corpus/relation-values/key/key.furumospec:13: warning: "状態" has no outgoing transition from "失効済み"
+testdata/corpus/relation-values/key/key.furumospec:19: warning: "状態" has no outgoing transition from "無効"

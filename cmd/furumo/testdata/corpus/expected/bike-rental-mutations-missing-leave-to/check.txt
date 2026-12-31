@@ -1,7 +1,7 @@
 exit 1
 == stdout
 == stderr
-testdata/corpus/bike-rental/mutations/missing-leave-to/03-server.furumospec:13: warning: "利用状況" has no outgoing transition from "返却済み"
+testdata/corpus/bike-rental/mutations/missing-leave-to/03-server.furumospec:14: warning: "利用状況" has no outgoing transition from "返却済み"
   @note: 利用枠は再利用しない
 testdata/corpus/bike-rental/mutations/missing-leave-to/05-app.furumospec:12: warning: "アプリ.利用手続き.操作状態" can stay "貸出送信中", which is declared transient: no call is waiting and nothing in progress moves it out. example: in screen "利用手続き", "アプリ.利用手続き.操作状態" is "貸出送信中"
   one path from the initial state (other paths may lead there too):

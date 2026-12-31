@@ -3,10 +3,10 @@ exit 0
 usecase 一覧を見る / from アプリ.一覧.取得ボタンを押す
   5 branch(es). 4 reach a scenario, 0 marked untested, 1 neither
   1 path(s) end without reaching a scenario. see the warning of check
-  testdata/corpus/same-result/app-call/spec.furumospec:27: call サーバー.一覧を取得する
+  testdata/corpus/same-result/app-call/spec.furumospec:30: call サーバー.一覧を取得する
     neither: 通信エラー
   test conditions for the tests of "サーバー": 2 equivalence partition(s), 0 boundary value(s), 0 decision table rule(s). the test data covers all of them
 operations that no scenario performs: 1
-  testdata/corpus/same-result/app-call/spec.furumospec:22: アプリ.一覧.閉じるボタンを押す
+  testdata/corpus/same-result/app-call/spec.furumospec:25: アプリ.一覧.閉じるボタンを押す
 e2e: 2 scenario(s) marked e2e. they do not cover 0 of the 1 call(s) and entry(s). not an error
 == stderr

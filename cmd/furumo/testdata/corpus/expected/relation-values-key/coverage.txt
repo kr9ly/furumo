@@ -7,9 +7,9 @@ usecase 認証キーを再発行する / from サーバー.認証キーを再発
 usecase 商品の一覧を取得する / from サーバー.商品の一覧を取得する
   5 branch(es). 5 reach a scenario, 0 marked untested, 0 neither
   test conditions for the tests of "サーバー": 4 equivalence partition(s), 4 boundary value(s), 3 decision table rule(s). the test data covers all of them
-  testdata/corpus/relation-values/key/key.furumospec:108: scenario 初めて取得すると稼働中になる
+  testdata/corpus/relation-values/key/key.furumospec:109: scenario 初めて取得すると稼働中になる
     2 path(s) reach it
-  testdata/corpus/relation-values/key/key.furumospec:109: scenario 取得する
+  testdata/corpus/relation-values/key/key.furumospec:110: scenario 取得する
     2 path(s) reach it
 e2e: no scenario is marked e2e, so the e2e scenario-test spec lists none. the furumospec has no caller other than external systems, so an e2e test calls the entries in place of the caller, from the scenarios run before. it can cover 3 call(s) and entry(s). if such tests are wanted, mark the main scenario of each feature, as a person decides, as in "scenario name { e2e }"
 == stderr

@@ -10,6 +10,7 @@ system サーバー as ネットワーク越し {
   describe "図書館のサーバー"
 
   entity 本 {
+    external "この題材の操作では作らない"
     @note "図書館の本の1冊"
     state 印: なし { describe "まだ印を付けていない本" }
             | 赤 { describe "赤の印を付けた本" }

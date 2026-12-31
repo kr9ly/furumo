@@ -3,7 +3,10 @@ shape 端末 { }
 shape 遠い { fail 通信エラー not applied }
 system サーバー as 遠い {
   describe "図書館のサーバー"
-  entity 本 { @note "値のデータソース" }
+  entity 本 {
+    external "この題材の操作では作らない"
+    @note "値のデータソース"
+  }
   decision 載せるかを判定する() { describe "一覧に載せるかを決める"; result 載せる; result 載せない }
   entry 一覧を取得する query by アプリ {
     describe "貸出できる本の一覧を求める"

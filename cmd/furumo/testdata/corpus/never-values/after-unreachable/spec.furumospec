@@ -2,6 +2,7 @@ actor 会員
 shape 近い { }
 system 店 as 近い {
   entity 注文 {
+    external "この題材の操作では作らない"
     state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" }
   }
   decision 回数を足す() {

@@ -2,17 +2,17 @@ exit 0
 == stdout
 no errors. 28 warning(s). 6 file(s), 2 system(s), 4 screen(s), 23 usecase(s)
 == stderr
-testdata/corpus/expense/spec/app.furumospec:153: warning: "下書き" has no outgoing transition from "作成済み"
+testdata/corpus/expense/spec/app.furumospec:154: warning: "下書き" has no outgoing transition from "作成済み"
   @note: 1回の申請の操作では下書きを1つだけ作る。画面を離れると画面ごと無くなる
-testdata/corpus/expense/spec/server.furumospec:6: warning: "登録" has no outgoing transition from "登録済み"
+testdata/corpus/expense/spec/server.furumospec:7: warning: "登録" has no outgoing transition from "登録済み"
   @note: 利用者を消す操作は要件に無い
-testdata/corpus/expense/spec/server.furumospec:16: warning: "状況" has no outgoing transition from "取り下げ"
+testdata/corpus/expense/spec/server.furumospec:18: warning: "状況" has no outgoing transition from "取り下げ"
   @note: 終わりの状態。要件の表で、次にできることは無い
-testdata/corpus/expense/spec/server.furumospec:17: warning: "状況" has no outgoing transition from "削除済み"
+testdata/corpus/expense/spec/server.furumospec:19: warning: "状況" has no outgoing transition from "削除済み"
   @note: 削除した下書きは、もう扱わない
-testdata/corpus/expense/spec/server.furumospec:22: warning: "受付" has no outgoing transition from "受付済み"
+testdata/corpus/expense/spec/server.furumospec:25: warning: "受付" has no outgoing transition from "受付済み"
   @note: 成功した requestId は、同じ結果を返すために残す
-testdata/corpus/expense/spec/server.furumospec:27: warning: "受付" has no outgoing transition from "受付済み"
+testdata/corpus/expense/spec/server.furumospec:31: warning: "受付" has no outgoing transition from "受付済み"
   @note: 成功した requestId は、同じ結果を返すために残す
 testdata/corpus/expense/spec/usecases-app.furumospec:61: warning: scenario "申請の応答が届かない" has 1 test case(s) that no values reach: "経費サーバー.トークンを確かめる" returns トークンが有効 and "経費サーバー.トークンを確かめる" returns ログイン期限切れ cannot happen together under values "ログイン"
   @note: 同じ操作の中で両立しない結果の組（トークンが有効のあとに期限切れ、申請者本人のあとに申請者でない）は実行しない

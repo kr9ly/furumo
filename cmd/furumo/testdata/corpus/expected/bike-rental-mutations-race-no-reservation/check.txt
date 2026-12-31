@@ -1,11 +1,11 @@
 exit 1
 == stdout
 == stderr
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:6: warning: "利用状況" has no incoming transition into "解錠中", and no external either
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:6: "解錠中" is declared transient, but "利用状況" has no outgoing transition from "解錠中"
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:13: warning: "利用状況" has no outgoing transition from "返却済み"
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:7: warning: "利用状況" has no incoming transition into "解錠中", and no external either
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:7: "解錠中" is declared transient, but "利用状況" has no outgoing transition from "解錠中"
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:14: warning: "利用状況" has no outgoing transition from "返却済み"
   @note: 利用枠は再利用しない
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:37: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:38: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -13,21 +13,21 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:3
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:37: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:38: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:37: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:38: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:37: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:38: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -35,7 +35,7 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:3
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with result "返却完了"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:41: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:42: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -43,21 +43,21 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:4
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:41: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:42: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:41: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:42: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:41: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:42: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -65,7 +65,7 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:4
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with result "返却完了"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:45: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:46: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -73,21 +73,21 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:4
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:45: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:46: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:45: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:46: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:45: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:46: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -95,7 +95,7 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:4
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with result "返却完了"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:49: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:50: "枠.利用状況" may be "施錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
@@ -103,21 +103,21 @@ testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:4
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "サーバー.返却する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     6. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:49: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:50: "枠.利用状況" may be "解錠確認待ち" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with fail "機器結果不明"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:49: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:50: "枠.利用状況" may be "貸出中" at this point, which is not written as a source value. it happens when "サーバー.貸出を開始する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"
     3. the result of "サーバー.貸出を開始する" arrives at "アプリ.利用手続き.貸出ボタンを押す", then waits for "鍵管理.解錠を要求する"
     4. "サーバー.貸出を開始する" does its processing later, after its response did not arrive, and ends with result "貸出完了"
     5. "アプリ.利用手続き.ヘルプボタンを押す" runs, so "アプリ.利用手続き.貸出ボタンを押す" stops waiting, and "サーバー.貸出を開始する" finishes its processing anyway
-testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:49: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
+testdata/corpus/bike-rental/mutations/race-no-reservation/03-server.furumospec:50: "枠.利用状況" may be "返却済み" at this point, which is not written as a source value. it happens when "サーバー.返却する" doing its processing later changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. screen "利用手続き" becomes active
     2. "アプリ.利用手続き.貸出ボタンを押す" runs, then waits for "サーバー.貸出を開始する"

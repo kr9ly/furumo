@@ -146,26 +146,26 @@ usecase 承認する申請を一覧する / from 経費サーバー.承認する
   test conditions for the tests of "経費サーバー": 4 equivalence partition(s), 2 boundary value(s), 3 decision table rule(s). the test data covers all of them
   testdata/corpus/expense/spec/values.furumospec:18: infeasible by assume, so no test data has it: "発行時刻が現在時刻より後"
 e2e: 3 scenario(s) marked e2e. they do not cover 11 of the 17 call(s) and entry(s). not an error
-  testdata/corpus/expense/spec/app.furumospec:71: call 経費サーバー.ログインする
+  testdata/corpus/expense/spec/app.furumospec:72: call 経費サーバー.ログインする
     covered by the trigger of the usecase in: ログインし直す.ログインし直すと前の画面に戻る, ログインし直す.ログインし直す応答が届かない
-  testdata/corpus/expense/spec/app.furumospec:185: call 経費サーバー.申請を変える
+  testdata/corpus/expense/spec/app.furumospec:186: call 経費サーバー.申請を変える
     covered by the trigger of the usecase in: 申請する.下書きを変えるときにログインの期限が切れる, 申請する.下書きを変える応答が届かない, もう1度送る.内容を変える呼び出しを送り直す
-  testdata/corpus/expense/spec/app.furumospec:235: call 経費サーバー.申請を見る
+  testdata/corpus/expense/spec/app.furumospec:236: call 経費サーバー.申請を見る
     covered by the trigger of the usecase in: 申請する.版を読み直して変えてから申請する, 申請する.版を読み直したあとの変更が失敗する, 申請する.読み直した申請が下書きでも差し戻しでもなければ一覧に戻る and 3 more
-  testdata/corpus/expense/spec/server.furumospec:129: entry 経費サーバー.利用者を登録する, called from 管理者
+  testdata/corpus/expense/spec/server.furumospec:133: entry 経費サーバー.利用者を登録する, called from 管理者
     covered by the trigger of the usecase in: 利用者を登録する.利用者を登録する
-  testdata/corpus/expense/spec/server.furumospec:136: entry 経費サーバー.承認者を設定する, called from 管理者
+  testdata/corpus/expense/spec/server.furumospec:140: entry 経費サーバー.承認者を設定する, called from 管理者
     covered by the trigger of the usecase in: 承認者を設定する.承認者を変える, 承認者を設定する.登録していない利用者の承認者は変えられない
-  testdata/corpus/expense/spec/server.furumospec:278: entry 経費サーバー.取り下げる, called from 申請者
+  testdata/corpus/expense/spec/server.furumospec:282: entry 経費サーバー.取り下げる, called from 申請者
     covered by the trigger of the usecase in: 取り下げる.申請中の申請を取り下げる, 取り下げる.一次承認済みの申請を取り下げる, 取り下げる.ログインの期限が切れていると取り下げられない and 3 more
-  testdata/corpus/expense/spec/server.furumospec:305: entry 経費サーバー.承認する, called from 承認者
+  testdata/corpus/expense/spec/server.furumospec:309: entry 経費サーバー.承認する, called from 承認者
     covered by the trigger of the usecase in: 承認する.申請を承認する, 承認する.高額の申請を一次承認する, 承認する.一次承認済みの申請を二次承認する and 17 more
-  testdata/corpus/expense/spec/server.furumospec:385: entry 経費サーバー.差し戻す, called from 承認者
+  testdata/corpus/expense/spec/server.furumospec:389: entry 経費サーバー.差し戻す, called from 承認者
     covered by the trigger of the usecase in: 差し戻す.申請を差し戻す, 差し戻す.一次承認済みの申請を二次承認者が差し戻す, 差し戻す.一次承認者で二次承認者の人が差し戻す and 16 more
-  testdata/corpus/expense/spec/server.furumospec:453: entry 経費サーバー.承認を取り消す, called from 承認者
+  testdata/corpus/expense/spec/server.furumospec:457: entry 経費サーバー.承認を取り消す, called from 承認者
     covered by the trigger of the usecase in: 承認を取り消す.一次承認を取り消すと申請中に戻る, 承認を取り消す.二次承認を取り消すと一次承認済みに戻る, 承認を取り消す.一次承認者だけの承認を取り消すと申請中に戻る and 8 more
-  testdata/corpus/expense/spec/server.furumospec:504: entry 経費サーバー.申請を見る, called from 利用者
+  testdata/corpus/expense/spec/server.furumospec:508: entry 経費サーバー.申請を見る, called from 利用者
     covered by the trigger of the usecase in: 申請を見る.申請者が自分の申請を見る, 申請を見る.承認者が申請を見る, 申請を見る.二次承認者が申請を見る and 5 more
-  testdata/corpus/expense/spec/server.furumospec:538: entry 経費サーバー.承認する申請を一覧する, called from 承認者
+  testdata/corpus/expense/spec/server.furumospec:542: entry 経費サーバー.承認する申請を一覧する, called from 承認者
     covered by the trigger of the usecase in: 承認する申請を一覧する.承認する申請を一覧する, 承認する申請を一覧する.ログインの期限が切れていると承認する申請を一覧できない
 == stderr
