@@ -758,11 +758,9 @@ func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string 
 
 // 集合に入っている件を、全部「入っていない」にする。
 func (g *graph) clearSets(e env) env {
-	for key, v := range g.f.vars {
-		if strings.HasPrefix(v.st.Name, memberState) {
-			if x, ok := e.get(key); ok && x != 0 {
-				e = e.with(key, 0)
-			}
+	for _, key := range g.f.flagKeys {
+		if x, ok := e.get(key); ok && x != 0 {
+			e = e.with(key, 0)
 		}
 	}
 	return e

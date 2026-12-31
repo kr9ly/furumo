@@ -420,12 +420,14 @@ type flow struct {
 	// 読んでいる tx の入れ子の深さ。tx が始まる時点の値を写すキーの名前に使う
 	txDepth int
 	// 初期値ではなく、どの値でもよいものとして読むstate。グラフで、スライスの外のstateを読む、外から起きるentryに使う。
-	free    func(v *fvar) bool
-	vars    map[string]*fvar
-	stack   []*syntax.Process
-	pending []envSet // call selfに到達した組み合わせ。processの呼び出しごと
-	aborted bool
-	quiet   int
+	free func(v *fvar) bool
+	vars map[string]*fvar
+	// vars のうち、件が集合に入っているかを持つキー（登録した順）。組み合わせのたびに vars の全部を回さないため
+	flagKeys []string
+	stack    []*syntax.Process
+	pending  []envSet // call selfに到達した組み合わせ。processの呼び出しごと
+	aborted  bool
+	quiet    int
 	// when cancel を読んでいる間。遷移元が合わないことを、フロー解析では報告しない（グラフが報告する）
 	lenient int
 	// いま読んでいる経路が、ほかのsystemの呼び出しを待ったあとか
@@ -631,6 +633,9 @@ func (f *flow) register(prefix string, st *syntax.State, many bool) (string, *fv
 	}
 	v := &fvar{st: st, many: many, prefix: prefix}
 	f.vars[key] = v
+	if strings.HasPrefix(st.Name, memberState) {
+		f.flagKeys = append(f.flagKeys, key)
+	}
 	if sl, ok := f.m.nest[st]; ok && !many {
 		v.parent, _ = f.register(prefix, sl.State, false)
 		v.parentIdx = valueIndex(sl.State, sl.Value)

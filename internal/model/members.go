@@ -21,12 +21,7 @@ func (m memberGroup) name() string {
 
 // 組み合わせを、集合に入っている件で分ける。
 func (g *graph) byMembers(envs envSet) []memberGroup {
-	var keys []string
-	for key, v := range g.f.vars {
-		if strings.HasPrefix(v.st.Name, memberState) {
-			keys = append(keys, key)
-		}
-	}
+	keys := slices.Clone(g.f.flagKeys)
 	slices.Sort(keys)
 	var out []memberGroup
 	at := map[string]int{}
