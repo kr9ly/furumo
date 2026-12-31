@@ -1,0 +1,4 @@
+page: value-records.md
+quote: | 番号 | ID | テスト条件 | 行番号が
+from: subjects/unique.furumospec
+run: views test-data -system サーバー

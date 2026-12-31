@@ -1,0 +1,4 @@
+page: check.md
+quote: usecase カートを見て変える
+from: sample:samples/shop/spec
+run: coverage

@@ -1,0 +1,4 @@
+page: records.md
+quote: | 番号 |
+from: subjects/absent.furumospec
+run: views test-data -system サーバー

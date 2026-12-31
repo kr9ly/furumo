@@ -1,0 +1,39 @@
+actor 利用者
+shape 内部 { }
+shape 外 { fail 不通 }
+system 倉庫 as 外 { operation 確かめる query { result 応じた } }
+system 注文サーバー as 内部 {
+  entity 住所 { external "別で作る" }
+  entity 会員 { external "別で作る"
+    references 届け先: 住所 [1] "届け先" }
+  decision 送料() { result 無料; result 有料 }
+  entry 変える command by 利用者 {
+    given 会員: 会員 "会員"
+    given 元の住所: 住所 "元の届け先の住所"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    when 会員.届け先 is 新しい住所 { fail 同じ }
+    when 会員.届け先 is not 新しい住所 {
+      move 会員.届け先: 元の住所 to 新しい住所
+      call 送料() { when result 無料 { result 変えた } when result 有料 { result 変えた } }
+    }
+  }
+  entry 移す command by 利用者 {
+    given 会員: 会員 "移す会員"
+    given 次: 住所 "次の住所"
+    given 前: 住所 "前の住所"
+    when 会員.届け先 is 次 { fail 同じ }
+    when 会員.届け先 is not 次 { move 会員.届け先: 前 to 次; result 移した }
+  }
+}
+values 料金 {
+  item 距離: int 0..1000 of 注文サーバー.住所 { describe "距離"; example 10 }
+  注文サーバー.送料 is 無料 when 会員.届け先.距離 < 100
+  注文サーバー.送料 is 有料 when 会員.届け先.距離 >= 100
+}
+usecase 変える by 利用者 { from 注文サーバー.変える {
+  case 会員.届け先 is 新しい住所 { scenario 同じ }
+  case 会員.届け先 is not 新しい住所 {
+    case 注文サーバー.送料 is 無料 { scenario 無料 }
+    case 注文サーバー.送料 is 有料 { scenario 有料 }
+  }
+} }

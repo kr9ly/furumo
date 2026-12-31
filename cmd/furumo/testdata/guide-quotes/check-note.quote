@@ -1,0 +1,5 @@
+page: check.md
+quote: server.furumospec:15:
+from: subjects/note-warning.furumospec
+file: server.furumospec
+run: check

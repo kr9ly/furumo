@@ -1,0 +1,4 @@
+page: value-records.md
+quote: | 番号 | ID | テスト条件 | 「新しい届け先
+from: subjects/move.furumospec
+run: views test-data -system 注文サーバー

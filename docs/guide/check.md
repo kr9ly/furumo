@@ -126,8 +126,8 @@ system "サーバー": paths with more than 2 calls in progress at the same time
 `furumo coverage <furumospecのディレクトリ>` は、`usecase` のトリガーごとに、分岐の数と、`scenario` に入るもの、`untested` のもの、どちらでもないもの（`neither`）を出す。
 
 ```
-usecase 送る / from アプリ.送信.送る
-  6 branch(es). 5 reach a scenario, 1 marked untested, 0 neither
+usecase 会議室を予約する / from アプリ.予約の確認.予約ボタンを押す
+  7 branch(es). 6 reach a scenario, 1 marked untested, 0 neither
 ```
 
 - `neither` があると、その分岐を書いた箇所（呼び出しの文か、先頭の `when`）と、`neither` の分岐先の名前が出る。エージェントが `case` と `scenario` を足す。テストしないかは人に決めてもらい、人が決めたら `untested "理由"` を書く

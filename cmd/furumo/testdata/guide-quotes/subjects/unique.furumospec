@@ -1,0 +1,26 @@
+actor 担当者
+shape 内部 { }
+system サーバー as 内部 {
+  entity 明細 {
+    state 許可: あり { describe "許可された明細" } | なし { describe "許可の無い明細"; external "管理者が変える" }
+    unique 行番号, 枝番
+    external "別で作る"
+  }
+  decision 付けられるか() { result 可; fail 不可 }
+  entry 付け直す command by 担当者 {
+    given 明細: 明細 "開いている明細"
+    given 重複: 明細 [0..1] { 行番号 is 新しい行番号 and 枝番 is 明細.枝番 }
+    when 重複 is not null { fail 使用中 }
+    when 重複 is null { result 付け直した }
+  }
+}
+values 値 {
+  item 行番号: int 1..999 of サーバー.明細 { describe "行番号"; example 1 }
+  item 枝番: int 1..99 of サーバー.明細 { describe "枝番"; example 1 }
+  item 新しい行番号: int 1..999 by 担当者 { describe "新しい行番号"; example 4 }
+  after サーバー.付け直す is 付け直した { 明細.行番号 to 新しい行番号 }
+}
+usecase 付け直す by 担当者 { from サーバー.付け直す {
+  case 重複 is not null { scenario 使われている }
+  case 重複 is null { scenario 付け直す }
+} }

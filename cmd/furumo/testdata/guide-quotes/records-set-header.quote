@@ -1,0 +1,5 @@
+page: value-records.md
+quote: | 番号 | ID | テスト条件 | 出荷が
+from: subjects/set.furumospec
+match: part
+run: views test-data -system サーバー

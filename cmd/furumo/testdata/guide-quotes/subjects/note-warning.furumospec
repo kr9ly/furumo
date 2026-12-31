@@ -1,0 +1,31 @@
+actor 利用者
+
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "予約のサーバー"
+
+  entity 予約 {
+    // 予約のあるなしを、値で持つ
+    //
+    //
+    //
+    //
+    //
+    state 状況: 空き { describe "空いている" } | 予約済み { describe "予約された"; @note "予約を取り消す操作を、まだ書いていない。予約済みのままで終わるのは、意図どおり" }
+  }
+
+  entry 予約する command by 利用者 {
+    describe "予約する"
+    given 予約: 予約 "予約する枠"
+    when 予約.状況 is 予約済み { fail 予約済み }
+    when 予約.状況 is 空き { move 予約.状況: 空き to 予約済み; result 予約した }
+  }
+}
+
+usecase 予約する by 利用者 {
+  from サーバー.予約する {
+    case 予約.状況 is 空き { scenario 予約する }
+    case 予約.状況 is 予約済み { scenario 断る }
+  }
+}

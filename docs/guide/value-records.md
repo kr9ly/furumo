@@ -66,7 +66,7 @@ merge.furumospec:50: after "会員サーバー.統合する" is "統合完了" i
 | 指す先を `null` にしたあとに読む | 消す前のレコードの `given` の名前で読む |
 
 ```
-g.furumospec:55: "注文サーバー.送料" reads "会員.届け先.距離" after the path waits for another system, and another operation can move "会員.届け先" while it waits. to read the record at the start, write "given 名前: 会員.届け先" and read "名前.距離". to read the record after the wait, write a given of entity "住所", split with "when 会員.届け先 is 名前", and read "名前.距離"
+g.furumospec:34: "注文サーバー.送料" reads "会員.届け先.距離" after the path waits for another system, and another operation can move "会員.届け先" while it waits. to read the record at the start, write "given 名前: 会員.届け先" and read "名前.距離". to read the record after the wait, write a given of entity "住所", split with "when 会員.届け先 is 名前", and read "名前.距離"
 ```
 
 待ったあとの時点のレコードを読むときは、そのレコードの `given` を置き、呼び出しのあとで `is` の条件で結ぶ。`is not` の分岐も書く。
@@ -97,7 +97,7 @@ when result ある {
 読めない形は `check` がエラーにする。条件を書き直すか、全部の変化の後だけで読む。次は、`add` と `remove` の両方がある経路で、追加の前に `any` を読んだときのエラー。
 
 ```
-g.furumospec:44: "グループサーバー.追加前" reads the records of a reference with any or all before an add on the same path. the records before an add cannot be read, only their count. read them after the change, or use count
+g.furumospec:35: "グループサーバー.追加前" reads the records of a reference with any or all before an add on the same path. the records before an add cannot be read, only their count. read them after the change, or use count
 ```
 
 ### 条件に合うレコードの集合は、`given` の名前で読む
@@ -164,7 +164,7 @@ item 会員番号: int 1..99999999 of 会員サーバー.会員 { describe "会�
 確かめないと、エラーになる。
 
 ```
-g.furumospec:18: after changes "行番号", which is unique. a record with the same 行番号, 枝番 may already exist. check that a given chosen by "枝番 is 明細.枝番", the value that the record already has, is null
+g.furumospec:11: after changes "行番号", which is unique. a record with the same 行番号, 枝番 may already exist. check that a given chosen by "枝番 is 明細.枝番", the value that the record already has, is null
 ```
 
 ## テストデータにどう出るか

@@ -115,15 +115,15 @@ values 会員の値 {
 作る分岐（`会員 is null`）の判断がポイントを読むと、エラーになる。
 
 ```
-g.furumospec:67: "サーバー.紹介を判定する" reads "会員.ポイント" where "会員" does not exist. read it only on a branch where the record exists ("is not null"), or after it is created
+g.furumospec:69: "サーバー.紹介を判定する" reads "会員.ポイント" where "会員" does not exist. read it only on a branch where the record exists ("is not null"), or after it is created
 ```
 
 テストデータは、存在しないレコードの項目の欄に「存在しない」と書く。
 
 ```
 | 番号 | ID | テスト条件 | 「紹介した会員」の紹介数 | 「登録するメールアドレスの会員」のポイント |
-| 1-1 | 1-1-a | 「紹介した会員」の紹介数が1 | 1 | 存在しない |
-| 2-1 | 2-1-a | 「登録するメールアドレスの会員」のポイントが100 | - | 100 |
+| 1 | 1-a | 「紹介した会員」の紹介数が1 | 1 | 存在しない |
+| 3 | 3-a | 「登録するメールアドレスの会員」のポイントが100 | - | 100 |
 ```
 
 `create` の `{ }` には、値の項目も書ける（`create 会員 { 状態 = 有効; ポイント = 0 }`）。右辺に書けるのは次の3つ。

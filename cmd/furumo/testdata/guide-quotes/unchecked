@@ -1,18 +1,4 @@
 # 照らさない引用。「ページ 引用の1行目の先頭 || 理由」
-check.md one path from the initial || 題材を置いて照らす（次の区切りで定義する）
-check.md server.furumospec:15: || 題材を置いて照らす（次の区切りで定義する）
-check.md system "サーバー": paths with || 題材を置いて照らす（次の区切りで定義する）
-check.md usecase 送る || 題材を置いて照らす（次の区切りで定義する）
-check.md usecase カートを見て変える || 題材を置いて照らす（次の区切りで定義する）
-records.md g.furumospec:67: || 題材を置いて照らす（次の区切りで定義する）
-records.md | 番号 | || 題材を置いて照らす（次の区切りで定義する）
-value-records.md | 番号 | ID | テスト条件 | 「新しい届け先 || 題材を置いて照らす（次の区切りで定義する）
-value-records.md g.furumospec:55: || 題材を置いて照らす（次の区切りで定義する）
-value-records.md | 4 | 4-a | || 題材を置いて照らす（次の区切りで定義する）
-value-records.md g.furumospec:44: || 題材を置いて照らす（次の区切りで定義する）
-value-records.md | 番号 | ID | テスト条件 | 出荷が || 題材を置いて照らす（次の区切りで定義する）
-value-records.md g.furumospec:18: || 題材を置いて照らす（次の区切りで定義する）
-value-records.md | 番号 | ID | テスト条件 | 行番号が || 題材を置いて照らす（次の区切りで定義する）
 call.md entry チャージする || furumospecの書き方の断片で、出力ではない
 files.md spec/ || ファイルの置き方の図で、出力ではない
 files.md state 表示: || furumospecの書き方の断片で、出力ではない

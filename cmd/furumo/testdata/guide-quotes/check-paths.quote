@@ -1,0 +1,4 @@
+page: check.md
+quote: system "サーバー": paths with
+from: subjects/limits.furumospec
+run: check

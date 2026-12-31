@@ -1,0 +1,4 @@
+page: check.md
+quote: one path from the initial
+from: subjects/path.furumospec
+run: check

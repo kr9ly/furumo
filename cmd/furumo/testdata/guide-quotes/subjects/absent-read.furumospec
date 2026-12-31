@@ -1,0 +1,78 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "ネットショップのサーバー"
+
+  entity 会員 {
+    state 状態: 有効 { describe "登録した会員" }
+              | 退会済み { describe "退会した会員" }
+    references カート: カート [0..1] "会員のカート"
+  }
+  entity カート {
+    state 中身: 空 { describe "空のカート" } | 商品あり { describe "商品が入ったカート" }
+  }
+
+  decision 紹介を判定する() { result あり; result なし }
+  decision 特典を判定する() { result 対象; result 対象外 }
+  entry 会員を登録する command by 利用者 {
+    describe "会員を登録する"
+    given 会員: 会員 [0..1] "登録するメールアドレスの会員"
+    given 紹介者: 会員 "紹介した会員"
+    when 会員 is not null {
+      call 特典を判定する() {
+        when result 対象 { fail 登録済み }
+        when result 対象外 { fail 登録済み }
+      }
+    }
+    when 会員 is null {
+      call 紹介を判定する() {
+        when result あり { result 登録完了 }
+        when result なし { result 登録完了 }
+      }
+    }
+  }
+  entry 商品をカートに追加する command by 利用者 {
+    describe "商品をカートに追加する"
+    given 会員: 会員 "ログインしている会員"
+    given カート: 会員.カート
+    when 会員.状態 is 退会済み { fail 会員なし }
+    when 会員.状態 is 有効 {
+      when 会員.カート is null { never "登録した会員は、カートを持つ" }
+      when 会員.カート is not null {
+        move カート.中身: 空 | 商品あり to 商品あり
+        result 追加完了
+      }
+    }
+  }
+
+  entry 退会する command by 利用者 {
+    describe "会員を退会する。会員のカートも消す"
+    given 会員: 会員 "ログインしている会員"
+    given カート: 会員.カート
+    when 会員.状態 is 退会済み { fail 会員なし }
+    when 会員.状態 is 有効 {
+      when 会員.カート is null { never "登録した会員は、カートを持つ" }
+      when 会員.カート is not null {
+        move 会員.状態: 有効 to 退会済み
+        move 会員.カート: カート to null
+        delete カート
+        result 退会完了
+      }
+    }
+  }
+}
+
+values 会員の値 {
+  item 紹介数: int 0..10 of サーバー.会員 { describe "紹介した数"; example 1 }
+  item ポイント: int 0..1000 of サーバー.会員 { describe "会員のポイント"; example 10 }
+  サーバー.紹介を判定する is あり when 会員.ポイント >= 1
+  サーバー.紹介を判定する is なし when 会員.ポイント < 1
+  サーバー.特典を判定する is 対象 when 会員.ポイント >= 100
+  サーバー.特典を判定する is 対象外 when 会員.ポイント < 100
+}
+
+usecase 登録する by 利用者 { from サーバー.会員を登録する {
+  case 会員 is null { case サーバー.紹介を判定する is あり { scenario 紹介あり } case サーバー.紹介を判定する is なし { scenario 紹介なし } }
+  case 会員 is not null { case サーバー.特典を判定する is 対象 { scenario 対象 } case サーバー.特典を判定する is 対象外 { scenario 対象外 } }
+} }

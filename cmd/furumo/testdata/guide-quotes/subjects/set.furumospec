@@ -1,0 +1,23 @@
+actor 担当者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 注文 {
+    state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
+  }
+  decision 金額を判定する() { result 多い; result 少ない }
+  entry 未出荷の注文をまとめる command by 担当者 {
+    describe "未出荷の注文をまとめる"
+    given 対象: 注文 [*] { 出荷 is 未出荷 }
+    call 金額を判定する() {
+      when result 多い { result 多い }
+      when result 少ない { result 少ない }
+    }
+  }
+}
+values 注文の値 {
+  item 合計: int 0..100000 of サーバー.注文 { describe "注文の合計"; example 500 }
+  サーバー.金額を判定する is 多い when sum 対象.合計 > 1000
+  サーバー.金額を判定する is 少ない when sum 対象.合計 <= 1000
+}
+usecase u by 担当者 { from サーバー.未出荷の注文をまとめる { case サーバー.金額を判定する is 多い { scenario 多い } case サーバー.金額を判定する is 少ない { scenario 少ない } } }

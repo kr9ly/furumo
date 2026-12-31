@@ -1,0 +1,4 @@
+page: check.md
+quote: usecase 会議室を予約する
+from: sample:samples/meeting-room/spec
+run: coverage

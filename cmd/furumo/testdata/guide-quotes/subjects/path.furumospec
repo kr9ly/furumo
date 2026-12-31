@@ -1,0 +1,22 @@
+actor 利用者
+shape ネットワーク越し { }
+shape 端末 { }
+system 記録 as ネットワーク越し { operation 残す command { result 残した } }
+system A as 端末 {
+  on 起動する by 利用者 { describe "起動する"; go replace S }
+  screen S {
+    state x: 前 { describe "前"; show "前" } | 中 { describe "中"; show "中" } | 後 { describe "後"; show "後" }
+    on 進む by 利用者 {
+      when x is 前 {
+        move x: 前 to 中
+        call 記録.残す() { when result 残した { move x: 中 to 後 } }
+      }
+      when x is 中 | 後 { ignore }
+    }
+    on 戻す by 利用者 {
+      when x is 中 { move x: 中 to 前 }
+      when x is 前 | 後 { ignore }
+    }
+  }
+}
+usecase 進める by 利用者 { from A.S.進む { case x is 前 { scenario 進む } case x is 中 | 後 { scenario 何もしない } } }

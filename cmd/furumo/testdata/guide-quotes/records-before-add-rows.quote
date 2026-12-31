@@ -1,0 +1,4 @@
+page: value-records.md
+quote: | 4 | 4-a |
+from: subjects/add-only.furumospec
+run: views test-data -system グループサーバー

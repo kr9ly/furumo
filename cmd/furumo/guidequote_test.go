@@ -18,7 +18,8 @@ import (
 //
 //	page     ページのファイル名
 //	quote    引用のコードブロックの1行目の先頭（ページの中で1つに決まること）
-//	from     題材。「ページ#番号」はページの何番目の完結した例か（1から）。ほかは定義の隣からのパス
+//	from     題材。「ページ#番号」はページの何番目の完結した例か（1から）。「sample:パス」は見本のディレクトリ（書き換えない。
+//	         出力のパスは、見本のディレクトリからにする）。ほかは定義の隣からのパス
 //	replace  題材の中の文字列。with に置き換える。何組でも書ける。改行は \n
 //	append   題材の終わりに足す行。何行でも書ける
 //	file     題材を置くファイル名（出力の中の名前）。省くと g.furumospec
@@ -127,6 +128,9 @@ func guidePage(t *testing.T, name string) string {
 
 // 題材を組み立てて、コマンドの出力の行を返す。
 func quoteOutput(t *testing.T, d quoteDef) []string {
+	if dir, ok := strings.CutPrefix(d.from, "sample:"); ok {
+		return runQuote(d, filepath.Join("../..", dir), filepath.Join("../..", filepath.Dir(dir)))
+	}
 	var src string
 	if page, num, ok := strings.Cut(d.from, "#"); ok {
 		_, examples := guideBlocks(guidePage(t, page))
@@ -155,12 +159,16 @@ func quoteOutput(t *testing.T, d quoteDef) []string {
 	if err := os.WriteFile(filepath.Join(dir, d.file), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return runQuote(d, dir, dir)
+}
+
+// dir を読んでコマンドを実行し、出力のパスから trim を除いて、行に分ける。
+func runQuote(d quoteDef, dir, trim string) []string {
 	var out bytes.Buffer
 	for _, cmd := range d.runs {
-		args := append(strings.Fields(cmd), "-no-cache", dir)
-		run(args, &out, &out)
+		run(append(strings.Fields(cmd), "-no-cache", dir), &out, &out)
 	}
-	return strings.Split(strings.ReplaceAll(out.String(), dir+string(filepath.Separator), ""), "\n")
+	return strings.Split(strings.ReplaceAll(out.String(), trim+string(filepath.Separator), ""), "\n")
 }
 
 func TestGuideQuotes(t *testing.T) {

@@ -1,0 +1,4 @@
+page: value-records.md
+quote: g.furumospec:35:
+from: subjects/add-remove.furumospec
+run: check

@@ -1,0 +1,38 @@
+actor 利用者
+
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system 倉庫 as ネットワーク越し { operation 引き当てる command { result 引き当てた } }
+
+system サーバー as ネットワーク越し {
+  entity 注文 { state 状況: 受付 | 出荷 }
+  entity 在庫 { state 確認: 未確認 | 確認済み }
+  entry 在庫を確かめる command by 利用者 {
+    given 在庫: 在庫 "確かめる在庫"
+    move 在庫.確認: 未確認 | 確認済み to 確認済み
+    call 倉庫.引き当てる() {
+      when result 引き当てた { result 引き当てられる }
+      when fail 通信エラー { fail 通信エラー }
+    }
+  }
+  entry 注文する command by 利用者 {
+    create 新しい注文: 注文 "注文" { 状況 = 受付 }
+    call 倉庫.引き当てる() {
+      when result 引き当てた { result 受けた }
+      when fail 通信エラー { fail 通信エラー }
+    }
+  }
+}
+
+usecase 注文する by 利用者 {
+  from サーバー.注文する {
+    case 倉庫.引き当てる is 引き当てた { scenario 注文する }
+    case 倉庫.引き当てる is 通信エラー { scenario 通信できない }
+  }
+}
+usecase 確かめる by 利用者 {
+  from サーバー.在庫を確かめる {
+    case 倉庫.引き当てる is 引き当てた { scenario 在庫がある }
+    case 倉庫.引き当てる is 通信エラー { scenario 確かめられない }
+  }
+}
