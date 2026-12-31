@@ -42,6 +42,7 @@ type vCol struct {
 // 前の手順の値をつないだ行の表。rows は、同じ節の、つないだ行（chain が nil でない行と、起きない行）。
 func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string) ([]vShapedTable, []int32) {
 	vl := m.vals
+	kids := m.sectionKids(s, nil)
 	root := func(i int32) int32 {
 		if p := vl.items[i].parent; p >= 0 {
 			return p
@@ -198,7 +199,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		var cellKey []string
 		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
 		for _, c := range cols {
-			cells[c] = m.chainCell(vl, b, &r, c, reads, entered)
+			cells[c] = m.chainCell(vl, b, &r, c, reads, entered, kids)
 			cellKey = append(cellKey, fmt.Sprint(c), cells[c])
 		}
 		// 期待値の列は、表の行の全部を合わせた列にする（期待値の無い行は「-」）
@@ -292,7 +293,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		})
 		heads := []string{"番号", "ID", "テスト条件"}
 		for _, c := range t.cols {
-			heads = append(heads, colHead(vl, c, t.nums, allNames[c.item]))
+			heads = append(heads, colHead(vl, c, t.nums, allNames[c.item], kids))
 			if !containsInt32(shownItems, c.item) {
 				shownItems = append(shownItems, c.item)
 			}
@@ -368,14 +369,14 @@ func indexCol(cols []vCol, c vCol) int {
 }
 
 // 手順の番号は、差し込んだあとの番号。手順の値の列は、その手順の前に、その項目を入力欄に入れる行があれば、入れる行の番号。
-func colHead(vl *valueLayer, c vCol, sn stepNums, label string) string {
+func colHead(vl *valueLayer, c vCol, sn stepNums, label string, kids map[int32][]int32) string {
 	it := &vl.items[c.item]
 	name := it.name
 	if label != "" && name == it.written {
 		name = label
 	}
 	// 一覧は、中の項目の名前を添える（つながない表と同じ）
-	if ks := listKids(vl, c.item); len(ks) > 0 {
+	if ks := kids[c.item]; len(ks) > 0 {
 		var ns []string
 		for _, k := range ks {
 			ns = append(ns, strings.TrimPrefix(vl.items[k].name, name+"."))
@@ -415,7 +416,7 @@ func chainStepsText(ch *vChain) string {
 
 // つないだ行の、列 c の値。entered は、テストケースが値を入れる入力欄のデータ項目（enteredItems）。トリガーの手順の列で
 // 行が読まなくても、例の値にする。
-func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, entered map[int32]bool) string {
+func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, entered map[int32]bool, kids map[int32][]int32) string {
 	if r.model == nil || c.kind == colExpect {
 		return "-"
 	}
@@ -468,9 +469,9 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 		return "-"
 	}
 	if at == 0 {
-		return modelValue(vl, r.model, c.item, listKids(vl, c.item))
+		return modelValue(vl, r.model, c.item, kids[c.item])
 	}
-	return modelValue(vl, modelAt(md, at), c.item, listKids(vl, c.item))
+	return modelValue(vl, modelAt(md, at), c.item, kids[c.item])
 }
 
 // 一覧の中の項目（補助の項目を除く）。一覧でなければ空。

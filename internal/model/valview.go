@@ -453,58 +453,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	sort.SliceStable(cols, func(a, b int) bool {
 		return m.roleOf(&vl.items[cols[a]]) < m.roleOf(&vl.items[cols[b]])
 	})
-	// 表のどの行も読まない、集合のレコードから関連端をたどった先の項目は、出さない。条件が項目を読まない集合は、件数だけを
-	// 書く（「10件」。集合はほかの操作と同じ名前の項目を持つので、ほかの操作が読む項目が混ざる）
-	readKid := map[int32]bool{}
-	for _, bo := range s.blocks {
-		for _, r := range bo.rows {
-			for _, ids := range [][]int32{r.reads, r.afterReads, r.assumed} {
-				for _, i := range ids {
-					readKid[i] = true
-				}
-			}
-		}
-	}
-	// 節の経路の判断の行と、集合の条件と、after の値が読む項目。集合に含まれることを解くための、レコードどうしを比べる
-	// 項目は、読むに数えない
-	condKid := map[int32]bool{}
-	for _, c := range s.cases {
-		for _, h := range c.hits {
-			for _, row := range vl.points[h.point].rows {
-				for _, i := range exprItems(row.expr, row.quals) {
-					condKid[i] = true
-				}
-			}
-		}
-	}
-	for g, q := range vl.setElems {
-		if p, ok := vl.collOf[g.Name]; ok && used[p] {
-			for _, i := range nodeItems(q, nil) {
-				condKid[i] = true
-			}
-		}
-	}
-	for _, bo := range s.blocks {
-		for _, r := range bo.rows {
-			for _, i := range r.afterReads {
-				condKid[i] = true
-			}
-		}
-	}
-	// どの項目も条件が読まない集合は、件数だけ。1つでも読めば、ほかの項目も組に並べる
-	condColl := map[int32]bool{}
-	for i := range condKid {
-		if p := vl.items[i].parent; p >= 0 {
-			condColl[p] = true
-		}
-	}
-	kids := map[int32][]int32{}
-	for i := range vl.items {
-		// 補助の項目（要素ごとの計算）は、列にしない
-		if p := vl.items[i].parent; p >= 0 && used[p] && condColl[p] && (vl.items[i].hop == "" || readKid[int32(i)]) && vl.items[i].aux == 0 {
-			kids[p] = append(kids[p], int32(i))
-		}
-	}
+	kids := m.sectionKids(s, used)
 	// create [*] が値を写す項目は、元の集合の列に出し、作るレコードの値を期待値の列にする
 	var each []eachColumn
 	if s.from != nil {
@@ -1191,4 +1140,64 @@ func (m *Model) setMembers(sq *sequence, p *keptPath) map[int32][]includedGiven 
 		}
 	}
 	return out
+}
+
+// 節の表に出す、集合と一覧の中の項目。used は、表の列にする項目（nil なら全部）。
+//
+// 表のどの行も読まない、集合のレコードから関連端をたどった先の項目は、出さない。条件が項目を読まない集合は、件数だけを
+// 書く（「10件」。集合はほかの操作と同じ名前の項目を持つので、ほかの操作が読む項目が混ざる）。
+func (m *Model) sectionKids(s vSectionRows, used map[int32]bool) map[int32][]int32 {
+	vl := m.vals
+	in := func(p int32) bool { return used == nil || used[p] }
+	readKid := map[int32]bool{}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, ids := range [][]int32{r.reads, r.afterReads, r.assumed} {
+				for _, i := range ids {
+					readKid[i] = true
+				}
+			}
+		}
+	}
+	// 節の経路の判断の行と、集合の条件と、after の値が読む項目。集合に含まれることを解くための、レコードどうしを比べる
+	// 項目は、読むに数えない
+	condKid := map[int32]bool{}
+	for _, c := range s.cases {
+		for _, h := range c.hits {
+			for _, row := range vl.points[h.point].rows {
+				for _, i := range exprItems(row.expr, row.quals) {
+					condKid[i] = true
+				}
+			}
+		}
+	}
+	for g, q := range vl.setElems {
+		if p, ok := vl.collOf[g.Name]; ok && in(p) {
+			for _, i := range nodeItems(q, nil) {
+				condKid[i] = true
+			}
+		}
+	}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			for _, i := range r.afterReads {
+				condKid[i] = true
+			}
+		}
+	}
+	// どの項目も条件が読まない集合は、件数だけ。1つでも読めば、ほかの項目も組に並べる
+	condColl := map[int32]bool{}
+	for i := range condKid {
+		if p := vl.items[i].parent; p >= 0 {
+			condColl[p] = true
+		}
+	}
+	kids := map[int32][]int32{}
+	for i := range vl.items {
+		// 補助の項目（要素ごとの計算）は、列にしない
+		if p := vl.items[i].parent; p >= 0 && in(p) && condColl[p] && (vl.items[i].hop == "" || readKid[int32(i)]) && vl.items[i].aux == 0 {
+			kids[p] = append(kids[p], int32(i))
+		}
+	}
+	return kids
 }
