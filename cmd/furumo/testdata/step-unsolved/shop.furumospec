@@ -1,0 +1,52 @@
+actor 会員
+shape 内部 {
+  fail 対象外 not applied
+}
+
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 会員 {
+    external "会員の管理の仕様で作る"
+  }
+  entity 注文 {
+    references 会員: 会員 [1] "注文した会員"
+    external "注文の管理の仕様で作る"
+  }
+  decision 引き換えられるか確かめる() {
+    result 引き換える
+    result 引き換えない
+  }
+  entry 目標を決める command by 会員 {
+    describe "目標を決める"
+    given 会員: 会員 "ログインしている会員"
+    result 決めた
+  }
+  entry 引き換える command by 会員 {
+    describe "引き換える"
+    given 会員: 会員 "ログインしている会員"
+    given 注文一覧: 注文 [*] "会員の注文" { 会員 is 会員 }
+    call 引き換えられるか確かめる() {
+      when result 引き換える { result 引き換えた }
+      when result 引き換えない { fail 対象外 }
+    }
+  }
+}
+
+values 引き換え {
+  item 点数: int 1..10 of サーバー.注文 { describe "注文の点数"; example 1 }
+  item 目標: int 1..1000 of サーバー.会員 { describe "目標の点数"; example 5 }
+  サーバー.引き換えられるか確かめる is 引き換える when sum 注文一覧.点数 >= 会員.目標
+  サーバー.引き換えられるか確かめる is 引き換えない when sum 注文一覧.点数 < 会員.目標
+  after サーバー.目標を決める is 決めた { 会員.目標 to 100 }
+}
+
+usecase 決める by 会員 {
+  from サーバー.目標を決める { scenario 目標を決める }
+}
+
+usecase 引き換える by 会員 {
+  from サーバー.引き換える {
+    case サーバー.引き換えられるか確かめる is 引き換える { scenario 引き換える { e2e { setup 目標を決める; given 会員 is 会員 } } }
+    case サーバー.引き換えられるか確かめる is 引き換えない { scenario 引き換えない { e2e { setup 目標を決める; given 会員 is 会員 } } }
+  }
+}

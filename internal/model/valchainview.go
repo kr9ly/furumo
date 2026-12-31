@@ -816,6 +816,8 @@ type E2EValueGap struct {
 	Step     int    // 値を書いた、いちばん後ろの前の手順の番号（無ければ、分岐を通った、いちばん後ろの前の手順）
 	// 作れなかった点の文。空なら、テストケースのどの値も、分岐に到達しない
 	Value string
+	// 上限で解けず、作れるかどうか分からない
+	Unsolved bool
 }
 
 // E2EValueGaps は、E2Eのテストデータで、前の手順の after が書いた値のあとでは作れなかったものを返す。
@@ -842,9 +844,9 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 	var out []E2EValueGap
 	for _, s := range secs {
 		rw := newRowWriter(s.m.vals)
-		gap := func(ci, step int, value string) {
+		gap := func(ci, step int, value string, unsolved bool) {
 			tc := s.cases[ci]
-			g := E2EValueGap{System: system, Case: tc.num, Step: tc.nums.at(step), Value: value}
+			g := E2EValueGap{System: system, Case: tc.num, Step: tc.nums.at(step), Value: value, Unsolved: unsolved}
 			if tc.scen != nil {
 				g.File, g.Line = tc.scen.Pos()
 				g.Scenario = tc.scen.Name
@@ -859,11 +861,15 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 		for _, bo := range s.blocks {
 			for _, r := range bo.rows {
 				if r.aim == aimNever && r.never > 0 {
-					gap(r.tcase, r.never, "")
+					gap(r.tcase, r.never, "", false)
 				}
 			}
 			for _, b := range bo.blocked {
-				gap(b.tcase, b.step, rw.rowCondition(&vValRow{cites: []vCite{b.cite}}))
+				value := ""
+				if !b.whole {
+					value = rw.rowCondition(&vValRow{cites: []vCite{b.cite}})
+				}
+				gap(b.tcase, b.step, value, b.unsolved)
 			}
 		}
 	}

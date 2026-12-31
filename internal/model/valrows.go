@@ -186,6 +186,8 @@ type vBlocked struct {
 	tcase int
 	cite  vCite
 	step  int // 値を書いた、いちばん後ろの前の手順の番号
+	// 上限で解けず、作れるかどうか分からない。whole は、点でなく、テストケースの全部の値
+	unsolved, whole bool
 }
 
 // 組み合わせの行の、テストケースあたりの上限。
@@ -526,7 +528,7 @@ func (d *rowDeriver) afterOnlyRows(ci int, c vRowCase) []vValRow {
 				r := d.solve(fAndOf(g, side.f))
 				cite := vCite{kind: citeAfterEnd, item: t.item, end: side.end}
 				if r.status != solveSat {
-					d.noteBlocked(ci, fAndOf(g, side.f), cite)
+					d.noteBlocked(ci, fAndOf(g, side.f), cite, r.status)
 					continue
 				}
 				d.seenText[key] = true
@@ -718,6 +720,13 @@ func (d *rowDeriver) caseRowsOf(ci int, c vRowCase) []vValRow {
 	d.cur = nil
 	if anyCond && !anySat {
 		n, ch := d.neverAfter(c)
+		// 解けなかったものがあれば、起きないと言わない
+		if d.unknown {
+			if n > 0 {
+				d.blocked = append(d.blocked, vBlocked{tcase: ci, step: n, unsolved: true, whole: true})
+			}
+			return nil
+		}
 		return []vValRow{{tcase: ci, path: -1, aim: aimNever, never: n, chain: ch}}
 	}
 	if firstPi >= 0 {
@@ -919,7 +928,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				}
 			}
 			if r.status != solveSat {
-				d.noteBlocked(ci, fAndOf(f, eq), *cite)
+				d.noteBlocked(ci, fAndOf(f, eq), *cite, r.status)
 				continue
 			}
 			d.seen[key] = true
@@ -947,7 +956,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			}
 			r := d.solve(fAndOf(f, eq))
 			if r.status != solveSat {
-				d.noteBlocked(ci, fAndOf(f, eq), e)
+				d.noteBlocked(ci, fAndOf(f, eq), e, r.status)
 				continue
 			}
 			d.seen[key] = true

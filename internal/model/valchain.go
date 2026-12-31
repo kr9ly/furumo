@@ -1014,7 +1014,7 @@ func (ch *vChain) lastWrite() int {
 }
 
 // つないだ式で点が作れなかったとき、つながなければ作れるなら、前の手順のあとでは作れない点として記録する。
-func (d *rowDeriver) noteBlocked(ci int, f *fNode, cite vCite) {
+func (d *rowDeriver) noteBlocked(ci int, f *fNode, cite vCite, status solveStatus) {
 	ch := d.chain()
 	if ch == nil {
 		return
@@ -1024,7 +1024,7 @@ func (d *rowDeriver) noteBlocked(ci int, f *fNode, cite vCite) {
 		g = fAndOf(g, d.fixed)
 	}
 	if solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank).status == solveSat {
-		d.blocked = append(d.blocked, vBlocked{tcase: ci, cite: cite, step: ch.lastWrite()})
+		d.blocked = append(d.blocked, vBlocked{tcase: ci, cite: cite, step: ch.lastWrite(), unsolved: status == solveUnknown})
 	}
 }
 

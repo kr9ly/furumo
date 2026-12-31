@@ -523,41 +523,50 @@ func coverage(root string) int {
 		}
 	}
 	printE2E(m.E2E())
-	// E2Eのテストデータで、前の手順のあとでは作れない値。テストデータは、その行を出していない
+	// E2Eのテストデータで、前の手順のあとでは作れない値と、作れるかが解けなかった値。テストデータは、その行を出していない
 	if gaps := m.E2EValueGaps(); len(gaps) > 0 {
 		code = 1
-		fmt.Fprintf(stdout, "e2e test data that cannot be made after the steps before the trigger of the usecase: %d\n", len(gaps))
-		for _, g := range gaps {
-			if g.Value == "" {
-				fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values reach the test case\n", g.File, g.Line, g.Scenario, g.Case, g.Step)
-				continue
-			}
-			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values make %q\n", g.File, g.Line, g.Scenario, g.Case, g.Step, g.Value)
-		}
+		printValueGaps(stdout, "e2e test data", gaps)
 	}
-	// system ごとのテストのテストデータで、前の手順のあとでは作れない値
-	if gaps := sysGaps; len(gaps) > 0 {
+	// system ごとのテストのテストデータで、同じもの
+	for rest := sysGaps; len(rest) > 0; {
 		code = 1
-		sys := ""
-		for _, g := range gaps {
-			if g.System != sys {
-				sys = g.System
-				n := 0
-				for _, x := range gaps {
-					if x.System == sys {
-						n++
-					}
-				}
-				fmt.Fprintf(stdout, "test data for the tests of %q that cannot be made after the steps before the trigger of the usecase: %d\n", sys, n)
-			}
-			if g.Value == "" {
-				fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values reach the test case\n", g.File, g.Line, g.Scenario, g.Case, g.Step)
-				continue
-			}
-			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, no values make %q\n", g.File, g.Line, g.Scenario, g.Case, g.Step, g.Value)
+		sys := rest[0].System
+		n := 1
+		for n < len(rest) && rest[n].System == sys {
+			n++
 		}
+		printValueGaps(stdout, fmt.Sprintf("test data for the tests of %q", sys), rest[:n])
+		rest = rest[n:]
 	}
 	return code
+}
+
+// 前の手順のあとでは作れないものと、解けなかったものを、分けて出す。what は、何のテストデータか。
+func printValueGaps(stdout io.Writer, what string, gaps []model.E2EValueGap) {
+	for _, unsolved := range []bool{false, true} {
+		var list []model.E2EValueGap
+		for _, g := range gaps {
+			if g.Unsolved == unsolved {
+				list = append(list, g)
+			}
+		}
+		if len(list) == 0 {
+			continue
+		}
+		head, none, value := "cannot be made", "no values reach the test case", "no values make %q"
+		if unsolved {
+			head, none, value = "could not be decided", "could not decide whether values reach the test case", "could not decide whether values make %q"
+		}
+		fmt.Fprintf(stdout, "%s that %s after the steps before the trigger of the usecase: %d\n", what, head, len(list))
+		for _, g := range list {
+			text := none
+			if g.Value != "" {
+				text = fmt.Sprintf(value, g.Value)
+			}
+			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, %s\n", g.File, g.Line, g.Scenario, g.Case, g.Step, text)
+		}
+	}
 }
 
 // テスト条件のカバレッジの行。カバレッジアイテムの数と、テストデータがカバーする数。カバーしていないものは、
