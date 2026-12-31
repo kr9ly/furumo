@@ -871,6 +871,29 @@ type preCond struct {
 	reads []int32
 }
 
+// 同じレコードの state の説明の行（有効な会員）があれば、「存在する」の行は書かない（2026-12-31）。説明が、レコードが
+// あることも言う。state の説明の行が無いレコードは「存在する」と書く。
+func dropSaidExists(p keptPath, pre []preCond) []preCond {
+	described := func(exist preCond, prefix string) bool {
+		for _, c := range pre {
+			v := p.vars[c.about]
+			if v != nil && c.row <= exist.row && v.prefix == prefix && v.ref == nil && !v.many && v.st.Name != syntax.ExistState {
+				return true
+			}
+		}
+		return false
+	}
+	var out []preCond
+	for _, c := range pre {
+		v := p.vars[c.about]
+		if v != nil && v.st.Name == syntax.ExistState && strings.HasSuffix(c.text, "が存在する") && described(c, v.prefix) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // 経路1本を、テストケース1つにする。返すのは、前提と、手順、期待結果、事後条件の3つの列。
 func (m *Model) testCase(sq sequence, p keptPath) ([]preCond, []string) {
 	conds, cells, _ := m.testCaseTrig(sq, p)
@@ -2244,7 +2267,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			kept = append(kept, c)
 		}
 	}
-	pre = kept
+	pre = dropSaidExists(p, kept)
 	stateCell := bullets(state)
 	// 展開した setup の行の事後条件を、行ごとの事後条件に入れる
 	if setupState != nil {
