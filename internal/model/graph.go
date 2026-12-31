@@ -135,8 +135,12 @@ type graph struct {
 	vbuf      []int16
 	// エッジは、全部は持たない。持つのは、ノードごとの初めて着いたエッジ（in）、ほかのノードへ出るエッジがあるか（out）、
 	// 重ならないエッジの数（nedges）。重なりは、出るノードごとに調べる（outSeen）。エッジの全部を読む検査は無い
-	nedges  int
-	out     []bool
+	nedges int
+	out    []bool
+	// 展開で上限に当たったか（cutSeen）と、当たったノード。上限に当たったノードは、先のエッジを作っていないことがあるので、
+	// エッジの無いノードの警告に数えない
+	cutSeen bool
+	cutAt   map[int]bool
 	outSeen map[outKey]struct{}
 	// 重なりを調べるための、resultかfailの名前の番号。g.id とは別に振る（g.id の番号の順は、組み合わせに効く）
 	resNames map[string]int32
@@ -692,6 +696,15 @@ func (g *graph) waitless(u *unit) bool {
 // ノード1つから出るエッジを、全部作る。
 func (g *graph) expand(id int) {
 	g.expanding = id
+	g.cutSeen = false
+	defer func() {
+		if g.cutSeen {
+			if g.cutAt == nil {
+				g.cutAt = map[int]bool{}
+			}
+			g.cutAt[id] = true
+		}
+	}()
 	clear(g.outSeen)
 	g.inExpand, g.lateStart = true, false
 	n := g.nodes[id]
@@ -1752,6 +1765,7 @@ func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e 
 		if len(waits) >= maxInFlight {
 			g.bounded = true
 			g.cutOf(g.cur.sc.sys.Name).calls = true
+			g.cutSeen = true
 			return
 		}
 		waits = with(waits, wait)
@@ -2549,7 +2563,7 @@ func (m *Model) summarize(sl *slice) GraphSummary {
 			}
 		}
 		for id, ok := range g.out {
-			if !ok {
+			if !ok && !g.cutAt[id] {
 				s.Terminal++
 				if len(s.TerminalAt) == 0 {
 					s.terminal = id

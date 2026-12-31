@@ -1,0 +1,8 @@
+@note "注文の支払いと取り消し。サーバーだけを書く見本"
+
+shape ネットワーク越し {
+  fail 通信エラー not applied
+  fail 結果不明 maybe applied
+}
+
+shape 端末の中 { }

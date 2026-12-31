@@ -19,11 +19,15 @@ func TestExternalRecordsFromStartHaveReferences(t *testing.T) {
 }
 
 // 指す先が create だけの entity なら、多重度 1 で指すレコードは、始めは存在せず、指す先ができたあとに外で作られる。
+// お気に入りの「非表示」に到達するのは、外で作られたお気に入りを開いたときだけ。
 func TestExternalRecordWaitsForItsTarget(t *testing.T) {
-	var out bytes.Buffer
+	var out, graph bytes.Buffer
 	run([]string{"check", "testdata/external-refs/target-create"}, &out, &out)
-	got := out.String()
-	if !strings.Contains(got, "no errors") || !strings.Contains(got, `outside the furumospec, "<サーバー.お気に入り#1>" is created`) {
+	if got := out.String(); !strings.Contains(got, "no errors") {
+		t.Error(got)
+	}
+	run([]string{"debug", "graph", "testdata/external-refs/target-create"}, &graph, &graph)
+	if got := graph.String(); !strings.Contains(got, "サーバー.お気に入り.表示") || strings.Contains(got, "values that appear in no node") {
 		t.Error(got)
 	}
 }

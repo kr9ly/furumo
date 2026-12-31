@@ -28,6 +28,7 @@ func (g *graph) cutOf(sys string) *cut {
 }
 
 func (g *graph) cutRecords(e *syntax.Entity) {
+	g.cutSeen = true
 	c := g.cutOf(g.m.owner[e])
 	c.records[e] = max(c.records[e], g.count[e])
 }

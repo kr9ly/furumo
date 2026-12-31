@@ -69,6 +69,8 @@ type memoNode struct {
 }
 
 type memoLeaf struct {
+	// 実行が上限に当たった
+	cut bool
 	res []memoRes
 	// 実行の中で見つけた、結果を受け取ったあとの遷移元の食い違い。添えるトリガーは、ノードの来歴で決まるので、
 	// 覚え書きを使うノードでも、まだ見つかっていなければ、求め直す（実行したときと同じ）
@@ -462,6 +464,7 @@ func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() strin
 	}
 	root := g.memo[prefix]
 	if leaf := memoLookup(root, e); leaf != nil {
+		g.cutSeen = g.cutSeen || leaf.cut
 		res := g.applyLeaf(e, leaf, prefix.kind != 'i' && !noLeafScratch)
 		if len(leaf.bads) > 0 {
 			if k := whole(); !g.wholeSeen[k] {
@@ -491,11 +494,14 @@ func (g *graph) memoRun(prefix memoPrefix, e env, run func(), whole func() strin
 	// 経路の数の上限（maxPaths）は、1回の実行ごとに数える。グラフ全体で数えると、実行の回数が増えるだけで
 	// 打ち切られ、ノードの上限より先に効いていた。覚え書きが当たる回数で、打ち切られるかどうかが変わらないようにする。
 	g.w.paths = 0
+	cutBefore := g.cutSeen
+	g.cutSeen = false
 	res := g.collect(run)
 	tab.trace = nil
 	g.events = nil
 	g.badLog = nil
-	leaf := &memoLeaf{bads: bads}
+	leaf := &memoLeaf{bads: bads, cut: g.cutSeen}
+	g.cutSeen = g.cutSeen || cutBefore
 	if len(bads) > 0 {
 		if g.wholeSeen == nil {
 			g.wholeSeen = map[string]bool{}

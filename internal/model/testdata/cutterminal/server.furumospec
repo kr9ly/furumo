@@ -1,0 +1,138 @@
+system アプリ as 端末の中 {
+  describe "購入者のアプリ"
+}
+
+system 決済 as ネットワーク越し {
+  describe "決済のサービス"
+
+  operation 代金を請求する command {
+    describe "カードに代金を請求する"
+    result 請求完了
+    fail カードが利用不可
+  }
+
+  operation 代金を返金する command {
+    describe "請求した代金を返金する"
+    result 返金完了
+  }
+}
+
+system 注文サーバー as ネットワーク越し {
+  describe "注文のサーバー"
+
+  entity カート {
+    external "カートは、このfurumospecの外で作る"
+    references 明細: カート明細 [*] inverse カート "カートに入っている明細"
+  }
+
+  entity カート明細 {
+    external "カートに商品を追加する操作は、このfurumospecには書かない"
+    references カート: カート [1] "明細が入っているカート"
+  }
+
+  entity 注文明細 {
+    references 注文: 注文 [1] "明細が含まれる注文"
+  }
+
+  entity 注文 {
+    state 状況: 受付済み   { describe "注文を受け付けた。まだ支払っていない" }
+              | 請求中     { describe "代金を請求している" }
+              | 支払い済み { describe "支払いが済んでいる" }
+              | 返金中     { describe "代金を返金している" }
+              | 取消済み   { describe "注文の取り消しが済んでいる" }
+  }
+
+  entry 注文する command by アプリ {
+    describe "カートの中身を注文する"
+    given カート: カート "購入者のカート"
+    given 中身: カート明細 [*] "カートの明細" { カート is カート }
+
+    when none 中身 {
+      fail カートが空
+    }
+
+    when any 中身 {
+      create 新しい注文: 注文 "今回の注文" { 状況 = 受付済み }
+      create 新しい明細: 注文明細 [*] from 中身 "注文の明細" { 注文 = 新しい注文; 注文数量 = 中身.数量 }
+      delete all 中身
+      result 注文完了
+    }
+  }
+
+  entry 注文の代金を支払う command by アプリ idempotent {
+    describe "注文の代金を支払う"
+    given 注文: 注文 "購入者が支払う注文"
+
+    when 注文.状況 is 支払い済み {
+      result 支払い済み
+    }
+
+    when 注文.状況 is 請求中 {
+      fail 支払い処理中
+    }
+
+    when 注文.状況 is 返金中 | 取消済み {
+      fail 注文が取消済み
+    }
+
+    when 注文.状況 is 受付済み {
+      move 注文.状況: 受付済み to 請求中
+      call 決済.代金を請求する() {
+        when result 請求完了 { }
+        when fail カードが利用不可 {
+          move 注文.状況: 請求中 to 受付済み
+          fail カードが利用不可
+        }
+        when fail 通信エラー {
+          move 注文.状況: 請求中 to 受付済み
+          fail 一時的に利用不可
+        }
+        when fail 結果不明 {
+          @todo "請求できたかどうかが分からない。注文は請求中のまま残る。あとで決済に問い合わせて確定する処理が要る"
+          fail 支払いの結果が不明
+        }
+      }
+      move 注文.状況: 請求中 to 支払い済み
+      result 支払い完了
+    }
+  }
+
+  entry 注文を取り消す command by アプリ idempotent {
+    describe "注文を取り消す"
+    given 注文: 注文 "購入者が取り消す注文"
+
+    when 注文.状況 is 取消済み {
+      result 取消済み
+    }
+
+    when 注文.状況 is 受付済み {
+      move 注文.状況: 受付済み to 取消済み
+      result 取消完了
+    }
+
+    when 注文.状況 is 請求中 {
+      fail 支払い処理中
+    }
+
+    when 注文.状況 is 返金中 {
+      fail 取消処理中
+    }
+
+    when 注文.状況 is 支払い済み {
+      move 注文.状況: 支払い済み to 返金中
+      call 決済.代金を返金する() {
+        when result 返金完了 { }
+        when fail 通信エラー {
+          move 注文.状況: 返金中 to 支払い済み
+          fail 一時的に利用不可
+        }
+        when fail 結果不明 {
+          @todo "返金できたかどうかが分からない。注文は返金中のまま残る"
+          fail 返金の結果が不明
+        }
+      }
+      move 注文.状況: 返金中 to 取消済み
+      result 返金取消完了
+    }
+  }
+}

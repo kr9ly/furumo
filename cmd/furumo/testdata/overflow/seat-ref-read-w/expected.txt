@@ -1,5 +1,5 @@
 seat.furumospec:7: warning: "状態" has no outgoing transition from "予約済み"
-seat.furumospec:7: warning: there are 2 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.席#1>.予約" is "<サーバー.予約#1>", "<サーバー.席#1>.状態" is "予約済み" / "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.席#1>.予約" is "<サーバー.予約#1>", "<サーバー.席#1>.状態" is "予約済み". waiting call(s): サーバー.予約する@20:データベース.書き込む
+seat.furumospec:7: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.席#1>.予約" is "<サーバー.予約#1>", "<サーバー.席#1>.状態" is "予約済み"
   one path from the initial state (other paths may lead there too):
     1. "サーバー.予約する" runs, then waits for "データベース.書き込む"
     2. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する", which ends with "予約完了"
@@ -21,4 +21,4 @@ system "サーバー": paths with more than 2 calls in progress at the same time
 3 error(s), 3 warning(s)
 graph 1: 5 node(s) (3 waiting), 6 edge(s). 1 combination(s) not explored because a reference points to a record beyond the record limit
   state: サーバー.席.状態, サーバー.予約.支払い
-  nodes with no edge to another node: 2. e.g. "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.席#1>.予約" is "<サーバー.予約#1>", "<サーバー.席#1>.状態" is "予約済み" / "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.席#1>.予約" is "<サーバー.予約#1>", "<サーバー.席#1>.状態" is "予約済み". waiting call(s): サーバー.予約する@20:データベース.書き込む
+  nodes with no edge to another node: 1. e.g. "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.席#1>.予約" is "<サーバー.予約#1>", "<サーバー.席#1>.状態" is "予約済み"
