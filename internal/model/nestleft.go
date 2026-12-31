@@ -53,58 +53,25 @@ func (m *Model) nestedLeft(st *syntax.State) (map[string]bool, bool) {
 	if done, ok := m.nestDone[st]; ok {
 		return m.nestLeft[st], done
 	}
-	m.buildGraphs()
 	left := map[string]bool{}
 	seen := map[int]bool{} // グラフのノードで、stが取った値。取らない値（初期値のまま入らない、など）は、グラフでは決めない
 	done := false
-	for _, sl := range m.slices() {
-		if !sl.states[st] {
+	sls := m.slices()
+	for i, r := range m.results() {
+		if !sls[i].states[st] {
 			continue
 		}
-		g := m.graphs[sl]
-		if g == nil || g.partial || g.nest == nil {
+		if r.nestUnchecked {
 			done = false
 			break
 		}
 		done = true
-		keys := map[*Screen][][2]stateKey{} // アクティブな画面ごとの、stのキーと親のキー
-		pairsAt := func(active *Screen) [][2]stateKey {
-			pairs, ok := keys[active]
-			if !ok {
-				for _, sk := range g.stateKeys(active) {
-					if sk.st != st || sk.many {
-						continue
-					}
-					if v := g.f.vars[sk.key]; v != nil && v.parent != "" && g.f.vars[v.parent] != nil {
-						pairs = append(pairs, [2]stateKey{sk, {st: g.f.vars[v.parent].st, key: v.parent}})
-					}
-				}
-				keys[active] = pairs
-			}
-			return pairs
+		n := r.nestOf(st)
+		for v := range n.seen {
+			seen[v] = true
 		}
-		for _, n := range g.nodes {
-			for _, pk := range pairsAt(n.active) {
-				if g.valueAt(n, pk[1]) == g.f.vars[pk[0].key].parentIdx {
-					seen[g.valueAt(n, pk[0])] = true
-				}
-			}
-		}
-		for _, e := range g.nest.edges {
-			nf, nt := g.nodes[e[0]], g.nodes[e[1]]
-			if nf.active != nt.active {
-				continue
-			}
-			for _, pk := range pairsAt(nf.active) {
-				v := g.f.vars[pk[0].key]
-				pf := g.valueAt(nf, pk[1])
-				if pf != v.parentIdx || g.valueAt(nt, pk[1]) == pf {
-					continue
-				}
-				if i := g.valueAt(nf, pk[0]); i >= 0 && i < len(st.Values) {
-					left[st.Values[i].Name] = true
-				}
-			}
+		for v := range n.left {
+			left[v] = true
 		}
 	}
 	for i, v := range st.Values {
@@ -114,4 +81,57 @@ func (m *Model) nestedLeft(st *syntax.State) (map[string]bool, bool) {
 	}
 	m.nestLeft[st], m.nestDone[st] = left, done
 	return left, done
+}
+
+// 値の中のstateが取った値と、外側の値が変わったときに取っていた値を、スライスのグラフから集める。
+func (r *sliceResult) nestOf(st *syntax.State) nestResult {
+	if n, ok := r.nest[st]; ok {
+		return n
+	}
+	g := r.graph
+	left, seen := map[string]bool{}, map[int]bool{}
+	keys := map[*Screen][][2]stateKey{} // アクティブな画面ごとの、stのキーと親のキー
+	pairsAt := func(active *Screen) [][2]stateKey {
+		pairs, ok := keys[active]
+		if !ok {
+			for _, sk := range g.stateKeys(active) {
+				if sk.st != st || sk.many {
+					continue
+				}
+				if v := g.f.vars[sk.key]; v != nil && v.parent != "" && g.f.vars[v.parent] != nil {
+					pairs = append(pairs, [2]stateKey{sk, {st: g.f.vars[v.parent].st, key: v.parent}})
+				}
+			}
+			keys[active] = pairs
+		}
+		return pairs
+	}
+	for _, n := range g.nodes {
+		for _, pk := range pairsAt(n.active) {
+			if g.valueAt(n, pk[1]) == g.f.vars[pk[0].key].parentIdx {
+				seen[g.valueAt(n, pk[0])] = true
+			}
+		}
+	}
+	for _, e := range g.nest.edges {
+		nf, nt := g.nodes[e[0]], g.nodes[e[1]]
+		if nf.active != nt.active {
+			continue
+		}
+		for _, pk := range pairsAt(nf.active) {
+			v := g.f.vars[pk[0].key]
+			pf := g.valueAt(nf, pk[1])
+			if pf != v.parentIdx || g.valueAt(nt, pk[1]) == pf {
+				continue
+			}
+			if i := g.valueAt(nf, pk[0]); i >= 0 && i < len(st.Values) {
+				left[st.Values[i].Name] = true
+			}
+		}
+	}
+	if r.nest == nil {
+		r.nest = map[*syntax.State]nestResult{}
+	}
+	r.nest[st] = nestResult{seen, left}
+	return r.nest[st]
 }

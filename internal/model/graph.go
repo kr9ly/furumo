@@ -2683,38 +2683,38 @@ func (m *Model) reportGraphs() {
 	// stateは、複数のスライスに入ることがある。どれかのグラフで現れた値は、到達できる。
 	reached := map[*syntax.State]int{}
 	unknown := map[*syntax.State]bool{}
-	for _, sl := range m.slices() {
-		g := m.graphOf(sl)
-		sum := m.summarize(sl)
+	results := m.results()
+	for i, sl := range m.slices() {
+		g := results[i]
 		for _, st := range sl.ordered {
-			reached[st] |= sum.reached[st]
+			reached[st] |= g.reached[st]
 			unknown[st] = unknown[st] || g.partial
 		}
 		// 件が1つも現れないスライス（どのトリガーもstateを変えない）では、トリガーが動かない。警告は書いたものについての事実にならない。
 		appeared := false
 		for _, st := range sl.ordered {
-			appeared = appeared || sum.reached[st] != 0
+			appeared = appeared || g.reached[st] != 0
 		}
-		if !g.partial && sum.Terminal > 0 && appeared {
-			m.notef(sl.root, "there are %d node(s) with no outgoing edge. no trigger continues from there. example: %s", sum.Terminal, strings.Join(sum.TerminalAt, " / "))
-			m.trail(g.trailTo(sum.terminal))
+		if !g.partial && g.terminal > 0 && appeared {
+			m.notef(sl.root, "there are %d node(s) with no outgoing edge. no trigger continues from there. example: %s", g.terminal, strings.Join(g.terminalAt, " / "))
+			m.trail(g.terminalTrail)
 		}
 		for inv, at := range g.broken {
 			if done[inv] {
 				continue
 			}
 			done[inv] = true
-			names := sortedKeys(at)
+			names := at.labels
 			more := ""
 			if len(names) > 1 {
 				more = fmt.Sprintf(". it also happens in %d other way(s) of ending", len(names)-1)
 			}
 			if r := m.subsetInvs[inv]; r != nil {
-				m.errf(inv, "there is a path where the trigger ends while \"%s.%s\", declared \"subsets %s\", has a record that is not in \"%s.%s\". trigger: %s. state at that point: %s%s", r.from.Name, r.decl.Name, r.subsetOf.decl.Name, r.from.Name, r.subsetOf.decl.Name, names[0], at[names[0]], more)
+				m.errf(inv, "there is a path where the trigger ends while \"%s.%s\", declared \"subsets %s\", has a record that is not in \"%s.%s\". trigger: %s. state at that point: %s%s", r.from.Name, r.decl.Name, r.subsetOf.decl.Name, r.from.Name, r.subsetOf.decl.Name, names[0], at.first, more)
 			} else {
-				m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
+				m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at.first, more)
 			}
-			m.trail(g.trail(g.brokenAt[inv][names[0]]))
+			m.trail(at.trail)
 		}
 		for at, msgs := range m.flow.dangling {
 			if seen[at] == nil {
@@ -2733,15 +2733,15 @@ func (m *Model) reportGraphs() {
 					seen[at] = map[string]bool{}
 				}
 				seen[at][msg] = true
-				m.errf(at, "%s. state at that point: %s", msg, msgs[msg].state)
-				m.trail(g.trail(msgs[msg].at))
+				m.errf(at, "%s. state at that point: %s", msg, msgs[msg].text)
+				m.trail(msgs[msg].trail)
 			}
 		}
-		for entry, text := range g.idem {
+		for entry, ex := range g.idem {
 			if !done[entry] {
 				done[entry] = true
-				m.errf(entry, "running entry %q, declared idempotent, twice reaches a state that cannot be reached by running it once. %s", entry.Name, text)
-				m.trail(g.trail(g.idemAt[entry]))
+				m.errf(entry, "running entry %q, declared idempotent, twice reaches a state that cannot be reached by running it once. %s", entry.Name, ex.text)
+				m.trail(ex.trail)
 			}
 		}
 		for wn, at := range g.nevers {
@@ -2749,9 +2749,8 @@ func (m *Model) reportGraphs() {
 				continue
 			}
 			done[wn] = true
-			names := sortedKeys(at)
-			m.errf(wn, "a combination written as never is entered by the processing in the furumospec alone. trigger: %s. state at that point: %s", names[0], at[names[0]])
-			m.trail(g.trail(g.neverAt[wn][names[0]]))
+			m.errf(wn, "a combination written as never is entered by the processing in the furumospec alone. trigger: %s. state at that point: %s", at.label, at.text)
+			m.trail(at.trail)
 		}
 		if g.partial {
 			var names []string
@@ -2766,7 +2765,8 @@ func (m *Model) reportGraphs() {
 			m.notef(sl.root, "%s, so the check that builds the state transition graph was skipped. states that depend on each other: %s", why, sample(names))
 		}
 		for site, msgs := range g.bads {
-			for msg, by := range msgs {
+			for msg, bad := range msgs {
+				by := bad.by
 				known := false
 				for old := range m.flow.bad[site] {
 					known = known || strings.HasPrefix(old, msg)
@@ -2780,25 +2780,25 @@ func (m *Model) reportGraphs() {
 				seen[site][msg] = true
 				if strings.HasSuffix(msg, txUndoneNote) {
 					m.errf(site, "%s", msg)
-					m.trail(g.trail(g.badAt[site][msg]))
+					m.trail(bad.trail)
 					continue
 				}
 				if by != "" {
 					// トリガーの始まりのエラー（reportStartBads）と同じ形で、そうなる経路を1つ添える（2026-12-24）。
 					// 前は、どのトリガーがstateを変えたかが無く、書く人が実験して確認していた。
 					m.errf(site, "%s. it happens when %s changes the state while waiting for the call to another system", msg, by)
-					m.trail(g.trail(g.badAt[site][msg]))
+					m.trail(bad.trail)
 					continue
 				}
 				// 変えたトリガーが無く、フロー解析が始まりの値のままの食い違いとしたもの（待つ前に読んでも変えてもいない）は、
 				// トリガーが始まったときの値のまま食い違う
 				if fmsg, labels := startValueBad(m.flow.startBad[site], msg); fmsg != "" {
 					m.errf(site, "%s. it happens when %s starts with this value, and nothing changes it while waiting for the call to another system", fmsg, strings.Join(labels, ", "))
-					m.trail(g.trail(g.badAt[site][msg]))
+					m.trail(bad.trail)
 					continue
 				}
 				m.errf(site, "%s. this happens when another trigger changes the state while waiting for the call to another system", msg)
-				m.trail(g.trail(g.badAt[site][msg]))
+				m.trail(bad.trail)
 			}
 		}
 	}

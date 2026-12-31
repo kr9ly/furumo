@@ -95,54 +95,25 @@ func (m *Model) checkLeaveTos() {
 
 // 状態遷移グラフから、leave to の書き落としと、使われない leave to を報告する。
 func (m *Model) checkLeaves() {
-	m.buildGraphs()
 	missing := map[*syntax.Value]leaveSite{}
 	left := map[*syntax.Value]bool{}
 	hid := map[*syntax.Value]bool{}     // 入れ子の画面が隠れたときの値
 	covered := map[*syntax.State]bool{} // 打ち切らずに作ったグラフのstate
-	for _, sl := range m.slices() {
-		g := m.graphs[sl]
-		if g == nil {
-			continue
-		}
-		for v, site := range g.missing {
+	sls := m.slices()
+	for i, r := range m.results() {
+		for v, site := range r.missing {
 			if site.before(missing[v]) {
 				missing[v] = site
 			}
 		}
-		for v := range g.leftVals {
+		for v := range r.leftVals {
 			left[v] = true
 		}
-		for v := range g.hidVals {
+		for v := range r.hidVals {
 			hid[v] = true
 		}
-		// systemの直下のトリガーの go push のうち、このスライスで読んでいないもの。どの値からでも離れる。
-		in := map[syntax.Item]bool{}
-		for _, u := range sl.units {
-			in[u.at] = true
-		}
-		for top, vals := range g.waitingValues() {
-			sys := m.systemOf(top)
-			if sys == nil {
-				continue
-			}
-			for _, name := range sortedKeys(sys.Triggers) {
-				if in[sys.Triggers[name]] {
-					continue
-				}
-				gs := m.pushIn(sys, sys.Triggers[name])
-				if gs == nil {
-					continue
-				}
-				for v := range vals {
-					if site := (leaveSite{gs: gs}); leaveToOf(v) == nil && site.before(missing[v]) {
-						missing[v] = site
-					}
-				}
-			}
-		}
-		if !g.partial && !g.bounded {
-			for st := range sl.states {
+		if !r.partial && !r.bounded {
+			for st := range sls[i].states {
 				covered[st] = true
 			}
 		}
@@ -298,5 +269,38 @@ func (m *Model) outerLeave(st *syntax.State) *syntax.Value {
 			found = sl.State.Values[i]
 		}
 		x = sl.State
+	}
+}
+
+// スライスのグラフで見つけた、画面を離れたときの値。
+func (m *Model) leaveResult(g *graph, sl *slice, r *sliceResult) {
+	r.missing, r.leftVals, r.hidVals = map[*syntax.Value]leaveSite{}, g.leftVals, g.hidVals
+	for v, site := range g.missing {
+		r.missing[v] = site
+	}
+	// systemの直下のトリガーの go push のうち、このスライスで読んでいないもの。どの値からでも離れる。
+	in := map[syntax.Item]bool{}
+	for _, u := range sl.units {
+		in[u.at] = true
+	}
+	for top, vals := range g.waitingValues() {
+		sys := m.systemOf(top)
+		if sys == nil {
+			continue
+		}
+		for _, name := range sortedKeys(sys.Triggers) {
+			if in[sys.Triggers[name]] {
+				continue
+			}
+			gs := m.pushIn(sys, sys.Triggers[name])
+			if gs == nil {
+				continue
+			}
+			for v := range vals {
+				if site := (leaveSite{gs: gs}); leaveToOf(v) == nil && site.before(r.missing[v]) {
+					r.missing[v] = site
+				}
+			}
+		}
 	}
 }

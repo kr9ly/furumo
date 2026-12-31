@@ -53,6 +53,8 @@ type Model struct {
 	setAtoms map[*syntax.Atom]setOfRecords
 	// furumospec の、集合を受け取る given の全部
 	starSets []setOfRecords
+	// スライスごとの、グラフから後の処理が読むもの（results）
+	sliceResults []*sliceResult
 	// 「subsets」を書いた関連端と、破られたことを報告する位置
 	subsetRefs []*refEnd
 	subsetInvs map[*syntax.Invariant]*refEnd

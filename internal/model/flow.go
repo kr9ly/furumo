@@ -2225,17 +2225,13 @@ func (m *Model) reportStartBads() {
 	found := map[syntax.Item]map[string]string{}
 	// 待ったあとの続きで、グラフが例を見つけた食い違い。グラフが、変えたトリガーを添えて報告する
 	resumed := map[syntax.Item][]string{}
-	for _, sl := range m.slices() {
-		g := m.graphOf(sl)
-		if g == nil {
-			continue
-		}
-		for site, msgs := range g.bads {
+	for _, r := range m.results() {
+		for site, msgs := range r.bads {
 			for msg := range msgs {
 				resumed[site] = append(resumed[site], msg)
 			}
 		}
-		for site, msgs := range g.startBad {
+		for site, msgs := range r.startBad {
 			if found[site] == nil {
 				found[site] = map[string]string{}
 			}
@@ -2290,22 +2286,23 @@ func (m *Model) verifiable(u *unit) bool {
 	if u == nil || u.partial {
 		return false
 	}
-	for _, sl := range m.slices() {
-		g := m.graphOf(sl)
-		in := g != nil && g.readers[u]
+	results := m.results()
+	for i, sl := range m.slices() {
+		r := results[i]
+		in := r.readers[u]
 		for _, x := range sl.units {
 			in = in || x == u
 		}
 		if !in {
 			continue
 		}
-		if g == nil || g.partial || g.bounded {
+		if r.partial || r.bounded {
 			continue
 		}
 		ok := true
 		for st := range u.reads {
 			// 照会（checkReaders）は、どのトリガーも変えない state を、スライスの外でも読む（いつも初期値）
-			ok = ok && (sl.states[st] || g.readers[u] && !m.writtenAnywhere(st))
+			ok = ok && (sl.states[st] || r.readers[u] && !m.writtenAnywhere(st))
 		}
 		for _, d := range sl.dropped {
 			for st := range d.writes {

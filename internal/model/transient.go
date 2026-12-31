@@ -111,68 +111,81 @@ func (g *graph) valueAt(n gnode, sk stateKey) int {
 func (m *Model) reportTransients() {
 	labels, _ := m.stateLabels()
 	done := map[*syntax.Value]bool{}
-	for _, sl := range m.slices() {
-		g := m.graphOf(sl)
-		if g == nil || g.trans == nil || g.partial {
-			continue
-		}
-		type cand struct {
-			sk stateKey
-			v  int
-		}
-		cands := func(n gnode) []cand {
-			var out []cand
-			for _, sk := range g.stateKeys(n.active) {
-				if sk.many {
-					continue
-				}
-				v := g.valueAt(n, sk)
-				if v >= 0 && v < len(sk.st.Values) && isTransient(sk.st.Values[v]) && !done[sk.st.Values[v]] {
-					out = append(out, cand{sk, v})
-				}
-			}
-			return out
-		}
-		// 出るエッジのうち、値から出すものに数えるもの
-		out := map[int32][]int32{}
-		for _, e := range g.trans.edges {
-			out[e[0]] = append(out[e[0]], e[1])
-		}
-		for id, n := range g.nodes {
-			if len(n.waits) > 0 {
+	for _, r := range m.results() {
+		for _, t := range r.transients {
+			if done[t.value] {
 				continue
 			}
-			for _, c := range cands(n) {
-				moved := false
-				for _, to := range out[int32(id)] {
-					tn := g.nodes[to]
-					if len(tn.waits) > 0 {
-						moved = true
-						break
-					}
-					// 遷移先のアクティブな画面に、そのstateのキーが無ければ（画面のstateで、画面が替わった）、値から出たものとする
-					found := false
-					for _, sk := range g.stateKeys(tn.active) {
-						if sk.key == c.sk.key {
-							found = true
-							moved = moved || g.valueAt(tn, sk) != c.v
-						}
-					}
-					if !found || moved {
-						moved = true
-						break
-					}
-				}
-				if moved {
-					continue
-				}
-				val := c.sk.st.Values[c.v]
-				done[val] = true
-				var text string
-				g.quietRead(func() { text = g.describe(n) })
-				m.notef(val, "%q can stay %q, which is declared transient: no call is waiting and nothing in progress moves it out. example: %s", labels[c.sk.st], val.Name, text)
-				m.trail(g.trailTo(id))
-			}
+			done[t.value] = true
+			m.notef(t.value, "%q can stay %q, which is declared transient: no call is waiting and nothing in progress moves it out. example: %s", labels[t.state], t.value.Name, t.text)
+			m.trail(t.trail)
 		}
 	}
+}
+
+// スライスのグラフで、transient の値のまま止まるノード。値ごとに、ノードの番号の順で最初のもの。
+func (m *Model) transientResults(g *graph, sl *slice) []transientResult {
+	if g.trans == nil || g.partial {
+		return nil
+	}
+	var res []transientResult
+	done := map[*syntax.Value]bool{}
+	type cand struct {
+		sk stateKey
+		v  int
+	}
+	cands := func(n gnode) []cand {
+		var out []cand
+		for _, sk := range g.stateKeys(n.active) {
+			if sk.many {
+				continue
+			}
+			v := g.valueAt(n, sk)
+			if v >= 0 && v < len(sk.st.Values) && isTransient(sk.st.Values[v]) && !done[sk.st.Values[v]] {
+				out = append(out, cand{sk, v})
+			}
+		}
+		return out
+	}
+	// 出るエッジのうち、値から出すものに数えるもの
+	out := map[int32][]int32{}
+	for _, e := range g.trans.edges {
+		out[e[0]] = append(out[e[0]], e[1])
+	}
+	for id, n := range g.nodes {
+		if len(n.waits) > 0 {
+			continue
+		}
+		for _, c := range cands(n) {
+			moved := false
+			for _, to := range out[int32(id)] {
+				tn := g.nodes[to]
+				if len(tn.waits) > 0 {
+					moved = true
+					break
+				}
+				// 遷移先のアクティブな画面に、そのstateのキーが無ければ（画面のstateで、画面が替わった）、値から出たものとする
+				found := false
+				for _, sk := range g.stateKeys(tn.active) {
+					if sk.key == c.sk.key {
+						found = true
+						moved = moved || g.valueAt(tn, sk) != c.v
+					}
+				}
+				if !found || moved {
+					moved = true
+					break
+				}
+			}
+			if moved {
+				continue
+			}
+			val := c.sk.st.Values[c.v]
+			done[val] = true
+			var text string
+			g.quietRead(func() { text = g.describe(n) })
+			res = append(res, transientResult{val, c.sk.st, text, g.trailTo(id)})
+		}
+	}
+	return res
 }

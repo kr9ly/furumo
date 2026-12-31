@@ -204,19 +204,15 @@ func (m *Model) checkCancels() {
 	// 状態遷移グラフで検査した理由。呼び出しを待つノードを、どれかのグラフが打ち切らずに作り、
 	// 理由のトリガーもそのグラフで読んでいれば、グラフでその文を通ったときだけ数える。
 	// stateを読まないトリガーは、スライスに入らず、グラフの中ではいつでも起きる出来事として扱われるので、文があれば数える。
-	m.buildGraphs()
 	known := map[*syntax.Call]map[string]bool{} // 呼び出しごとに、それを待つグラフで読むトリガーの名前
 	stopped := map[*syntax.Call]map[string]bool{}
-	for _, g := range m.graphs {
-		if g == nil || g.partial || g.bounded {
-			continue
-		}
-		for _, c := range g.callOf {
-			for _, u := range g.sl.units {
-				addName(known, c, u.name)
+	for _, r := range m.results() {
+		for c, names := range r.known {
+			for n := range names {
+				addName(known, c, n)
 			}
 		}
-		for c, names := range g.stopped {
+		for c, names := range r.stopped {
 			for n := range names {
 				addName(stopped, c, n)
 			}
