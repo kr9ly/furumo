@@ -1548,9 +1548,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				}
 				if v := p.vars[ev.key]; v != nil && !v.many && v.st.Name != syntax.ExistState {
 					if v.ref == nil {
-						created.value(v.prefix, createdValue{label, ""})
+						created.value(v.prefix, createdValue{label: label, short: unprefixed(label, p.subjectOf(strings.TrimSuffix(v.prefix, ".")), ev.label)})
 					} else if ev.moved != syntax.Null && v.member == "" {
-						created.value(v.prefix, createdValue{label, createdRef(v, ev.moved)})
+						created.value(v.prefix, createdValue{label: label, ref: createdRef(v, ev.moved)})
 					} else if ev.moved == syntax.Null {
 						if unlinked == nil {
 							unlinked = map[string]string{}
@@ -3218,7 +3218,11 @@ type createdLine struct {
 }
 
 // 値の行（label）と、作成で結ぶ関連端なら、作成の行の「:」のあとに書く形（ref）。
-type createdValue struct{ label, ref string }
+type createdValue struct {
+	label, ref string
+	// 作成の行に書くときの値。label が主語（作成するレコードの呼び名）を付けた形なら、付けない形。同じ呼び名を2回書かない
+	short string
+}
 
 func (c *createdLines) add(key, line string) {
 	*c = append(*c, createdLine{prefix: strings.TrimSuffix(key, syntax.ExistState), line: line})
@@ -3252,6 +3256,14 @@ func (c createdLines) attach(lines []string, record, value string) bool {
 	return false
 }
 
+// label が、作成するレコードの呼び名 subject を主語にした raw なら raw、ほかは ""。
+func unprefixed(label, subject, raw string) string {
+	if label == subject+": "+raw {
+		return raw
+	}
+	return ""
+}
+
 // 作成で結ぶ関連端を、作成の行に書く形（カートは「会員のカート」）にする。
 func createdRef(v *fvar, moved string) string {
 	i := valueIndex(v.st, moved)
@@ -3276,6 +3288,9 @@ func (c createdLines) merge(state []string, stateAt []int) ([]string, []int) {
 					t := v.ref
 					if t == "" {
 						t = v.label
+						if v.short != "" {
+							t = v.short
+						}
 					}
 					values = append(values, t)
 					state, stateAt = slices.Delete(state, j, j+1), slices.Delete(stateAt, j, j+1)

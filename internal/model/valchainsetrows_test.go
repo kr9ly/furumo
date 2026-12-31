@@ -291,7 +291,7 @@ func TestChainReceivedGivenRowsHold(t *testing.T) {
 		rows       int
 	}{
 		{"chaingiven", "3", nil, 6},
-		{"chaingiventwo", "3-1", []int{500}, 6},
+		{"chaingiventwo", "3", []int{500}, 6},
 	} {
 		t.Run(c.dir, func(t *testing.T) { receivedGivenRows(t, c.dir, c.first, c.others, c.rows) })
 	}

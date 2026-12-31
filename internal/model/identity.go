@@ -35,8 +35,14 @@ const maxPartitions = 64
 // 2つ目の戻り値は、上限を超えたために、全部が別のレコードの場合だけを返したかどうか。
 func (m *Model) partitions(body []syntax.Item, sc scope) ([]map[string]string, bool) {
 	givens := m.unitGivens(body, sc)
+	// create が作るレコードは、どの given のレコードとも別なので、同じレコードにする組に入れない
+	created := map[string]bool{}
+	m.collectGivens(body, sc, map[*syntax.Process]bool{}, map[string]*syntax.Entity{}, created)
 	groups := map[*syntax.Entity][]string{}
 	for _, name := range sortedKeys(givens) {
+		if created[name] {
+			continue
+		}
 		groups[givens[name]] = append(groups[givens[name]], name)
 	}
 	var lists [][]string
@@ -76,32 +82,36 @@ func (m *Model) unitGivens(body []syntax.Item, sc scope) map[string]*syntax.Enti
 	for name, e := range sc.givens {
 		givens[name] = e
 	}
-	m.collectGivens(body, sc, map[*syntax.Process]bool{}, givens)
+	m.collectGivens(body, sc, map[*syntax.Process]bool{}, givens, nil)
 	return givens
 }
 
-func (m *Model) collectGivens(items []syntax.Item, sc scope, seen map[*syntax.Process]bool, out map[string]*syntax.Entity) {
+// created が nil でなければ、create が作る given の名前を入れる。
+func (m *Model) collectGivens(items []syntax.Item, sc scope, seen map[*syntax.Process]bool, out map[string]*syntax.Entity, created map[string]bool) {
 	for _, it := range items {
 		switch it := it.(type) {
 		case *syntax.Given:
+			if it.Created && created != nil {
+				created[it.Name] = true
+			}
 			if out[it.Name] == nil && it.Mult != "*" {
 				if e, _ := m.givenEntity(it, sc); e != nil {
 					out[it.Name] = e
 				}
 			}
 		case *syntax.When:
-			m.collectGivens(it.Body, sc, seen, out)
+			m.collectGivens(it.Body, sc, seen, out, created)
 		case *syntax.Tx:
-			m.collectGivens(it.Body, sc, seen, out)
+			m.collectGivens(it.Body, sc, seen, out, created)
 		case *syntax.Call:
-			m.collectGivens(it.Body, sc, seen, out)
+			m.collectGivens(it.Body, sc, seen, out, created)
 			switch {
 			case it.Self || it.Inline:
 			case len(it.Target) == 1:
 				f := &flow{m: m}
 				if p, _ := f.findProcess(it.Target[0], sc); p != nil && !seen[p] {
 					seen[p] = true
-					m.collectGivens(p.Body, sc, seen, out)
+					m.collectGivens(p.Body, sc, seen, out, created)
 				}
 			case len(it.Target) == 2:
 				sys := m.Systems[it.Target[0]]
@@ -111,7 +121,7 @@ func (m *Model) collectGivens(items []syntax.Item, sc scope, seen map[*syntax.Pr
 				osc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
 				for _, o := range sys.Operations[it.Target[1]].Items {
 					if o, ok := o.(*syntax.Outcome); ok {
-						m.collectGivens(o.Body, osc, seen, out)
+						m.collectGivens(o.Body, osc, seen, out, created)
 					}
 				}
 			}
