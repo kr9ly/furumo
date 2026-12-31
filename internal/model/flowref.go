@@ -62,6 +62,7 @@ func (f *flow) refVar(prefix string, path []string, w walked, fc fctx) (string, 
 		f.addRefValue(v, n, fc)
 	}
 	f.vars[key] = v
+	f.refKeys = append(f.refKeys, key)
 	return key, v
 }
 
@@ -619,16 +620,23 @@ func (g *graph) checkReaders() {
 		// ここでは待つ所で区切らず、呼び出しのあとの読みまで続ける。グラフのノードは足さない
 		saved := g.w.remote
 		g.w.remote = nil
+		var texts []string
+		for _, b := range binds {
+			texts = append(texts, bindingText(b))
+		}
 		for _, n := range g.nodes {
 			if len(n.waits) > 0 {
 				continue
 			}
-			for _, b := range binds {
-				fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
-				set := envSet{}
-				set.add(n.env)
+			for i, b := range binds {
 				g.cur, g.resumed = u, false
-				g.w.walk(statements(u.body), 0, pstate{env: set, path: u.label}, fc, nil, func(pstate) {}, func(string, pstate) {})
+				// 読む値が同じノードは、同じ食い違いになる。覚え書きに当たれば、読み直さない
+				g.memoRun(memoPrefix{kind: 'r', u: u, bind: texts[i]}, n.env, func() {
+					fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
+					set := envSet{}
+					set.add(n.env)
+					g.w.walk(statements(u.body), 0, pstate{env: set, path: u.label}, fc, nil, func(pstate) {}, func(string, pstate) {})
+				}, func() string { return "r" + u.label + "|" + texts[i] + "|" + n.env.encode() })
 			}
 		}
 		g.w.remote = saved
@@ -713,6 +721,7 @@ func (f *flow) memberVar(owner string, r *refEnd, member string) (string, *fvar)
 		v.vtext = []string{"", other}
 	}
 	f.vars[key] = v
+	f.refKeys = append(f.refKeys, key)
 	return key, v
 }
 

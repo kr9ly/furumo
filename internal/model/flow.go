@@ -424,10 +424,12 @@ type flow struct {
 	vars map[string]*fvar
 	// vars のうち、件が集合に入っているかを持つキー（登録した順）。組み合わせのたびに vars の全部を回さないため
 	flagKeys []string
-	stack    []*syntax.Process
-	pending  []envSet // call selfに到達した組み合わせ。processの呼び出しごと
-	aborted  bool
-	quiet    int
+	// vars のうち、関連端の指す先を持つキー（登録した順）
+	refKeys []string
+	stack   []*syntax.Process
+	pending []envSet // call selfに到達した組み合わせ。processの呼び出しごと
+	aborted bool
+	quiet   int
 	// when cancel を読んでいる間。遷移元が合わないことを、フロー解析では報告しない（グラフが報告する）
 	lenient int
 	// いま読んでいる経路が、ほかのsystemの呼び出しを待ったあとか

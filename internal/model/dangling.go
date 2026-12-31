@@ -96,12 +96,17 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 		return
 	}
 	e := n.env
-	for _, key := range e.sortedKeys() {
+	// 関連端のキーだけを見る。見つかる食い違いは、キーの順に依らない（文は関連端ごとで、例はこの組み合わせ）
+	for _, key := range g.f.refKeys {
 		v := g.f.vars[key]
 		if v == nil || v.ref == nil || v.ref.target == nil {
 			continue
 		}
-		target := pointsAt(v, e.val(key))
+		x, ok := e.get(key)
+		if !ok {
+			continue
+		}
+		target := pointsAt(v, x)
 		exist := g.m.existStates[v.ref.target]
 		if target == "" || target == g.freshInst(v.ref.target) || exist == nil || !g.m.existTracked[exist] {
 			continue
@@ -112,11 +117,12 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 			continue
 		}
 		// 組み合わせに無い state は初期値（存在しない）
-		if x, ok := e.get(target + "." + syntax.ExistState); ok && x == valueIndex(exist, syntax.ExistYes) {
+		existKey := g.existKeyOf(target)
+		if x, ok := e.get(existKey); ok && x == valueIndex(exist, syntax.ExistYes) {
 			continue
 		}
 		if before := g.nodes[from]; len(before.waits) == 0 {
-			x, ok := before.env.get(target + "." + syntax.ExistState)
+			x, ok := before.env.get(existKey)
 			if cur, known := before.env.get(key); known && pointsAt(v, cur) == target && !(ok && x == valueIndex(exist, syntax.ExistYes)) {
 				continue
 			}
@@ -133,4 +139,17 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 		g.quietRead(func() { ex.state = g.f.describe(e) })
 		g.dangling[u.at][msg] = ex
 	}
+}
+
+// レコードの、存在するかのキー。エッジのたびに文字列をつながないように、覚える。
+func (g *graph) existKeyOf(record string) string {
+	k, ok := g.existKeys[record]
+	if !ok {
+		if g.existKeys == nil {
+			g.existKeys = map[string]string{}
+		}
+		k = record + "." + syntax.ExistState
+		g.existKeys[record] = k
+	}
+	return k
 }
