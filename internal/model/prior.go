@@ -88,6 +88,42 @@ func (m *Model) priorText(pr *syntax.Prior) string {
 	return who + "「" + pr.Scenario + "」を行う"
 }
 
+// scenarioのトリガーと、そこから呼ぶentryが、givenで受け取るレコードの種類。集合を受け取るgivenの種類も入れる。
+func (m *Model) readEntities(sq sequence) map[*syntax.Entity]bool {
+	out := map[*syntax.Entity]bool{}
+	body, _, _, ok := m.trigger(sq.from.Path)
+	if !ok || len(body) == 0 {
+		return out
+	}
+	seen := map[*unit]bool{}
+	var add func(u *unit)
+	add = func(u *unit) {
+		if u == nil || seen[u] {
+			return
+		}
+		seen[u] = true
+		for _, e := range u.givens {
+			out[e] = true
+		}
+		walkLowerItems(u.body, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok && g.Mult == "*" {
+				if e, _ := m.givenEntity(g, u.sc); e != nil {
+					out[e] = true
+				}
+			}
+		})
+		for e := range u.calls {
+			add(m.byEntry[e])
+		}
+	}
+	for _, u := range m.units {
+		if len(u.body) > 0 && &u.body[0] == &body[0] {
+			add(u)
+		}
+	}
+	return out
+}
+
 // scenarioが終わったときに、stateがなっている値。stateの定義ごとに、最後に変えた先の値。値に入って決まった、中のstateも含む。
 // scenarioに流れ込む経路が複数あれば、どの経路でも同じ値になるものだけを返す。
 // 経路が変えないstateは、事前条件のデータが1つの値に決まっていれば、その値のまま終わる（「有る」ならそのまま終わる経路）。
@@ -305,10 +341,18 @@ func (m *Model) checkPriorNames() {
 				}
 				inner(cands[0])
 			}
+			// レコードを作る操作と消す操作も、準備するものとして数える。このscenarioが受け取る種類のレコードを、指した手順が
+			// どの経路でも作るか消すとき。集合を合計や件数で読むシナリオは、経路の条件に、存在のstateが出ない
+			read := m.readEntities(sq)
 			makesIn := func(p keptPath) bool {
 				for _, mk := range made {
 					if len(madeFrom(mk, p)) > 0 {
 						return true
+					}
+					for e := range read {
+						if _, ok := mk[m.existStates[e]]; ok {
+							return true
+						}
 					}
 				}
 				return false
