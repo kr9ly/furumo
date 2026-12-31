@@ -301,3 +301,27 @@ func TestChainSetBulkRelation(t *testing.T) {
 		}
 	}
 }
+
+// 冒頭の文は、表にあるものの読み方だけを言う。
+func TestTestDataIntroSentences(t *testing.T) {
+	const (
+		initial = "「最初:」の列は、手順を行う前に準備する値"
+		tuple   = "値の組の中の「」の付いた名前"
+		counted = "件数のあとの「（「…」を含む）」"
+	)
+	for _, c := range []struct {
+		dir  string
+		want []bool // initial、tuple、counted
+	}{
+		{"testdata/chainsetdelete", []bool{true, true, false}},
+		{"testdata/chainsetdeletecount", []bool{true, false, true}},
+		{"testdata/processbody/deleteall-entry", []bool{false, false, false}},
+	} {
+		doc := renderChainSetDir(t, c.dir)
+		for i, s := range []string{initial, tuple, counted} {
+			if got := strings.Contains(doc, s); got != c.want[i] {
+				t.Errorf("%s: %q があるか = %v, want %v", c.dir, s, got, c.want[i])
+			}
+		}
+	}
+}

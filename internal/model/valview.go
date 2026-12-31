@@ -120,6 +120,26 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		}
 		d.Blocks[i].Sub = blocks
 	}
+	// 前の手順の値をつないだ表があるときだけ、準備する値の列と、テスト条件の時点を書く
+	if hasTable(d.Blocks, func(t *view.Table) bool {
+		return slices.ContainsFunc(t.Columns, func(c string) bool { return strings.HasPrefix(c, "最初: ") })
+	}) {
+		d.Intro[0] += "。「最初:」の列は、手順を行う前に準備する値。その列がある表のテスト条件は、ユースケースの操作を行う時点で成り立つ条件"
+	}
+	// 欄の中でレコードの名前を言うときだけ、その読み方を書く
+	hasText := func(part string) bool {
+		return hasTable(d.Blocks, func(t *view.Table) bool {
+			return slices.ContainsFunc(t.Rows, func(row []string) bool {
+				return slices.ContainsFunc(row, func(c string) bool { return strings.Contains(c, part) })
+			})
+		})
+	}
+	if hasText("(「") {
+		d.Intro[0] += "。値の組の中の「」の付いた名前は、その値を持たせるレコード"
+	}
+	if hasText("件（「") {
+		d.Intro[0] += "。件数のあとの「（「…」を含む）」は、そのレコードを件数に入れて準備する"
+	}
 	// 条件に合わないレコードの値を調べきれなかった欄があるときだけ、その欄の意味を書く
 	if hasCell(d.Blocks, unsolvedCell) {
 		d.Intro[0] += "。「解けなかった」は、足すと結果が変わるレコードの値を書いていない欄。値を調べきれなかったか、前の手順が作るレコードの値が決まらないので調べていない"
@@ -1347,6 +1367,13 @@ func appendElementRows(m *Model, rows [][]string, c int32, name string, kids []i
 		}
 	}
 	return rows
+}
+
+// まとまりのどれかの表が match に当たるか。
+func hasTable(blocks []view.Block, match func(*view.Table) bool) bool {
+	return slices.ContainsFunc(blocks, func(b view.Block) bool {
+		return b.Table != nil && match(b.Table) || hasTable(b.Sub, match)
+	})
 }
 
 // まとまりのどれかの表に、欄の値が text の欄があるか。
