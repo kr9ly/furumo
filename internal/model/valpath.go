@@ -452,10 +452,19 @@ func (m *Model) triggerGivens(tr []string) triggerGivens {
 			return
 		}
 		ent, _ := m.entityQuiet(c.Type, sc)
+		if ent == nil {
+			return
+		}
+		found := false
 		for i := range tg {
 			if tg[i].ent == ent {
 				tg[i].born = append(tg[i].born, c.Name)
+				found = true
 			}
+		}
+		// 同じ entity の given が無くても、作ったレコードの名前は、項目の持ち主になる
+		if !found {
+			tg = append(tg, twoGivens{ent: ent, born: []string{c.Name}})
 		}
 	})
 	for i := range tg {

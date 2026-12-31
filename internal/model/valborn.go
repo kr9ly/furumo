@@ -341,7 +341,8 @@ func (a *vAfter) leadsTo() string {
 // エラーの文で、after を指す語。
 func (a *vAfter) what() string {
 	if a.born != nil {
-		return fmt.Sprintf("%q", strings.Join(a.decl.Call, "."))
+		// decl は内部で作った形（呼び出しの名前は "create 名前"）なので、そのまま出さない
+		return fmt.Sprintf("the create of %q", strings.TrimPrefix(a.decl.Call[1], "create "))
 	}
 	return fmt.Sprintf("after %q is %q", strings.Join(a.decl.Call, "."), a.result)
 }

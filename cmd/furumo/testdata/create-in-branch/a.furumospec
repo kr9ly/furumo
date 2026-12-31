@@ -1,0 +1,35 @@
+actor 購入者
+shape ネットワーク越し { fail 通信エラー not applied }
+system サーバー as ネットワーク越し {
+  entity カート { external "別の画面で作る" }
+  entity 明細 { external "別の画面で作る"; references カート: カート [1] "カート" }
+  entity 会員 { external "別の画面で作る" }
+  entity 注文 { references 会員: 会員 [1] "注文した会員" }
+  decision 確かめる() {
+    describe "確かめる"
+    result 注文する
+    fail 注文しない
+  }
+  entry 注文する command by 購入者 {
+    given 会員: 会員 "購入者"
+    given カート: カート "注文するカート"
+    given 中身: 明細 [*] "カートの明細" { カート is カート }
+    call 確かめる() {
+      when result 注文する {
+        create 新しい注文: 注文 "今回の注文" { 会員 = 会員; 合計 = 0 }
+        result 注文した
+      }
+      when fail 注文しない { fail 条件不足 }
+    }
+  }
+}
+values 注文 {
+  item 単価: int 0..1000 of サーバー.明細 { describe "単価"; example 100 }
+  item ポイント率: int 0..10 of サーバー.会員 { describe "ポイント率"; example 1 }
+  item 入力した金額: int 0..1000 by 購入者 { untested under "x"; untested over "x"; example 100 }
+  item 合計: int 0..100000 of サーバー.注文 { describe "合計"; example 500 }
+  サーバー.確かめる is 注文する when count 中身 >= 1
+  サーバー.確かめる is 注文しない when count 中身 < 1
+  after サーバー.注文する is 注文した { 新しい注文.合計 to sum 中身.単価 }
+}
+usecase 注文する by 購入者 { from サーバー.注文する { scenario 注文する } }

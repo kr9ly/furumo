@@ -74,7 +74,7 @@ func TestCreateValueItemErrors(t *testing.T) {
 		{`ポイント = "a"`, `"ポイント" is not a text`},
 		{"名前 = 1", "nor a value item of it"},
 		{"ポイント = 有効", "is neither"},
-		{"ポイント = 2000", `"サーバー.create 会員", "ポイント" can become more than 1000`},
+		{"ポイント = 2000", `the create of "会員", "ポイント" can become more than 1000`},
 		{"ポイント = 0 { 状態 = 有効 }", "it takes one value, without { }"},
 	} {
 		_, msgs := buildBorn(t, "ポイント = 0 }", c.to+" }")
