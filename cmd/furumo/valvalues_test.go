@@ -175,3 +175,22 @@ func TestConditionGivenDescription(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, out.String())
 	}
 }
+
+// 一覧の「any 数 < 2 or any 数 > 5」の境界は、下の端と上の端の2行で、同値パーティションは自分の側。
+func TestListRangeBoundaryPartitions(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-design", "-system", "サーバー", "testdata/list-range"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	s := out.String()
+	for _, want := range []string{"数量が1の明細が1件以上ある | 2-a | EP2 |", "数量が6の明細が1件以上ある | 2-b | EP3 |"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("%q が無い:\n%s", want, s)
+		}
+	}
+	for _, not := range []string{"数量が6の明細が1件以上ある | 2-b | EP2 |", "数量が1の明細が1件以上ある | 2-a | EP3 |"} {
+		if strings.Contains(s, not) {
+			t.Errorf("%q がある:\n%s", not, s)
+		}
+	}
+}

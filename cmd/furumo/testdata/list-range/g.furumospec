@@ -1,0 +1,40 @@
+actor 担当者
+
+shape 内部 {
+  fail 失敗 not applied
+}
+
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート { state 状態: 有効 { describe "有効なカート" } }
+
+  entry まとめる command by 担当者 {
+    describe "カートを確定する"
+    given カート: カート "確定するカート"
+    call 数量を判定する() {
+      when result 範囲内 { result 範囲内 }
+      when result 範囲外 { fail 失敗 }
+    }
+  }
+
+  decision 数量を判定する() {
+    result 範囲内
+    result 範囲外
+  }
+}
+
+values まとめる {
+  item 明細: many 0..5 of サーバー.カート {
+    describe "明細"
+    item 数量: int 1..99 { example 3 }
+  }
+  サーバー.数量を判定する is 範囲内 when all 明細.数量 >= 2 and all 明細.数量 <= 5
+  サーバー.数量を判定する is 範囲外 when any 明細.数量 < 2 or any 明細.数量 > 5
+}
+
+usecase まとめる by 担当者 {
+  from サーバー.まとめる {
+    case サーバー.数量を判定する is 範囲内 { scenario 範囲内 }
+    case サーバー.数量を判定する is 範囲外 { scenario 範囲外 }
+  }
+}

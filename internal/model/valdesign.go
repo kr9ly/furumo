@@ -775,6 +775,11 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				if strict && p.expr != nil && !own[atomKey(ca, false)] {
 					continue
 				}
+				// 集合と一覧の条件の無効同値パーティションは、自分の条件に書いた比べる式の点だけを使う（「any 数 < 2」の側に、
+				// 「any 数 > 5」の点を入れない。行の値で条件が成り立つかを、集合の条件では調べられない）
+				if !p.valid && p.expr != nil && len(own) > 0 && !own[atomKey(ca, false)] && quantified(p.expr) {
+					continue
+				}
 				a := ca
 				a.l.c = cc - c.shift
 				k := atomKey(a, false)
@@ -1812,4 +1817,12 @@ func keySubset(sub, sup string) bool {
 		}
 	}
 	return true
+}
+
+// 式に、集合か一覧の any か all があるか。
+func quantified(x *vExpr) bool {
+	if x == nil {
+		return false
+	}
+	return x.quant != "" || quantified(x.a) || quantified(x.b)
 }
