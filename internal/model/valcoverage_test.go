@@ -40,7 +40,7 @@ func TestValueCoverageShop(t *testing.T) {
 	want := []string{
 		`13 untested under [EP8 "新しい数が0以下か、100以上"] [新しい数が0]`,
 		"13 untested over [] [新しい数が100]",
-		"17 infeasible  [] [明細が0件で変える商品がカートに有る]",
+		"17 infeasible  [] [明細が1件も無く、変える商品がカートに有る]",
 	}
 	if strings.Join(gaps, "\n") != strings.Join(want, "\n") {
 		t.Errorf("カバーしていないもの:\n%s", strings.Join(gaps, "\n"))

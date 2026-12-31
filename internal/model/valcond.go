@@ -897,6 +897,13 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 				pred, end = fmt.Sprintf("%d件", e), endNoun
 			}
 		}
+		// 0件と1件以上は、有無で言う
+		switch pred {
+		case "0件":
+			pred, end = "1件も無い", endAdj
+		case "1件以上", "0件ではない":
+			pred, end = "1件以上ある", endRu
+		}
 		return condPhrase{join(subj, pred, step && w.isBy(l), false), end}
 	}
 	// 範囲の端と同じでない、は不等式で書く（範囲が 0..使える回数 の「使える回数と同じではない」は「使える回数より小さい」）
@@ -990,7 +997,7 @@ func (w *condWriter) quantify(x *vExpr, p condPhrase) condPhrase {
 	list := w.vl.items[it.parent].name
 	if x.quant == "any" {
 		if w.vl.items[it.parent].setGiven() {
-			return condPhrase{list + "に、" + p.attr() + "ものがある", endRu}
+			return condPhrase{list + "に、" + p.attr() + w.vl.items[it.parent].srcRefs[0][1] + "が1件以上ある", endRu}
 		}
 		return condPhrase{p.attr() + list + "がある", endRu}
 	}

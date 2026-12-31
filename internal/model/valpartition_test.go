@@ -48,7 +48,7 @@ func TestPartitionByPoint(t *testing.T) {
 		// 呼び出しの結果が fail で、操作も誤りで終わる
 		"| EP4 | 無効 | カート内の数量とカートの上限数 | カート内の数量がカートの上限数と同じ | エラー「上限に到達」を返す | 3-a |",
 		// テストデータの行が値を使わない条件は「-」（画面の再表示。テストケースは「カートに商品が入っている」の側だけを通る）
-		"状態: カートの中身\n\n| ID | 区分 | データ項目 | 条件 | 結果 | テストデータIDの例 |\n|---|---|---|---|---|---|\n| EP1 | 有効 | 明細の件数 | 明細が0件 | カートが空 | - |",
+		"状態: カートの中身\n\n| ID | 区分 | データ項目 | 条件 | 結果 | テストデータIDの例 |\n|---|---|---|---|---|---|\n| EP1 | 有効 | 明細の件数 | 明細が1件も無い | カートが空 | - |",
 	} {
 		if !strings.Contains(shop, want) {
 			t.Errorf("%q が無い:\n%s", want, shop)
@@ -141,8 +141,8 @@ func TestCoverageNoExampleReasons(t *testing.T) {
 	shop := gapsOf(loadSample(t, "shop/spec", nil))
 	// 画面の再表示の2つの節とも、同じ理由の untested に並ぶ
 	key := "untested 読み込み直しは、どの結果でもカートのタブを開いたときと同じ動きをする。カートのタブで確かめる"
-	if n := len(slices.DeleteFunc(slices.Clone(shop[key]), func(p string) bool { return p != `EP1 "明細が0件"` })); n != 2 {
-		t.Errorf("見本: %s の EP1 \"明細が0件\" が %d 個（期待は2つの節の2個）: %v", key, n, shop)
+	if n := len(slices.DeleteFunc(slices.Clone(shop[key]), func(p string) bool { return p != `EP1 "明細が1件も無い"` })); n != 2 {
+		t.Errorf("見本: %s の EP1 \"明細が1件も無い\" が %d 個（期待は2つの節の2個）: %v", key, n, shop)
 	}
 	if len(shop["nodata "]) > 0 || len(shop["unset "]) > 0 {
 		t.Errorf("見本にテストデータの無い行が残る: %v %v", shop["nodata "], shop["unset "])
