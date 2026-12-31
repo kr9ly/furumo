@@ -682,6 +682,15 @@ func describe(axes []axis, point []int) string {
 			parts = append(parts, "\""+ax.pair[0]+"\" and \""+ax.pair[1]+"\" are "+ax.values[point[i]])
 			continue
 		}
+		// レコードの有無の条件は、内部の state と値の名前でなく、furumospecの書き方で言う
+		if name, ok := strings.CutSuffix(ax.path, "."+syntax.ExistState); ok && !ax.many {
+			op := " is null"
+			if ax.values[point[i]] == syntax.ExistYes {
+				op = " is not null"
+			}
+			parts = append(parts, "\""+name+"\""+op)
+			continue
+		}
 		if !ax.many {
 			parts = append(parts, "\""+ax.path+"\" is \""+ax.values[point[i]]+"\"")
 			continue
