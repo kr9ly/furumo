@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -193,5 +194,71 @@ func TestChainSetAfterSumRowsHold(t *testing.T) {
 	// つながない操作（取り下げる）の表に、ほかのまとまりの after の期待値を出さない
 	if strings.Contains(doc, "期待値: 合計") {
 		t.Errorf("取り込まないまとまりの期待値が出た:\n%s", doc)
+	}
+}
+
+// 作るレコードの値を文が書かないときは、その値が範囲の中の何であっても成り立つ行だけを出す。表に出た行を、値を
+// 範囲の全部の値に変えて確かめる。
+func TestChainSetUnwrittenRowsHold(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetunwritten")
+	var head []string
+	rows := 0
+	for _, line := range strings.Split(doc, "\n") {
+		if !strings.HasPrefix(line, "|") {
+			head = nil
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		if head == nil {
+			if cells[0] == "番号" {
+				head = cells
+			}
+			continue
+		}
+		if strings.HasPrefix(cells[0], "-") {
+			continue
+		}
+		i := slices.IndexFunc(head, func(h string) bool { return strings.HasPrefix(h, "最初: 「社員の予約」") })
+		if i < 0 {
+			continue
+		}
+		rows++
+		for made := 1; made <= 8; made++ {
+			s := rowSets{booking: append(cellValues(t, cells[i]), made)}
+			if first := sum(s.booking) < 8; first != (cells[0] == "1") {
+				t.Errorf("作る値が%dのとき、分岐の条件に合わない: %s", made, line)
+			}
+			for _, text := range strings.Split(cells[2], "。") {
+				known := false
+				for _, r := range rowTexts {
+					if m := r.re.FindStringSubmatch(text); m != nil {
+						known = true
+						if !r.holds(s, m) {
+							t.Errorf("作る値が%dのとき、%q が成り立たない: %s", made, text, line)
+						}
+					}
+				}
+				if !known {
+					t.Errorf("読めない条件 %q: %s", text, line)
+				}
+			}
+		}
+	}
+	if rows != 2 {
+		t.Errorf("行が%d件:\n%s", rows, doc)
+	}
+	if want := "行を出していない。テストケース: 1"; !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+	var got []string
+	for _, g := range loadDirFiles(t, "testdata/chainsetunwritten").E2EValueGaps() {
+		got = append(got, fmt.Sprintf("%s %d %t %s", g.Case, g.Step, g.Unsolved, g.Value))
+	}
+	wantGaps := []string{"1 1 true ", "2 1 true 「社員の予約」の時間の合計が8"}
+	if !slices.Equal(got, wantGaps) {
+		t.Errorf("coverage の報告: %q", got)
 	}
 }

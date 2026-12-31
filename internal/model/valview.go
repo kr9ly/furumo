@@ -55,6 +55,12 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		}
 		// 値の探索が上限で止まったテストケースは、節を消さずに言う。行があれば表の下に、無ければ表の代わりに
 		t := unsolvedText(sec.unsolved, sec.data != nil || len(sec.extra) > 0)
+		var limits []string
+		for _, x := range []string{t, undecidedText(sec.undecided)} {
+			if x != "" {
+				limits = append(limits, x)
+			}
+		}
 		// drift のハッシュと差分は、この節の表を埋める前の形で読むので、仕様書を作るここで埋める
 		dashEmptyConditions(sec.data, sec.inputs)
 		for _, x := range sec.extra {
@@ -85,11 +91,11 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 					blocks = append(blocks, view.Block{Text: x.notes})
 				}
 			}
-			if t != "" {
-				blocks = append(blocks, view.Block{Text: []string{t}})
+			if len(limits) > 0 {
+				blocks = append(blocks, view.Block{Text: limits})
 			}
 		} else if sec.inputs == nil {
-			blocks = append(blocks, view.Block{Title: "テストデータ", Text: []string{t}})
+			blocks = append(blocks, view.Block{Title: "テストデータ", Text: limits})
 		}
 		if sec.inputs != nil {
 			rows += sec.inputCases
@@ -147,6 +153,7 @@ type valueTestSection struct {
 	plainNotes []string // つながない行の表の下の文
 	scens      []*syntax.Scenario
 	unsolved   []string    // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
+	undecided  []string    // 前の手順が作るレコードの値が決まらず、行の無いテストケースの番号
 	cases      []vTestCase // 節のテストケース。表の番号の列は、cases の num
 	inputs     *view.Table // 見る範囲が入力欄を持つ system のときの、入力欄に入れる値の表（valinputdata.go）
 	inputCases int         // inputs に載せたテストケースの数（同じ行をまとめる前の数）
@@ -245,13 +252,13 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 				items = m.addItemRows(items, ids, nil, nil)
 			}
 		}
-		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 && inputs == nil {
+		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 && len(s.undecidedNums()) == 0 && inputs == nil {
 			continue
 		}
 		if tbl != nil && len(tbl.Rows) == 0 {
 			tbl = nil
 		}
-		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved, inputs: inputs, inputCases: inputCases}
+		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved, undecided: s.undecidedNums(), inputs: inputs, inputCases: inputCases}
 		for _, c := range s.cases {
 			sec.scens = append(sec.scens, c.scen)
 		}
@@ -1073,10 +1080,19 @@ func unsolvedText(nums []string, rows bool) string {
 
 // 節の、値の探索が上限で止まったテストケースの番号。テストケースの順。
 func (s *vSectionRows) unsolvedNums() []string {
+	return s.caseNums(func(b vRowsOut) []int { return b.unsolved })
+}
+
+// 節の、前の手順が作るレコードの値が決まらず、行の無いテストケースの番号。テストケースの順。
+func (s *vSectionRows) undecidedNums() []string {
+	return s.caseNums(func(b vRowsOut) []int { return b.undecided })
+}
+
+func (s *vSectionRows) caseNums(of func(vRowsOut) []int) []string {
 	seen := map[int]bool{}
 	var idx []int
 	for _, b := range s.blocks {
-		for _, ci := range b.unsolved {
+		for _, ci := range of(b) {
 			if !seen[ci] {
 				seen[ci] = true
 				idx = append(idx, ci)
@@ -1089,6 +1105,13 @@ func (s *vSectionRows) unsolvedNums() []string {
 		out = append(out, s.cases[ci].num)
 	}
 	return out
+}
+
+func undecidedText(nums []string) string {
+	if len(nums) == 0 {
+		return ""
+	}
+	return "前の手順が作るレコードの値が決まらないので、行を出していない。テストケース: " + strings.Join(nums, "・")
 }
 
 // データソースの一部が見る範囲の外にあるので、そのテストで準備できない項目。

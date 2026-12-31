@@ -13,28 +13,28 @@ import (
 // 「条件に合うレコードが1件以上ある」の行が要素の1番に置くレコードと重なる。件数は解くまで決まらないので、件数ごとの
 // 「または」にする。
 //
-// 作るレコードの項目の値が、create の { } で決まる場合だけにする。決まらない値をソルバーに選ばせると、テストする人が
-// 準備できない行が出る。扱わない形は ok が偽（表の下で、つながないと言う）。
-func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, trigHits []pathHit, priorReads map[int32]bool) (made *fNode, k int, ok bool) {
+// 作るレコードの項目の値は、create の { } と after が書く。書かない項目は free に入れる（valchainfree.go）。扱わない形は
+// ok が偽（表の下で、つながないと言う）。
+func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, trigHits []pathHit, priorReads map[int32]bool) (made *fNode, free []freeKid, k int, ok bool) {
 	vl := m.vals
 	it := &vl.items[coll]
 	if priorReads[coll] || !it.setGiven() || readsQuantified(vl, trigHits, coll) {
-		return nil, 0, false
+		return nil, nil, 0, false
 	}
 	ents, _, _, found := m.setEntities(coll)
 	if !found {
-		return nil, 0, false
+		return nil, nil, 0, false
 	}
 	entity, rels, states, ok := m.setRelations(it.coll)
 	if !ok || m.triggerHasRecord(&cs.trigger, entity) {
-		return nil, 0, false
+		return nil, nil, 0, false
 	}
 	// 集合の中の項目
 	var kids []int32
 	for i := range vl.items {
 		if x := &vl.items[i]; x.parent == coll && x.aux == 0 {
 			if x.kind == vText {
-				return nil, 0, false
+				return nil, nil, 0, false
 			}
 			kids = append(kids, int32(i))
 		}
@@ -44,14 +44,14 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 	for i := range cs.prior {
 		sp := &cs.prior[i]
 		if sp.seq == nil {
-			return nil, 0, false
+			return nil, nil, 0, false
 		}
 		creates := map[string]*syntax.Create{}
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
 			body, _, sc, found := m.trigger(tr)
 			// 作るほかに、集合を変える文があれば、扱わない
 			if !found || m.changeIn(withoutCreates(body), sc, ents) != "" {
-				return nil, 0, false
+				return nil, nil, 0, false
 			}
 			walkLowerItems(body, func(x syntax.Item) {
 				if c, isCreate := x.(*syntax.Create); isCreate {
@@ -66,21 +66,21 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 			}
 			e, _ := m.stepRecord(sp, name)
 			if e == nil || e != entity && ents[e] {
-				return nil, 0, false
+				return nil, nil, 0, false
 			}
 			if e != entity {
 				continue
 			}
 			c := creates[name]
 			if c == nil || c.Mult != "" {
-				return nil, 0, false
+				return nil, nil, 0, false
 			}
 			// 作るレコードが state の条件に合うかは、create の { } の値で決まる。書いていなければ、扱わない
 			match := true
 			for _, st := range states {
 				i := slices.IndexFunc(c.Inits, func(in syntax.Init) bool { return in.Name == st[0] })
 				if i < 0 {
-					return nil, 0, false
+					return nil, nil, 0, false
 				}
 				match = match && c.Inits[i].Value == st[1]
 			}
@@ -93,18 +93,23 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 				same := slices.ContainsFunc(c.Inits, func(in syntax.Init) bool { return in.Name == r[0] && in.Value == r[1] })
 				a, b := sp.named[r[1]], cs.trigger.named[r[1]]
 				if !same || a != b && (a != "" && b != "" || sp.setup) {
-					return nil, 0, false
+					return nil, nil, 0, false
 				}
 			}
 			k++
 			if k > maxCopies {
-				return nil, 0, false
+				return nil, nil, 0, false
 			}
 			var values []*fNode
 			for _, kid := range kids {
 				f := m.createdValue(steps, sp.num, name, kid, g, tm)
 				if f == nil {
-					return nil, 0, false
+					// 値を書かない項目。範囲の端が定数でなければ、扱わない
+					if _, _, ok := vl.kidEnds(kid); !ok {
+						return nil, nil, 0, false
+					}
+					free = append(free, freeKid{coll: coll, kid: kid, i: k - 1})
+					continue
 				}
 				values = append(values, f)
 			}
@@ -112,7 +117,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		}
 	}
 	if k == 0 {
-		return nil, 0, false
+		return nil, nil, 0, false
 	}
 	// 作ったレコードのほかに、前の手順が同じ entity の値を書けば、扱わない
 	written := map[int32]bool{}
@@ -133,7 +138,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		}
 	}
 	if m.writesEntity(written, entity) {
-		return nil, 0, false
+		return nil, nil, 0, false
 	}
 	count := vref{item: coll, count: true}
 	var by []*fNode
@@ -146,7 +151,10 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		}
 		by = append(by, fAndOf(parts...))
 	}
-	return fOrOf(by...), k, true
+	for i := range free {
+		free[i].k = k
+	}
+	return fOrOf(by...), free, k, true
 }
 
 // 本体から、create の文と、create が作る文（作ったレコードの関連端と state の move）を除く。
@@ -361,7 +369,7 @@ func withinCount(vl *valueLayer, md *vModel, colls map[int32]int) *vModel {
 	return &out
 }
 
-// まとまり gi の集合にレコードを作る手順で、作るレコードの項目を書く after がある、ほかのまとまり。
+// まとまり gi の集合にレコードを作る手順で、作るレコードの項目を書く after か、値の分岐がある、ほかのまとまり。
 // その集合を手順のあいだでつなげる（createdOnly が通る）ときだけ返す。つながないのに取り込むと、値を書くだけの手順の列と
 // 期待値が、このまとまりの表に出る。all は前の手順ごとの、全部のまとまりの after。
 func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []pathHit, priorReads map[int32]bool) []int {
@@ -378,10 +386,15 @@ func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []
 				read[vl.unqualified(vl.items[i].base)] = true
 			}
 		}
-		if _, _, ok := m.createdOnly(c, cs, all, vl.groups[gi], &vTimes{}, trigHits, priorReads); !ok {
+		if _, _, _, ok := m.createdOnly(c, cs, all, vl.groups[gi], &vTimes{}, trigHits, priorReads); !ok {
 			continue
 		}
 		for _, st := range all {
+			for _, h := range st.hits {
+				if g := int(vl.groupOf[vl.points[h.point].block]); g != gi && !slices.Contains(out, g) {
+					out = append(out, g)
+				}
+			}
 			for _, ar := range st.afters {
 				a := vl.blocks[ar.block].afters[ar.idx]
 				h := int(vl.groupOf[ar.block])

@@ -314,6 +314,8 @@ type vChain struct {
 	// 前の手順が作るレコードの数（集合の項目ごと。valchaincreated.go）。最初の集合の値から除く。made は、作るレコードの式
 	created map[int32]int
 	made    []*fNode
+	// 作るレコードの、値を書かない項目（valchainfree.go）
+	free []freeKid
 	// 作るレコードの値が合計で読む、前の手順の集合の中の項目（集合の項目ごと）。列に、その値も出す
 	madeKids map[int32][]int32
 	// このまとまりの前の手順を、ほかのまとまりの表が取り込んだ。前の手順の条件だけの行は、そちらの表の行が持つ
@@ -465,7 +467,12 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			var all []chainStep
 			reads := map[int32]bool{}
 			for i, r := range rs {
-				all = append(all, chainStep{num: r.sp.num, afters: r.afters, at: int8(i - len(rs))})
+				st := chainStep{num: r.sp.num, afters: r.afters, at: int8(i - len(rs))}
+				// レコードを作る手順の分岐は、ほかのまとまりのものも、作る前に満たす必要がある
+				if slices.ContainsFunc(r.sp.trace, func(ev traceEvent) bool { return madeRecord(&ev) != "" }) {
+					st.hits = r.hits
+				}
+				all = append(all, st)
 				for _, x := range vl.stepItemsUsed(groupHits(vl, r.hits, gi), nil) {
 					reads[x] = true
 				}
@@ -527,7 +534,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 				if x := &vl.items[c]; x.kind != vMany || x.coll == "" {
 					return false
 				}
-				_, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, hits, nil)
+				_, _, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, hits, nil)
 				return ok
 			})
 		}
@@ -605,7 +612,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 						if trigHits == nil {
 							trigHits = m.triggerHits(pm, &cs.trigger)
 						}
-						if made, k, ok := m.createdOnly(c, &cs, steps, g, tm, groupHits(vl, trigHits, gi), priorReads); ok {
+						if made, free, k, ok := m.createdOnly(c, &cs, steps, g, tm, groupHits(vl, trigHits, gi), priorReads); ok {
+							ch.free = append(ch.free, free...)
 							st.ok = true
 							if ch.created == nil {
 								ch.created = map[int32]int{}
@@ -1074,7 +1082,7 @@ func (d *rowDeriver) noteBlocked(ci int, f *fNode, cite vCite, status solveStatu
 		g = fAndOf(g, d.fixed)
 	}
 	if solveFormulaRank(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank).status == solveSat {
-		d.blocked = append(d.blocked, vBlocked{tcase: ci, cite: cite, step: ch.lastWrite(), unsolved: status == solveUnknown})
+		d.blocked = append(d.blocked, vBlocked{tcase: ci, cite: cite, step: ch.lastStep(), unsolved: status == solveUnknown || d.lastUndecided})
 	}
 }
 
@@ -1221,4 +1229,15 @@ func markReads(b *vBlock, tm *vTimes, ch *vChain, f *fNode) {
 			add(l.y, 0)
 		}
 	}
+}
+
+// 前の手順のうち、いちばん後ろの手順の番号（値を書いた手順が無ければ、その番号を使う）。
+func (ch *vChain) lastStep() int {
+	if n := ch.lastWrite(); n > 0 {
+		return n
+	}
+	if len(ch.steps) == 0 {
+		return 1
+	}
+	return ch.steps[len(ch.steps)-1].num
 }

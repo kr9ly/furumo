@@ -175,6 +175,8 @@ type vRowCase struct {
 type vRowsOut struct {
 	rows     []vValRow
 	unsolved []int // 上限で解けなかった計算があったテストケース。行が欠けているかもしれない
+	// 前の手順が作るレコードの値が決まらず、行が1つも無いテストケース
+	undecided []int
 	// create [*] の元の集合の、違う値の2件を作れなかったテストケース
 	eachUnmet []int
 	// 前の手順のあとでは作れなかった点（つながなければ作れる）。テストケースの順
@@ -241,7 +243,7 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 	}
 	for _, ci := range order {
 		c := cases[ci]
-		d.unknown = false
+		d.unknown, d.undecided = false, false
 		var rows []vValRow
 		if hintOnly {
 			rows = d.hintRows(ci, c)
@@ -270,11 +272,18 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			}
 		}
 		out.rows = append(out.rows, rows...)
-		out.blocked = append(out.blocked, d.blocked...)
-		d.blocked = nil
 		if d.unknown {
 			out.unsolved = append(out.unsolved, ci)
 		}
+		if d.undecided && !slices.ContainsFunc(rows, func(r vValRow) bool { return r.model != nil }) {
+			out.undecided = append(out.undecided, ci)
+			// テストケースの全部の値が決められないことを、coverage に出す
+			if ch := c.chainAt(0); ch != nil {
+				d.blocked = []vBlocked{{tcase: ci, step: ch.lastStep(), unsolved: true, whole: true}}
+			}
+		}
+		out.blocked = append(out.blocked, d.blocked...)
+		d.blocked = nil
 	}
 	// 行と解けなかったテストケースは、テストケースの順に戻す（テストケースの中の順は、導いた順のまま）
 	sort.SliceStable(out.rows, func(i, j int) bool { return out.rows[i].tcase < out.rows[j].tcase })
@@ -304,6 +313,8 @@ type rowDeriver struct {
 	givenConds *fNode              // いま導いているテストケースの、条件で選んだレコードの項目の条件（どの行も満たす）
 	formulas   map[*vModel]*fNode  // 値の組と、それを解いた式（例の無い境界との関係を調べる）
 	unknown    bool
+	// 値を書かない項目のために、行を作れるか決められなかった。undecided はテストケースの中で1つでもあれば真
+	lastUndecided, undecided bool
 	// いま導いている経路の、前の手順の値をつなぐ材料と、つなぐ式（材料ごとに1回作る）。無ければ nil
 	cur     *vChain
 	chainF  map[*vChain]*fNode
@@ -316,7 +327,8 @@ type rowDeriver struct {
 
 // 式 eq が集合 quant の中の比べ方で、集合の件数を1件にしても f と一緒に解けるなら、件数1件を足した式。ほかは eq。
 func (d *rowDeriver) oneRecord(f, eq *fNode, quant int32) *fNode {
-	if quant < 0 {
+	// 値を書かないレコードがある行は、件数を1件にすると、そのレコードだけになりうる。絞らない
+	if ch := d.chain(); quant < 0 || ch != nil && len(ch.free) > 0 {
 		return eq
 	}
 	one := eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: quant, count: true}, y: zeroRef, c: 1}, quant: -1})
@@ -340,12 +352,30 @@ func (d *rowDeriver) solveAs(f *fNode, text *tAssign) solveResult {
 		g = fAndOf(g, d.givenConds)
 	}
 	var r solveResult
+	d.lastUndecided = false
 	if ch := d.chain(); ch != nil {
 		g = fAndOf(g, d.chainF[ch])
-		if text != nil {
-			r = d.atTrigger(solveFormulaText(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank, ch.times, *text))
-		} else {
-			r = d.atTrigger(solveFormulaTimes(d.k.b, g, maxSolveSteps, &d.k.tc, -1, 0, d.rank, ch.times))
+		solve := func(g *fNode) solveResult {
+			if text != nil {
+				return d.atTrigger(solveFormulaText(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank, ch.times, *text))
+			}
+			return d.atTrigger(solveFormulaTimes(d.k.b, g, maxSolveSteps, &d.k.tc, -1, 0, d.rank, ch.times))
+		}
+		r = solve(g)
+		// 値を書かない項目があれば、その値が何であっても行の式が成り立つ値の組を探す
+		if len(ch.free) > 0 && r.status == solveSat && !d.holdsForAny(f, r.model, ch.free) {
+			found := false
+			for _, high := range []bool{false, true} {
+				x := solve(fAndOf(g, d.k.vl.freePins(ch.free, high)))
+				if x.status == solveSat && d.holdsForAny(f, x.model, ch.free) {
+					r, found = x, true
+					break
+				}
+			}
+			if !found {
+				r = solveResult{status: solveUnsat}
+				d.lastUndecided, d.undecided = true, true
+			}
 		}
 	} else if text != nil {
 		r = solveFormulaText(d.k.b, g, maxSolveSteps, &d.k.tc, d.rank, nil, *text)
@@ -721,8 +751,8 @@ func (d *rowDeriver) caseRowsOf(ci int, c vRowCase) []vValRow {
 	if anyCond && !anySat {
 		n, ch := d.neverAfter(c)
 		// 解けなかったものがあれば、起きないと言わない
-		if d.unknown {
-			if n > 0 {
+		if d.unknown || d.undecided {
+			if n > 0 && !d.undecided {
 				d.blocked = append(d.blocked, vBlocked{tcase: ci, step: n, unsolved: true, whole: true})
 			}
 			return nil
@@ -920,7 +950,7 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				r = d.solve(fAndOf(f, eq))
 			}
 			cite := &cites[len(cites)-1]
-			if r.status == solveUnsat && a.text == "" && d.hasAux(a.l) {
+			if r.status == solveUnsat && a.text == "" && d.hasAux(a.l) && !d.lastUndecided {
 				// 積や割り算では、等号の点に整数の組が無いことがある。内側で、点にいちばん近い組
 				var ok bool
 				if r, cite.shift, ok = d.nearestInside(f, a); !ok {

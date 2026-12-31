@@ -328,7 +328,8 @@ func (m *Model) nonMatchCell(r *vValRow, c nonMatch, kids []int32) string {
 	if r.model == nil || r.pathF == nil {
 		return "-"
 	}
-	if c.unsupported {
+	// 前の手順が作るレコードの値が決まらない行は、足すと結果が変わる値を、調べられない
+	if c.unsupported || r.chain != nil && len(r.chain.free) > 0 {
 		return unsolvedCell
 	}
 	n := int64(-1)
