@@ -759,7 +759,8 @@ func (w *condWriter) andPhrase(x *vExpr, step bool) condPhrase {
 // （定数の「より大きい」「より小さい」は、1つずらして「以上」「以下」にしたもの）なら、主語と「で」を1つにまとめた文
 // （「金額が1000以上50000以下」「明細が1件以上3件以下」）。定数どうしが同じ値なら、その値だけを書く（「明細が3件」）。
 // 同値パーティションの表の、項目の範囲の行と同じ形。式の構造で決める。
-// 一覧の中の項目は、両側が all のときだけまとめる。any の2つは、別の要素が満たしてもよい。
+// 一覧の中の項目は、両側が all のときだけまとめる。any の2つは、別の要素が満たしてもよい。all は否定して
+// 「…に、数が2より小さいか5より大きい明細が1件も無い」と書く。
 // 「から…まで」は、端を含むかが文から決まらないので使わない（2026-12-29）。
 func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 	a, b := x.a, x.b
@@ -773,9 +774,6 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 		return condPhrase{}, false
 	}
 	it := &w.vl.items[l.item]
-	if a.quant == "all" && it.parent >= 0 {
-		return condPhrase{}, false
-	}
 	if l.count && (a.r.item >= 0 || b.r.item >= 0) || !l.count && (it.kind != vInt || (it.parent >= 0) != (a.quant == "all")) {
 		return condPhrase{}, false
 	}
@@ -801,6 +799,16 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 		subj, unit = it.name, "件"
 	}
 	same := lo.item < 0 && hi.item < 0 && lo.lit == hi.lit
+	// 一覧と集合の all は、範囲の外のレコードが1件も無い、と書く（1件のレコードの否定の「より小さいか…より大きい」）
+	if inList && it.parent >= 0 {
+		out := comparePred("<", w.operand(lo, it, inList), false, false) + "か" + comparePred(">", w.operand(hi, it, inList), false, false)
+		if same {
+			out = comparePred("is not", w.operand(lo, it, inList), false, false)
+		}
+		set := &w.vl.items[it.parent]
+		what := condPhrase{join(subj, out, false, false), endAdj}.attr() + set.elementNoun()
+		return condPhrase{set.name + "に、" + what + "が1件も無い", endAdj}, true
+	}
 	pred := w.operand(lo, it, inList) + unit + "以上" + w.operand(hi, it, inList) + unit + "以下"
 	switch {
 	case same && l.count:
