@@ -401,7 +401,7 @@ func (m *Model) slices() []*slice {
 		sortUnits(sl)
 		m.sliceCache = append(m.sliceCache, sl)
 	}
-	for _, u := range m.uncheckedNevers(m.sliceCache) {
+	for _, u := range m.uncheckedTriggers(m.sliceCache) {
 		var seeds []int
 		for _, x := range members[u] {
 			for st := range x.reads {
@@ -799,10 +799,11 @@ func cancelStmts(items []syntax.Item) []*syntax.Cancel {
 	return out
 }
 
-// どのスライスにも入らないトリガーのうち、呼び出しの結果を受け取ったあとの never を持つもの。そのまま置くと、
-// どのグラフも本体を読まないので、その never が検査されない。そういうトリガーは move を書かないので、never が
-// 調べられる対象になるのは、呼び出しの結果を受け取ったあとだけである。
-func (m *Model) uncheckedNevers(sls []*slice) []*unit {
+// どのスライスにも入らないトリガーのうち、呼び出しの結果を受け取ったあとの never か、呼び出しと invariant を
+// 持つもの。そのまま置くと、どのグラフも本体を読まないので、書いた never と invariant が検査されない。そういう
+// トリガーは move を書かないので、never が調べられる対象になるのは呼び出しの結果を受け取ったあとだけで、
+// invariant を成り立たなくできるのは呼んだ先だけである。
+func (m *Model) uncheckedTriggers(sls []*slice) []*unit {
 	in := map[*unit]bool{}
 	for _, sl := range sls {
 		for _, u := range sl.units {
@@ -817,11 +818,26 @@ func (m *Model) uncheckedNevers(sls []*slice) []*unit {
 	}
 	var out []*unit
 	for _, u := range m.units {
-		if !in[u] && len(u.writes) == 0 && m.neverAfterCall(u, byEntry) {
+		if !in[u] && len(u.writes) == 0 && (m.neverAfterCall(u, byEntry) || len(u.calls) > 0 && m.hasInvariant(u)) {
 			out = append(out, u)
 		}
 	}
 	return out
+}
+
+// トリガーの本体か、トリガーのある screen と親の screen に、invariant があるか。
+func (m *Model) hasInvariant(u *unit) bool {
+	for _, it := range statements(u.body) {
+		if _, ok := it.(*syntax.Invariant); ok {
+			return true
+		}
+	}
+	for _, scr := range u.sc.sys.chain(u.sc.screen) {
+		if len(scr.Invariants) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // トリガーの本体と、その中で呼ぶ process、policy、entry に、呼び出しのあとの never があるか。

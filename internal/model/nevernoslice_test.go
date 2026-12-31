@@ -63,3 +63,46 @@ system サーバー as 遠い {
 		}
 	}
 }
+
+// move を書かないトリガーの invariant も、呼んだ先が成り立たなくすれば報告する。画面の invariant も同じ。
+func TestInvariantInTriggerWithoutMove(t *testing.T) {
+	const head = `actor 利用者
+shape 遠い { }
+shape 端末の中 { }
+system サーバー as 遠い {
+  entity 注文 { state 状況: 新規 | 取消 }
+  entry 取り消す command(注文: 注文) by 利用者 {
+    when 注文.状況 is 新規 { move 注文.状況: 新規 to 取消; result 取り消した }
+    when 注文.状況 is 取消 { result 対象外 }
+  }
+`
+	const call = `call サーバー.取り消す(注文) { when result 取り消した { result 済んだ }
+      when result 対象外 { result 済んだ } } }
+}
+`
+	for name, src := range map[string]string{
+		"本体のinvariant": `entry 中継する command(注文: 注文) by 利用者 {
+    invariant 注文.状況 is 新規
+    ` + call,
+		"画面のinvariant": `}
+system アプリ as 端末の中 {
+  on 起動する by 利用者 { go replace S }
+  screen S {
+    given 注文: サーバー.注文 "注文"
+    invariant 注文.状況 is 新規
+    on 取り消すボタンを押す by 利用者 {
+      call サーバー.取り消す(注文) { when result 取り消した { } when result 対象外 { } }
+    }
+  }
+}
+`,
+	} {
+		var msgs []string
+		for _, d := range build(t, head+src) {
+			msgs = append(msgs, d.Msg)
+		}
+		if got := strings.Join(msgs, "\n"); !strings.Contains(got, "this invariant does not hold") {
+			t.Errorf("%s: invariant のエラーが無い:\n%s", name, got)
+		}
+	}
+}
