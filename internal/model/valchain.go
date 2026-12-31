@@ -729,10 +729,11 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			ch.notes = appendUniqueString(ch.notes, note)
 		}
 		for _, st := range steps {
+			several := vl.severalRecords(st.afters)
 			for _, ar := range st.afters {
 				a := vl.blocks[ar.block].afters[ar.idx]
 				for _, t := range a.tos {
-					if tm.kind(g, t.item) != timeState {
+					if tm.kind(g, t.item) != timeState || several[t.item] {
 						continue
 					}
 					if _, ok := ch.copied[t.item]; ok {
@@ -914,6 +915,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 			parts = append(parts, pn)
 		}
 		var eqs []*fNode
+		several := d.k.vl.severalRecords(st.afters)
 		for _, ar := range st.afters {
 			a := d.k.vl.blocks[ar.block].afters[ar.idx]
 			for i := range a.tos {
@@ -924,7 +926,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 						ch.reads[tm.ref(b, vref{item: o.item}, st.at)] = true
 					}
 				})
-				if tm.kind(b, t.item) != timeState {
+				if tm.kind(b, t.item) != timeState || several[t.item] {
 					continue
 				}
 				if eq := tm.afterEqNode(b, t, st.at); eq != nil {
@@ -1256,4 +1258,25 @@ func (ch *vChain) lastStep() int {
 		return 1
 	}
 	return ch.steps[len(ch.steps)-1].num
+}
+
+// 1つの手順の after が、別の名前の2件以上のレコードの、同じ項目に書くもの。作るレコードの項目は、書き先の項目が
+// 元の項目と同じなので、値を1つの項目の等式にすると、2件の値が等しいことになる。レコードごとの値は、作るレコードの
+// 式が持つ。
+func (vl *valueLayer) severalRecords(afters []afterRef) map[int32]bool {
+	first := map[int32]string{}
+	out := map[int32]bool{}
+	for _, ar := range afters {
+		for _, t := range vl.blocks[ar.block].afters[ar.idx].tos {
+			if t.decl == nil || len(t.decl.Item) != 2 || vl.items[t.item].qual != "" {
+				continue
+			}
+			if name, ok := first[t.item]; !ok {
+				first[t.item] = t.decl.Item[0]
+			} else if name != t.decl.Item[0] {
+				out[t.item] = true
+			}
+		}
+	}
+	return out
 }

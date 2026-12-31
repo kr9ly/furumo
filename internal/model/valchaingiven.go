@@ -38,15 +38,23 @@ func (m *Model) madeGivenItem(cs *caseSteps, made map[string]madeRec, it int32) 
 	return rec, mr, ok && rec != ""
 }
 
-// 項目 it の値を、作る手順が書く式と、書く時点。書かないか、ほかの手順も同じ項目を書けば nil。
-func (m *Model) receivedValue(steps []chainStep, mr madeRec, it int32, g *vBlock, tm *vTimes) (*fNode, int8) {
+// 項目 it の値を、作る手順が書く式と、書く時点。書かないか、ほかの書き込みが同じ項目にあれば nil。前の手順が作る、
+// 別のレコードへの書き込みは、このレコードの値を変えない。
+func (m *Model) receivedValue(steps []chainStep, made map[string]madeRec, mr madeRec, it int32, g *vBlock, tm *vTimes) (*fNode, int8) {
 	vl := m.vals
 	base := vl.unqualified(it)
 	for _, st := range steps {
 		for _, ar := range st.afters {
 			a := vl.blocks[ar.block].afters[ar.idx]
 			for _, t := range a.tos {
-				if a.born == nil && vl.unqualified(t.item) == base && (st.num != mr.num || !writesRecord(t, mr.name)) {
+				if a.born != nil || vl.unqualified(t.item) != base || st.num == mr.num && writesRecord(t, mr.name) {
+					continue
+				}
+				another := false
+				for _, o := range made {
+					another = another || o != mr && st.num == o.num && writesRecord(t, o.name)
+				}
+				if !another {
 					return nil, 0
 				}
 			}
@@ -91,7 +99,7 @@ func (m *Model) receivedRecords(cs *caseSteps, entity *syntax.Entity, steps []ch
 		}
 		for _, it := range g.use {
 			if r, _, ok := m.madeGivenItem(cs, made, it); ok && r == rec {
-				if f, _ := m.receivedValue(steps, mr, it, g, tm); f == nil {
+				if f, _ := m.receivedValue(steps, made, mr, it, g, tm); f == nil {
 					return nil, false
 				}
 			}
@@ -120,7 +128,7 @@ func (m *Model) linkMadeGivens(ch *vChain, cs *caseSteps, steps []chainStep, g *
 		if !ok {
 			continue
 		}
-		f, at := m.receivedValue(steps, mr, it, g, tm)
+		f, at := m.receivedValue(steps, made, mr, it, g, tm)
 		if f == nil {
 			continue
 		}

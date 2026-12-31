@@ -380,7 +380,7 @@ func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []
 		if !ok {
 			continue
 		}
-		if f, _ := m.receivedValue(all, mr, it, vl.groups[gi], &vTimes{}); f == nil {
+		if f, _ := m.receivedValue(all, made, mr, it, vl.groups[gi], &vTimes{}); f == nil {
 			continue
 		}
 		for _, st := range all {
