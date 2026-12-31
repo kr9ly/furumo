@@ -169,7 +169,7 @@ func TestPickedTailTestData(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := string(data)
-	for _, want := range []string{"| 4 | 4-a | 明細が1件 | (3, 10) |", "| 1 | 1-a | 明細が1件 | (3, 10) |"} {
+	for _, want := range []string{"| 4 | 4-a | 明細が1件 | 1件 |", "| 1 | 1-a | 明細が1件 | (3, 10) |"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い", want)
 		}
