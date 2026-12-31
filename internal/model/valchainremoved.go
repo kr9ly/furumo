@@ -26,13 +26,14 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 		return nil, false
 	}
 	var entity *syntax.Entity
-	var rels [][2]string // 関連端の名前と、相手の given の名前
+	var rels [][2]string   // 関連端の名前と、相手の given の名前
+	var states [][2]string // state の名前と、値
 	for _, set := range m.starSets {
 		if set.given.Name != it.coll {
 			continue
 		}
 		entity = set.entity
-		rels = nil
+		rels, states = nil, nil
 		var walk func(x syntax.Expr) bool
 		walk = func(x syntax.Expr) bool {
 			switch x := x.(type) {
@@ -41,10 +42,14 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 			case *syntax.Binary:
 				return x.Kind == "and" && walk(x.Left) && walk(x.Right)
 			case *syntax.Compare:
-				if x.Op != "is" || x.Right == nil || len(x.Right.Path) != 1 || len(x.Left.Path) != 1 || m.refs[set.entity][x.Left.Path[0]] == nil {
+				if x.Op != "is" || x.Right == nil || len(x.Right.Path) != 1 || len(x.Left.Path) != 1 {
 					return false
 				}
-				rels = append(rels, [2]string{x.Left.Path[0], x.Right.Path[0]})
+				if m.refs[set.entity][x.Left.Path[0]] != nil {
+					rels = append(rels, [2]string{x.Left.Path[0], x.Right.Path[0]})
+				} else {
+					states = append(states, [2]string{x.Left.Path[0], x.Right.Path[0]})
+				}
 				return true
 			}
 			return false
@@ -88,6 +93,11 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 				a, b := name+"."+r[0], r[1]
 				x, _ := sameGiven(sp.trace, a, b)
 				if y, _ := sameGiven(sp.trace, b, a); !x && !y {
+					return nil, false
+				}
+			}
+			for _, x := range states {
+				if !knownState(sp.state, name+"."+x[0], x[1]) {
 					return nil, false
 				}
 			}
@@ -233,4 +243,21 @@ func withRemoved(md *vModel, c int32, names []includedGiven) *vModel {
 		out.changes = append(out.changes, modelChange{collChange: collChange{item: c, member: x.name}})
 	}
 	return &out
+}
+
+// 経路が、始めの state key の値を value だけにしているか。
+func knownState(p *keptPath, key, value string) bool {
+	if p == nil {
+		return false
+	}
+	v, set := p.vars[key], p.origin[key]
+	if v == nil || len(set) == 0 {
+		return false
+	}
+	for i := range set {
+		if v.st.Values[i].Name != value {
+			return false
+		}
+	}
+	return true
 }

@@ -216,3 +216,15 @@ func TestChainSetAfterWrittenColumn(t *testing.T) {
 		}
 	}
 }
+
+// 集合の条件の state は、消すレコードの始めの値を経路が言えば、つなぐ。言わなければ、つながない。
+func TestChainSetDeletedState(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetdeletestate")
+	if want := "| (7) (「取り消す予約」1) |"; !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+	doc = renderChainSetDir(t, "testdata/chainsetdeletestateunknown")
+	if want := "手順1が予約を削除するので、前の手順の値とつないでいない"; !strings.Contains(doc, want) || strings.Contains(doc, "「取り消す予約」") {
+		t.Errorf("経路が state を言わないのに、つないでいる:\n%s", doc)
+	}
+}
