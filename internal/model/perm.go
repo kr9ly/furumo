@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -22,6 +23,7 @@ type perm struct {
 	inv  *perm
 	vars []int32         // stateを参照する名前の番号の対応。まだ求めていなければ-1
 	keys map[int32]int32 // 待っている呼び出しのキーの番号の対応
+	refs [][]int16       // refValue の結果。名前の番号、値の順に引く。結果+1を持ち、0は、まだ求めていない
 }
 
 const maxPerms = 36
@@ -257,17 +259,54 @@ func (g *graph) pendFor(key int32) int32 {
 }
 
 // 関連端の値（どの件を指すか）を、入れ替える。関連端でなければ、値はそのまま。
+// 状態遷移グラフの展開で、組み合わせの値ごとに呼ぶので、名前の番号と値の組ごとに、結果を覚える。
+// verifyGraphMemo では、覚えた値を、求め直した値と比べる
 func (p *perm) refValue(i int, val int16) int16 {
-	tab := p.g.f.tab
-	v := p.g.f.vars[tab.names[i]]
-	if v == nil || v.ref == nil || v.member != "" || val <= 0 || int(val) >= len(v.st.Values) {
+	if val <= 0 {
 		return val
+	}
+	if i < len(p.refs) && int(val) < len(p.refs[i]) {
+		if r := p.refs[i][val]; r != 0 {
+			if verifyGraphMemo {
+				if want, _ := p.refValueSlow(i, val); want != r-1 {
+					panic(fmt.Sprintf("refValue: the remembered value differs from the one built again: %q, %d, %d", p.g.f.tab.names[i], r-1, want))
+				}
+			}
+			return r - 1
+		}
+	}
+	r, keep := p.refValueSlow(i, val)
+	if keep {
+		for len(p.refs) <= i {
+			p.refs = append(p.refs, nil)
+		}
+		for len(p.refs[i]) <= int(val) {
+			p.refs[i] = append(p.refs[i], 0)
+		}
+		p.refs[i][val] = r + 1
+	}
+	return r
+}
+
+// refValue と同じ。覚えずに求める。2つ目の戻り値は、結果を覚えてよいか。名前の変数が、まだ登録されていないときと、
+// 値があとで足されうるときは、覚えない
+func (p *perm) refValueSlow(i int, val int16) (int16, bool) {
+	v := p.g.f.vars[p.g.f.tab.names[i]]
+	if v == nil {
+		return val, false
+	}
+	if v.ref == nil || v.member != "" {
+		return val, true
+	}
+	if int(val) >= len(v.st.Values) {
+		return val, false
 	}
 	name := v.st.Values[val].Name
 	if renamed := p.rep.Replace(name); renamed != name {
 		if j := valueIndex(v.st, renamed); j != absent {
-			return int16(j)
+			return int16(j), true
 		}
+		return val, false
 	}
-	return val
+	return val, true
 }
