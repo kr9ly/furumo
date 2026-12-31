@@ -544,7 +544,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 				if x := &vl.items[c]; x.kind != vMany || x.coll == "" {
 					return false
 				}
-				if _, _, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, hits, nil); ok {
+				if _, _, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, nil); ok {
 					return true
 				}
 				// 消すだけの手順も同じ
@@ -626,7 +626,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 						if trigHits == nil {
 							trigHits = m.triggerHits(pm, &cs.trigger)
 						}
-						if made, free, k, ok := m.createdOnly(c, &cs, steps, g, tm, groupHits(vl, trigHits, gi), priorReads); ok {
+						if made, free, k, ok := m.createdOnly(c, &cs, steps, g, tm, priorReads); ok {
 							ch.free = append(ch.free, free...)
 							st.ok = true
 							if ch.created == nil {

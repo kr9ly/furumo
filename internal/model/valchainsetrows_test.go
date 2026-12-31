@@ -81,6 +81,7 @@ func TestChainSetRowsHold(t *testing.T) {
 		{"chainsetdeletetwosums", func([]int) []int { return nil }, both},
 		{"chainsetdeletestate", func([]int) []int { return nil }, sumBooking},
 		{"chainsetremove", func([]int) []int { return nil }, sumBooking},
+		{"chainsetquant", func([]int) []int { return []int{2} }, func(s rowSets) bool { return !slices.ContainsFunc(s.booking, func(n int) bool { return n >= 8 }) }},
 		{"chainsetdeletecountonly", func([]int) []int { return nil }, func(s rowSets) bool { return len(s.booking) < 3 }},
 		{"chainsetcreatecount", func([]int) []int { return []int{0} }, func(s rowSets) bool { return len(s.booking) < 3 }},
 		{"chainsetdeletecount", func([]int) []int { return nil }, func(s rowSets) bool { return len(s.booking) < 3 }},

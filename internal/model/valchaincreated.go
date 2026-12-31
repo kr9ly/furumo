@@ -15,7 +15,7 @@ import (
 //
 // 作るレコードの項目の値は、create の { } と after が書く。書かない項目は free に入れる（valchainfree.go）。扱わない形は
 // ok が偽（表の下で、つながないと言う）。
-func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, trigHits []pathHit, priorReads map[int32]bool) (made *fNode, free []freeKid, k int, ok bool) {
+func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, priorReads map[int32]bool) (made *fNode, free []freeKid, k int, ok bool) {
 	vl := m.vals
 	it := &vl.items[coll]
 	if priorReads[coll] || !it.setGiven() {
@@ -32,10 +32,6 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 	// トリガーの1件の given が作るレコードと同じ種類なら、前の手順が作ったレコードを受け取る形だけを扱う
 	received, ok := m.receivedRecords(cs, entity, steps, g, tm)
 	if !ok {
-		return nil, nil, 0, false
-	}
-	// 分岐の条件が集合を any か all で読む形は、受け取る given があるときだけ扱う
-	if len(received) == 0 && readsQuantified(vl, trigHits, coll) {
 		return nil, nil, 0, false
 	}
 	// 集合の中の項目
@@ -291,28 +287,6 @@ func (m *Model) setRelations(name string) (entity *syntax.Entity, rels, states [
 	return entity, rels, states, entity != nil
 }
 
-// 分岐の条件が、集合 coll の any か all を読むか。
-func readsQuantified(vl *valueLayer, hits []pathHit, coll int32) bool {
-	var walk func(x *vExpr) bool
-	walk = func(x *vExpr) bool {
-		if x == nil {
-			return false
-		}
-		if x.quant != "" && slices.ContainsFunc(exprItems(x, nil), func(i int32) bool { return i == coll || vl.items[i].parent == coll }) {
-			return true
-		}
-		return walk(x.a) || walk(x.b)
-	}
-	for _, h := range hits {
-		for _, row := range vl.points[h.point].rows {
-			if walk(row.expr) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // ev が1件のレコードの create なら、その名前。
 func madeRecord(ev *traceEvent) string {
 	if ev.kind != "move" || ev.moved != syntax.ExistYes {
@@ -415,7 +389,7 @@ func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []
 				read[vl.unqualified(vl.items[i].base)] = true
 			}
 		}
-		if _, _, _, ok := m.createdOnly(c, cs, all, vl.groups[gi], &vTimes{}, trigHits, priorReads); !ok {
+		if _, _, _, ok := m.createdOnly(c, cs, all, vl.groups[gi], &vTimes{}, priorReads); !ok {
 			continue
 		}
 		for _, st := range all {
