@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -383,6 +384,22 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 		return vl.items[it].name
 	}
+	// 表の下の文で項目を言う名前は、表の列と同じ呼び名。集合の要素の項目の元の項目は、どの集合のレコードの項目かを言う
+	shown := func(it int32) []string {
+		var out []string
+		if vl.items[it].written == "" {
+			for k, x := range vl.items {
+				if x.base == it && int32(k) != it && x.parent >= 0 {
+					p := vl.items[x.parent].name
+					out = append(out, p+"の"+strings.TrimPrefix(x.name, p+"."))
+				}
+			}
+		}
+		if len(out) == 0 {
+			out = []string{written(it)}
+		}
+		return out
+	}
 	// 同じ種類の entity の given が2つ以上ある手順を含むなら、その entity の項目はつながない
 	multi := map[[2]string]bool{}
 	for _, sp := range append(append([]stepPath(nil), cs.prior...), cs.trigger) {
@@ -469,14 +486,20 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					if !multi[ref] {
 						format = "%sは、手順で使う%sが1件ではないので、前の手順の値とつないでいない"
 					}
-					note := fmt.Sprintf(format, written(it), ref[1])
-					if _, ok := ch.copied[it]; !ok && item.kind == vText && wrote[it] {
-						note = fmt.Sprintf("%sは、手順が書き換える文字列なので、前の手順の値とつないでいない", written(it))
+					// 集合は、手順で使うレコードが1件でない
+					if item.kind == vMany && item.coll != "" {
+						format = "%sは、手順で使う%sが1件ではないので、前の手順の値とつないでいない"
 					}
-					if item.kind == vMany {
-						note = fmt.Sprintf("%sは一覧なので、前の手順の値とつないでいない", written(it))
+					for _, name := range shown(it) {
+						note := fmt.Sprintf(format, name, ref[1])
+						if _, ok := ch.copied[it]; !ok && item.kind == vText && wrote[it] {
+							note = fmt.Sprintf("%sは、手順が書き換える文字列なので、前の手順の値とつないでいない", name)
+						}
+						if item.kind == vMany && item.coll == "" {
+							note = fmt.Sprintf("%sは一覧なので、前の手順の値とつないでいない", name)
+						}
+						ch.notes = append(ch.notes, note)
 					}
-					ch.notes = append(ch.notes, note)
 				}
 			}
 		}
@@ -496,11 +519,13 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					}
 					if !t.eqOK && tm.afterEnumNode(g, t.item, t.val, st.at) == nil || vl.items[t.item].parent >= 0 {
 						ch.broken = true
-						note := fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[item].name)
-						if vl.items[item].kind == vText {
-							note += "（文字列は、書き換える前と後の値を分けて扱えない）"
+						for _, name := range shown(item) {
+							note := fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), name)
+							if vl.items[item].kind == vText {
+								note += "（文字列は、書き換える前と後の値を分けて扱えない）"
+							}
+							ch.notes = append(ch.notes, note)
 						}
-						ch.notes = append(ch.notes, note)
 						continue
 					}
 					tm.ends[item] = append(tm.ends[item], st.at)
@@ -511,7 +536,9 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					}
 					if !t.eqOK && tm.afterEnumNode(g, t.item, t.val, st.at) == nil || t.f == nil || vl.items[t.item].parent >= 0 {
 						ch.broken = true
-						ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), vl.items[t.item].name))
+						for _, name := range shown(t.item) {
+							ch.notes = append(ch.notes, fmt.Sprintf("手順%dで%sが変わる値を、あとの手順の値につなげていない", cs.nums.at(st.num), name))
+						}
 						continue
 					}
 					tm.ends[t.item] = append(tm.ends[t.item], st.at)

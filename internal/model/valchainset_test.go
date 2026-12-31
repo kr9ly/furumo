@@ -57,3 +57,16 @@ func TestChainSetNonMatch(t *testing.T) {
 		}
 	}
 }
+
+// 表の下の文は、どのレコードの項目かを言う。集合は一覧と呼ばない。
+func TestChainSetNotes(t *testing.T) {
+	doc := renderChainSet(t)
+	for _, want := range []string{
+		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文の合計は、手順のあいだで同じ注文の値か決まらないので、前の手順の値とつないでいない\n",
+		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順で使う注文が1件ではないので、前の手順の値とつないでいない\n",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}
