@@ -106,6 +106,8 @@ type graph struct {
 	freshPrefix []string
 	freshAt     []bool
 	freshTab    *vartab
+	// entityごとの、件の名前。inst が、初めて使う番号まで作って覚える
+	instNames map[*syntax.Entity][]string
 	// 存在の state を持つ entity を指す関連端があるか。無ければ、指す先が無くなることは無い
 	refsToExist bool
 	memoFail    string
@@ -555,7 +557,26 @@ const (
 
 // entityの件の名前を返す。件の入れ替えは、名前の文字列を置き換えて行う。
 // ほかの名前の一部と重ならないように、前後を「<」と「>」で囲む。
+// 状態遷移グラフの展開で、組み合わせの値ごとに呼ぶので、作った名前を覚える。verifyGraphMemo では、覚えた名前を、作り直した名前と比べる
 func (g *graph) inst(e *syntax.Entity, i int) string {
+	names := g.instNames[e]
+	if i >= len(names) {
+		for j := len(names); j <= i; j++ {
+			names = append(names, g.instSlow(e, j))
+		}
+		if g.instNames == nil {
+			g.instNames = map[*syntax.Entity][]string{}
+		}
+		g.instNames[e] = names
+	}
+	if verifyGraphMemo && names[i] != g.instSlow(e, i) {
+		panic(fmt.Sprintf("inst: the remembered name differs from the one built again: %q, %q", names[i], g.instSlow(e, i)))
+	}
+	return names[i]
+}
+
+// inst と同じ。覚えずに作る。
+func (g *graph) instSlow(e *syntax.Entity, i int) string {
 	return "<" + g.m.owner[e] + "." + e.Name + "#" + strconv.Itoa(i+1) + ">"
 }
 
