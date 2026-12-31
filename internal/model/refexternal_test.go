@@ -62,3 +62,50 @@ system サーバー as 遠い {
 		t.Errorf("宣言した関連端: hits=%d\n%s", hits, got)
 	}
 }
+
+// external を宣言した [*] の関連端は、空でも、含んでいても始まる。宣言しなければ、空で始まる。「subsets」の相手も
+// 宣言した関連端なら、相手に含まれるレコードだけを指して始まる。
+func TestReferenceExternalSet(t *testing.T) {
+	src := func(groups, main, check string) string {
+		return `actor 利用者
+shape 遠い { }
+system サーバー as 遠い {
+  entity グループ { external "外で作る" }
+  entity 会員 {
+    external "外で作る"
+    references グループ: グループ [*] "グループ"` + groups + `
+    references 主: グループ [0..1] subsets グループ "主なグループ"` + main + `
+    state 状況: 前 | 後
+  }
+  entry 調べる command(会員: 会員, グループ: グループ) by 利用者 {
+    move 会員.状況: 前 | 後 to 後
+` + check + `
+  }
+}
+`
+	}
+	const ext = ` { external "外で決める" }`
+	const some = `    when any 会員.グループ { never "含まない" }
+    when none 会員.グループ { result 調べた }`
+	const sub = `    when 会員.主 is null { result 調べた }
+    when 会員.主 is not null {
+      when none 会員.グループ { never "主なグループは、グループに含まれる" }
+      when any 会員.グループ { result 調べた }
+    }`
+	run := func(s string) string {
+		var msgs []string
+		for _, d := range build(t, s) {
+			msgs = append(msgs, d.Msg)
+		}
+		return strings.Join(msgs, "\n")
+	}
+	if got := run(src("", "", some)); strings.Contains(got, "never") {
+		t.Errorf("宣言しない [*] が、空でなく始まる:\n%s", got)
+	}
+	if got := run(src(ext, "", some)); !strings.Contains(got, "never") {
+		t.Errorf("宣言した [*] が、空でだけ始まる:\n%s", got)
+	}
+	if got := run(src(ext, ext, sub)); got != "" {
+		t.Errorf("相手に無いレコードを指して始まる:\n%s", got)
+	}
+}

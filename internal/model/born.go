@@ -9,8 +9,9 @@ import (
 
 // 外で作られて存在するようになったレコード（組み合わせ e の、存在するかのキー existKey）の関連端を決めた組み合わせを、全部返す。
 // 多重度 1 は、存在するレコードのどれかを指す。0..1 は、external を宣言した関連端なら null かそのどれか、
-// 宣言していなければ null。unique の組が、ほかの存在するレコードと
-// 同じになる組み合わせは、返さない。多重度 * の関連端は、空のまま。
+// 宣言していなければ null。多重度 * は、
+// external を宣言した関連端なら存在するレコードのどの集まりも、宣言していなければ空。unique の組が、ほかの存在する
+// レコードと同じになる組み合わせと、external を宣言した「subsets」の相手に無いレコードを指す組み合わせは、返さない。
 func (g *graph) born(e env, existKey string) []env {
 	v := g.f.vars[existKey]
 	var ent *syntax.Entity
@@ -38,7 +39,22 @@ func (g *graph) pointRefs(e env, ent *syntax.Entity, self int, names []string) [
 	prefix := g.inst(ent, self) + "."
 	for _, name := range names {
 		r := g.m.refs[ent][name]
-		if r.decl.Inverse != "" || r.decl.Mult == "*" || r.decl.Mult == "0..1" && r.decl.External == nil || r.target == nil {
+		if r.decl.Inverse != "" || r.decl.Mult != "1" && r.decl.External == nil || r.target == nil {
+			continue
+		}
+		if r.multi() {
+			// 存在するレコードを1件ずつ、含む場合と含まない場合に分ける
+			for i := 0; i < g.count[r.target]; i++ {
+				key, _ := g.f.memberVar(g.inst(ent, self), r, g.inst(r.target, i))
+				var next []env
+				for _, x := range out {
+					next = append(next, x)
+					if g.exists(x, r.target, i) {
+						next = append(next, g.set(x, key, 1))
+					}
+				}
+				out = next
+			}
 			continue
 		}
 		var next []env
@@ -60,11 +76,32 @@ func (g *graph) pointRefs(e env, ent *syntax.Entity, self int, names []string) [
 	}
 	kept := out[:0]
 	for _, x := range out {
-		if !g.sharesUnique(x, ent, self) {
+		if !g.sharesUnique(x, ent, self) && !g.startsOutsideSubset(x, ent, self, names) {
 			kept = append(kept, x)
 		}
 	}
 	return kept
+}
+
+// self 番のレコードが、names の関連端のどれかで、「subsets」の相手に無いレコードを指すか。相手が external を宣言した
+// 関連端のときだけ調べる。宣言していない相手は空で始まるので、指す関連端はトリガーの終わりの検査が報告する。
+func (g *graph) startsOutsideSubset(x env, ent *syntax.Entity, self int, names []string) bool {
+	for _, name := range names {
+		r := g.m.refs[ent][name]
+		sup := r.subsetOf
+		if sup == nil || sup.decl.External == nil || !slices.Contains(names, sup.decl.Name) {
+			continue
+		}
+		rec := g.inst(ent, self)
+		fc := fctx{sc: scope{givens: map[string]*syntax.Entity{}}}
+		in := g.pointed(x, rec, sup, fc)
+		for other, pointed := range g.pointed(x, rec, r, fc) {
+			if pointed && !in[other] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // 組み合わせ e で、entity ent の i 番のレコードが存在するか。存在するかをノードに持たなければ、存在する。

@@ -81,8 +81,6 @@ func (m *Model) addRefs(e *syntax.Entity) {
 				m.errf(x, "external cannot be written on an inverse reference. write it on the reference \"%s\" is the inverse of", r.Name)
 			case r.Mult == "1":
 				m.errf(x, "external cannot be written on a [1] reference. it always points at a record")
-			case r.Mult == "*":
-				m.errf(x, "external cannot be written on a [*] reference. it starts with no records")
 			}
 		}
 		if m.refs == nil {
