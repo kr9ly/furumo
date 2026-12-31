@@ -269,7 +269,7 @@ func TestQualifiedMany(t *testing.T) {
 	for _, want := range []string{
 		`| 2 | 2-a | 「統合先の注文」の明細の件数に「統合元の注文」の明細の件数を足した数が3。「統合先の注文」の明細が1件 | (2, "りんご") | (2, "りんご") (2, "りんご") |`,
 		"| 番号 | ID | テスト条件 | 明細（数量, 品名） |",
-		`| 2 | 2-a | 明細が2件。数量が51の明細がある | (51, "りんご") (2, "りんご") |`,
+		`| 2 | 2-a | 明細が2件。明細に、数量が51の明細が1件以上ある | (51, "りんご") (2, "りんご") |`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -466,7 +466,7 @@ usecase ポイントを移す by 管理者 {
 // given が1つの節では、テスト設計仕様書も、名前を付けた項目と付けない項目を同じデータ項目にする
 func TestQualifiedItemDesignOnSingleGiven(t *testing.T) {
 	doc := renderTestDesign(t, loadRefundWith(t, orderSpec), []string{"注文サーバー"})
-	want := "| 明細の数量 | 数量が51の明細がある |"
+	want := "| 明細の数量 | 明細に、数量が51の明細が1件以上ある |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

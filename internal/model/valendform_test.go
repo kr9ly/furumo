@@ -22,9 +22,9 @@ func TestConditionEndForms(t *testing.T) {
 		{"よい when (金額 in 中くらい and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((金額 in 中くらい and 種類 is 学生) or 上限 is 0)", "「金額が中くらい（10以上50以下）に入り、種類が学生」か、上限が0 |"},
 		{"よい when (予約 is 無い and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((予約 is 無い and 種類 is 学生) or 上限 is 0)", "「予約が無い」で種類が学生か、上限が0 |"},
 		{"よい when (段階 is 待ち and 種類 is 学生) or 上限 is 0\n  サーバー.確かめる is だめ when not ((段階 is 待ち and 種類 is 学生) or 上限 is 0)", "「まだ払っていない」で種類が学生か、上限が0 |"},
-		{"よい when any 明細.区分 is 仮 and 金額 > 上限\n  サーバー.確かめる is だめ when not (any 明細.区分 is 仮 and 金額 > 上限)", "| 「区分が仮」の明細がある |"},
-		{"よい when any 明細.数 > 3\n  サーバー.確かめる is だめ when all 明細.数 <= 3", "| 数が3より大きい明細がある |"},
-		{"よい when any 明細.数 <= 3\n  サーバー.確かめる is だめ when all 明細.数 > 3", "| 数が3以下の明細がある |"},
+		{"よい when any 明細.区分 is 仮 and 金額 > 上限\n  サーバー.確かめる is だめ when not (any 明細.区分 is 仮 and 金額 > 上限)", "| 明細に、「区分が仮」の明細が1件以上ある |"},
+		{"よい when any 明細.数 > 3\n  サーバー.確かめる is だめ when all 明細.数 <= 3", "| 明細に、数が3より大きい明細が1件以上ある |"},
+		{"よい when any 明細.数 <= 3\n  サーバー.確かめる is だめ when all 明細.数 > 3", "| 明細に、数が3以下の明細が1件以上ある |"},
 	} {
 		doc := renderScoped(t, strings.Replace(endFormsSpec, "%ROWS%", "  サーバー.確かめる is "+c.rows, 1), "サーバー", (*Model).testDesignDoc)
 		if !strings.Contains(doc, c.want) {

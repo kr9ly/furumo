@@ -190,6 +190,14 @@ type vItem struct {
 }
 
 // 集合を受け取る given（[*]）の一覧か。名前は、関係の名前の並びでない。
+// 一覧や集合の1件を言う名詞。レコードの集合は entity の名前、一覧（many）は一覧の名前。
+func (it *vItem) elementNoun() string {
+	if it.coll != "" {
+		return it.srcRefs[0][1]
+	}
+	return it.name
+}
+
 func (it *vItem) setGiven() bool { return it.coll != "" && !strings.Contains(it.coll, ".") }
 
 // 式の項。item が -1 なら定数か計算（arith）。count は、一覧の件数。

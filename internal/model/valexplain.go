@@ -604,22 +604,18 @@ func termsValue(ts []syntaxTerm, it *vItem) (int64, bool) {
 	return n, true
 }
 
-// 一覧の中の式は「…の明細がある」にする。noun は、文が名詞で終わるか（「数が3」「期限の1日後」）。
+// 一覧の中の式は「明細に、…の明細が1件以上ある」にする。noun は、文が名詞で終わるか（「数が3」「期限の1日後」）。
 // 形容詞（「より1大きい」）と「と同じ」で終わる文には「の」を付けない。
 func (rw *rowWriter) quantify(a vAtom, s string, noun bool) string {
 	if a.quant < 0 {
 		return s
 	}
 	set := &rw.vl.items[a.quant]
-	list := set.name
 	if noun {
 		s += "の"
 	}
-	if set.coll != "" {
-		// レコードの集合（条件で選ぶ given と関連端）は、件を後ろに言う（「出荷が「未出荷」の注文に、合計が0の注文が1件以上ある」）
-		return list + "に、" + s + set.srcRefs[0][1] + "が1件以上ある"
-	}
-	return s + list + "がある"
+	// 件を後ろに言う（「出荷が「未出荷」の注文に、合計が0の注文が1件以上ある」）
+	return set.name + "に、" + s + set.elementNoun() + "が1件以上ある"
 }
 
 // 日付の切り替わりの文。値の列で確認できる形にする。
