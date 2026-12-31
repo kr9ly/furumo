@@ -369,11 +369,13 @@ func (m *Model) setupCombos(steps []setupStep, p keptPath, links setupLinks) [][
 			if len(combo) > 0 {
 				corr := map[string][]setupRef{}
 				// 2つ以上の手順が同じレコードを使ったときは、最後に使った手順の given で書く
-				for g, rid := range asg {
+				// 2つの given が同じレコードのことがあるので、並びが決まるように、名前の順に回す
+				for _, g := range sortedKeys(asg) {
+					rid := asg[g]
 					for idx := len(chosen) - 1; idx >= 0; idx-- {
 						found := false
-						for sg, r := range chosen[idx].rec {
-							if r == rid {
+						for _, sg := range sortedKeys(chosen[idx].rec) {
+							if chosen[idx].rec[sg] == rid {
 								corr[g] = appendSetupRef(corr[g], setupRef{idx, sg})
 								found = true
 							}
@@ -635,16 +637,24 @@ func (m *Model) finalMade(p keptPath, asg map[string]string, recWritten map[stri
 		rk := asg[g] + "." + v.st.Name
 		if recordRef(v) {
 			if w, ok := recWritten[rk]; ok && w.from != nil {
-				name := w.to
-				if w.to != syntax.Null {
-					name = otherRecord
-					for fg, r := range asg {
-						if r == w.to {
-							name = fg
+				// 指す先のレコードの given が2つあれば、どちらかの名前が要る値なら、準備したことになる
+				var names []string
+				if w.to == syntax.Null {
+					names = []string{w.to}
+				} else {
+					for _, fg := range sortedKeys(asg) {
+						if asg[fg] == w.to {
+							names = append(names, fg)
 						}
 					}
+					if len(names) == 0 {
+						names = []string{otherRecord}
+					}
 				}
-				if i := valueIndex(v.st, name); i != absent && set[i] {
+				if slices.ContainsFunc(names, func(name string) bool {
+					i := valueIndex(v.st, name)
+					return i != absent && set[i]
+				}) {
 					made[key] = true
 				}
 			}
@@ -1071,8 +1081,8 @@ func (m *Model) recordWritesNeeds(p keptPath) (map[string]recWrite, map[string]m
 	// 経路の setup が使ったレコードのうち、経路の given に決まったもの（候補が1つ）は、その given の名前のキーで持つ
 	same := map[string]string{}
 	if len(p.setup) > 0 {
-		for g, refs := range p.setup[0].corr {
-			if len(refs) == 1 {
+		for _, g := range sortedKeys(p.setup[0].corr) {
+			if refs := p.setup[0].corr[g]; len(refs) == 1 {
 				if rid, ok := p.setup[refs[0].Setup].rec[refs[0].Given]; ok {
 					same[rid] = g
 				}
