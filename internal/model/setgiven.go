@@ -684,10 +684,23 @@ func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string 
 		if st == nil {
 			return ""
 		}
+		// all は、残りの値のレコードが1件も無い、と書く（関連端の集合の文と同じ形）
+		quant, values := a.Quant, a.Values
+		if quant == "all" {
+			var rest []string
+			for _, v := range st.Values {
+				if !slices.Contains(a.Values, v.Name) {
+					rest = append(rest, v.Name)
+				}
+			}
+			if len(rest) > 0 {
+				quant, values = "none", rest
+			}
+		}
 		var texts []string
-		for _, name := range a.Values {
+		for _, name := range values {
 			t := name
-			if a.Quant != "all" {
+			if quant != "all" {
 				if i := valueIndex(st, name); i != absent {
 					t = orName(describeOf(st.Values[i]), name)
 				}
@@ -697,7 +710,7 @@ func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string 
 			texts = append(texts, t)
 		}
 		what := strings.Join(texts, "か、")
-		switch a.Quant {
+		switch quant {
 		case "none":
 			return subj + "に、" + what + "が1件も無い"
 		case "any":
