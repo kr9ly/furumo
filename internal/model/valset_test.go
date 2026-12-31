@@ -974,7 +974,7 @@ usecase 商品を追加する by 購入者 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(data), "「追加した明細」の数量が1になる"); n != 1 {
+	if n := strings.Count(string(data), "「追加した明細」が作成される: カートは「購入者のカート」、商品は「おまけの商品」、数量は1"); n != 1 {
 		t.Errorf("事後条件の行が %d（期待は 1）:\n%s", n, data)
 	}
 }

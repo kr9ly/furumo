@@ -1971,6 +1971,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			for k+1 < len(ops) && ops[k].at <= a.at {
 				k++
 			}
+			if a.born != "" && created.attach(rows[k], a.record, a.born) {
+				continue
+			}
 			rows[k] = append(rows[k], a.text)
 		}
 		for i, t := range outward {
@@ -1987,7 +1990,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 		}
 	}
-	state = append(state, m.afterTexts(&sq, keptPath{trace: trace, origin: p.origin, vars: p.vars})...)
+	for _, a := range m.afterTextsAt(&sq, keptPath{trace: trace, origin: p.origin, vars: p.vars}) {
+		if !a.result && (a.born == "" || !created.attach(state, a.record, a.born)) {
+			state = append(state, a.text)
+		}
+	}
 	state = append(state, outward...)
 	if len(state) == 0 {
 		state = []string{unchangedText}
@@ -3210,6 +3217,26 @@ func (c createdLines) value(prefix string, v createdValue) {
 			c[i].values = append(c[i].values, v)
 		}
 	}
+}
+
+// 値の項目の値を、レコード record の作成の行に書き足す。行が無ければ false。
+func (c createdLines) attach(lines []string, record, value string) bool {
+	for _, x := range c {
+		if x.prefix != record+"." {
+			continue
+		}
+		for j, l := range lines {
+			switch {
+			case l == x.line:
+				lines[j] += ": " + value
+				return true
+			case strings.HasPrefix(l, x.line+": "):
+				lines[j] += "、" + value
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // 作成で結ぶ関連端を、作成の行に書く形（カートは「会員のカート」）にする。

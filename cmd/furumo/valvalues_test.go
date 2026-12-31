@@ -150,3 +150,14 @@ func TestCreateEachItems(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, got)
 	}
 }
+
+// 1件の create の値の項目も、作成の行に書く。
+func TestCreateOneItemLine(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/create-one-item"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if want := "「注文の明細」が作成される: 注文は「確定した注文」、数量は明細数量"; !strings.Contains(out.String(), want) || strings.Contains(out.String(), "数量が明細数量になる") {
+		t.Errorf("%q の1行になっていない:\n%s", want, out.String())
+	}
+}

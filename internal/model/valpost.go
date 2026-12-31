@@ -45,6 +45,8 @@ type afterText struct {
 	at   int // after を通った、trace の添字（結果が返った記録）。同じ項目を2回変えたときは、終わったときの文と、その位置
 	// 結果に付く値（項目のデータソースが呼び出しそのもの）か。期待結果の列に書く。偽なら、状態の変化で、事後条件に書く（2026-12-29）
 	result bool
+	// create の { } の値なら、作るレコードの名前と、作成の行の「:」のあとに書く形（数量は3）
+	record, born string
 }
 
 // 経路 trace の値の層の事後条件の文を、文ごとに、その after を通った位置と一緒に返す。並びは afterTexts と同じ。
@@ -80,7 +82,7 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 			}
 		}
 		items = append(items, item)
-		texts = append(texts, afterText{s, at, vl.items[item].src == srcCall})
+		texts = append(texts, afterText{text: s, at: at, result: vl.items[item].src == srcCall})
 	}
 	w := &condWriter{vl: vl}
 	// 「項目 is 値 when 条件」の行は、経路の分岐のテスト条件と両立する行だけにする（2026-12-29）。1つに決まれば値だけを書き、
@@ -186,6 +188,17 @@ func (m *Model) afterTextsAt(sq *sequence, p keptPath) []afterText {
 				born[t.item] = t.val
 			}
 			put(t.item, w.afterTo(t, a))
+			if a.born != nil && len(texts) > 0 && items[len(items)-1] == t.item {
+				it := &vl.items[t.item]
+				last := &texts[len(texts)-1]
+				last.record = strings.TrimPrefix(a.decl.Call[1], "create ")
+				name := it.name
+				// 作成の行の中なので、レコードの名前は付けない
+				if it.qual != "" {
+					name = vl.items[it.base].name
+				}
+				last.born = name + "は" + w.operand(t.val, it, false)
+			}
 		}
 		for i := 0; i < len(a.iss); i++ {
 			item := a.iss[i].item
