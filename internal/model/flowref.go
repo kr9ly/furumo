@@ -72,7 +72,12 @@ func (f *flow) refSubject(path []string, fc fctx) string {
 		return ""
 	}
 	e := fc.sc.givens[path[0]]
-	out, through := f.subject(fc.norm(path[0])), false
+	// 集合に入るかを調べるときは、件を itName で読む。その件が given なら、主語は given の名前で作る
+	name := path[0]
+	if name == itName {
+		name = fc.inst(itName)
+	}
+	out, through := f.subject(fc.norm(name)), false
 	for _, seg := range path[1:] {
 		r := f.m.refs[e][seg]
 		if r == nil || r.target == nil {
