@@ -2331,7 +2331,9 @@ func (m *Model) verifiable(u *unit) bool {
 		if !in {
 			continue
 		}
-		if r.partial || r.bounded {
+		// レコードの数の上限で探索しなかったエッジがあるグラフは、検査に使う。探索していないことは not searched の行が言う。
+		// 外すと、create のある furumospec は、ほとんどのスライスで上限に当たり、始まりの値のままの食い違いを全部報告する
+		if r.partial || r.callBounded {
 			continue
 		}
 		ok := true

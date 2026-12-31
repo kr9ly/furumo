@@ -259,6 +259,7 @@ func at[T any](c *codec, name string) T {
 
 type savedResult struct {
 	Partial, Bounded bool
+	CallBounded      bool
 	Limit            int
 	Reached          map[string]int
 	Terminal         int
@@ -364,7 +365,7 @@ func (c *codec) callSets(m map[string][]string) map[*syntax.Call]map[string]bool
 
 func (m *Model) encodeResult(t *refTable, r *sliceResult) ([]byte, bool) {
 	c := &codec{t: t, owners: map[string]string{}}
-	s := savedResult{Partial: r.partial, Bounded: r.bounded, Limit: r.limit, Terminal: r.terminal, TerminalAt: r.terminalAt, TerminalTrail: r.terminalTrail,
+	s := savedResult{Partial: r.partial, Bounded: r.bounded, CallBounded: r.callBounded, Limit: r.limit, Terminal: r.terminal, TerminalAt: r.terminalAt, TerminalTrail: r.terminalTrail,
 		Reached: map[string]int{}, Broken: map[string]savedBroken{}, Dangling: map[string]map[string]savedExample{}, Idem: map[string]savedExample{},
 		Nevers: map[string]savedNever{}, Bads: map[string]map[string]savedBad{}, StartBad: map[string]map[string]string{}, Missing: map[string]savedSite{},
 		Readers: refSet(c, r.readers), LeftVals: refSet(c, r.leftVals), HidVals: refSet(c, r.hidVals), Known: c.callNames(r.known), Stopped: c.callNames(r.stopped),
@@ -436,7 +437,7 @@ func (m *Model) decodeResult(t *refTable, data []byte) (*sliceResult, bool) {
 			return nil, false
 		}
 	}
-	r := &sliceResult{partial: s.Partial, bounded: s.Bounded, limit: s.Limit, terminal: s.Terminal, terminalAt: s.TerminalAt, terminalTrail: s.TerminalTrail,
+	r := &sliceResult{partial: s.Partial, bounded: s.Bounded, callBounded: s.CallBounded, limit: s.Limit, terminal: s.Terminal, terminalAt: s.TerminalAt, terminalTrail: s.TerminalTrail,
 		reached: map[*syntax.State]int{}, broken: map[*syntax.Invariant]brokenResult{}, dangling: map[syntax.Item]map[string]exampleResult{},
 		idem: map[*syntax.Entry]exampleResult{}, nevers: map[*syntax.When]neverResult{}, bads: map[syntax.Item]map[string]badResult{},
 		startBad: map[syntax.Item]map[string]string{}, missing: map[*syntax.Value]leaveSite{},

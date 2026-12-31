@@ -207,7 +207,9 @@ type graph struct {
 	txUndone  bool              // when cancel を、囲む tx を取り消した値で読んでいる。遷移元の食い違いの文に、そのことを書く
 	busy      int               // いま読んでいる経路のほかに、進んでいる呼び出しの数
 	bounded   bool              // 同時に進んでいる呼び出しの数の上限か、レコードの数の上限で、探索しなかったエッジがある
-	untracked map[string]bool   // レコードの数の上限で、ノードにしなかった組み合わせ（overflow.go）
+	// 同時に進む呼び出しの数の上限で、探索しなかったエッジがある（bounded のうち、この上限の分）
+	callBounded bool
+	untracked   map[string]bool // レコードの数の上限で、ノードにしなかった組み合わせ（overflow.go）
 	// 上限で探索しなかったもの。system ごと（cut.go）
 	cuts map[string]*cut
 	// 待つ間にstateが変わったために、遷移元に合わなくなったmove。場所ごとの文から、その値に変えたトリガーのラベルへ
@@ -1800,7 +1802,7 @@ func (g *graph) arrive(from int, u *unit, label int32, r gresult, wait int32) {
 func (g *graph) arrived(from int, n gnode, u *unit, label int32, name string, e env, code int, waits, cancelled []int32, wait int32) {
 	if wait != 0 {
 		if len(waits) >= maxInFlight {
-			g.bounded = true
+			g.bounded, g.callBounded = true, true
 			g.cutOf(g.cur.sc.sys.Name).calls = true
 			g.cutSeen = true
 			return

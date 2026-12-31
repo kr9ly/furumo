@@ -8,6 +8,7 @@ import (
 // 例の経路は、文にしてから持つ。
 type sliceResult struct {
 	partial, bounded bool
+	callBounded      bool // 同時に進む呼び出しの数の上限で、探索しなかったエッジがある
 	limit            int
 
 	reached       map[*syntax.State]int
@@ -105,7 +106,7 @@ func (m *Model) resultOf(sl *slice) *sliceResult {
 		return &sliceResult{}
 	}
 	sum := m.summarize(sl)
-	r := &sliceResult{partial: g.partial, bounded: g.bounded, limit: g.limit,
+	r := &sliceResult{partial: g.partial, bounded: g.bounded, callBounded: g.callBounded, limit: g.limit,
 		reached: sum.reached, terminal: sum.Terminal, terminalAt: sum.TerminalAt, readers: g.readers, startBad: g.startBad, cuts: g.cuts}
 	if !g.partial && sum.Terminal > 0 {
 		r.terminalTrail = g.trailTo(sum.terminal)
