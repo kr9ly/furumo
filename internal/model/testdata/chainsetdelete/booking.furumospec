@@ -1,0 +1,56 @@
+actor 社員
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system 予約サーバー as ネットワーク越し {
+  describe "予約のサーバー"
+  entity 会員 { external "社員の登録は、この仕様には書かない" }
+  entity 予約 {
+    references 会員: 会員 [1] "予約した社員"
+  }
+  decision 追加できるか確かめる() {
+    describe "予約の件数を確かめる"
+    result 追加できる
+    fail 上限
+  }
+  entry 予約を取り消す command by 社員 {
+    describe "予約を取り消す"
+    given 予約: 予約 "取り消す予約"
+    given 会員: 会員 "取り消す社員"
+    when 予約.会員 is not 会員 { fail 他人の予約 }
+    when 予約.会員 is 会員 {
+      delete 予約
+      result 取り消した
+    }
+  }
+  entry 予約を追加できるか調べる query by 社員 {
+    describe "予約を追加できるか調べる"
+    given 会員: 会員 "調べる社員"
+    given 自分の予約: 予約 [*] "社員の予約" { 会員 is 会員 }
+    call 追加できるか確かめる() {
+      when result 追加できる { result 追加できる }
+      when fail 上限 { fail 上限 }
+    }
+  }
+}
+
+values 件数 {
+  item 取り消し回数: int 0.. of 予約サーバー.会員 { describe "取り消した回数"; example 0 }
+  item 時間: int 1..8 of 予約サーバー.予約 { describe "予約の時間"; example 1 }
+  予約サーバー.追加できるか確かめる is 追加できる when sum 自分の予約.時間 < 8
+  予約サーバー.追加できるか確かめる is 上限 when sum 自分の予約.時間 >= 8
+  after 予約サーバー.予約を取り消す is 取り消した { 会員.取り消し回数 to 会員.取り消し回数 + 1 }
+}
+
+usecase 取り消す by 社員 {
+  from 予約サーバー.予約を取り消す {
+    case 予約.会員 is 会員 { scenario 予約を取り消す }
+    case 予約.会員 is not 会員 { untested "この題材では扱わない" }
+  }
+}
+
+usecase 調べる by 社員 {
+  from 予約サーバー.予約を追加できるか調べる {
+    case 予約サーバー.追加できるか確かめる is 追加できる { scenario 取り消したあとに追加できる { e2e { setup 予約を取り消す; given 会員 is 会員 } } }
+    case 予約サーバー.追加できるか確かめる is 上限 { scenario 取り消しても追加できない { e2e { setup 予約を取り消す; given 会員 is 会員 } } }
+  }
+}

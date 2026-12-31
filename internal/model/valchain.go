@@ -426,6 +426,24 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 	out := make([]*vChain, len(vl.groups))
 	// トリガーの経路の分岐。要るときに1回だけ求める
 	var trigHits []pathHit
+	// トリガーが読む集合のうち、前の手順が変えるものの文
+	changedSetNotes := func(gi int, wrote map[int32]bool) []string {
+		if trigHits == nil {
+			trigHits = m.triggerHits(pm, &cs.trigger)
+		}
+		var notes []string
+		for _, it := range vl.stepItemsUsed(groupHits(vl, trigHits, gi), nil) {
+			if x := &vl.items[it]; x.kind != vMany || x.coll == "" {
+				continue
+			}
+			if num, what, ok := m.setLink(it, &cs, wrote, multi); !ok && what != "" {
+				for _, name := range shown(it) {
+					notes = append(notes, fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(num), what))
+				}
+			}
+		}
+		return notes
+	}
 	for gi := range vl.groups {
 		var steps []chainStep
 		writes := false
@@ -463,22 +481,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
 		if !writes && len(steps) == 0 {
-			// つながなくても、トリガーが読む集合を前の手順が変えるなら、そのことを表の下で言う。つなぐ材料は作らない
-			var notes []string
-			if trigHits == nil {
-				trigHits = m.triggerHits(pm, &cs.trigger)
-			}
-			for _, it := range vl.stepItemsUsed(groupHits(vl, trigHits, gi), nil) {
-				if x := &vl.items[it]; x.kind != vMany || x.coll == "" {
-					continue
-				}
-				if num, what, ok := m.setLink(it, &cs, wrote, multi); !ok && what != "" {
-					for _, name := range shown(it) {
-						notes = append(notes, fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(num), what))
-					}
-				}
-			}
-			if len(notes) > 0 {
+			// つなぐ材料は作らず、集合のことだけを表の下で言う
+			if notes := changedSetNotes(gi, wrote); len(notes) > 0 {
 				out[gi] = &vChain{trig: cs.trigger.num, nums: cs.nums, broken: true, notes: notes}
 			}
 			continue
@@ -605,6 +609,10 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					}
 				}
 			}
+		}
+		// 集合のレコードを何件使うかによらず、前の手順が変える集合は言う
+		for _, note := range changedSetNotes(gi, wrote) {
+			ch.notes = appendUniqueString(ch.notes, note)
 		}
 		for _, st := range steps {
 			for _, ar := range st.afters {

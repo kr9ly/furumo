@@ -165,3 +165,12 @@ func TestChainSetCreatedNote(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}
 }
+
+// 集合のレコードを1件しか使わない手順でも、集合を変えるなら言う（前は、黙って最初の値を出した）。
+func TestChainSetDeletedNote(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetdelete")
+	want := "「社員の予約」は、手順1が予約を削除するので、前の手順の値とつないでいない"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
