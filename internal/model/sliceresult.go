@@ -34,6 +34,9 @@ type sliceResult struct {
 	nest          map[*syntax.State]nestResult
 	nestUnchecked bool // 打ち切ったグラフか、値の中のstateを追っていない
 	graph         *graph
+	load          func() *graph // graph が無い（置き場から読んだ）ときに作る
+
+	cuts map[string]*cut
 }
 
 // text は、state の例。
@@ -74,8 +77,23 @@ type nestResult struct {
 func (m *Model) results() []*sliceResult {
 	m.buildGraphs()
 	if m.sliceResults == nil {
-		for _, sl := range m.slices() {
-			m.sliceResults = append(m.sliceResults, m.resultOf(sl))
+		for i, sl := range m.slices() {
+			var e cacheEntry
+			if m.cached != nil {
+				e = m.cached[i]
+			}
+			r := e.result
+			switch {
+			case r == nil:
+				r = m.resultOf(sl)
+			case verifyCache:
+				m.checkCached(e, m.resultOf(sl))
+			}
+			if r.graph == nil {
+				r.load = func() *graph { return m.loadGraph(sl) }
+			}
+			m.sliceResults = append(m.sliceResults, r)
+			m.addCuts(r.cuts)
 		}
 	}
 	return m.sliceResults
@@ -88,7 +106,7 @@ func (m *Model) resultOf(sl *slice) *sliceResult {
 	}
 	sum := m.summarize(sl)
 	r := &sliceResult{partial: g.partial, bounded: g.bounded, limit: g.limit,
-		reached: sum.reached, terminal: sum.Terminal, terminalAt: sum.TerminalAt, readers: g.readers, startBad: g.startBad}
+		reached: sum.reached, terminal: sum.Terminal, terminalAt: sum.TerminalAt, readers: g.readers, startBad: g.startBad, cuts: g.cuts}
 	if !g.partial && sum.Terminal > 0 {
 		r.terminalTrail = g.trailTo(sum.terminal)
 	}

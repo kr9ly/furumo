@@ -2584,8 +2584,7 @@ func (g *graph) describe(n gnode) string {
 
 // スライスのグラフを返す。
 func (m *Model) graphOf(sl *slice) *graph {
-	m.buildGraphs()
-	return m.graphs[sl]
+	return m.loadGraph(sl)
 }
 
 // 全部のスライスのグラフを作る。スライスどうしは独立なので、並列に作る。
@@ -2628,6 +2627,7 @@ func (m *Model) buildGraphs() {
 		}
 		m.fillGivens(u.body, u.sc)
 	}
+	need := m.lookupCache(sls)
 	built := make([]*graph, len(sls))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -2641,16 +2641,20 @@ func (m *Model) buildGraphs() {
 		}()
 	}
 	for j := range sls {
-		jobs <- j
+		if need[j] {
+			jobs <- j
+		}
 	}
 	close(jobs)
 	wg.Wait()
 	for j, sl := range sls {
+		if built[j] == nil {
+			continue
+		}
 		if built[j].memoFail != "" {
 			panic(built[j].memoFail)
 		}
 		m.graphs[sl] = built[j]
-		m.addCuts(built[j])
 	}
 }
 

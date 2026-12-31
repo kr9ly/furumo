@@ -1,0 +1,263 @@
+package model
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// スライスの結果を決める入力の鍵。漏れると古い結果が出るので、迷うものは入れる。
+// 入れないのは、usecase、値の行、スライスが読まない unit の本体だけ。
+
+// furumo の実行ファイルの中身。読めなければ ""（キャッシュを使わない）。
+var executableHash = sync.OnceValue(func() string {
+	path, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+})
+
+// グラフが読まない、値の層の構文。
+var notInKey = map[string]bool{"Usecase": true, "ValueRow": true, "After": true, "Assume": true, "Priority": true, "UntestedAspect": true, "ValueExample": true}
+
+// 構文木を文にする。unit（entry、on、do）の本体は書かない（keyParts.body が別に求める）。
+func writeSyntax(b *strings.Builder, v reflect.Value, seen map[any]bool) {
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		writeSyntax(b, v.Elem(), seen)
+	case reflect.Ptr:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		if notInKey[v.Elem().Type().Name()] {
+			return
+		}
+		if seen[v.Interface()] {
+			b.WriteString("again")
+			return
+		}
+		seen[v.Interface()] = true
+		t := v.Elem()
+		b.WriteString(t.Type().Name())
+		b.WriteByte('{')
+		unitLike := false
+		switch v.Interface().(type) {
+		case *syntax.Entry, *syntax.On, *syntax.Do:
+			unitLike = true
+		}
+		if t.Kind() != reflect.Struct {
+			writeSyntax(b, t, seen)
+		} else {
+			for i := 0; i < t.NumField(); i++ {
+				f := t.Type().Field(i)
+				if !f.IsExported() || unitLike && f.Name == "Body" {
+					continue
+				}
+				b.WriteString(f.Name)
+				b.WriteByte(':')
+				writeSyntax(b, t.Field(i), seen)
+				b.WriteByte(';')
+			}
+		}
+		b.WriteByte('}')
+	case reflect.Struct:
+		b.WriteByte('{')
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).IsExported() {
+				writeSyntax(b, v.Field(i), seen)
+				b.WriteByte(';')
+			}
+		}
+		b.WriteByte('}')
+	case reflect.Slice:
+		b.WriteByte('[')
+		for i := 0; i < v.Len(); i++ {
+			writeSyntax(b, v.Index(i), seen)
+			b.WriteByte(',')
+		}
+		b.WriteByte(']')
+	case reflect.String:
+		fmt.Fprintf(b, "%q", v.String())
+	case reflect.Map:
+		keys := v.MapKeys()
+		slices.SortFunc(keys, func(a, c reflect.Value) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(c)) })
+		for _, k := range keys {
+			fmt.Fprintf(b, "%v=", k)
+			writeSyntax(b, v.MapIndex(k), seen)
+		}
+	default:
+		fmt.Fprint(b, v)
+	}
+}
+
+// どのスライスの鍵にも入る、モデル全体から作る事実。
+func (m *Model) globalFacts(c *codec) string {
+	var lines []string
+	add := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	for e := range m.called {
+		add("called %s", c.ref(e))
+	}
+	for e := range m.waited {
+		add("waited %s", c.ref(e))
+	}
+	for sys := range m.backs {
+		add("back %s", sys.Name)
+	}
+	for on, v := range m.trans.launcher {
+		add("launcher %s %v", c.ref(on), v)
+	}
+	for _, u := range m.units {
+		for st := range u.writes {
+			add("written %s", c.ref(st))
+		}
+	}
+	for _, s := range m.setAtoms {
+		add("set atom %s", c.ref(s.entity))
+	}
+	for _, s := range m.setMoves {
+		add("set move %s", c.ref(s.entity))
+	}
+	for _, s := range m.setDeletes {
+		add("set delete %s", c.ref(s.entity))
+	}
+	for _, s := range m.createEach {
+		add("create each %s %s", c.ref(s.src.entity), c.ref(s.dst.entity))
+	}
+	for _, s := range m.starSets {
+		add("set %s %s", c.ref(s.given), c.ref(s.entity))
+	}
+	for call, causes := range m.cancels {
+		for _, x := range causes {
+			add("cancel %s %s %v %q", c.ref(call), x.trigger, x.local, x.text)
+		}
+	}
+	for st, tracked := range m.existTracked {
+		add("exist %s %v", c.ref(st), tracked)
+	}
+	for e, v := range m.recordEntities {
+		add("record %s %v", c.ref(e), v)
+	}
+	for nav := range m.flow.navs {
+		add("nav %s %s %s %s", nav.sys.Name, c.ref(nav.stmt), c.ref(nav.from), nav.trigger)
+	}
+	for k, v := range m.retCases {
+		add("return case %s %s", c.ref(k), c.ref(v))
+	}
+	slices.Sort(lines)
+	lines = slices.Compact(lines)
+	return strings.Join(lines, "\n")
+}
+
+// 鍵の材料。宣言と、unit の本体ごとのハッシュは、1回だけ求める（スライスごとに全部を文にすると、大きさの2乗になる）。
+type keyParts struct {
+	c      *codec
+	common [32]byte // 実行ファイル、unit の本体を除いた宣言、全体の事実
+	bodies map[*unit][32]byte
+}
+
+func (m *Model) keyParts(t *refTable) (*keyParts, bool) {
+	exe := executableHash()
+	if exe == "" {
+		return nil, false
+	}
+	p := &keyParts{c: &codec{t: t}, bodies: map[*unit][32]byte{}}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\nperms %v\n%s", exe, !m.noPerms, m.globalFacts(p.c))
+	seen := map[any]bool{}
+	for _, f := range m.files {
+		fmt.Fprintf(&b, "\nfile %q\n", f.Path)
+		writeSyntax(&b, reflect.ValueOf(f), seen)
+	}
+	p.common = sha256.Sum256([]byte(b.String()))
+	return p, p.c.fail == ""
+}
+
+func (p *keyParts) body(u *unit) [32]byte {
+	if sum, ok := p.bodies[u]; ok {
+		return sum
+	}
+	var b strings.Builder
+	seen := map[any]bool{}
+	var body []syntax.Item
+	switch x := u.at.(type) {
+	case *syntax.Entry:
+		body = x.Body
+	case *syntax.On:
+		body = x.Body
+	case *syntax.Do:
+		body = x.Body
+	}
+	writeSyntax(&b, reflect.ValueOf(body), seen)
+	p.bodies[u] = sha256.Sum256([]byte(b.String()))
+	return p.bodies[u]
+}
+
+// スライス sl の鍵。作れなければ ""。
+func (m *Model) sliceKey(p *keyParts, sl *slice) string {
+	var b strings.Builder
+	b.Write(p.common[:])
+	fmt.Fprintf(&b, "root %s\n", p.c.ref(sl.root))
+	done := map[*unit]bool{}
+	var add func(u *unit)
+	add = func(u *unit) {
+		if u == nil || done[u] {
+			return
+		}
+		done[u] = true
+		fmt.Fprintf(&b, "body %s %x\n", u.label, p.body(u))
+		for _, e := range sortedEntries(p.c, u.calls) {
+			add(m.byEntry[e])
+		}
+	}
+	for _, u := range sl.units {
+		fmt.Fprintf(&b, "unit %s %v\n", u.label, sl.leavers[u])
+		add(u)
+	}
+	for _, u := range sl.dropped {
+		fmt.Fprintf(&b, "dropped %s\n", u.label)
+	}
+	for _, st := range sl.ordered {
+		fmt.Fprintf(&b, "state %s\n", p.c.ref(st))
+	}
+	// 状態を変えないトリガーは、グラフのノードから読み直すことがある（checkReaders）
+	for _, u := range m.units {
+		if u.unlinked && len(u.writes) == 0 {
+			add(u)
+		}
+	}
+	if p.c.fail != "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])
+}
+
+func sortedEntries(c *codec, calls map[*syntax.Entry]bool) []*syntax.Entry {
+	out := slices.Collect(maps.Keys(calls))
+	slices.SortFunc(out, func(a, b *syntax.Entry) int { return strings.Compare(c.ref(a), c.ref(b)) })
+	return out
+}

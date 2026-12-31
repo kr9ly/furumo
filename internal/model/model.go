@@ -57,6 +57,9 @@ type Model struct {
 	starSets []setOfRecords
 	// スライスごとの、グラフから後の処理が読むもの（results）
 	sliceResults []*sliceResult
+	// 置き場を使うときの、スライスごとの状態と、参照の表
+	cached    []cacheEntry
+	cacheRefs *refTable
 	// 「subsets」を書いた関連端と、破られたことを報告する位置
 	subsetRefs []*refEnd
 	subsetInvs map[*syntax.Invariant]*refEnd
@@ -359,6 +362,7 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.checkUnexpandedSetups()
 	m.checkDoOrders()
 	m.checkScreenRecords()
+	m.saveCache()
 	sort.SliceStable(m.diags, func(i, j int) bool {
 		a, b := m.diags[i], m.diags[j]
 		if a.Path != b.Path {

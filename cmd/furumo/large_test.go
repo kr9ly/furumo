@@ -39,6 +39,8 @@ func TestGraphWithoutNodeLimit(t *testing.T) {
 	}
 	model.VerifyGraphMemo(false)
 	defer model.VerifyGraphMemo(true)
+	model.VerifyCache(false)
+	defer model.VerifyCache(true)
 	files, _, code := load(dir)
 	if code != 0 {
 		t.Fatalf("読み込めない")

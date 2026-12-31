@@ -89,6 +89,9 @@ func (r *sliceResult) nestOf(st *syntax.State) nestResult {
 		return n
 	}
 	g := r.graph
+	if g == nil {
+		g = r.load()
+	}
 	left, seen := map[string]bool{}, map[int]bool{}
 	keys := map[*Screen][][2]stateKey{} // アクティブな画面ごとの、stのキーと親のキー
 	pairsAt := func(active *Screen) [][2]stateKey {

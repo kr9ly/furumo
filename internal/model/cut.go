@@ -33,8 +33,8 @@ func (g *graph) cutRecords(e *syntax.Entity) {
 }
 
 // グラフ1つの分を、Model に足す。件数は、グラフの中の最大。
-func (m *Model) addCuts(g *graph) {
-	for sys, c := range g.cuts {
+func (m *Model) addCuts(cuts map[string]*cut) {
+	for sys, c := range cuts {
 		if m.cuts == nil {
 			m.cuts = map[string]*cut{}
 		}

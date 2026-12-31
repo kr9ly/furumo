@@ -11,6 +11,7 @@ import (
 // テストは全部、グラフの覚え書きを確かめながら流す（model.VerifyGraphMemo）。見本の照合（TestSamples）も、このモードで通る。
 func TestMain(m *testing.M) {
 	model.VerifyGraphMemo(true)
+	model.VerifyCache(true)
 	model.VerifyStepLog(true)
 	model.VerifyStepKey(true)
 	model.VerifyE2ECannot(true)

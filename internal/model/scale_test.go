@@ -192,6 +192,7 @@ func TestScaleBuildOnly(t *testing.T) {
 		t.Skip()
 	}
 	VerifyGraphMemo(false)
+	VerifyCache(false)
 	VerifyStepLog(false)
 	VerifyStepKey(false)
 	VerifyE2ECannot(false)
