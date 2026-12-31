@@ -1,7 +1,9 @@
 package model
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -18,7 +20,9 @@ import (
 // スライスの結果を決める入力の鍵。漏れると古い結果が出るので、迷うものは入れる。
 // 入れないのは、usecase、値の行、スライスが読まない unit の本体だけ。
 
-// furumo の実行ファイルの中身。読めなければ ""（キャッシュを使わない）。
+// furumo の実行ファイルを区別する値。Go が埋め込む build ID（中身から決まる）を、ファイルの先頭から読む。実行ファイルの
+// 全部のハッシュは、最初の1回の命令数が目立つ。build ID が見つからなければ、全部のハッシュにする。読めなければ ""
+// （キャッシュを使わない）。
 var executableHash = sync.OnceValue(func() string {
 	path, err := os.Executable()
 	if err != nil {
@@ -29,12 +33,48 @@ var executableHash = sync.OnceValue(func() string {
 		return ""
 	}
 	defer f.Close()
+	head := make([]byte, 32<<10)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return ""
+	}
+	if id := goBuildID(head[:n]); id != "" {
+		return id
+	}
 	h := sha256.New()
+	h.Write(head[:n])
 	if _, err := io.Copy(h, f); err != nil {
 		return ""
 	}
 	return hex.EncodeToString(h.Sum(nil))
 })
+
+// Go の build ID。ELF では名前が "Go"、種類が4の note、ほかの形式では、コードの先頭の文字列にある（cmd/internal/buildid）。
+func goBuildID(head []byte) string {
+	if bytes.HasPrefix(head, []byte("\x7fELF")) {
+		// note は、名前の長さ、中身の長さ、種類、名前、中身の順
+		name := []byte("\x04\x00\x00\x00Go\x00\x00")
+		i := bytes.Index(head, name)
+		if i < 8 || binary.LittleEndian.Uint32(head[i-8:]) != 4 {
+			return ""
+		}
+		size := int(binary.LittleEndian.Uint32(head[i-4:]))
+		start := i + len(name)
+		if size <= 0 || size > len(head)-start {
+			return ""
+		}
+		return string(head[start : start+size])
+	}
+	_, rest, ok := bytes.Cut(head, []byte("\xff Go build ID: \""))
+	if !ok {
+		return ""
+	}
+	id, _, ok := bytes.Cut(rest, []byte("\"\n \xff"))
+	if !ok {
+		return ""
+	}
+	return string(id)
+}
 
 // グラフが読まない、値の層の構文。
 var notInKey = map[string]bool{"Usecase": true, "ValueRow": true, "After": true, "Assume": true, "Priority": true, "UntestedAspect": true, "ValueExample": true}

@@ -92,6 +92,9 @@ func (m *Model) loadGraph(sl *slice) *graph {
 		return g
 	}
 	g := m.buildGraph(sl)
+	if g.memoFail != "" {
+		panic(g.memoFail)
+	}
 	m.graphs[sl] = g
 	return g
 }

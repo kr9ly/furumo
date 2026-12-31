@@ -24,15 +24,15 @@ func TestRunArguments(t *testing.T) {
 		{[]string{"views", "scenario-tests", "-table", "csv", spec, "-system", "アプリ", "-out", out}, 0, "", ""},
 		{[]string{"debug", "parse", spec, "-json"}, 0, "", ""},
 		// そのコマンドに無いオプション。
-		{[]string{"check", "-fill", spec}, 2, `check has no option "-fill"`, "usage: furumo check <root>"},
-		{[]string{"coverage", spec, "-out", out}, 2, `coverage has no option "-out"`, "usage: furumo coverage <root>"},
+		{[]string{"check", "-fill", spec}, 2, `check has no option "-fill"`, "usage: furumo check [-no-cache] <root>"},
+		{[]string{"coverage", spec, "-out", out}, 2, `coverage has no option "-out"`, "usage: furumo coverage [-no-cache] <root>"},
 		{[]string{"views", "scenario-tests", spec, "-code", "."}, 2, `views has no option "-code"`, "usage: furumo views "},
 		{[]string{"guide", "-out", out}, 2, `guide has no option "-out"`, "usage: furumo guide [<topic>]"},
 		// オプションの値が無い。
 		{[]string{"views", "scenario-tests", spec, "-out"}, 2, `option "-out" needs a value`, "usage: furumo views "},
 		// 引数の数。
-		{[]string{"check"}, 2, "check needs the directory holding the furumospec", "usage: furumo check <root>"},
-		{[]string{"check", spec, spec}, 2, `check takes one directory holding the furumospec. found "` + spec + `"`, "usage: furumo check <root>"},
+		{[]string{"check"}, 2, "check needs the directory holding the furumospec", "usage: furumo check [-no-cache] <root>"},
+		{[]string{"check", spec, spec}, 2, `check takes one directory holding the furumospec. found "` + spec + `"`, "usage: furumo check [-no-cache] <root>"},
 		{[]string{"views"}, 2, "views needs a kind", "usage: furumo views "},
 		{[]string{"views", "scenario-tests"}, 2, "views needs the directory holding the furumospec", "usage: furumo views "},
 		{[]string{"guide", "a", "b"}, 2, `guide takes at most one topic. found "a", "b"`, "usage: furumo guide [<topic>]"},

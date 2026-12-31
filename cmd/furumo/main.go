@@ -71,6 +71,13 @@ flags for drift
 documents are written in Markdown. diagrams use mermaid notation.
 <root> is the directory holding the furumospec.
 
+cache
+  check, coverage, drift, and views keep the results of state transition graphs and reuse them when what they are made from has not changed.
+  the directory is furumo in the user cache directory. FURUMO_CACHE changes it, and FURUMO_CACHE=off turns the cache off.
+  files not used for 5 days are removed.
+  -no-cache                do not read or write the cache
+  furumo cache clean       remove the whole cache
+
 for checking furumo itself
   furumo debug parse [-json] <root>   print the syntax tree
   furumo debug slices <root>          print the units used to build state transition graphs
@@ -85,7 +92,31 @@ var stdout, stderr io.Writer = os.Stdout, os.Stderr
 func main() {
 	// 状態のグラフに時間がかかるスライスの途中経過を、標準エラーに出す。テストが呼ぶrunでは出さない
 	model.SetProgress(os.Stderr)
+	cacheDir = defaultCacheDir()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// 結果を置くディレクトリ。""なら置かない。テストが呼ぶrunでは、利用者の置き場を使わないように、mainで決める。
+var cacheDir string
+
+func defaultCacheDir() string {
+	switch env := os.Getenv("FURUMO_CACHE"); env {
+	case "off":
+		return ""
+	case "":
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return ""
+		}
+		return filepath.Join(dir, "furumo")
+	default:
+		return env
+	}
+}
+
+// 置き場を使うコマンドに、-no-cache を足す。
+func addCache(fs *flag.FlagSet, o *options) {
+	fs.BoolVar(&o.noCache, "no-cache", false, "")
 }
 
 // コマンド1つ。usageは、誤った使い方のときに、メッセージのあとに付ける1行。
@@ -93,12 +124,15 @@ func main() {
 type command struct {
 	usage string
 	args  []string
-	flags func(fs *flag.FlagSet, o *options)
-	run   func(o *options, args []string) int
+	// 状態遷移グラフの結果の置き場を使うか
+	cached bool
+	flags  func(fs *flag.FlagSet, o *options)
+	run    func(o *options, args []string) int
 }
 
 // オプションの値。コマンドごとに、使うものだけをFlagSetに登録する。
 type options struct {
+	noCache       bool
 	asJSON        bool
 	out           string
 	view          view.Options
@@ -125,12 +159,15 @@ func addChanges(fs *flag.FlagSet, o *options) {
 }
 
 var commands = map[string]command{
-	"check": {usage: "furumo check <root>", args: []string{"root"},
-		run: func(o *options, a []string) int { return check(a[0]) }},
-	"coverage": {usage: "furumo coverage <root>", args: []string{"root"},
-		run: func(o *options, a []string) int { return coverage(a[0]) }},
-	"drift": {usage: "furumo drift -code <directory> [-fill] [-system <name>] [-since <git revision> | -before <directory>] <root>", args: []string{"root"},
+	"check": {usage: "furumo check [-no-cache] <root>", args: []string{"root"}, cached: true,
+		flags: addCache,
+		run:   func(o *options, a []string) int { return check(a[0]) }},
+	"coverage": {usage: "furumo coverage [-no-cache] <root>", args: []string{"root"}, cached: true,
+		flags: addCache,
+		run:   func(o *options, a []string) int { return coverage(a[0]) }},
+	"drift": {usage: "furumo drift -code <directory> [-no-cache] [-fill] [-system <name>] [-since <git revision> | -before <directory>] <root>", args: []string{"root"}, cached: true,
 		flags: func(fs *flag.FlagSet, o *options) {
+			addCache(fs, o)
 			fs.Var(&o.codeDirs, "code", "")
 			fs.BoolVar(&o.fill, "fill", false, "")
 			addSystem(fs, o)
@@ -139,8 +176,9 @@ var commands = map[string]command{
 		run: func(o *options, a []string) int {
 			return drift(a[0], o.codeDirs, o.fill, o.scope(), o.since, o.before)
 		}},
-	"views": {usage: "furumo views <kind> [-out <file|directory>] [-table md|csv] [-system <name>] [-since <git revision> | -before <directory>] <root>", args: []string{"kind", "root"},
+	"views": {usage: "furumo views <kind> [-no-cache] [-out <file|directory>] [-table md|csv] [-system <name>] [-since <git revision> | -before <directory>] <root>", args: []string{"kind", "root"}, cached: true,
 		flags: func(fs *flag.FlagSet, o *options) {
+			addCache(fs, o)
 			fs.StringVar(&o.out, "out", "", "")
 			fs.StringVar(&o.view.Table, "table", "md", "")
 			addSystem(fs, o)
@@ -205,6 +243,19 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprint(stdout, reference.Page())
 		return 0
+	case "cache":
+		line := "furumo cache clean"
+		if len(args) != 1 || args[0] != "clean" {
+			return misuse(line, "cache takes \"clean\"")
+		}
+		if cacheDir == "" {
+			return 0
+		}
+		if err := model.CleanCache(cacheDir); err != nil {
+			fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
+		return 0
 	case "debug":
 		if len(args) == 0 || commands["debug "+args[0]].run == nil {
 			line := "furumo debug parse|slices|graph <root>"
@@ -217,7 +268,7 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	c, ok := commands[name]
 	if !ok {
-		names := []string{"guide", "reference", "debug"}
+		names := []string{"guide", "reference", "debug", "cache"}
 		for n := range commands {
 			if !strings.HasPrefix(n, "debug ") {
 				names = append(names, n)
@@ -270,6 +321,13 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	if o.since != "" && o.before != "" {
 		return misuse(c.usage, "write either -since or -before, not both. both read the previous furumospec")
+	}
+	if c.cached && cacheDir != "" && !o.noCache {
+		restore, err := model.UseDiskCache(cacheDir)
+		if err != nil {
+			fmt.Fprintf(stderr, "cache is not used: %v\n", err)
+		}
+		defer restore()
 	}
 	return c.run(o, pos)
 }

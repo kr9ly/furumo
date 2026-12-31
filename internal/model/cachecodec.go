@@ -71,6 +71,34 @@ func (m *Model) refTable() *refTable {
 		path, line := st.Pos()
 		add(st, path, line, "State")
 	}
+	// 関連端と、一覧の件があるかの state は、構文木に無い。名前は、持ち主と名前で作る（順番の番号にしない）
+	named := func(x any, name string) {
+		if _, ok := t.names[x]; ok {
+			return
+		}
+		t.names[x], t.items[name] = name, x
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, ename := range sortedKeys(sys.Entities) {
+			e := sys.Entities[ename]
+			for _, rname := range sortedKeys(m.refs[e]) {
+				r := m.refs[e][rname]
+				named(r.canon, "canon:"+sname+"."+ename+"."+rname)
+				named(r.slot, "slot:"+sname+"."+ename+"."+rname)
+			}
+		}
+	}
+	for many, st := range m.manyExist {
+		named(st, "manyExist:"+t.names[many])
+	}
+	// 条件で選ぶ given に含まれるかの state と、そのほかの構文木に無い state は、スライスの中の順で足す
+	for _, sl := range m.slices() {
+		for _, st := range sl.ordered {
+			path, line := st.Pos()
+			add(st, path, line, "State:"+st.Name)
+		}
+	}
 	for _, r := range m.subsetRefs {
 		path, line := r.decl.Pos()
 		add(r.subsetInv, path, line, "SubsetInvariant")

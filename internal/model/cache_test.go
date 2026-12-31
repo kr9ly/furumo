@@ -9,6 +9,9 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
+// 最後の cacheRun の、スライスの数。
+var cacheSlices int
+
 // 見本を読み、報告を1つの文にする。
 func cacheRun(t *testing.T, sources map[string]string) (string, int64, int64) {
 	t.Helper()
@@ -22,6 +25,7 @@ func cacheRun(t *testing.T, sources map[string]string) (string, int64, int64) {
 	}
 	hits, misses := cacheHits.Load(), cacheMisses.Load()
 	m, diags := Build(files)
+	cacheSlices = len(m.slices())
 	var out []string
 	for _, d := range diags {
 		out = append(out, d.Error())
@@ -70,7 +74,8 @@ func TestCacheSameInput(t *testing.T) {
 		}
 		second, hits, misses := cacheRun(t, sources)
 		reused += hits
-		if second != want || misses != 0 {
+		// 鍵を作れないスライスは、当たりにも外れにも数えないので、当たりの数がスライスの数と同じことを確かめる
+		if second != want || misses != 0 || hits != int64(cacheSlices) {
 			t.Errorf("%s 2回目: hits=%d misses=%d same=%v", dir, hits, misses, second == want)
 		}
 	}
