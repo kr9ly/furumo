@@ -393,6 +393,7 @@ func (m *Model) resolveValues() {
 	if m.vals == nil {
 		m.checkDecisions()
 		m.resolveCreated(nil)
+		m.checkCreateEachItems()
 		return
 	}
 	vl := m.vals
@@ -415,6 +416,7 @@ func (m *Model) resolveValues() {
 	}
 	if m.errCount() == n0 {
 		m.resolveCreated(resolvers)
+		m.checkCreateEachItems()
 		m.resolveGivenCondItems(resolvers)
 		m.resolveSetConds(resolvers)
 		m.checkGivenItemConds()

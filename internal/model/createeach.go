@@ -400,6 +400,16 @@ func (w *walker) createEachEvent(c *eachCreate, fc fctx) traceEvent {
 			values = append(values, x.name+"は"+w.subject(fc.norm(x.value)))
 		}
 	}
+	// 値の項目は、書いた順に、関連端のあとに並べる。元のレコードから写す値は「数量は明細の数量」
+	for _, x := range c.fields {
+		switch {
+		case !x.item:
+		case x.from != "":
+			values = append(values, x.name+"は"+c.src.entity.Name+"の"+x.from)
+		default:
+			values = append(values, x.name+"は"+x.value)
+		}
+	}
 	if len(values) > 0 {
 		label += ": " + strings.Join(values, "、")
 	}

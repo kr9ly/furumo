@@ -1,0 +1,38 @@
+actor 購入者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート {
+    state 利用: 利用中 { describe "利用中のカート" }
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    state 販売: 販売中 { describe "販売中の商品" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+  }
+  entity 注文 {
+    references 注文明細: 注文明細 [*] inverse 注文 "注文の明細"
+  }
+  entity 注文明細 {
+    references 注文: 注文 [1] "この明細の注文"
+    references 商品: 商品 [1] "注文した商品"
+  }
+  entry 確定する command by 購入者 {
+    describe "注文を確定する"
+    given カート: カート "購入者のカート"
+    given 中身: 明細 [*] { カート is カート }
+    create 新しい注文: 注文 "確定した注文" { }
+    create 新しい注文明細: 注文明細 [*] from 中身 "注文の明細" { 注文 = 新しい注文; 商品 = 中身.商品; 数量 = 中身.明細数量 }
+    result 確定した
+  }
+}
+usecase 確定 by 購入者 {
+  from サーバー.確定する { scenario 確定 }
+}
+values 確定する {
+  item 明細数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 数量: int 1..99 of サーバー.注文明細 { describe "注文した数量"; example 3 }
+}

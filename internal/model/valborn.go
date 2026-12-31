@@ -52,6 +52,73 @@ func (m *Model) resolveCreated(resolvers []*vResolver) {
 	}
 }
 
+// create [*] の { } の値の項目を確かめる。作る entity の値の項目に、定数か、元の集合の同じ型の値の項目を書ける。
+func (m *Model) checkCreateEachItems() {
+	var cs []*syntax.Create
+	for c := range m.createEach {
+		cs = append(cs, c)
+	}
+	slices.SortFunc(cs, func(a, b *syntax.Create) int {
+		_, x := a.Pos()
+		_, y := b.Pos()
+		return x - y
+	})
+	for _, c := range cs {
+		each := m.createEach[c]
+		for i, f := range each.fields {
+			if f.item {
+				m.checkCreateEachItem(c, each, c.Inits[i])
+			}
+		}
+	}
+}
+
+func (m *Model) checkCreateEachItem(c *syntax.Create, each *eachCreate, in syntax.Init) {
+	report := func(format string, a ...any) { m.errf(c, format, a...) }
+	if m.vals == nil {
+		report("%q is not a state or a reference of entity %q, nor a value item of it", in.Name, each.dst.entity.Name)
+		return
+	}
+	find := func(e *syntax.Entity, name string) (vItem, bool) {
+		_, id, ok := m.bornItem(m.owner[e], e, name)
+		if !ok {
+			return vItem{}, false
+		}
+		return m.vals.items[id], true
+	}
+	it, ok := find(each.dst.entity, in.Name)
+	if !ok {
+		report("%q is not a value item of entity %q. write the item in values as \"item %s: ... of %s.%s\"", in.Name, each.dst.entity.Name, in.Name, m.owner[each.dst.entity], each.dst.entity.Name)
+		return
+	}
+	// 右辺は、定数か「元の集合.値の項目」。名前が1つで終わらない右辺は、構文が式として読むことがある
+	from, copied := strings.CutPrefix(in.Value, c.From+".")
+	copied = copied && !strings.ContainsAny(from, " .()")
+	switch {
+	case len(in.Inner) > 0 || in.Operand != nil && !copied || it.kind == vMany:
+		report("%q cannot be set in create [*] to %q. write a constant or \"%s.<value item>\"", in.Name, in.Value, c.From)
+	case copied:
+		src, ok := find(each.src.entity, from)
+		if !ok {
+			report("%q is not a value item of entity %q", from, each.src.entity.Name)
+		} else if src.kind != it.kind || src.unit != it.unit || !slices.Equal(src.enum, it.enum) {
+			report("%q cannot be set to %q. the two are different types", in.Name, in.Value)
+		}
+	case in.Str != nil:
+		if it.kind != vText {
+			report("%q is not a text. %s is a string", in.Name, in.Value)
+		}
+	case it.kind == vText:
+		report("%q is a text. write a string in quotes, not %q", in.Name, in.Value)
+	case it.kind == vEnum:
+		if indexOf(it.enum, in.Value) < 0 {
+			report("%q is not a value of %q%s", in.Value, it.name, nearName(in.Value, it.enum))
+		}
+	case !constantValue.MatchString(in.Value):
+		report("%q cannot be set to %q. write a constant or \"%s.<value item>\"", in.Name, in.Value, c.From)
+	}
+}
+
 // 全部のトリガーの path。名前の順。
 func (m *Model) allTriggers() [][]string {
 	var triggers [][]string

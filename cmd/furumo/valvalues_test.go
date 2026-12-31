@@ -125,3 +125,28 @@ func TestSetGivenIncludesGiven(t *testing.T) {
 		}
 	}
 }
+
+// create [*] の { } の値の項目は、作成の行に書く。元の entity に無い項目はエラー。
+func TestCreateEachItems(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/create-each-items"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if want := "数量は明細の明細数量"; !strings.Contains(out.String(), want) {
+		t.Errorf("%q が無い:\n%s", want, out.String())
+	}
+	src, err := os.ReadFile("testdata/create-each-items/g.furumospec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "g.furumospec"), []byte(strings.Replace(string(src), "中身.明細数量", "中身.数量", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	run([]string{"check", dir}, &out, &errOut)
+	if got, want := out.String()+errOut.String(), `"数量" is not a value item of entity "明細"`; !strings.Contains(got, want) {
+		t.Errorf("%q が無い:\n%s", want, got)
+	}
+}
