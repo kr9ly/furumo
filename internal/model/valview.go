@@ -404,6 +404,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		}
 		return i
 	}
+	// create [*] が値を写す項目は、元の集合の列に出し、作るレコードの値を期待値の列にする
+	var each []eachColumn
+	if s.from != nil {
+		each = m.eachColumns(s.from.Path)
+	}
+	s.blocks = m.withCopiedRows(s, each)
 	// 列: 行の経路が読む項目のうち、見ている範囲で準備できるもの。一覧の中の項目は、一覧の列にまとめる。
 	// assume で決まる項目は、節のどれかの行の経路が読むときだけ
 	read := map[int32]bool{}
@@ -447,6 +453,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			}
 		}
 	}
+	// create [*] が値を写す集合は、読む行があれば列にする
+	for _, e := range each {
+		if read[e.coll] {
+			used[e.coll] = true
+		}
+	}
 	if len(used) == 0 {
 		return nil, nil
 	}
@@ -455,11 +467,6 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		return m.roleOf(&vl.items[cols[a]]) < m.roleOf(&vl.items[cols[b]])
 	})
 	kids := m.sectionKids(s, used)
-	// create [*] が値を写す項目は、元の集合の列に出し、作るレコードの値を期待値の列にする
-	var each []eachColumn
-	if s.from != nil {
-		each = m.eachColumns(s.from.Path)
-	}
 	copied := map[int32]bool{} // 行の経路が読まなくても値を出す集合
 	for _, e := range each {
 		if !slices.Contains(cols, e.coll) {
@@ -605,6 +612,9 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			default:
 				v, inc := setValue(vl, r.model, c, kids[c], members[c])
 				included = append(included, inc...)
+				if v == "" && slices.ContainsFunc(each, func(e eachColumn) bool { return e.coll == c && createsEach(&tc.path, e.stmt) }) {
+					v = modelValue(vl, m.copiedModel(&r, c, kids[c]), c, kids[c], members[c]...)
+				}
 				if it := &vl.items[c]; v == "" && entered[c] {
 					v = exampleText(vl, c)
 				} else if v == "" && (it.kind == vEnum || it.kind == vInt || it.kind == vMany) {
@@ -710,6 +720,42 @@ func (m *Model) copiedModel(r *vValRow, coll int32, kids []int32) *vModel {
 		}
 	}
 	return r.model
+}
+
+// 値の条件も after も無く、create [*] で値を写すだけのテストケースは、行が1つも導かれない。元の集合を読む行を1つ足す
+// （1件の create で値を写す操作と同じに、節と行を出す）。
+func (m *Model) withCopiedRows(s vSectionRows, each []eachColumn) []vRowsOut {
+	if len(each) == 0 || len(s.blocks) == 0 {
+		return s.blocks
+	}
+	has := map[int]bool{}
+	for _, bo := range s.blocks {
+		for _, r := range bo.rows {
+			has[r.tcase] = true
+		}
+	}
+	out := s.blocks
+	cloned := false
+	for ci := range s.cases {
+		if has[ci] {
+			continue
+		}
+		var reads []int32
+		for _, e := range each {
+			if createsEach(&s.cases[ci].path, e.stmt) {
+				reads = insertSorted(reads, e.coll)
+			}
+		}
+		if len(reads) == 0 {
+			continue
+		}
+		if !cloned {
+			out, cloned = slices.Clone(s.blocks), true
+		}
+		r := vValRow{tcase: ci, path: -1, aim: aimRep, model: &vModel{}, reads: reads}
+		out[0].rows = append(slices.Clone(out[0].rows), r)
+	}
+	return out
 }
 
 func itemDescribe(it *vItem) string {

@@ -14,3 +14,11 @@ func TestCreateEachUnreadSource(t *testing.T) {
 		}
 	}
 }
+
+// 値の条件が1つも無く create [*] で値を写すだけの操作も、節と行を出す。
+func TestCreateEachOnlyOperation(t *testing.T) {
+	doc := renderValueTests(t, loadDirFiles(t, "testdata/eachonly"))
+	if want := "| 1 | 1-a |  | (3) | (3) |"; !strings.Contains(doc, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	}
+}
