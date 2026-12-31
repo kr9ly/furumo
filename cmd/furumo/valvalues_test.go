@@ -109,3 +109,19 @@ func TestRowNullUnsaid(t *testing.T) {
 		t.Errorf("%q が無い:\n%s", want, got)
 	}
 }
+
+// 条件で選ぶ集合の given に、1件の given が含まれる行は、含まれることを書き、そのレコードの組に名前を付ける。
+func TestSetGivenIncludesGiven(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/set-given-member"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	for _, want := range []string{
+		"注文に「取り下げる注文」が含まれる。",
+		`| 999 | (1001) (「取り下げる注文」999) |`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%q が無い:\n%s", want, out.String())
+		}
+	}
+}

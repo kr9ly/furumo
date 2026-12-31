@@ -520,7 +520,7 @@ case サーバー.合計を判定する is 少ない { scenario 少ない }`
 				continue
 			}
 			// 合計が0の2件は、一覧にも2件
-			if doc := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(doc, "(0) (0)") {
+			if doc := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(doc, "(「一件目の注文」0) (「二件目の注文」0)") {
 				t.Errorf("2件が別のレコードになっていない:\n%s", doc)
 			}
 		} else if !strings.Contains(strings.Join(got, "\n"), c.want) {
@@ -1119,7 +1119,7 @@ usecase 在庫を確かめる by 購入者 {
   }
 }
 `)
-	if !strings.Contains(doc, "(3, 50)") {
+	if !strings.Contains(doc, "(「確かめる明細」3, 50)") {
 		t.Errorf("given のレコードの要素の在庫数が違う:\n%s", doc)
 	}
 }

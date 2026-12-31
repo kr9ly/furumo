@@ -530,6 +530,9 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		num := s.cases[r.tcase].num
 		tc := &s.cases[r.tcase]
 		row := []string{num, "", existSubjects(rw.rowCondition(&r), &tc.path)}
+		members := m.setMembers(tc.sq, &tc.path)
+		// 集合の列に値がある行に書く、given がその集合に含まれる文
+		var included []string
 		reads := map[int32]bool{}
 		for _, i := range r.reads {
 			reads[root(i)] = true
@@ -559,7 +562,14 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				// 例の無い境界は、テストする環境で決まる。値を書かず、ほかの項目を境界からの差で書く
 				row = append(row, "")
 			default:
-				v := modelValue(vl, r.model, c, kids[c])
+				v := modelValue(vl, r.model, c, kids[c], members[c]...)
+				// 値の項目の条件がある集合は、レコードが条件を満たすときだけ含む。組に名前が付けば、満たしている
+				for _, mk := range members[c] {
+					if v == "0件" || v == "" || vl.setConds[vl.setGivenOf(c)] != nil && !strings.Contains(v, "("+mk.subject) {
+						continue
+					}
+					included = append(included, vl.items[c].name+"に"+mk.subject+"が含まれる")
+				}
 				if it := &vl.items[c]; v == "" && entered[c] {
 					v = exampleText(vl, c)
 				} else if v == "" && (it.kind == vEnum || it.kind == vInt) {
@@ -579,6 +589,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				}
 			}
 			row = append(row, v)
+		}
+		if len(included) > 0 {
+			if row[2] != "" {
+				included = append(included, row[2])
+			}
+			row[2] = strings.Join(included, "。")
 		}
 		key := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00")
 		if id, ok := seen[key]; ok {
@@ -697,7 +713,8 @@ func exampleText(vl *valueLayer, i int32) string {
 }
 
 // 値の組の中の、項目 c の値。一覧は、件数と、要素の値の組「(3, 10) (3, 10)」。
-func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
+// marks は、集合の要素のうち、given のレコードの組に付ける名前。
+func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32, marks ...includedGiven) string {
 	it := &vl.items[c]
 	if it.kind == vMany {
 		n := int64(-1)
@@ -827,6 +844,22 @@ func modelValue(vl *valueLayer, m *vModel, c int32, kids []int32) string {
 		}
 		if len(els) == 0 && len(texts) > 0 {
 			els = append(els, elem(nil))
+		}
+		// given のレコードの組に、名前を付ける。同じ値の組が2つ以上あれば、前の組から順に
+		marked := map[int]bool{}
+		for _, mk := range marks {
+			rec := map[int32]string{}
+			for _, k := range kids {
+				rec[k] = modelValue(vl, m, vl.changedRecord(k, mk.name), nil)
+			}
+			want := elem(rec)
+			for i := range els {
+				if !marked[i] && els[i] == want {
+					marked[i] = true
+					els[i] = "(" + mk.subject + els[i][1:]
+					break
+				}
+			}
 		}
 		return strings.Join(els, " ")
 	}
@@ -976,4 +1009,51 @@ func (vl *valueLayer) hasElemCond(c int32) bool {
 		}
 	}
 	return false
+}
+
+// 経路の 1件の given で、条件で選ぶ集合の given に含まれるもの。
+type includedGiven struct {
+	name    string
+	subject string // 仕様書の主語
+}
+
+func (vl *valueLayer) setGivenOf(c int32) *syntax.Given {
+	for g := range vl.setConds {
+		if vl.collOf[g.Name] == c {
+			return g
+		}
+	}
+	return nil
+}
+
+// 条件で選ぶ集合の given の項目の番号ごとの、経路が含むと言う 1件の given。delete したレコードは、消した
+// あとの集合には無い。同じ操作で add、remove するレコードは、追加と削除の条件が言うので、書かない。
+func (m *Model) setMembers(sq *sequence, p *keptPath) map[int32][]includedGiven {
+	vl := m.vals
+	if len(vl.collOf) == 0 {
+		return nil
+	}
+	var reads collPath
+	if sq != nil {
+		reads = m.collReads(sq, p)
+	}
+	out := map[int32][]includedGiven{}
+	add := func(id int32, record string) {
+		if recordAbsent(p, record, len(p.trace)) || slices.ContainsFunc(reads.changes, func(c collChange) bool {
+			return c.item == id && c.member == record && (c.add || !reads.solveBefore[id])
+		}) {
+			return
+		}
+		if !slices.ContainsFunc(out[id], func(o includedGiven) bool { same, _ := sameGiven(p.trace, o.name, record); return same }) {
+			out[id] = append(out[id], includedGiven{name: record, subject: p.subjectOf(record)})
+		}
+	}
+	for _, ev := range p.trace {
+		for _, x := range ev.rel().members {
+			if id, ok := vl.collOf[x.set.Name]; ok && x.in && vl.items[id].setGiven() {
+				add(id, x.record)
+			}
+		}
+	}
+	return out
 }
