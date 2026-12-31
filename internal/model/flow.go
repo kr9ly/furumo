@@ -257,6 +257,8 @@ type fvar struct {
 	member string
 	// 関連端の値のうち、この関連端で決めた given（given 先: 会員.統合先 の 先）。その値は「指す先がある」と読む
 	bound map[int]bool
+	// このトリガーが作るレコードを指す値の番号
+	unborn map[int]bool
 }
 
 // フロー解析で分かったことを、furumospecの全部について集めたもの。

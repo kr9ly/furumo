@@ -115,7 +115,7 @@ func refValuesText(v *fvar, set map[int]bool) string {
 	}
 	all, none := true, true
 	for i := first; i < len(v.st.Values); i++ {
-		all = all && set[i]
+		all = all && (set[i] || v.unborn[i])
 		none = none && !set[i]
 	}
 	if all || none {
@@ -128,7 +128,8 @@ func refValuesText(v *fvar, set map[int]bool) string {
 	some, every := []string{}, true
 	for i := 1; i < len(v.st.Values); i++ {
 		if !set[i] {
-			every = false
+			// 作るレコードを指していないことは、何も言わない
+			every = every && v.unborn[i]
 			continue
 		}
 		t := v.st.Values[i].Name
@@ -674,6 +675,15 @@ func (f *flow) addRefValue(v *fvar, name string, fc fctx) int {
 	i := len(v.st.Values) - 1
 	if f.subject != nil {
 		v.vtext = append(v.vtext, f.subject(name))
+	}
+	// このトリガーの create が作るレコードの名前は、始まりの時点で指していることが無い
+	for g, created := range fc.sc.absent {
+		if created && fc.inst(g) == name {
+			if v.unborn == nil {
+				v.unborn = map[int]bool{}
+			}
+			v.unborn[i] = true
+		}
 	}
 	for g, rel := range fc.sc.rels {
 		if len(rel.ends) == 1 && rel.ends[0] == v.ref && fc.inst(rel.base)+"." == v.prefix && fc.inst(g) == name {
