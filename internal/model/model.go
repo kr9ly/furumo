@@ -402,7 +402,7 @@ func dropSameDiags(diags []*syntax.Error) []*syntax.Error {
 // それらの処理が使う解決の関数は、…Quietの形で、エラーを返す。
 func (m *Model) errf(at syntax.Item, format string, args ...any) {
 	path, line := at.Pos()
-	m.diags = append(m.diags, &syntax.Error{Path: path, Line: line, Msg: fmt.Sprintf(format, args...)})
+	m.diags = append(m.diags, &syntax.Error{Path: path, Line: line, Msg: userText(fmt.Sprintf(format, args...))})
 }
 
 // 名前の解決のエラー。報告するかどうかは、呼び出し元が決める。

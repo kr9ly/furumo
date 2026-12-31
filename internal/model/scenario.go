@@ -2680,7 +2680,11 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 			case !w.subjects[subject] && w.subjects[joinedKey+subject]:
 				m.errf(it, "%q is checked on this trigger's path only in a when joined with or%s", subject, orHint)
 			case !w.subjects[subject]:
-				m.errf(it, "%q is not on this trigger's path. a case can only name a state from a when on the path, or the name a call receives as its result%s", subject, m.entityWhileHint(subject))
+				if name, ok := strings.CutSuffix(subject, "."+syntax.ExistState); ok {
+					m.errf(it, "no when on this trigger's path asks whether %q is null. a case can only name a condition from a when on the path%s", name, m.entityWhileHint(subject))
+				} else {
+					m.errf(it, "%q is not on this trigger's path. a case can only name a state from a when on the path, or the name a call receives as its result%s", subject, m.entityWhileHint(subject))
+				}
 			case !hit && w.subjects[joinedKey+subject]:
 				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q. it is also checked in a when joined with or%s", subject, strings.Join(it.Cond.Values, " | "), orHint)
 			case !hit:
