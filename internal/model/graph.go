@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1397,6 +1398,27 @@ func (g *graph) late(c *syntax.Call, sys *System, e env, fc fctx, key string) {
 	}
 }
 
+// 組み合わせ e が、reach のどれかと同じか。encode の文字列を作らずに、末尾の unset を除いた値の並びを比べる。
+// verifyGraphMemo では、encode の文字列で比べた結果と同じことを確かめる
+func reached(reach []env, e env) bool {
+	found := slices.ContainsFunc(reach, func(r env) bool { return slices.Equal(setValues(r), setValues(e)) })
+	if verifyGraphMemo {
+		if want := slices.ContainsFunc(reach, func(r env) bool { return r.encode() == e.encode() }); want != found {
+			panic(fmt.Sprintf("reached: the result differs from the one compared by encoded strings: %v", e.v))
+		}
+	}
+	return found
+}
+
+// 値の並びから、末尾の unset を除いたもの。
+func setValues(e env) []int16 {
+	n := len(e.v)
+	for n > 0 && e.v[n-1] == unset {
+		n--
+	}
+	return e.v[:n]
+}
+
 // idempotentと宣言したentryを調べる。
 //
 // 冪等とは、2回実行したあとのstateが、1回で到達できるstateのどれかになること。
@@ -1449,6 +1471,8 @@ units:
 			}
 			return out
 		}
+		// 1回目の実行の結果の組み合わせ。ノードと割り当てごとに使い直す
+		var reach []env
 		for ni, n := range g.nodes {
 			if len(n.waits) > 0 {
 				continue
@@ -1460,14 +1484,14 @@ units:
 				}
 				fc := fctx{sc: u.sc, alias: map[string]string{}, same: b}
 				first := once(n.env, fc, bi)
-				reach := map[string]bool{}
+				reach = reach[:0]
 				for _, r := range first {
-					reach[g.normalize(r.env).encode()] = true
+					reach = append(reach, g.normalize(r.env))
 				}
 				for _, r1 := range first {
 					for _, r2 := range once(r1.env, fc, bi) {
 						after := g.normalize(r2.env)
-						if reach[after.encode()] {
+						if reached(reach, after) {
 							continue
 						}
 						g.idemAt[entry] = trailAt{node: ni}

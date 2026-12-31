@@ -46,7 +46,7 @@ var reCountCell = regexp.MustCompile(`^(\d+)件(?:（.*を含む）)?$`)
 var tupleRe = regexp.MustCompile(`\((?:「[^」]*」)?([^()「」]*)\)`)
 
 // 集合の欄の件数と、中の項目 kid の値。値の並ぶ欄でなければ、ok が偽。
-func setValues(cell string, kids []string, kid string) (n int, values []string, ok bool) {
+func rowSetValues(cell string, kids []string, kid string) (n int, values []string, ok bool) {
 	if m := reCountCell.FindStringSubmatch(cell); m != nil {
 		n, _ = strconv.Atoi(m[1])
 		return n, nil, kid == ""
@@ -117,7 +117,7 @@ func (r textRow) holds(text string) (holds, known bool) {
 		if !ok {
 			return 0, nil, false
 		}
-		return setValues(c, kids, kid)
+		return rowSetValues(c, kids, kid)
 	}
 	if m := reDiffer.FindStringSubmatch(text); m != nil {
 		if n, vs, ok := set(m[1], m[3]); ok {

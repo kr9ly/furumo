@@ -109,6 +109,8 @@ func TestEnvValuesAreReadThroughGet(t *testing.T) {
 
 // get を通らずに、組み合わせの値に触ってよい関数。キーは「関数 フィールド」。
 var allowedEnvAccess = map[string]string{
+	"reached envData.v":                 "verifyGraphMemo で、食い違いを知らせる文に値の並びを出すだけ",
+	"setValues envData.v":               "実行の結果どうしが同じかを比べるだけ。encode と同じ値の並び",
 	"danglingRef.get vartab.ids":        "名前の番号を引くだけ。経路を読むあいだの記録（trace）があるときは get を通す",
 	"danglingRef.existValue vartab.ids": "名前の番号を引くだけ。経路を読むあいだの記録（trace）があるときは get を通す",
 	"graph.finishInner envData.v":       "作業用の領域にある結果の組み合わせを、写して持つだけ。値で結果を決めない",
