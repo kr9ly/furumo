@@ -335,6 +335,8 @@ type vAfter struct {
 	variant bool
 	// create の { } の値の項目（valborn.go）。呼び出しの結果でなく、この値を持つ作成の記録で起きる
 	born *syntax.Init
+	// born のうち、どのブロックも読まない項目。期待値だけに出し、ブロックが使う項目に数えない（まとまりを変えない）
+	unread bool
 }
 
 // 「項目 to 式」。範囲外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。

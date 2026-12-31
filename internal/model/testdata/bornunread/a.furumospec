@@ -1,0 +1,46 @@
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 予約 { state 状態: 有効 { describe "有効な予約" } }
+  entry 予約する command by 利用者 {
+    describe "予約する"
+    call 空きを確かめる() {
+      when result あり { call 枠を確かめる() {
+        when result 空き { create 新予約: 予約 "作る予約" { 状態 = 有効; 料金 = 500; 泊数 = 入力した泊数 }; result 予約した }
+        when result 埋まり { fail 満室 }
+      } }
+      when result なし { fail 満室 }
+    }
+  }
+  decision 空きを確かめる() { result あり; result なし }
+  decision 枠を確かめる() { result 空き; result 埋まり }
+}
+
+item 料金: int 0..1000 of サーバー.予約 { describe "料金"; example 100 }
+
+values 予約 {
+  item 残り: int 0..9 of サーバー.予約 { describe "残りの部屋"; example 3 }
+  サーバー.空きを確かめる is あり when 残り > 0
+  サーバー.空きを確かめる is なし when 残り <= 0
+}
+
+item 泊数: int 1..9 of サーバー.予約 { describe "泊数"; example 2 }
+item 入力した泊数: int 1..9 by 利用者 { describe "入力した泊数"; example 3; untested under "選択肢から選ぶ"; untested over "選択肢から選ぶ" }
+
+values 枠 {
+  item 空き枠: int 0..9 of サーバー.予約 { describe "空き枠の数"; example 4 }
+  サーバー.枠を確かめる is 空き when 空き枠 > 0
+  サーバー.枠を確かめる is 埋まり when 空き枠 <= 0
+}
+
+usecase 予約する by 利用者 {
+  from サーバー.予約する {
+    case サーバー.空きを確かめる is あり {
+      case サーバー.枠を確かめる is 空き { scenario 予約できる }
+      case サーバー.枠を確かめる is 埋まり { scenario 枠が埋まっている }
+    }
+    case サーバー.空きを確かめる is なし { scenario 満室 }
+  }
+}

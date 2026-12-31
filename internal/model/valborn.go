@@ -240,7 +240,9 @@ func (m *Model) bornItem(sys string, ent *syntax.Entity, field string) (block in
 			items = append(items, afterReads(a)...)
 		}
 		for _, x := range items {
-			if x == id || vl.items[x].name == field {
+			// 集合の中の項目と、given の名前を付けた項目は、元の項目が同じなら、この項目を読む
+			it := vl.items[x]
+			if x == id || it.name == field || (it.parent >= 0 || it.qual != "") && it.base == id {
 				return bi, id, true
 			}
 		}
@@ -300,34 +302,43 @@ func (m *Model) resolveBornField(resolvers []*vResolver, mv *syntax.Move, i int,
 		report("create sets a value item to a constant or a value item. %q of %q is neither", in.Value, strings.Join([]string{name, in.Name}, "."))
 		return
 	}
+	// どのブロックも読まない項目の値も、期待値に出す。置き先を選ばずに、全部のブロックに置く
+	targets := []int{bi}
 	if bi < 0 {
-		return
-	}
-	r := resolvers[bi]
-	n := m.errCount()
-	x := r.operand(at, &syntax.Operand{Path: at.Item})
-	if x.item < 0 || m.errCount() != n {
-		return
-	}
-	if in.Operand != nil {
-		v = r.operand(at, in.Operand)
-		if m.errCount() != n {
-			return
+		targets = targets[:0]
+		for i := range resolvers {
+			targets = append(targets, i)
 		}
 	}
-	if source {
-		y := r.operand(at, &syntax.Operand{Path: []string{in.Value}})
-		if y.item < 0 || m.errCount() != n {
+	unread := bi < 0
+	for _, bi := range targets {
+		r := resolvers[bi]
+		n := m.errCount()
+		x := r.operand(at, &syntax.Operand{Path: at.Item})
+		if x.item < 0 || m.errCount() != n {
 			return
 		}
-		if s := r.b.items[y.item]; s.kind != it.kind || s.unit != it.unit || !slices.Equal(s.enum, it.enum) {
-			report("%q cannot be set to %q. the two are different types", in.Name, in.Value)
-			return
+		v := v
+		if in.Operand != nil {
+			v = r.operand(at, in.Operand)
+			if m.errCount() != n {
+				return
+			}
 		}
-		v = y
+		if source {
+			y := r.operand(at, &syntax.Operand{Path: []string{in.Value}})
+			if y.item < 0 || m.errCount() != n {
+				return
+			}
+			if s := r.b.items[y.item]; s.kind != it.kind || s.unit != it.unit || !slices.Equal(s.enum, it.enum) {
+				report("%q cannot be set to %q. the two are different types", in.Name, in.Value)
+				return
+			}
+			v = y
+		}
+		decl := &syntax.After{Node: mv.Node, Call: []string{sys, fmt.Sprintf("create %s", name)}}
+		r.b.afters = append(r.b.afters, &vAfter{decl: decl, call: [2]string{sys, ""}, born: &mv.Fields[0], unread: unread, tos: []vAfterTo{{decl: at, item: x.item, val: v}}})
 	}
-	decl := &syntax.After{Node: mv.Node, Call: []string{sys, fmt.Sprintf("create %s", name)}}
-	r.b.afters = append(r.b.afters, &vAfter{decl: decl, call: [2]string{sys, ""}, born: &mv.Fields[0], tos: []vAfterTo{{decl: at, item: x.item, val: v}}})
 }
 
 // エラーの文で、条件を狭める先。

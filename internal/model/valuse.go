@@ -41,6 +41,9 @@ func (m *Model) collectValueUses() {
 			u.expr(a)
 		}
 		for _, a := range b.afters {
+			if a.unread {
+				continue
+			}
 			for _, t := range a.tos {
 				u.addItem(t.item)
 				u.operand(t.val)

@@ -349,3 +349,24 @@ func receivedGivenRows(t *testing.T, dir, firstNum string, others []int, rows in
 		t.Errorf("つないでいない文が出た:\n%s", doc)
 	}
 }
+
+// ブロックの外で宣言した item を create の { } に書いた値も使う。条件がこの item を、given の名前を付けた項目と、
+// 集合の中の項目でだけ読む。
+func TestChainCreateValueOutsideBlock(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chaingivenconst")
+	const want = "| 3 | 3-a | 会員が「ログインしている会員」で出荷が「未出荷」の注文に「取り下げる注文」が含まれる | 0件 | 1件 | 700 | 700 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
+
+// どのブロックの条件も読まない、ブロックの外の item を create の { } に書いた値は、ブロックの中に書いたときと同じに、
+// テストデータの期待値の列に出す。
+func TestCreateValueNoBlockReads(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/bornunread")
+	for _, want := range []string{"| 期待値: 料金 | 期待値: 泊数 |", "| 1 | 1-a | 残りが1 | 1 | - | 3 | 500 | 3 |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
