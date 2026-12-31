@@ -545,3 +545,35 @@ func TestChainSetUnchangedRowsHold(t *testing.T) {
 		t.Errorf("行が%d件", len(rows))
 	}
 }
+
+// 取り下げる注文が、手順1が作る注文と別の、準備する注文。集合の欄の組に名前が付き、「手順2:」の値と同じ。手順1が
+// 作る注文の合計は、明細の金額の和。
+func TestChainPreparedGivenRowsHold(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chaingivennew")
+	rows := rowsAfter(t, doc, "| 番号 | ID | テスト条件 | 最初: "+unshipped+"（合計） | 最初: カートが「注文するカート」の明細（金額） | 手順2: 「取り下げる注文」の合計 |")
+	for _, cells := range rows {
+		made := sum(allCellValues(cells[4]))
+		given, _ := strconv.Atoi(cells[5])
+		orders := append(allCellValues(cells[3]), made)
+		if !strings.Contains(cells[3], "(「取り下げる注文」"+cells[5]+")") {
+			t.Errorf("準備する注文が集合に無い: %v", cells)
+		}
+		first := slices.ContainsFunc(orders, func(n int) bool { return n >= 5000 }) || given < 1000
+		// 番号3は取り下げる、番号4は取り下げできない
+		if first != (cells[0] == "3") {
+			t.Errorf("番号%sの分岐の条件に合わない（%v）: %v", cells[0], orders, cells)
+		}
+		for _, text := range strings.Split(cells[2], "。") {
+			if v, ok := strings.CutPrefix(text, "「取り下げる注文」の合計が"); ok {
+				if v != cells[5] {
+					t.Errorf("%q が成り立たない: %v", text, cells)
+				}
+			} else if !ordersTextHolds(t, text, orders) {
+				t.Errorf("%q が成り立たない（%v）", text, orders)
+			}
+		}
+	}
+	if len(rows) != 6 {
+		t.Errorf("行が%d件:\n%s", len(rows), doc)
+	}
+}

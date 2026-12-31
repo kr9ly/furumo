@@ -140,6 +140,15 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 	if m.writesEntity(written, entity) {
 		return nil, nil, 0, false
 	}
+	// 作るレコードと別の、準備する1件の given が集合に含まれるなら、含むのは、作る要素でない要素
+	var prepared []string
+	if cs.trigger.seq != nil && cs.trigger.state != nil {
+		for _, x := range m.setMembers(cs.trigger.seq, cs.trigger.state)[coll] {
+			if _, ok := received[x.name]; !ok && !madeName(cs, x.name) {
+				prepared = append(prepared, x.name)
+			}
+		}
+	}
 	count := vref{item: coll, count: true}
 	var by []*fNode
 	for n := k; n <= maxCopies; n++ {
@@ -153,6 +162,9 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 			for _, it := range f.same {
 				parts = append(parts, vl.sameValue(it, vref{item: f.kid, copy: int16(n - k + f.i + 1)}))
 			}
+		}
+		if len(prepared) > 0 {
+			parts = append(parts, vl.preparedMembers(prepared, coll, kids, n, k)...)
 		}
 		by = append(by, fAndOf(parts...))
 	}

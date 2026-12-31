@@ -105,7 +105,11 @@ func (m *Model) receivedRecords(cs *caseSteps, entity *syntax.Entity, steps []ch
 		rec := sp.named[name]
 		mr, ok := made[rec]
 		if !ok {
-			return nil, false
+			// 作るレコードと別のレコードは、準備する given のまま。どのレコードか分からなければ、扱わない
+			if rec == "" {
+				return nil, false
+			}
+			continue
 		}
 		free := []int32{}
 		for _, it := range g.use {
@@ -182,4 +186,38 @@ func (m *Model) readsReceived(cs *caseSteps, g *vBlock) bool {
 		_, _, ok := m.madeGivenItem(cs, made, it)
 		return ok
 	})
+}
+
+// トリガーの given の名前 name が、前の手順が作るレコードか。
+func madeName(cs *caseSteps, name string) bool {
+	_, ok := madeRecords(cs)[cs.trigger.named[name]]
+	return ok
+}
+
+// 準備する given のレコードが、集合の、作る要素（終わりの k 個）でない要素であることの式。given ごとに、件数が n の
+// ときの式を足す。値の項目の無い集合は、件数が足りることだけを言う。
+func (vl *valueLayer) preparedMembers(names []string, coll int32, kids []int32, n, k int) []*fNode {
+	count := vref{item: coll, count: true}
+	out := []*fNode{leaf(lit{kind: lDiff, x: zeroRef, y: count, c: -int64(k + len(names))})}
+	for _, name := range names {
+		var same []int32
+		for _, kid := range kids {
+			same = append(same, vl.changedRecord(kid, name))
+		}
+		if len(kids) == 0 {
+			continue
+		}
+		var by []*fNode
+		for i := 1; i <= n-k; i++ {
+			var parts []*fNode
+			for j, kid := range kids {
+				if same[j] != kid {
+					parts = append(parts, vl.sameValue(same[j], vref{item: kid, copy: int16(i)}))
+				}
+			}
+			by = append(by, fAndOf(parts...))
+		}
+		out = append(out, fOrOf(by...))
+	}
+	return out
 }
