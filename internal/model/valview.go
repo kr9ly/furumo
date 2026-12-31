@@ -575,19 +575,21 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	}
 	// 事後条件の値の列。節のどれかの行に値があれば出す
 	hasAfter := map[int32]bool{}
+	records := expectRecords{}
 	for _, bo := range s.blocks {
 		for _, r := range bo.rows {
 			for _, a := range r.afters {
 				// 後で消すレコードには、期待値が無い
 				if tc := &s.cases[r.tcase]; m.afterShown(a.item, calls, near) && !m.itemAbsent(tc.sq, &tc.path, a.item, len(tc.path.trace)) {
 					hasAfter[a.item] = true
+					records.add(a.item, a.record)
 				}
 			}
 		}
 	}
 	afterCols := sortedIDs(hasAfter)
 	for _, c := range afterCols {
-		tbl.Columns = append(tbl.Columns, "期待値: "+vl.items[c].name)
+		tbl.Columns = append(tbl.Columns, "期待値: "+records.head(&vl.items[c], c, vl.items[c].name))
 	}
 
 	for _, e := range each {

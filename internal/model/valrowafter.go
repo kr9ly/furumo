@@ -266,16 +266,16 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 		r.afterReads = insertSorted(r.afterReads, o.item)
 		return &p.tex[o.item]
 	}
-	add := func(item int32, o vOperand) {
+	add := func(item int32, o vOperand, record string) {
 		it := &b.items[item]
 		if it.kind == vText {
 			if s := textVal(o); s != nil {
-				out = append(out, vAfterVal{item: item, text: s})
+				out = append(out, vAfterVal{item: item, text: s, record: record})
 			}
 			return
 		}
 		if v, ok := val(it, o); ok {
-			out = append(out, vAfterVal{item: item, v: v})
+			out = append(out, vAfterVal{item: item, v: v, record: record})
 		}
 	}
 	var fix *fNode
@@ -289,7 +289,7 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 			}
 		}
 		for _, t := range a.tos {
-			add(t.item, t.val)
+			add(t.item, t.val, t.record)
 		}
 		for _, is := range a.iss {
 			if containsAfterItem(out[done:], is.item) || is.f == nil {
@@ -304,7 +304,7 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 			}
 			// 満たす行は1つ（行どうしの重なりは検査がエラーにする）
 			n := len(out)
-			add(is.item, is.val)
+			add(is.item, is.val, "")
 			if len(out) == n {
 				continue
 			}

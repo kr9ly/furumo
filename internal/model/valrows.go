@@ -133,9 +133,11 @@ type vValRow struct {
 
 // 事後条件の値。項目 item が、値 v になる（列挙は値の番号）。
 type vAfterVal struct {
-	item int32
-	v    int64
-	text *string // 文字列の項目の値。ほかは nil
+	// 作るレコードの項目なら、create の説明
+	record string
+	item   int32
+	v      int64
+	text   *string // 文字列の項目の値。ほかは nil
 }
 
 // 期待値の欄。

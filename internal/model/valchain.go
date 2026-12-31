@@ -330,6 +330,8 @@ type vChain struct {
 	freeGivens map[int32]bool
 	// このまとまりの前の手順を、ほかのまとまりの表が取り込んだ。前の手順の条件だけの行は、そちらの表の行が持つ
 	absorbed bool
+	// 項目の値をつないでいないことを言う文と、その項目。値が集合の欄に出る項目の文は、出さない
+	itemNotes map[string]int32
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
 	// 前の手順が変えるのに、つないでいない集合。この集合を読む行は出さない（valunlinked.go）
@@ -708,6 +710,12 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 							note = fmt.Sprintf("%sは一覧なので、前の手順の値とつないでいない", name)
 						}
 						ch.notes = append(ch.notes, note)
+						if item.qual != "" {
+							if ch.itemNotes == nil {
+								ch.itemNotes = map[string]int32{}
+							}
+							ch.itemNotes[note] = it
+						}
 					}
 				}
 			}

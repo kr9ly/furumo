@@ -38,7 +38,7 @@ func TestChainSetOneColumn(t *testing.T) {
 // トリガーの時点の集合の組には、つながない表と同じに、含まれるレコードの名前を付ける。前の手順の集合には付けない。
 func TestChainSetMemberName(t *testing.T) {
 	doc := renderChainSet(t)
-	if !strings.Contains(doc, "| (「取り下げる注文」4999) (500) | 4999 |") {
+	if !strings.Contains(doc, "| (「取り下げる注文」4999) (500) | (5000) | (5000) |") {
 		t.Errorf("組に名前が無い:\n%s", doc)
 	}
 }
@@ -56,7 +56,7 @@ func TestChainSetNonMatch(t *testing.T) {
 	doc := renderChainSet(t)
 	for _, want := range []string{
 		"最初: 会員がほかの会員で出荷が「未出荷」の注文（合計） | 最初: 会員が「ログインしている会員」で出荷が「出荷済み」の注文（合計） |",
-		"| (「取り下げる注文」4999) (500) | 4999 | (5000) | (5000) |",
+		"| (「取り下げる注文」4999) (500) | (5000) | (5000) |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
@@ -131,14 +131,15 @@ func TestSetChangeStatements(t *testing.T) {
 func TestChainSetUnchanged(t *testing.T) {
 	doc := renderChainSet(t)
 	for _, want := range []string{
-		"| 最初: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 手順2: 「取り下げる注文」の合計 |",
-		"| (「取り下げる注文」1000) (2000) | 1000 |",
+		"| 最初: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 最初: 会員がほかの会員で出荷が「未出荷」の注文（合計） |",
+		"| (「取り下げる注文」1000) (2000) | (5000) |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
 		}
 	}
-	if strings.Contains(doc, "の注文の合計は、手順のあいだで") {
+	// 準備する given の値は、集合の欄の組に名前付きで出るので、手順の列は出さない
+	if strings.Contains(doc, "手順2: 「取り下げる注文」") || strings.Contains(doc, "の合計は、手順のあいだで") {
 		t.Errorf("つないだ集合の項目を、つないでいないと言う:\n%s", doc)
 	}
 }

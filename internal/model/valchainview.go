@@ -87,6 +87,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		eachVal [][]string // 行ごとの、create [*] が作るレコードの値
 		others  []vValRow  // 表の行の元の行。条件に合わないレコードの列を解く
 		notes   []string
+		records expectRecords
+		members []map[int32][]includedGiven // 行ごとの、集合に含まれる given
+		// 項目の値をつないでいないことを言う文と、その項目
+		itemNotes map[string]int32
 	}
 	var tables []*shaped
 	byKey := map[string]*shaped{}
@@ -259,6 +263,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			}
 		}
 		members := m.setMembers(tc.sq, &tc.path)
+		t.members = append(t.members, members)
+		for n, i := range ch.itemNotes {
+			if t.itemNotes == nil {
+				t.itemNotes = map[string]int32{}
+			}
+			t.itemNotes[n] = i
+		}
 		var included []string
 		for _, c := range cols {
 			var inc []string
@@ -279,6 +290,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		for _, a := range r.afters {
 			if m.afterShown(a.item, calls, near) {
 				exp[a.item] = a.cell(&vl.items[a.item])
+				if t.records == nil {
+					t.records = expectRecords{}
+				}
+				t.records.add(a.item, a.record)
 				if !containsInt32(t.expects, a.item) {
 					t.expects = append(t.expects, a.item)
 				}
@@ -305,6 +320,10 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				}
 				if v, ok := modelInt(r.full, vref{item: it}); ok {
 					exp[it] = formatValue(&vl.items[it], v)
+					if t.records == nil {
+						t.records = expectRecords{}
+					}
+					t.records.add(it, ch.writtenRecord(vl, it))
 					if !containsInt32(t.expects, it) {
 						t.expects = append(t.expects, it)
 					}
@@ -386,6 +405,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		var nums []string
 		for _, c := range t.cases {
 			nums = append(nums, s.cases[c].num)
+		}
+		for _, c := range namedInSet(vl, t.cols, t.cells, t.members, kids, t.trig) {
+			t.cols = slices.DeleteFunc(t.cols, func(x vCol) bool { return x == c })
+			t.notes = slices.DeleteFunc(t.notes, func(n string) bool {
+				i, ok := t.itemNotes[n]
+				return ok && i == c.item
+			})
 		}
 		sort.Slice(t.expects, func(i, j int) bool { return t.expects[i] < t.expects[j] })
 		sort.SliceStable(t.cols, func(x, y int) bool {
@@ -469,7 +495,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			if n := allNames[e]; n != "" && name == vl.items[e].written {
 				name = n
 			}
-			heads = append(heads, "期待値: "+name)
+			heads = append(heads, "期待値: "+t.records.head(&vl.items[e], e, name))
 		}
 		for i := range t.rows {
 			for _, e := range t.expects {
@@ -972,4 +998,53 @@ func removedValue(vl *valueLayer, md *vModel, c int32, kids []int32, members, re
 		v += "（" + strings.Join(unnamed, "と") + "を含む）"
 	}
 	return v, included
+}
+
+// 準備する1件の given の値の列のうち、値が、同じ行の集合の欄の、その given の名前が付いた組に出ているもの。
+// 同じ値を2回言わないので、列を出さない。値を持つ行が全部そうである列だけ。
+func namedInSet(vl *valueLayer, cols []vCol, cells []map[vCol]string, members []map[int32][]includedGiven, kids map[int32][]int32, trig int) []vCol {
+	var out []vCol
+	for _, c := range cols {
+		it := &vl.items[c.item]
+		if it.qual == "" || c.kind == colStep && c.num != trig || c.kind == colAfter || c.kind == colExpect {
+			continue
+		}
+		base := vl.unqualified(c.item)
+		named := func(i int) bool {
+			return slices.ContainsFunc(cols, func(s vCol) bool {
+				if s == c || !slices.ContainsFunc(kids[s.item], func(k int32) bool { return vl.unqualified(vl.items[k].base) == base }) {
+					return false
+				}
+				return slices.ContainsFunc(members[i][s.item], func(x includedGiven) bool {
+					return x.name == it.qual && strings.Contains(cells[i][s], "("+x.subject)
+				})
+			})
+		}
+		found, all := false, true
+		for i := range cells {
+			if v := cells[i][c]; v != "" && v != "-" {
+				found = true
+				all = all && named(i)
+			}
+		}
+		if found && all {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// 前の手順の after が項目 it に書くレコードが、作る1件だけなら、その呼び名。
+func (ch *vChain) writtenRecord(vl *valueLayer, it int32) string {
+	records := expectRecords{}
+	for _, st := range ch.steps {
+		for _, ar := range st.afters {
+			for _, t := range vl.blocks[ar.block].afters[ar.idx].tos {
+				if t.item == it {
+					records.add(it, t.record)
+				}
+			}
+		}
+	}
+	return records[it]
 }

@@ -211,7 +211,7 @@ func TestChainSetAfterSumRowsHold(t *testing.T) {
 		t.Errorf("取り込まないまとまりの期待値が出た:\n%s", cancel)
 	}
 	// 作るレコードに after が書く合計は、期待値の列に出す
-	if !strings.Contains(doc, "| 期待値: 合計 |") {
+	if !strings.Contains(doc, "| 期待値: 「確定した注文」の合計 |") {
 		t.Errorf("合計の期待値の列が無い:\n%s", doc)
 	}
 }
@@ -391,7 +391,7 @@ func TestChainCreateValueOutsideBlock(t *testing.T) {
 // テストデータの期待値の列に出す。
 func TestCreateValueNoBlockReads(t *testing.T) {
 	doc := renderChainSetDir(t, "testdata/bornunread")
-	for _, want := range []string{"| 期待値: 料金 | 期待値: 泊数 |", "| 1 | 1-a | 残りが1 | 1 | - | 3 | 500 | 3 |"} {
+	for _, want := range []string{"| 期待値: 「作る予約」の料金 | 期待値: 「作る予約」の泊数 |", "| 1 | 1-a | 残りが1 | 1 | - | 3 | 500 | 3 |"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
 		}
@@ -520,20 +520,17 @@ func TestChainSetAfterRowsHold(t *testing.T) {
 // 前の手順が集合を変えない題材。表の値だけで、分岐の条件とテスト条件が成り立つ。
 func TestChainSetUnchangedRowsHold(t *testing.T) {
 	doc := renderChainSetDir(t, "testdata/chainset")
-	rows := rowsAfter(t, doc, "| 番号 | ID | テスト条件 | 最初: "+unshipped+"（合計） | 手順2: 「取り下げる注文」の合計 |")
+	rows := rowsAfter(t, doc, "| 番号 | ID | テスト条件 | 最初: "+unshipped+"（合計） | 最初: 会員がほかの会員で出荷が「未出荷」の注文（合計） |")
 	for _, cells := range rows {
 		orders := allCellValues(cells[3])
-		given, _ := strconv.Atoi(cells[4])
-		if !slices.Contains(orders, given) {
-			t.Errorf("「取り下げる注文」が集合に無い: %v", cells)
-		}
+		given := givenInSet(t, cells[3])
 		// このテストケースは番号4の「取り下げできない」
 		if slices.ContainsFunc(orders, func(n int) bool { return n >= 5000 }) || given < 1000 {
 			t.Errorf("分岐の条件に合わない: %v", cells)
 		}
 		for _, text := range strings.Split(cells[2], "。") {
 			if v, ok := strings.CutPrefix(text, "「取り下げる注文」の合計が"); ok {
-				if v != cells[4] {
+				if v != strconv.Itoa(given) {
 					t.Errorf("%q が成り立たない: %v", text, cells)
 				}
 			} else if !ordersTextHolds(t, text, orders) {
@@ -550,14 +547,11 @@ func TestChainSetUnchangedRowsHold(t *testing.T) {
 // 作る注文の合計は、明細の金額の和。
 func TestChainPreparedGivenRowsHold(t *testing.T) {
 	doc := renderChainSetDir(t, "testdata/chaingivennew")
-	rows := rowsAfter(t, doc, "| 番号 | ID | テスト条件 | 最初: "+unshipped+"（合計） | 最初: カートが「注文するカート」の明細（金額） | 手順2: 「取り下げる注文」の合計 |")
+	rows := rowsAfter(t, doc, "| 番号 | ID | テスト条件 | 最初: "+unshipped+"（合計） | 最初: カートが「注文するカート」の明細（金額） | 最初: 会員がほかの会員で出荷が「未出荷」の注文（合計） |")
 	for _, cells := range rows {
 		made := sum(allCellValues(cells[4]))
-		given, _ := strconv.Atoi(cells[5])
+		given := givenInSet(t, cells[3])
 		orders := append(allCellValues(cells[3]), made)
-		if !strings.Contains(cells[3], "(「取り下げる注文」"+cells[5]+")") {
-			t.Errorf("準備する注文が集合に無い: %v", cells)
-		}
 		first := slices.ContainsFunc(orders, func(n int) bool { return n >= 5000 }) || given < 1000
 		// 番号3は取り下げる、番号4は取り下げできない
 		if first != (cells[0] == "3") {
@@ -565,7 +559,7 @@ func TestChainPreparedGivenRowsHold(t *testing.T) {
 		}
 		for _, text := range strings.Split(cells[2], "。") {
 			if v, ok := strings.CutPrefix(text, "「取り下げる注文」の合計が"); ok {
-				if v != cells[5] {
+				if v != strconv.Itoa(given) {
 					t.Errorf("%q が成り立たない: %v", text, cells)
 				}
 			} else if !ordersTextHolds(t, text, orders) {
@@ -576,4 +570,16 @@ func TestChainPreparedGivenRowsHold(t *testing.T) {
 	if len(rows) != 6 {
 		t.Errorf("行が%d件:\n%s", len(rows), doc)
 	}
+}
+
+// 集合の欄の、「取り下げる注文」の組の値。
+func givenInSet(t *testing.T, cell string) int {
+	t.Helper()
+	m := regexp.MustCompile(`\(「取り下げる注文」(\d+)\)`).FindStringSubmatch(cell)
+	if m == nil {
+		t.Errorf("準備する注文が集合に無い: %q", cell)
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
 }

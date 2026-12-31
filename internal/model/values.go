@@ -341,6 +341,8 @@ type vAfter struct {
 
 // 「項目 to 式」。範囲外に出る式（上は、ちょうど1つ上と、上より大きい。下も同じ）は compileValues で作る。
 type vAfterTo struct {
+	// 書き先が、create が作るレコードの項目なら、その create の説明。ほかは空
+	record         string
 	decl           *syntax.AfterTo
 	item           int32
 	val            vOperand
@@ -428,6 +430,7 @@ func (m *Model) resolveValues() {
 	}
 	if m.errCount() == n0 {
 		m.resolveCreated(resolvers)
+		m.nameCreatedWrites()
 		m.checkCreateEachItems()
 		m.registerCreateEachItems(resolvers)
 		m.registerBulkSets(resolvers)
