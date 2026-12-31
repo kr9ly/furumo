@@ -14,6 +14,8 @@ import (
 type Model struct {
 	// 二重の宣言を見つけたか。stopped は、そのために名前の解決の途中で打ち切ったか
 	duplicated, stopped bool
+	// 指す先の entity が宣言されていない関連端があるか。そのエラーは出したので、フロー解析より後の検査はしない
+	unresolvedRef bool
 	// fresh の文ごとの、付け替えたレコードのキーの印（freshSuffix）から、その given の名前へ。drift の項目の文とハッシュで、
 	// キーに入っているファイルと行を外すのに使う（freshNames）。名前の解決で作る
 	freshSuffixes map[string]string
@@ -305,6 +307,18 @@ func (m *Model) build(files []*syntax.File) []*syntax.Error {
 	m.indexAfters()
 	m.checkInputs()
 	m.labelAfters()
+	// 指す先の無い関連端があると、そのあとの検査は、指す先を読めない。二重の宣言と同じく打ち切る
+	if m.unresolvedRef {
+		m.stopped = true
+		sort.SliceStable(m.diags, func(i, j int) bool {
+			a, b := m.diags[i], m.diags[j]
+			if a.Path != b.Path {
+				return a.Path < b.Path
+			}
+			return a.Line < b.Line
+		})
+		return m.diags
+	}
 	m.prepareDecls()
 	m.collectCancels()
 	m.checkBacks()
@@ -412,6 +426,9 @@ func (m *Model) dup(at syntax.Item, kind, name string, first syntax.Item) {
 func (m *Model) Stopped() string {
 	if !m.stopped {
 		return ""
+	}
+	if !m.duplicated {
+		return "the other checks were not run because a reference points at an entity that is not declared"
 	}
 	return "the other checks were not run because of duplicate declarations"
 }

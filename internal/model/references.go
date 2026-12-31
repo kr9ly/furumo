@@ -104,6 +104,7 @@ func (m *Model) resolveRefs() {
 			t, err := m.entityAt(r.decl, r.decl.Type, scope{sys: sys})
 			if err != nil {
 				m.report(err)
+				m.unresolvedRef = true
 			}
 			r.target = t
 		}
@@ -265,6 +266,10 @@ func (m *Model) checkRefValues(at syntax.Item, path []string, r *refEnd, values 
 			continue
 		}
 		if v == syntax.Others && where == nullInFrom {
+			continue
+		}
+		// 指す先が宣言されていないエラーは出した
+		if r.target == nil {
 			continue
 		}
 		g := sc.givens[v]

@@ -1,0 +1,41 @@
+// 「届け先」の entity を宣言していない
+actor 利用者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート { external "別の画面で作る" }
+  entity 会員 { external "別の画面で作る"; references カート: カート [1] "会員のカート"; unique カート }
+
+  entity 注文 { external "別の画面で作る"; references 届け先: 届け先 [0..1] "届け先" }
+
+  entry 注文に届け先を付ける command by 利用者 {
+    describe "付ける"
+    given 注文: 注文 "注文"
+    given 届け先: 届け先 [0..1] "届け先"
+    when 届け先 is null { result なし }
+    when 届け先 is not null { move 注文.届け先: null | others to 届け先; result 付けた }
+  }
+
+  entry 追加する command by 利用者 {
+    describe "追加する"
+    given 会員: 会員 "会員"
+    given 届け先: 届け先 [0..1] "足す届け先"
+    when 届け先 is null { create 届け先 { 会員 = 会員 }; result 追加完了 }
+    when 届け先 is not null { result 追加済み }
+  }
+  entry 削除する command by 利用者 {
+    describe "削除する"
+    given 届け先: 届け先 [0..1] "消す届け先"
+    given 配送先の注文: 注文 [*] { 届け先 is 届け先 }
+    when 届け先 is null { result 削除済み }
+    when 届け先 is not null { move all 配送先の注文.届け先: 届け先 to null; delete 届け先; result 削除完了 }
+  }
+}
+
+usecase 削除する by 利用者 {
+  from サーバー.削除する {
+    case 届け先 is null { scenario 削除済み }
+    case 届け先 is not null { scenario 削除する { e2e } }
+  }
+}

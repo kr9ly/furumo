@@ -1,0 +1,115 @@
+// 「商品」の entity を宣言していない
+actor 利用者
+actor 管理者
+shape ネットワーク越し { }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+
+  entity カート { state 中身: 空 { describe "空のカート" } | 商品あり { describe "商品のあるカート" } }
+  entity 会員 {
+    references カート: カート [0..1] "会員のカート"
+    state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会した会員" }
+  }
+
+  entity お気に入り {
+    references 会員: 会員 [1] "お気に入りに入れた会員"
+    references 商品: 商品 [1] "お気に入りに入れた商品"
+    unique 会員, 商品
+  }
+  entity 注文 {
+    external "注文の画面で作る"
+    state 進み: 確定 { describe "確定した注文" } | 出荷済み { describe "出荷した注文" }
+  }
+
+  entry 会員を登録する command by 利用者 {
+    describe "会員を登録する"
+    given 会員: 会員 [0..1] "登録するメールアドレスの会員"
+    when 会員 is not null { fail 登録済み }
+    when 会員 is null {
+      create カート: カート "会員のカート" { 中身 = 空 }
+      create 会員 { 状態 = 有効; カート = カート }
+      result 登録完了
+    }
+  }
+
+  entry お気に入りに入れる command by 利用者 {
+    describe "お気に入りに入れる"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "お気に入りに入れる商品"
+    given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+    when 会員.状態 is 退会済み { fail 退会済み }
+    when 会員.状態 is 有効 {
+      when お気に入り is not null { fail 登録済み }
+      when お気に入り is null {
+        create お気に入り { 会員 = 会員; 商品 = 商品 }
+        result 登録完了
+      }
+    }
+  }
+
+  entry お気に入りを解除する command by 利用者 {
+    describe "お気に入りを解除する"
+    given 会員: 会員 "ログインしている会員"
+    given 商品: 商品 "お気に入りを解除する商品"
+    given お気に入り: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
+    when お気に入り is null { fail 該当なし }
+    when お気に入り is not null {
+      delete お気に入り
+      result 解除完了
+    }
+  }
+
+  entry まとめて出荷する command by 管理者 {
+    describe "確定した注文をまとめて出荷する"
+    given 一覧: 注文 [*] { 進み is 確定 }
+    when none 一覧 { fail 対象なし }
+    when any 一覧 {
+      move all 一覧.進み: 確定 to 出荷済み
+      result 出荷完了
+    }
+  }
+
+  entry 退会する command by 利用者 {
+    describe "退会する"
+    given 会員: 会員 "ログインしている会員"
+    given 一覧: 会員 [*] { 状態 is 有効 }
+    when 会員.状態 is 退会済み { fail 退会済み }
+    when 会員.状態 is 有効 {
+      when 会員.カート is null { never "有効な会員にはカートがある" }
+      when 会員.カート is not null {
+        given カート: 会員.カート
+        move 会員.状態: 有効 to 退会済み
+        move 会員.カート: カート to null
+        delete カート
+        result 退会完了
+      }
+    }
+  }
+}
+
+usecase 登録 by 利用者 {
+  from サーバー.会員を登録する
+  scenario 登録する { e2e }
+}
+
+usecase お気に入りの登録 by 利用者 {
+  from サーバー.お気に入りに入れる
+  scenario お気に入りに入れる { e2e }
+}
+
+usecase お気に入りの解除 by 利用者 {
+  from サーバー.お気に入りを解除する
+  scenario お気に入りを解除する { e2e }
+}
+
+usecase 出荷 by 管理者 {
+  from サーバー.まとめて出荷する
+  scenario まとめて出荷する { e2e }
+}
+
+usecase 退会 by 利用者 {
+  from サーバー.退会する
+  scenario 退会する { e2e }
+}
+
