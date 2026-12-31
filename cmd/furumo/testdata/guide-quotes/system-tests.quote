@@ -1,0 +1,4 @@
+page: system.md
+quote: | 1 | 入館する |
+from: system.md#1
+run: views scenario-tests -system ジムサーバー

@@ -1,0 +1,5 @@
+page: values.md
+quote: | 1 | 本を借りる |
+from: values.md#1
+run: views scenario-tests -system 図書館
+run: views test-data -system 図書館

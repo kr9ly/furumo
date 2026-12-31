@@ -1,0 +1,4 @@
+page: value-records.md
+quote: | 番号 | ID | テスト条件 | 「統合元の会員」
+from: value-records.md#2
+run: views test-data -system 会員サーバー

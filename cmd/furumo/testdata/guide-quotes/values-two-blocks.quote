@@ -1,0 +1,7 @@
+page: values.md
+quote: library.furumospec:116:
+from: values.md#1
+file: library.furumospec
+replace:   after 図書館.本を貸し出す is
+with:   会員.延滞 is あり when 延滞中の冊数 >= 1\n  after 図書館.本を貸し出す is
+run: check

@@ -1,0 +1,7 @@
+page: values.md
+quote: library.furumospec:88:
+from: values.md#1
+file: library.furumospec
+replace: { describe "返却の期限を過ぎた本の冊数"; example 0 }
+with: { describe "返却の期限を過ぎた本の冊数"; example 1 }
+run: check

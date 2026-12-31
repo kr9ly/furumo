@@ -1,0 +1,4 @@
+page: value-records.md
+quote: | 番号 | ID | テスト条件 | 定員
+from: value-records.md#3
+run: views test-data -system グループサーバー

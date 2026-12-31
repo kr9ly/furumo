@@ -1,0 +1,7 @@
+page: value-types.md
+quote: parking.furumospec:114:
+from: value-types.md#1
+file: parking.furumospec
+replace: range 夜間: 00:00 ..< 06:00
+with: range 夜間: 22:00 ..< 06:00
+run: check

@@ -1,0 +1,9 @@
+page: value-types.md
+quote: parking.furumospec:89:
+from: value-types.md#1
+file: parking.furumospec
+replace: many 0..5 by 利用者
+with: many 0.. by 利用者
+replace:     example count 1\n
+with:
+run: check

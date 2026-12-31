@@ -1,0 +1,7 @@
+page: values.md
+quote: library.furumospec:90: the conditions of "冊数の
+from: values.md#1
+file: library.furumospec
+replace:   priority 図書館.貸出可否を判定する: 延滞あり, 冊数の上限超過\n
+with:
+run: check

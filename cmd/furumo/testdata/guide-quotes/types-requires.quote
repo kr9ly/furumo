@@ -1,0 +1,7 @@
+page: value-types.md
+quote: parking.furumospec:99:
+from: value-types.md#1
+file: parking.furumospec
+replace: requires ナンバーの形(v); 
+with:
+run: check

@@ -1,0 +1,7 @@
+page: value-records.md
+quote: merge.furumospec:50:
+from: value-records.md#2
+file: merge.furumospec
+replace: 統合先.ポイント to 統合先.ポイント + 統合元.ポイント
+with: ポイント to 統合先.ポイント + 統合元.ポイント
+run: check

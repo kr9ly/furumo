@@ -1,0 +1,7 @@
+page: value-types.md
+quote: parking.furumospec:98:
+from: value-types.md#1
+file: parking.furumospec
+replace: example not "12a"
+with: example "12a"
+run: check

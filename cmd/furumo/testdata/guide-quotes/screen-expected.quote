@@ -1,0 +1,5 @@
+page: screen.md
+quote: 1. 削除している途中と表示される
+from: screen.md#2
+match: part
+run: views scenario-tests -system アプリ

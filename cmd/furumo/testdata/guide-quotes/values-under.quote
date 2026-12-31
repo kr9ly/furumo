@@ -1,0 +1,7 @@
+page: values.md
+quote: library.furumospec:107:
+from: values.md#1
+file: library.furumospec
+replace:     untested under "窓口の画面は、1から14までしか入れられない"\n
+with:
+run: check
