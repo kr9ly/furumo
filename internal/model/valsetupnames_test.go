@@ -63,3 +63,22 @@ func TestSetupCandidatesCache(t *testing.T) {
 		}
 	}
 }
+
+// テストデータの、前の手順の列は、その手順の操作の given の説明で言う。データ項目の表は、呼び名ごとの行。
+func TestStepColumnNames(t *testing.T) {
+	m := loadDirFiles(t, "testdata/setupnames")
+	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	for _, want := range []string{
+		"| 手順1: カートが「確認するカート」の明細（数量） | 手順1: 「確認する明細」の数量 | 手順2: カートが「注文するカート」の明細（数量） | 手順2: 「注文する明細」の数量 |",
+		"| 「確認する明細」の数量 | 明細の数量 |",
+		"| カートが「確認するカート」の明細の数量 | 明細の数量 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}

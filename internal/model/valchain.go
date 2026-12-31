@@ -307,6 +307,8 @@ type vChain struct {
 	steps []chainStep
 	trig  int // ユースケースのトリガーの手順の番号
 	nums  stepNums
+	// 前の手順の番号ごとの、その手順が呼ぶ操作（列の見出しは、その操作の given の説明で言う）
+	ops map[int]map[string]bool
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
@@ -409,6 +411,18 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 		}
 	}
+	ops := map[int]map[string]bool{}
+	for i := range cs.prior {
+		sp := &cs.prior[i]
+		if ops[sp.num] == nil {
+			ops[sp.num] = map[string]bool{}
+		}
+		if sp.seq != nil {
+			for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
+				ops[sp.num][triggerName(tr)] = true
+			}
+		}
+	}
 	out := make([]*vChain, len(vl.groups))
 	for gi := range vl.groups {
 		var steps []chainStep
@@ -453,7 +467,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			// 時点は int8。これほど長い手順の並びは、つながない
 			continue
 		}
-		ch := &vChain{steps: steps, trig: cs.trigger.num, nums: cs.nums}
+		ch := &vChain{steps: steps, trig: cs.trigger.num, nums: cs.nums, ops: ops}
 		n := len(steps)
 		tm := &vTimes{first: int8(-n), ends: map[int32][]int8{}, stepItems: map[int32]bool{}}
 		first := map[int]int8{}

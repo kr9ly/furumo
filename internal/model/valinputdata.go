@@ -41,7 +41,7 @@ func (m *Model) inputDataTables(s vSectionRows) (items, data *view.Table, cases 
 	if len(cols) == 0 {
 		return nil, nil, 0
 	}
-	items = m.addItemRows(nil, cols, nil)
+	items = m.addItemRows(nil, cols, nil, nil)
 	// テスト条件と値が全部同じテストケースは1行にまとめ、番号を中黒でつなぐ（番号が続いていなくてもまとめる。範囲の記号は
 	// 使わない。番号で検索すると必ず見つかる形にする）。行の順は最初の番号の順。境界値の行を出さないので、IDの列は持たない
 	data = &view.Table{Columns: []string{"番号", "テスト条件"}}

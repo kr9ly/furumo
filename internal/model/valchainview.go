@@ -41,7 +41,7 @@ type vCol struct {
 }
 
 // 前の手順の値をつないだ行の表。rows は、同じ節の、つないだ行（chain が nil でない行と、起きない行）。
-func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string, plain *view.Table) ([]vShapedTable, []int32) {
+func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string, plain *view.Table) ([]vShapedTable, []int32, map[int32][]string) {
 	vl := m.vals
 	kids := m.sectionKids(s, nil)
 	// create [*] が値を写す項目は、元の集合の列に出し、作るレコードの値を期待値の列にする（つながない表と同じ）
@@ -62,6 +62,8 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 	}
 	type shaped struct {
 		cols  []vCol // 表の行の全部の列を合わせたもの
+		ops   map[int]map[string]bool
+		trig  int
 		text  string
 		nums  stepNums          // 列の見出しの手順の番号の読み替え
 		rows  [][]string        // 番号、ID、テスト条件
@@ -224,7 +226,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		key := text + "\x00" + fmt.Sprint(ch.nums.renum, ch.nums.inputs)
 		t := byKey[key]
 		if t == nil {
-			t = &shaped{text: text, nums: ch.nums}
+			t = &shaped{text: text, nums: ch.nums, ops: ch.ops, trig: ch.trig}
 			byKey[key] = t
 			tables = append(tables, t)
 		}
@@ -329,6 +331,24 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 	var out []vShapedTable
 	// 前の手順の entry は、節のトリガーに無いことがある。その given の名前を付けた項目も、説明で呼ぶ
 	allNames := m.allItemNames()
+	// 前の手順の列の項目は、その手順の操作の呼び名で言う（シナリオテスト仕様書の、その手順の行と同じ）
+	stepNames := map[int32][]string{} // データ項目の表に足す、呼び名ごとの行
+	made := map[string]*Model{}
+	nameAt := func(ops map[int]map[string]bool, c vCol) string {
+		if c.kind != colStep && c.kind != colAfter || len(ops[c.num]) == 0 {
+			return ""
+		}
+		om := m.withSection(sortedIDs(m.sectionAlias), ops[c.num], made)
+		if om == m {
+			return ""
+		}
+		it := &om.vals.items[c.item]
+		// その手順の操作が呼び名を持たない項目（furumospec の名前になる）は、表の呼び名のまま
+		if it.name == it.written {
+			return ""
+		}
+		return it.name
+	}
 	for _, t := range tables {
 		var nums []string
 		for _, c := range t.cases {
@@ -353,7 +373,15 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		})
 		heads := []string{"番号", "ID", "テスト条件"}
 		for _, c := range t.cols {
-			heads = append(heads, colHead(vl, c, t.nums, allNames[c.item], kids))
+			label, col := allNames[c.item], c
+			if n := nameAt(t.ops, c); n != "" && c.num != t.trig && n != colName(vl, c, label) {
+				head := colHead(vl, col, t.nums, label, kids)
+				heads = append(heads, strings.Replace(head, ": "+colName(vl, c, label), ": "+n, 1))
+				stepNames[c.item] = appendUniqueString(stepNames[c.item], n)
+			} else {
+				heads = append(heads, colHead(vl, col, t.nums, label, kids))
+				stepNames[c.item] = appendUniqueString(stepNames[c.item], "")
+			}
 			if !containsInt32(shownItems, c.item) {
 				shownItems = append(shownItems, c.item)
 			}
@@ -427,7 +455,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		}
 		out = append(out, vShapedTable{nums: strings.Join(nums, "・"), steps: t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
 	}
-	return out, shownItems
+	return out, shownItems, stepNames
 }
 
 func containsInt(xs []int, x int) bool {
@@ -470,14 +498,18 @@ func indexCol(cols []vCol, c vCol) int {
 	return -1
 }
 
+// 列の項目の呼び名。label は、節の操作に無い given の名前を付けた項目の呼び名。
+func colName(vl *valueLayer, c vCol, label string) string {
+	it := &vl.items[c.item]
+	if label != "" && it.name == it.written {
+		return label
+	}
+	return it.name
+}
+
 // 手順の番号は、差し込んだあとの番号。手順の値の列は、その手順の前に、その項目を入力欄に入れる行があれば、入れる行の番号。
 func colHead(vl *valueLayer, c vCol, sn stepNums, label string, kids map[int32][]int32) string {
-	it := &vl.items[c.item]
-	name := it.name
-	if label != "" && name == it.written {
-		name = label
-	}
-	name += kidsText(vl, c.item, kids)
+	name := colName(vl, c, label) + kidsText(vl, c.item, kids)
 	switch c.kind {
 	case colInit:
 		return "最初: " + name
@@ -708,8 +740,9 @@ func (m *Model) allItemNames() map[int32]string {
 	return names
 }
 
-// データ項目の表に、つないだ行の表の列に出る項目を足す。
-func (m *Model) addItemRows(items *view.Table, shown []int32, kids map[int32][]int32) *view.Table {
+// データ項目の表に、つないだ行の表の列に出る項目を足す。前の手順の操作の呼び名で言う列がある項目は、呼び名ごとの行にする
+// （names の "" は、表の呼び名）。
+func (m *Model) addItemRows(items *view.Table, shown []int32, kids map[int32][]int32, names map[int32][]string) *view.Table {
 	vl := m.vals
 	if items == nil {
 		items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
@@ -717,19 +750,21 @@ func (m *Model) addItemRows(items *view.Table, shown []int32, kids map[int32][]i
 	allNames := m.allItemNames()
 	for _, c := range shown {
 		it := &vl.items[c]
-		name := it.name
 		// 節のトリガーに無い entry の given の名前を付けた項目も、説明で呼ぶ
-		if n := allNames[c]; n != "" && name == it.written {
-			name = n
+		own := colName(vl, vCol{item: c}, allNames[c])
+		ns := names[c]
+		if ns == nil {
+			ns = []string{""}
 		}
-		dup := false
-		for _, r := range items.Rows {
-			dup = dup || r[0] == name
+		for _, name := range ns {
+			if name == "" {
+				name = own
+			}
+			if !slices.ContainsFunc(items.Rows, func(r []string) bool { return r[0] == name }) {
+				items.Rows = append(items.Rows, []string{name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
+			}
+			items.Rows = appendElementRows(m, items.Rows, c, name, kids[c])
 		}
-		if !dup {
-			items.Rows = append(items.Rows, []string{name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
-		}
-		items.Rows = appendElementRows(m, items.Rows, c, name, kids[c])
 	}
 	return items
 }

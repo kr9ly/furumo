@@ -161,8 +161,9 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 				notes[ci] = c.notes
 			}
 			var shown []int32
-			extra, shown = m.chainTables(s, chained, rw, calls, near, notes, tbl)
-			items = m.addItemRows(items, shown, m.sectionKids(s, nil))
+			var names map[int32][]string
+			extra, shown, names = m.chainTables(s, chained, rw, calls, near, notes, tbl)
+			items = m.addItemRows(items, shown, m.sectionKids(s, nil), names)
 		}
 		// つながない行のテストケースの、値に入れていない前の手順の文
 		var plainNotes []string
@@ -199,7 +200,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 			}
 			if more, ids := m.enteredOnlyTables(s, present, tbl); len(more) > 0 {
 				extra = append(extra, more...)
-				items = m.addItemRows(items, ids, nil)
+				items = m.addItemRows(items, ids, nil, nil)
 			}
 		}
 		// 見る範囲が入力欄を持つ system のとき、入力欄に入れる値の表（valinputdata.go）
@@ -218,7 +219,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 						}
 					}
 				}
-				items = m.addItemRows(items, ids, nil)
+				items = m.addItemRows(items, ids, nil, nil)
 			}
 		}
 		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 && inputs == nil {
