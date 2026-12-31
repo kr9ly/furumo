@@ -523,7 +523,7 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 				// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
 				// テスト対象から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
 				// 到達するまでの部分を、テストケースにしたときの中身で比べる。
-				head := keptPath{trace: p.trace[:p.tailAt], origin: p.origin, vars: p.vars, setup: p.setup}
+				head := p.truncated(p.tailAt)
 				if hc, hcells := m.testCase(sq, head); hcells != nil {
 					key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
 				}
@@ -948,7 +948,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	// 呼ばれた側の範囲のテスト仕様書には載せない。載せると、ユースケースのトリガーでは呼び出さないsystemの仕様書に、
 	// そのシナリオのテストケースが現れる（ログインの画面の操作のテストケースに、ホームの読み込みの結果が並ぶ）。
 	if m.scope != nil && !m.scope[sq.system] && p.contAt > 0 {
-		p = keptPath{trace: p.trace[:p.contAt], origin: p.origin, vars: p.vars, setup: p.setup}
+		p = p.truncated(p.contAt)
 	}
 	// E2Eテストでは、手順を、このテストケースのサーバーのデータに合わせて導き直す。導けなければ、E2Eテストとして実行不可能。
 	p, sr, ok := m.casePath(sq, p)

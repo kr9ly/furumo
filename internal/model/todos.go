@@ -182,7 +182,7 @@ func (m *Model) placeOf(it syntax.Item) (string, []syntax.Item) {
 		case it.Outcome != "":
 			return "「" + it.Name + "」を受け取ったとき", it.Body
 		case it.Cond != nil:
-			return placeCond(it.Cond) + "のとき", it.Body
+			return placeCond(it.Cond) + afterCond(it.Cond, "とき"), it.Body
 		}
 		return "", it.Body
 	case *syntax.Call:
@@ -208,7 +208,7 @@ func (m *Model) placeOf(it syntax.Item) (string, []syntax.Item) {
 		if it.LeaveRest {
 			return "離れて戻るほかの経路の場合", it.Items
 		}
-		return placeCond(it.Cond) + "の場合", it.Items
+		return placeCond(it.Cond) + afterCond(it.Cond, "場合"), it.Items
 	case *syntax.Scenario:
 		return "シナリオ「" + it.Name + "」", it.Items
 	// 値の層の宣言。データ項目と事後条件は、テストデータとテスト設計仕様書と同じ言い方で書く
@@ -250,10 +250,35 @@ func blockItems(it syntax.Item) []syntax.Item {
 	return nil
 }
 
+// 存在するかの条件（内部では、隠れた state の値の条件）なら、レコードの名前を返す。
+func existAtom(a *syntax.Atom) (string, bool) {
+	n := len(a.Path)
+	if n < 2 || a.Path[n-1] != syntax.ExistState || len(a.Values) != 1 {
+		return "", false
+	}
+	return strings.Join(a.Path[:n-1], "."), true
+}
+
+// 条件の文のあとに、場面の語（とき、場合）を続ける助詞。存在するかの条件は文が動詞で終わるので、「の」を入れない。
+func afterCond(e syntax.Expr, word string) string {
+	switch e := e.(type) {
+	case *syntax.Atom:
+		if _, ok := existAtom(e); ok {
+			return word
+		}
+	case *syntax.Binary:
+		return afterCond(e.Right, word)
+	}
+	return "の" + word
+}
+
 // 条件を、場所を言うための短い文にする。値の説明は使わず、furumospecに書いた名前で書く。
 func placeCond(e syntax.Expr) string {
 	switch e := e.(type) {
 	case *syntax.Atom:
+		if name, ok := existAtom(e); ok {
+			return existText("「"+name+"」", e.Values[0] == syntax.ExistYes != e.Not)
+		}
 		not := ""
 		if e.Not {
 			not = "ではない"

@@ -104,7 +104,7 @@ func TestCancelWhileRefunding(t *testing.T) {
 	testCase{status: Refunding, want: Result{"取消処理中", true}, after: Refunding, operation: cancel}.run(t)
 }
 
-// furumo: 注文する.カートの中身を注文する #fc8664
+// furumo: 注文する.カートの中身を注文する #c918ea
 func TestPlace(t *testing.T) {
 	c := &Cart{Lines: []CartLine{{Quantity: 2}, {Quantity: 3}}}
 	o, got := (&Server{}).Place(c)
@@ -119,7 +119,7 @@ func TestPlace(t *testing.T) {
 	}
 }
 
-// furumo: 注文する.空のカートは注文できない #5f3df8
+// furumo: 注文する.空のカートは注文できない #d3f5e4
 func TestPlaceEmptyCart(t *testing.T) {
 	o, got := (&Server{}).Place(&Cart{})
 	if got != (Result{"カートが空", true}) || o != nil {

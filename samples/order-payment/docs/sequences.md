@@ -180,7 +180,7 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   p0->>p1: カートの中身を注文する
-  Note over p1: 状態「中身」が「」のものが1件以上ある
+  Note over p1: 「中身」が1件以上ある
   p1-->>p0: 注文完了
 ```
 
@@ -191,6 +191,6 @@ sequenceDiagram
   participant p0 as 購入者のアプリ
   participant p1 as 注文のサーバー
   p0->>p1: カートの中身を注文する
-  Note over p1: 状態「中身」が「」のものが1件も無い
+  Note over p1: 「中身」が1件も無い
   p1-->>p0: エラー: カートが空
 ```

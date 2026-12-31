@@ -913,6 +913,15 @@ func (c pathCond) sentence() string {
 		}
 		return "「" + c.subject + "」の結果が「" + c.value + "」"
 	}
+	// 値の条件の無い集合（state の条件の無い given を、any と none で分ける経路）は、件数だけを言う
+	if c.value == "" {
+		switch c.quant {
+		case "none":
+			return "「" + c.subject + "」が1件も無い"
+		case "any":
+			return "「" + c.subject + "」が1件以上ある"
+		}
+	}
 	// describeの無い値は、stateの名前と値で書く。複数の値を受ける分岐は、「A」か「B」と書く。
 	values := "「" + strings.ReplaceAll(c.value, " | ", "」か「") + "」"
 	switch c.quant {
@@ -955,6 +964,14 @@ type keptPath struct {
 	same map[string]string
 	// 経路が通った、画面を持たない system の entity の given（名前から entity）。setup の given の結び方が使う
 	givenEnts map[string]*syntax.Entity
+}
+
+// 経路の、先頭の n 個の記録まで。続きの記録と、続きの候補は持たない。given の説明などの、主語の材料は残す
+// （残さないと、事前条件が、説明でなく given の名前を言う）。
+func (p keptPath) truncated(n int) keptPath {
+	p.trace = p.trace[:n]
+	p.tailAt, p.contAt, p.prefix, p.alts = 0, 0, "", nil
+	return p
 }
 
 // 関係で決めた given の、操作がその関係を変えたあとの主語（「（もとの given の説明）の（references の名前）だった（指す先の

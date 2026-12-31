@@ -107,8 +107,8 @@ meeting-room/change/spec	会議室を予約する.送信中に予約ボタンを
 meeting-room/change/spec	会議室を予約する.通信できずに予約できない	77cc17
 meeting-room/change/spec	自分の予約を見る.読み込み直しても予約が無い	27a109
 meeting-room/change/spec	自分の予約を見る.読み込み直して自分の予約を見る	6563f4
-order-payment/spec	注文する.カートの中身を注文する	fc8664
-order-payment/spec	注文する.空のカートは注文できない	5f3df8
+order-payment/spec	注文する.カートの中身を注文する	c918ea
+order-payment/spec	注文する.空のカートは注文できない	d3f5e4
 order-payment/spec	注文の代金を支払う.カードが使えず支払えない	ac8447
 order-payment/spec	注文の代金を支払う.代金を支払う	207402
 order-payment/spec	注文の代金を支払う.取り消された注文は支払えない	6d581b
@@ -1179,8 +1179,8 @@ guide/relations.md#2	グループサーバー.会員がいないグループを�
 guide/relations.md#2	グループサーバー.会員がいないグループを消す.会員がいる	141bcc
 guide/relations.md#2	グループサーバー.会員がいないグループを消す.削除済みのグループ	318f29
 guide/relations.md#2	グループサーバー.会員がいないグループを消す.消した	640109
-guide/relations.md#2	会員がいないグループを消す.会員がいるグループは消せない	58b937
-guide/relations.md#2	会員がいないグループを消す.会員のいないグループを消す	bdf3cd
+guide/relations.md#2	会員がいないグループを消す.会員がいるグループは消せない	063c42
+guide/relations.md#2	会員がいないグループを消す.会員のいないグループを消す	d222ba
 guide/relations.md#2	会員がいないグループを消す.削除済みのグループは消せない	ee4b82
 guide/relations.md#3	所属させる.会員をグループに所属させる	4d1877
 guide/relations.md#3	所属させる.作った所属には所属させられない	6c62a8
