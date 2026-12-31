@@ -574,7 +574,7 @@ func plainTableText(sec valueTestSection) string {
 }
 
 // データ項目の表に、つないだ行の表の列に出る項目を足す。
-func (m *Model) addItemRows(items *view.Table, shown []int32) *view.Table {
+func (m *Model) addItemRows(items *view.Table, shown []int32, kids map[int32][]int32) *view.Table {
 	vl := m.vals
 	if items == nil {
 		items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
@@ -597,6 +597,7 @@ func (m *Model) addItemRows(items *view.Table, shown []int32) *view.Table {
 		if !dup {
 			items.Rows = append(items.Rows, []string{name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
 		}
+		items.Rows = appendElementRows(m, items.Rows, c, name, kids[c])
 	}
 	return items
 }

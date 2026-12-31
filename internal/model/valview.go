@@ -162,7 +162,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 			}
 			var shown []int32
 			extra, shown = m.chainTables(s, chained, rw, calls, near, notes)
-			items = m.addItemRows(items, shown)
+			items = m.addItemRows(items, shown, m.sectionKids(s, nil))
 		}
 		// つながない行のテストケースの、値に入れていない前の手順の文
 		var plainNotes []string
@@ -199,7 +199,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 			}
 			if more, ids := m.enteredOnlyTables(s, present, tbl); len(more) > 0 {
 				extra = append(extra, more...)
-				items = m.addItemRows(items, ids)
+				items = m.addItemRows(items, ids, nil)
 			}
 		}
 		// 見る範囲が入力欄を持つ system のとき、入力欄に入れる値の表（valinputdata.go）
@@ -218,7 +218,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 						}
 					}
 				}
-				items = m.addItemRows(items, ids)
+				items = m.addItemRows(items, ids, nil)
 			}
 		}
 		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 && inputs == nil {
@@ -483,12 +483,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		}
 		tbl.Columns = append(tbl.Columns, name)
 		items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
-		// 集合と一覧の中の項目。テストする人が値を準備するのに、範囲が要る
-		for _, k := range kids[c] {
-			kid := &vl.items[k]
-			name := it.name + "の" + strings.TrimPrefix(kid.name, it.name+".")
-			items.Rows = append(items.Rows, []string{name, itemDescribe(kid), m.sourceText(it), rangeText(vl, kid), exampleText(vl, k)})
-		}
+		items.Rows = appendElementRows(m, items.Rows, c, it.name, kids[c])
 	}
 	// 集合の条件に合わないレコードの列。どの行も「-」になる列は出さない。足すレコードは列の値で読めるので、テスト条件に
 	// は書かない
@@ -1200,4 +1195,19 @@ func (m *Model) sectionKids(s vSectionRows, used map[int32]bool) map[int32][]int
 		}
 	}
 	return kids
+}
+
+// 集合と一覧の中の項目の行を足す。テストする人が値を準備するのに、範囲が要る。形は1件のレコードの項目の行と同じで、
+// データソースは集合のもの。すでに同じ名前の行があれば足さない。
+func appendElementRows(m *Model, rows [][]string, c int32, name string, kids []int32) [][]string {
+	vl := m.vals
+	it := &vl.items[c]
+	for _, k := range kids {
+		kid := &vl.items[k]
+		full := name + "の" + strings.TrimPrefix(kid.name, it.name+".")
+		if !slices.ContainsFunc(rows, func(r []string) bool { return r[0] == full }) {
+			rows = append(rows, []string{full, itemDescribe(kid), m.sourceText(it), rangeText(vl, kid), exampleText(vl, k)})
+		}
+	}
+	return rows
 }
