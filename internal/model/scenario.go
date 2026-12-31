@@ -1244,7 +1244,10 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				if w.relText == nil {
 					w.relText, w.relKeys = map[string]*relGiven{}, map[string]string{}
 				}
-				w.relText[fc.norm(it.Name)] = rel
+				// 説明を書いた given は、説明で呼ぶ
+				if it.Text == "" {
+					w.relText[fc.norm(it.Name)] = rel
+				}
 				path := []string{rel.base}
 				for _, r := range rel.ends {
 					path = append(path, r.decl.Name)
@@ -1257,7 +1260,8 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				f.subject = w.subject
 			}
 			f.m.putGiven(fc.sc, it)
-			if len(it.Where) > 0 {
+			// 説明を書いた条件つきの given は、説明で呼ぶ
+			if len(it.Where) > 0 && it.Text == "" {
 				c := condSubject{entity: it.Type[len(it.Type)-1]}
 				for _, cond := range it.Where {
 					c.fields = append(c.fields, cond.Field)

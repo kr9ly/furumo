@@ -108,10 +108,6 @@ func TestReferencesResolveErrors(t *testing.T) {
 		{"逆方向の逆方向", `references 逆: 会員 [*] inverse 統合元 "説明"`, ``, `is itself an inverse of`},
 		{"逆方向が2つ", `references 逆: 会員 [*] inverse 統合先 "説明"`, ``, `already has an inverse`},
 		{"種類の合わない逆方向", `references 逆: 端末 [*] inverse いまの認証キー "説明"`, ``, `points at entity "認証キー", not "会員"`},
-		{"関係で決めるgivenの説明", ``, `entry e query by 管理者 {
-    given キー: 認証キー "説明"
-    given 端末: キー.端末 "説明"
-    result 済み }`, `remove the description`},
 		{"説明の無いgiven", ``, `entry e query by 管理者 {
     given キー: 認証キー
     result 済み }`, `given needs a description`},

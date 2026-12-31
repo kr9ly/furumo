@@ -121,9 +121,6 @@ func (m *Model) inUnique(e *syntax.Entity, name string) bool {
 // 条件で選ぶ given（given x: 種類 [0..1] { 会員 is 会員 }）を確かめて、sc に足す。条件は、一意の組の1つと同じ並びにする
 // （ほかの条件があると、null は「条件に合うレコードが無い」になり、同じ組のレコードが無いことを言わない）。
 func (m *Model) conditionGiven(g *syntax.Given, sc scope) error {
-	if g.Text != "" {
-		return resolveErrf(g, "a given chosen by a condition takes no description")
-	}
 	if sc.screen != nil {
 		return resolveErrf(g, "a given chosen by a condition cannot be written in a screen. write it in an operation or an entry")
 	}

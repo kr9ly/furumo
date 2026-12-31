@@ -573,8 +573,8 @@ func (f *flow) byMembership(envs envSet, name string, fc fctx) []membership {
 // 同じ作り方。givenText は、条件の相手の given の、仕様書の文の名前。条件を主語にできなければ、2つ目が false。
 // 値の層の列の見出しとテスト条件の文も、これを呼ぶ。
 func (m *Model) setSubject(set setOfRecords, givenText func(name string) string) (string, bool) {
-	// create [*] で作った集合は、書いた説明で呼ぶ
-	if set.given.Created {
+	// 説明を書いた集合（create [*] で作った集合も）は、説明で呼ぶ
+	if set.given.Text != "" {
 		return "「" + set.given.Text + "」", true
 	}
 	// and は「で」、or は「か」でつなぐ。and の中の or は、どこまでが or かが読めないので、主語にしない

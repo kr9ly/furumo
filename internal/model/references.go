@@ -209,11 +209,8 @@ func isRelation(g *syntax.Given, sc scope) bool {
 	return len(g.Type) >= 2 && sc.givens[g.Type[0]] != nil
 }
 
-// 関係で決める given を解決する。たどる関連端は、多重度が 1 か 0..1。説明の文字列は書かない。
+// 関係で決める given を解決する。たどる関連端は、多重度が 1 か 0..1。
 func (m *Model) relationOf(g *syntax.Given, sc scope) (*relGiven, error) {
-	if g.Text != "" {
-		return nil, resolveErrf(g, "given \"%s\" is decided by the relation \"%s\". remove the description: the relation says which one it is", g.Name, strings.Join(g.Type, "."))
-	}
 	rel := &relGiven{base: g.Type[0]}
 	e := sc.givens[g.Type[0]]
 	for _, seg := range g.Type[1:] {

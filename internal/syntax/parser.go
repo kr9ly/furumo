@@ -569,16 +569,19 @@ func (p *parser) keyword(c ctx, t Token) (Item, error) {
 		case p.atBareMult():
 			return nil, p.errAt(p.peek(), "write the multiplicity in square brackets after the entity: [0..1]")
 		}
+		// 説明は、条件の { } の前に書く。書けば、仕様書の主語に使う（書かなければ、関係か条件から作る）
+		text := ""
+		if p.at(TokString, "") {
+			text, _ = p.str("the description")
+		}
 		var where []GivenCond
 		if p.hasBlock() {
 			if where, err = p.givenConds(); err != nil {
 				return nil, err
 			}
-		}
-		// 関係で決める given（given 端末: キー.端末）は、説明を書かない。書くかどうかは、名前の解決が確かめる
-		text := ""
-		if p.at(TokString, "") {
-			text, _ = p.str("the description")
+			if p.at(TokString, "") {
+				return nil, p.errAt(p.peek(), "write the description before the condition")
+			}
 		}
 		return &Given{Node: n, Name: name, Type: typ, Text: text, Mult: mult, Where: where}, nil
 	case "create":
@@ -1575,7 +1578,7 @@ func (p *parser) givenConds() ([]GivenCond, error) {
 	return out, p.punct("}")
 }
 
-// 「given 名前: 種類 [*] { 条件 }」の、"*" から後ろ。条件は when と同じ式で、左の名前は受け取るレコードのもの。説明は書けない。
+// 「given 名前: 種類 [*] "説明" { 条件 }」の、"*" から後ろ。条件は when と同じ式で、左の名前は受け取るレコードのもの。
 func (p *parser) setGiven(n Node, name string, typ []string) (Item, error) {
 	p.pos++ // *
 	if err := p.punct("]"); err != nil {
@@ -1583,7 +1586,7 @@ func (p *parser) setGiven(n Node, name string, typ []string) (Item, error) {
 	}
 	g := &Given{Node: n, Name: name, Type: typ, Mult: "*"}
 	if p.at(TokString, "") {
-		return nil, p.errAt(p.peek(), "a given of [*] takes no description. write the condition in { }")
+		g.Text, _ = p.str("the description")
 	}
 	if p.at(TokPunct, "{") {
 		p.pos++
@@ -1594,6 +1597,9 @@ func (p *parser) setGiven(n Node, name string, typ []string) (Item, error) {
 		}
 		if err := p.punct("}"); err != nil {
 			return nil, err
+		}
+		if p.at(TokString, "") {
+			return nil, p.errAt(p.peek(), "write the description before the condition")
 		}
 	}
 	return g, nil
