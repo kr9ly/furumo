@@ -196,7 +196,7 @@ func TestValueTestsComboInner(t *testing.T) {
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, doc)
 	}
-	if strings.Contains(doc, "| 4 | 4-c |  |") {
+	if strings.Contains(doc, "| 4 | 4-c | - |") {
 		t.Errorf("値の条件の文が空の組み合わせの行がある")
 	}
 }

@@ -704,7 +704,7 @@ func TestSetupBoundRecordEnumAndUniqueChained(t *testing.T) {
   item 種類: 一般 | 学生 of 会員サーバー.会員 { describe "会員の種類" }
   after 会員サーバー.入会特典を付ける is 付与完了 { 会員.種類 to 申し込んだ種類 }
   会員サーバー.合算 is 上限内 when 統合元.種類 is 一般
-  会員サーバー.合算 is 上限超え when 統合元.種類 is 学生`, "| 4 | 4-a |  | 一般 | 一般 |"},
+  会員サーバー.合算 is 上限超え when 統合元.種類 is 学生`, "| 4 | 4-a | - | 一般 | 一般 |"},
 		{"条件で値を決める", `  item 申し込んだ種類: 一般 | 学生 by 管理者 { describe "申し込んだ種類" }
   item 種類: 一般 | 学生 of 会員サーバー.会員 { describe "会員の種類" }
   after 会員サーバー.入会特典を付ける is 付与完了 {
@@ -712,7 +712,7 @@ func TestSetupBoundRecordEnumAndUniqueChained(t *testing.T) {
     会員.種類 is 一般 when 申し込んだ種類 is 一般
   }
   会員サーバー.合算 is 上限内 when 統合元.種類 is 一般
-  会員サーバー.合算 is 上限超え when 統合元.種類 is 学生`, "| 4 | 4-a |  | 一般 | 一般 |"},
+  会員サーバー.合算 is 上限超え when 統合元.種類 is 学生`, "| 4 | 4-a | - | 一般 | 一般 |"},
 		{"番号が一意の項目", `  item 番号: int 1..99999999 of 会員サーバー.会員 { describe "会員番号"; example 1001; unique }
   after 会員サーバー.入会特典を付ける is 付与完了 { 会員.番号 to 7 }
   会員サーバー.合算 is 上限内 when 統合元.番号 <= 統合先.番号
@@ -766,7 +766,7 @@ func TestSetupBoundRecordTextChained(t *testing.T) {
   会員サーバー.確認 is 合わない when not (会員.名前 is "佐藤")
   会員サーバー.合算 is 上限内 when 統合元.名前 is "佐藤"
   会員サーバー.合算 is 上限超え when not (統合元.名前 is "佐藤")`, confirmMember...)
-	for _, want := range []string{"最初: 「統合元の会員」の名前", `| 4 | 4-a |  | "佐藤" |`} {
+	for _, want := range []string{"最初: 「統合元の会員」の名前", `| 4 | 4-a | - | "佐藤" |`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
@@ -1093,8 +1093,8 @@ func TestAfterTextExpectedColumn(t *testing.T) {
 	other := strings.Replace(resultTextSpec, `案内の文 is "ようこそ" when 名前 is "佐藤"; 案内の文 is "またどうぞ" when not (名前 is "佐藤") }`, "案内の文 to 別名 }", 1)
 	other = strings.Replace(other, "  item 案内の文:", "  item 別名: text of サーバー.会員 { describe \"会員の別名\"; example \"さとう\" }\n  item 案内の文:", 1)
 	for src, want := range map[string]string{
-		resultTextSpec: `| 1 | 1-a |  | "佐藤" | "ようこそ" |`,
-		other:          `| 1 | 1-a |  | "佐藤" | "さとう" | "さとう" |`,
+		resultTextSpec: `| 1 | 1-a | - | "佐藤" | "ようこそ" |`,
+		other:          `| 1 | 1-a | - | "佐藤" | "さとう" | "さとう" |`,
 	} {
 		if doc := renderTestDataScope(t, loadRefundWith(t, src), []string{"サーバー"}); !strings.Contains(doc, want) {
 			t.Errorf("%s が無い:\n%s", want, doc)

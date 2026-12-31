@@ -61,8 +61,8 @@ func TestGivenItemConditionName(t *testing.T) {
 func TestGivenItemConditionInTestData(t *testing.T) {
 	spec := strings.Replace(condItemSpec, "values 明細の値 {", "usecase 明細を確かめる by 利用者 {\n  from サーバー.明細を確かめる {\n    case 明細 is null { scenario 無い }\n    case 明細 is not null { scenario ある }\n  }\n}\nvalues 明細の値 {", 1)
 	for _, c := range []struct{ name, want string }{
-		{"入力の行番号", "| 2 | 2-a |  | 2 | 2 |"},
-		{"3", "| 2 | 2-a |  | 3 |"},
+		{"入力の行番号", "| 2 | 2-a | - | 2 | 2 |"},
+		{"3", "| 2 | 2-a | - | 3 |"},
 	} {
 		f, errs := syntax.Parse("g.furumospec", strings.Replace(spec, "行番号 is 入力の行番号", "行番号 is "+c.name, 1))
 		if len(errs) > 0 {
@@ -123,7 +123,7 @@ func TestGivenItemConditionSameRecord(t *testing.T) {
 	}
 	m, _ := Build([]*syntax.File{f})
 	data := renderTestDataScope(t, m, []string{"サーバー"})
-	for _, want := range []string{"| 1 | 1-a |  | 3 | 3 | 3 | 3 |", "| 2 | 2-a |  | 3 | 4 | 4 | 3 |"} {
+	for _, want := range []string{"| 1 | 1-a | - | 3 | 3 | 3 | 3 |", "| 2 | 2-a | - | 3 | 4 | 4 | 3 |"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("%q が無い:\n%s", want, data)
 		}

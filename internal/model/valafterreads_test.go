@@ -11,7 +11,7 @@ func TestAfterReadsAssumedItem(t *testing.T) {
 	data := renderTestDataScope(t, loadRefundWith(t, discountImpliesSpec), []string{"サーバー"})
 	for _, want := range []string{
 		"| 番号 | ID | テスト条件 | 経過 | 金額 | クーポン | 割引 | 残り日数 | 期待値: 請求額 |",
-		"| 2 | 2-a |  | - | 50 | 無し | 0 | - | 50 |",
+		"| 2 | 2-a | - | - | 50 | 無し | 0 | - | 50 |",
 		"| 3 | 3-a | 経過が残り日数と同じ | 3 | 50 | 有り | 5 | 3 | 45 |",
 	} {
 		if !strings.Contains(data, want) {

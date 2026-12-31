@@ -569,7 +569,7 @@ func TestEnteredInputWithoutRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "## 2. 終了する"
-	if doc := string(data); !strings.Contains(doc, want) || !strings.Contains(doc, "| 番号 | ID | テスト条件 | 手順2: 金額 |\n|---|---|---|---|\n| 2 | 2-a |  | 1000 |\n") {
+	if doc := string(data); !strings.Contains(doc, want) || !strings.Contains(doc, "| 番号 | ID | テスト条件 | 手順2: 金額 |\n|---|---|---|---|\n| 2 | 2-a | - | 1000 |\n") {
 		t.Errorf("行の無いテストケースに、例の値の行が無い:\n%s", doc)
 	}
 	if doc := renderScoped(t, enteredNoRowSpec, "アプリ", (*Model).valueTestsDoc); strings.Contains(doc, "手順2: 金額") {
@@ -592,7 +592,7 @@ func TestEnteredInputWithoutRowInPlainTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := string(data)
-	if !strings.Contains(doc, "| 3 | 3-a |  | - | 10 |") || strings.Contains(doc, "手順2: チャージ金額") || strings.Contains(doc, "前の手順") {
+	if !strings.Contains(doc, "| 3 | 3-a | - | - | 10 |") || strings.Contains(doc, "手順2: チャージ金額") || strings.Contains(doc, "前の手順") {
 		t.Errorf("行の無いテストケースの行が、つながない表に入らない:\n%s", doc)
 	}
 }

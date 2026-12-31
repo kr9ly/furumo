@@ -370,7 +370,7 @@ func TestValueTablesAcrossSteps(t *testing.T) {
 		// 入れ子の setup（返金の手順が、支払いの setup を持つ）は、外側の手順に展開する
 		"番号2: 手順1で「ポイントで払う」を行う、手順2で「払った代金を返金する」を行う",
 		"| 番号 | ID | テスト条件 | 最初: 残高 | 最初: 返金した額 | 手順1: 注文の金額 | 手順1のあと: 支払った額 | 手順2: 返金する額 | 手順2のあと: 返金した額 | 手順3: 返金する額 | 期待値: 残高 | 期待値: 返金した額 |",
-		"| 2 | 2-a |  | 8000 | 0 | 5000 | 5000 | 2000 | 2000 | 2000 | 7000 | 4000 |",
+		"| 2 | 2-a | - | 8000 | 0 | 5000 | 5000 | 2000 | 2000 | 2000 | 7000 | 4000 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%s が無い:\n%s", want, doc)
@@ -393,7 +393,7 @@ func TestValueTablesDerivedSteps(t *testing.T) {
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestData(t, m)
 	// 導いた手順の2（確定する）が日計を増やし、取り消すが、その値から引く
-	want := "#### 2.1.2. テストデータ\n\n| 番号 | ID | テスト条件 | 最初: 金額 | 最初: 日計 | 手順2のあと: 日計 | 期待値: 日計 |\n|---|---|---|---|---|---|---|\n| 1 | 1-a |  | 100 | 5000 | 5100 | 5000 |"
+	want := "#### 2.1.2. テストデータ\n\n| 番号 | ID | テスト条件 | 最初: 金額 | 最初: 日計 | 手順2のあと: 日計 | 期待値: 日計 |\n|---|---|---|---|---|---|---|\n| 1 | 1-a | - | 100 | 5000 | 5100 | 5000 |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("導いた手順の値をつないだ表が無い:\n%s", doc)
 	}
@@ -448,8 +448,8 @@ func TestE2EValueGaps(t *testing.T) {
 // 呼んだ entry の中の判断（保存するの版を比べる）。ユースケースのトリガーは値の分岐を通らないので、代表値の1行。
 func TestValueTablesDerivedDecisions(t *testing.T) {
 	for _, c := range []struct{ name, src, want string }{
-		{"decision", posDecisionSpec, "| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 1 | 1-a |  | 500 | 600 |"},
-		{"entry", memoDecisionSpec, "| 番号 | ID | テスト条件 | 最初: サーバーの版 | 手順2: 読んだ版 |\n|---|---|---|---|---|\n| 1 | 1-a |  | 4 | 3 |"},
+		{"decision", posDecisionSpec, "| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 1 | 1-a | - | 500 | 600 |"},
+		{"entry", memoDecisionSpec, "| 番号 | ID | テスト条件 | 最初: サーバーの版 | 手順2: 読んだ版 |\n|---|---|---|---|---|\n| 1 | 1-a | - | 4 | 3 |"},
 	} {
 		doc := renderTestData(t, loadRefundWith(t, c.src))
 		if !strings.Contains(doc, c.want) {
@@ -474,8 +474,8 @@ func TestValueTablesDerivedStepsInScope(t *testing.T) {
 	}
 	doc := render(loadRefundWith(t, posDecisionSpec), "レジ")
 	for _, want := range []string{
-		"番号3: 前の手順でも値を使う\n\n| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 3 | 3-a |  | 500 | 600 |",
-		"#### 2.1.2. テストデータ\n\n| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 1 | 1-a |  | 500 | 600 |",
+		"番号3: 前の手順でも値を使う\n\n| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 3 | 3-a | - | 500 | 600 |",
+		"#### 2.1.2. テストデータ\n\n| 番号 | ID | テスト条件 | 最初: 合計 | 手順1: 預かり |\n|---|---|---|---|---|\n| 1 | 1-a | - | 500 | 600 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("前の手順の判断の条件を満たす行が無い:\n%s", doc)
@@ -690,7 +690,7 @@ func TestRangePartitionExpect(t *testing.T) {
 func TestNarrowedByAssume(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, narrowedSpec))
 	for _, want := range []string{
-		"| 2 | 2-a |  | 5000 | 100 | 600 | - |",
+		"| 2 | 2-a | - | 5000 | 100 | 600 | - |",
 		"| 3 | 3-a | 預かりが金額より1小さい | - | 100 | 99 | - |",
 	} {
 		if !strings.Contains(doc, want) {

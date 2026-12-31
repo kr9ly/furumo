@@ -450,7 +450,7 @@ values v {
 }
 `
 	data := renderScoped(t, src, "サーバー", (*Model).valueTestsDoc)
-	if !strings.Contains(data, "| 1 | 1-a |  | - | 50 | 無し | - | 50 |") {
+	if !strings.Contains(data, "| 1 | 1-a | - | - | 50 | 無し | - | 50 |") {
 		t.Errorf("クーポンの無い行に、判定に使わない項目の値がある:\n%s", data)
 	}
 }
@@ -459,7 +459,7 @@ values v {
 // 「利用回数が1以上」）なら、テストデータに、その値の行を出す。
 func TestPinOnlyRow(t *testing.T) {
 	data := renderTestDataScope(t, loadSample(t, "testdata/coupon/spec", nil), []string{"サーバー"})
-	if !strings.Contains(data, "| 1 | 1-a |  | - | - | 1 | - | - | - | - |") {
+	if !strings.Contains(data, "| 1 | 1-a | - | - | - | 1 | - | - | - | - |") {
 		t.Errorf("事前条件に値の条件があるテストケースの行が無い:\n%s", data)
 	}
 }

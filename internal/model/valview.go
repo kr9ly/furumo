@@ -41,7 +41,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 	d := view.Doc{
 		ID:      "test-data",
 		Title:   "テストデータ（" + kind + "）",
-		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、テスト条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。空の欄は、テストする環境で決まる境界の値。値をどこで決めるかは、データ項目の表のデータソースの列にある"},
+		Intro:   []string{"シナリオテスト仕様書のテストケースごとに、テストで使う値の組を並べる。番号は、シナリオテスト仕様書の番号と同じ。1行が、テストを1回行うときの値の組で、テスト条件の列は、その値が満たす条件。「-」は、そのテストケースが読まない値で、決めなくてもテストの結果は変わらない。テスト条件の列の「-」は、その行の値に求める条件が無いことを表す。空の欄は、テストする環境で決まる境界の値。値をどこで決めるかは、データ項目の表のデータソースの列にある"},
 		Readers: "テストを書く人とAI、テスター",
 		Purpose: "テストを書くときに、テストケースごとに、境界と範囲の端と組み合わせの値を、そのまま写す",
 	}
@@ -55,6 +55,11 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		}
 		// 値の探索が上限で止まったテストケースは、節を消さずに言う。行があれば表の下に、無ければ表の代わりに
 		t := unsolvedText(sec.unsolved, sec.data != nil || len(sec.extra) > 0)
+		// drift のハッシュと差分は、この節の表を埋める前の形で読むので、仕様書を作るここで埋める
+		dashEmptyConditions(sec.data, sec.inputs)
+		for _, x := range sec.extra {
+			dashEmptyConditions(x.table)
+		}
 		if sec.data != nil || len(sec.extra) > 0 {
 			data := view.Block{Title: "テストデータ"}
 			if sec.data != nil {
@@ -110,6 +115,24 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		d.Blocks[i].Sub = blocks
 	}
 	return d, links, rows
+}
+
+// テスト条件の欄が空の行に「-」を入れる。空の欄は、環境で決まる境界の値の欄だけにする（2026-12-31）。
+func dashEmptyConditions(tables ...*view.Table) {
+	for _, t := range tables {
+		if t == nil {
+			continue
+		}
+		at := slices.Index(t.Columns, "テスト条件")
+		if at < 0 {
+			continue
+		}
+		for _, r := range t.Rows {
+			if r[at] == "" {
+				r[at] = "-"
+			}
+		}
+	}
 }
 
 // テストデータの節。ユースケースのトリガー1つ分。

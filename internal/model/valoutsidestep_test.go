@@ -329,8 +329,8 @@ func TestOutsideValueInPriorStep(t *testing.T) {
 	}
 	td := string(data)
 	for _, want := range []string{
-		"| 7-4 | 7-4-a |  | 20 | 50 | 3 | 5 | 21 | 5 |",
-		"| 7-7 | 7-7-a |  | 20 | 50 | 3 | 21 |",
+		"| 7-4 | 7-4-a | - | 20 | 50 | 3 | 5 | 21 | 5 |",
+		"| 7-7 | 7-7-a | - | 20 | 50 | 3 | 21 |",
 		"| 7-5 | 7-5-a | 実行不可能 |",
 	} {
 		if !strings.Contains(td, want) {

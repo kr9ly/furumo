@@ -13,8 +13,8 @@ func TestAfterIsOnlyRows(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, afterIsDateSpec))
 	for _, want := range []string{
 		"| 番号 | ID | テスト条件 | 今日 | 種類 | 期待値: 期限の日 |",
-		"| 1 | 1-a |  | 2027-01-15 | 一般 | 2027-01-22 |",
-		"| 1 | 1-b |  | 2027-01-15 | 学生 | 2027-01-29 |",
+		"| 1 | 1-a | - | 2027-01-15 | 一般 | 2027-01-22 |",
+		"| 1 | 1-b | - | 2027-01-15 | 学生 | 2027-01-29 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -28,8 +28,8 @@ func TestAfterIsAfterSetup(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, afterIsSetupSpec))
 	for _, want := range []string{
 		"| 番号 | ID | テスト条件 | 最初: 種類 | 最初: 件数 | 期待値: 日数 |",
-		"| 1 | 1-a |  | 一般 | 1 | 7 |",
-		"| 1 | 1-b |  | 学生 | 1 | 14 |",
+		"| 1 | 1-a | - | 一般 | 1 | 7 |",
+		"| 1 | 1-b | - | 学生 | 1 | 14 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -117,8 +117,8 @@ func TestAfterIsChained(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, afterIsChainSpec))
 	for _, want := range []string{
 		"| 番号 | ID | テスト条件 | 最初: 種類 | 手順1のあと: 日数 |",
-		"| 1 | 1-a |  | 一般 | 7 |",
-		"| 2 | 2-a |  | 学生 | 14 |",
+		"| 1 | 1-a | - | 一般 | 7 |",
+		"| 2 | 2-a | - | 学生 | 14 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)
@@ -133,7 +133,7 @@ func TestAfterIsChained(t *testing.T) {
 func TestAfterIsChainedDate(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, afterIsDateSpec))
 	for _, want := range []string{
-		"| 1 | 1-a |  | 2027-01-15 | 一般 | 2027-01-22 |",
+		"| 1 | 1-a | - | 2027-01-15 | 一般 | 2027-01-22 |",
 		"| 2 | 2-a | 実行不可能 | - | - | - |",
 	} {
 		if !strings.Contains(doc, want) {
@@ -183,7 +183,7 @@ func TestExpectFromPriorStep(t *testing.T) {
 	doc := renderTestData(t, loadRefundWith(t, strings.Replace(afterIsSetupSpec, "  after サーバー.用意する is 用意した { 日数 is 7 when 種類 is 一般; 日数 is 14 when 種類 is 学生 }\n", "", 1)))
 	for _, want := range []string{
 		"| 番号 | ID | テスト条件 | 最初: 件数 | 期待値: 件数 |",
-		"| 1 | 1-a |  | 1 | 2 |",
+		"| 1 | 1-a | - | 1 | 2 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)

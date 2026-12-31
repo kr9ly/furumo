@@ -73,7 +73,7 @@ func TestRowNullCondition(t *testing.T) {
 		return out.String()
 	}
 	data := views("test-data")
-	for _, want := range []string{"| 1 | 1-a |  | - | 存在しない |", "| 2 | 2-a | 数量が上限より1小さい | 99 | 98 |"} {
+	for _, want := range []string{"| 1 | 1-a | - | - | 存在しない |", "| 2 | 2-a | 数量が上限より1小さい | 99 | 98 |"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("%q が無い:\n%s", want, data)
 		}

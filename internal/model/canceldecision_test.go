@@ -87,7 +87,7 @@ func TestCancelDecisionRow(t *testing.T) {
 	}
 	// テストデータも、やめた送信の結果に合う値（手順2の大きさが、上限より大きい）
 	td := renderDoc(m, "test-data")
-	if !strings.Contains(td, "| 3-3 | 3-3-a |  | 20 | 21 | 5 |") {
+	if !strings.Contains(td, "| 3-3 | 3-3-a | - | 20 | 21 | 5 |") {
 		t.Errorf("やめた送信が大きすぎた組の値が違う:\n%s", td)
 	}
 }

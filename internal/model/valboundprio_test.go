@@ -11,7 +11,7 @@ func TestBoundaryNotOnPriorityNegation(t *testing.T) {
 	data := renderTestDataScope(t, loadRefundWith(t, prioCouponSpec), []string{"サーバー"})
 	for _, want := range []string{
 		// 経過と残り日数は、クーポンが無いテストケースの判定に使わない（「-」）
-		"| 2 | 2-a |  | - | 50 | 無し | 5 | - | 45 |",
+		"| 2 | 2-a | - | - | 50 | 無し | 5 | - | 45 |",
 		"| 3 | 3-a | 経過が残り日数と同じ | 3 | 50 | 有り | 5 | 3 | 45 |",
 	} {
 		if !strings.Contains(data, want) {
