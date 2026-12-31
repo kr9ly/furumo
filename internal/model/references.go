@@ -322,6 +322,7 @@ func (m *Model) putGiven(sc scope, g *syntax.Given) {
 	}
 	if e, _ := m.givenEntity(g, sc); e != nil {
 		sc.givens[g.Name] = e
+		sc.noteAbsent(g)
 	}
 	if rel := m.relGivens[g]; rel != nil && sc.rels != nil {
 		sc.rels[g.Name] = rel

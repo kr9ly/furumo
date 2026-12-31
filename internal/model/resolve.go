@@ -22,6 +22,17 @@ type scope struct {
 	inProcess bool
 	// 集合を受け取る given（[*]）。名前から entity へ。レコードの given とは別に持つ
 	sets map[string]setOfRecords
+	// トリガーの始めに無いかもしれないレコードの名前。create が作るもの（始めには無い）は true、
+	// [0..1] の given（無いことがある）は false
+	absent map[string]bool
+}
+
+// given を sc.givens に入れるときに、始めに無いかもしれないレコードを覚える。状態のグラフは scope を
+// 並行に読むので、givens を書く所のほかでは書かない。
+func (s scope) noteAbsent(g *syntax.Given) {
+	if s.absent != nil && (g.Created || g.Mult == "0..1") {
+		s.absent[g.Name] = g.Created
+	}
 }
 
 func (s scope) child() scope {
@@ -36,11 +47,12 @@ func (s scope) child() scope {
 	}
 	s.rels = r
 	s.sets = maps.Clone(s.sets)
+	s.absent = maps.Clone(s.absent)
 	return s
 }
 
 func (m *Model) resolveSystem(sys *System) {
-	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}
+	base := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}, absent: map[string]bool{}}
 	for _, name := range sortedKeys(sys.Entries) {
 		e := sys.Entries[name]
 		m.checkBy(e, e.By)
@@ -98,7 +110,7 @@ func (m *Model) screenScope(sys *System, scr *Screen) scope {
 
 // screenScopeと同じ名前を作る。エラーは報告せずに返す。並行に動く処理からも呼べる。
 func (m *Model) screenScopeQuiet(sys *System, scr *Screen) (scope, []error) {
-	sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
+	sc := scope{sys: sys, screen: scr, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, absent: map[string]bool{}}
 	var errs []error
 	chain := sys.chain(scr)
 	for i := len(chain) - 1; i >= 0; i-- {
@@ -354,6 +366,7 @@ func (m *Model) givenRel(g *syntax.Given, sc scope) (*relGiven, error) {
 	e, err := m.entityAt(g, g.Type, sc)
 	if e != nil {
 		sc.givens[g.Name] = e
+		sc.noteAbsent(g)
 	}
 	return nil, err
 }

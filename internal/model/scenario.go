@@ -743,6 +743,8 @@ type traceRel struct {
 	record string
 	// "member"（文書に出さない記録）の、1件の given が集合に入るか。state、関連端、存在の条件の分だけで決める
 	members []setMember
+	// "member"で、始めに無いので集合の候補にしなかった組。同じ組で2回分けないために持つ
+	absent []setMember
 	// "move"が「delete all 名前.関連端」なら、空になる集合の名前
 	cleared string
 	// "given"で、2つのgivenが同じレコードだという条件（「元 is 先」）のとき、その2つの名前
@@ -2115,7 +2117,7 @@ func (m *Model) trigger(path []string) (body []syntax.Item, while syntax.Expr, s
 		return nil, nil, sc, false
 	}
 	last := path[len(path)-1]
-	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}
+	sc = scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}, absent: map[string]bool{}}
 	var t syntax.Item
 	if len(path) == 2 {
 		if e := sys.Entries[last]; e != nil {
@@ -3761,7 +3763,7 @@ func (w *walker) cancelOp(c *syntax.Call, cw *syntax.When, on *syntax.On, t *can
 	label := "応答が届く前に、" + orName(describeIn(on.Body), on.Name)
 	opAt := len(s.trace)
 	s = s.traced(w, traceEvent{from: on.By, to: sys.Name, label: label, kind: "op", on: on})
-	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}}
+	tsc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}, sets: map[string]setOfRecords{}, absent: map[string]bool{}}
 	if t.screen != nil {
 		tsc, _ = m.screenScopeQuiet(sys, t.screen)
 	}
@@ -4235,6 +4237,12 @@ type setMember struct {
 	in     bool
 }
 
+// レコードの存在を持つキーと、存在するときの値。
+type existFlag struct {
+	key string
+	yes int
+}
+
 // まだ記録していない、集合と1件の given の組があれば、入るかで経路を分けて、記録を足し、同じ文を読み直す。読み直したら true。
 func (w *walker) splitMembers(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame, k func(pstate), ret func(string, pstate)) bool {
 	recorded := map[setMember]bool{}
@@ -4242,19 +4250,31 @@ func (w *walker) splitMembers(stmts []syntax.Item, i int, st pstate, fc fctx, fr
 		for _, x := range ev.rel().members {
 			recorded[setMember{set: x.set, record: x.record}] = true
 		}
+		for _, x := range ev.rel().absent {
+			recorded[x] = true
+		}
 	}
 	var pairs []setMember
 	var keys []string
+	var exists []existFlag // pairsのレコードが存在するかのキーと、存在するときの値。存在を持たないentityはキーが空
 	for _, name := range sortedKeys(fc.sc.sets) {
 		set := fc.sc.sets[name]
 		for _, record := range sortedKeys(fc.sc.givens) {
 			pair := setMember{set: set.given, record: fc.norm(record)}
-			if fc.sc.givens[record] != set.entity || recorded[pair] {
+			// どのレコードが入るかは、トリガーの始めで決まる。これから作るレコードは、始めに無いので入らない
+			if fc.sc.givens[record] != set.entity || recorded[pair] || fc.sc.absent[record] {
 				continue
 			}
 			key := fc.inst(record) + "." + set.flag.Name
 			if !slices.ContainsFunc(sortedKeys(st.env), func(e string) bool { _, ok := st.env[e].get(key); return !ok }) {
-				pairs, keys = append(pairs, pair), append(keys, key)
+				var exist existFlag
+				if k, v := w.f.key([]string{record, syntax.ExistState}, fc); v != nil {
+					exist = existFlag{k, valueIndex(v.st, syntax.ExistYes)}
+					if _, may := fc.sc.absent[record]; may {
+						st.env = w.f.expand(st.env, k)
+					}
+				}
+				pairs, keys, exists = append(pairs, pair), append(keys, key), append(exists, exist)
 			}
 		}
 	}
@@ -4264,17 +4284,28 @@ func (w *walker) splitMembers(stmts []syntax.Item, i int, st pstate, fc fctx, fr
 	var order []string
 	groups := map[string]envSet{}
 	ins := map[string][]setMember{}
+	outs := map[string][]setMember{}
 	for _, e := range sortedKeys(st.env) {
 		x := st.env[e]
 		sig := ""
-		members := slices.Clone(pairs)
+		var members, absents []setMember
 		for j, key := range keys {
+			// 始めに無いほうの [0..1] の given は、どの集合の候補にもしない
+			if f := exists[j]; f.key != "" {
+				if v, ok := x.get(f.key); ok && v != f.yes {
+					sig += "-"
+					absents = append(absents, pairs[j])
+					continue
+				}
+			}
 			v, _ := x.get(key)
-			members[j].in = v == 1
-			sig += strconv.FormatBool(v == 1)
+			pair := pairs[j]
+			pair.in = v == 1
+			members = append(members, pair)
+			sig += strconv.FormatBool(pair.in)
 		}
 		if groups[sig] == nil {
-			groups[sig], ins[sig], order = envSet{}, members, append(order, sig)
+			groups[sig], ins[sig], outs[sig], order = envSet{}, members, absents, append(order, sig)
 		}
 		groups[sig].add(x)
 	}
@@ -4282,7 +4313,7 @@ func (w *walker) splitMembers(stmts []syntax.Item, i int, st pstate, fc fctx, fr
 		s := st
 		s.env = groups[sig]
 		ev := traceEvent{from: fc.sc.sys.Name, kind: "member"}
-		ev.relw().members = ins[sig]
+		ev.relw().members, ev.relw().absent = ins[sig], outs[sig]
 		w.walk(stmts, i, s.traced(w, ev), fc, fr, k, ret)
 	}
 	return true
