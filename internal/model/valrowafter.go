@@ -143,8 +143,13 @@ func (d *rowDeriver) afterVals(r *vValRow, ars []afterRef) []vAfterVal {
 		var v int64
 		switch {
 		case o.arith != nil && o.arith.op == 's':
-			// 一覧の合計の事後条件の値は、要素の値の組から計算しない
-			return 0, false
+			// 一覧の合計は、行の値の組に全部の要素の値があるときだけ計算する（例の値で埋めない）。要素ごとの式の合計は、
+			// 計算しない
+			x, ok := elementSum(vl, r.model, o.arith.l)
+			if !ok {
+				return 0, false
+			}
+			v = x
 		case o.arith != nil && o.arith.rounds():
 			in := o.arith.l
 			if in.arith == nil || in.arith.op != '/' {
@@ -392,4 +397,29 @@ func (m *vModel) with(from *vModel, item int32) *vModel {
 		}
 	}
 	return &c
+}
+
+// 値の組 md の、要素の項目 o の合計。件数か、どれかの要素の値が無ければ、偽。
+func elementSum(vl *valueLayer, md *vModel, o vOperand) (int64, bool) {
+	if o.arith != nil || o.item < 0 || len(o.terms) > 0 || vl.items[o.item].parent < 0 {
+		return 0, false
+	}
+	n, ok := int64(0), false
+	for _, a := range md.ints {
+		if a.ref.item == vl.items[o.item].parent && a.ref.count && a.ref.copy == 0 && a.ref.at == 0 {
+			n, ok = a.v, true
+		}
+	}
+	if !ok {
+		return 0, false
+	}
+	var total int64
+	for i := range n {
+		v, found := modelInt(md, vref{item: o.item, copy: int16(i + 1)})
+		if !found {
+			return 0, false
+		}
+		total += v
+	}
+	return total, true
 }

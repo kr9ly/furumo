@@ -192,8 +192,14 @@ func TestChainSetAfterSumRowsHold(t *testing.T) {
 		t.Errorf("行が%d件:\n%s", seen, table)
 	}
 	// つながない操作（取り下げる）の表に、ほかのまとまりの after の期待値を出さない
-	if strings.Contains(doc, "期待値: 合計") {
-		t.Errorf("取り込まないまとまりの期待値が出た:\n%s", doc)
+	_, cancel, _ := strings.Cut(doc, "\n## 2. 取り下げる")
+	cancel, _, _ = strings.Cut(cancel, "\n## 3. ")
+	if strings.Contains(cancel, "期待値: 合計") {
+		t.Errorf("取り込まないまとまりの期待値が出た:\n%s", cancel)
+	}
+	// 作るレコードに after が書く合計は、期待値の列に出す
+	if !strings.Contains(doc, "| 期待値: 合計 |") {
+		t.Errorf("合計の期待値の列が無い:\n%s", doc)
 	}
 }
 
