@@ -107,6 +107,8 @@ meeting-room/change/spec	会議室を予約する.送信中に予約ボタンを
 meeting-room/change/spec	会議室を予約する.通信できずに予約できない	77cc17
 meeting-room/change/spec	自分の予約を見る.読み込み直しても予約が無い	27a109
 meeting-room/change/spec	自分の予約を見る.読み込み直して自分の予約を見る	6563f4
+order-payment/spec	注文する.カートの中身を注文する	fc8664
+order-payment/spec	注文する.空のカートは注文できない	5f3df8
 order-payment/spec	注文の代金を支払う.カードが使えず支払えない	ac8447
 order-payment/spec	注文の代金を支払う.代金を支払う	207402
 order-payment/spec	注文の代金を支払う.取り消された注文は支払えない	6d581b
@@ -119,7 +121,10 @@ order-payment/spec	注文を取り消す.支払いの途中の注文は取り消
 order-payment/spec	注文を取り消す.支払う前の注文を取り消す	6ef575
 order-payment/spec	注文を取り消す.支払った注文を返金して取り消す	ab663f
 order-payment/spec	注文を取り消す.決済に通信できず取り消せない	489681
-order-payment/spec	注文サーバー.注文の代金を支払う	dbc6f9
+order-payment/spec	注文サーバー.注文する	58c1b6
+order-payment/spec	注文サーバー.注文する.カートが空	a450ff
+order-payment/spec	注文サーバー.注文する.注文完了	8aa6fe
+order-payment/spec	注文サーバー.注文の代金を支払う	8964da
 order-payment/spec	注文サーバー.注文の代金を支払う > 決済.代金を請求する	15f4ed
 order-payment/spec	注文サーバー.注文の代金を支払う.カードが利用不可	061844
 order-payment/spec	注文サーバー.注文の代金を支払う.一時的に利用不可	51751f
@@ -128,7 +133,7 @@ order-payment/spec	注文サーバー.注文の代金を支払う.支払い処�
 order-payment/spec	注文サーバー.注文の代金を支払う.支払い完了	2e84ac
 order-payment/spec	注文サーバー.注文の代金を支払う.支払い済み	cabaa5
 order-payment/spec	注文サーバー.注文の代金を支払う.注文が取消済み	3fba6f
-order-payment/spec	注文サーバー.注文を取り消す	069181
+order-payment/spec	注文サーバー.注文を取り消す	7cb511
 order-payment/spec	注文サーバー.注文を取り消す > 決済.代金を返金する	f9dec1
 order-payment/spec	注文サーバー.注文を取り消す.一時的に利用不可	51751f
 order-payment/spec	注文サーバー.注文を取り消す.取消処理中	e994cf

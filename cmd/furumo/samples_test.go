@@ -164,7 +164,7 @@ func TestSampleMarkers(t *testing.T) {
 func TestSampleE2ECoverage(t *testing.T) {
 	for dir, want := range map[string]string{
 		"../../samples/meeting-room/spec":      "e2e: 3 scenario(s) marked e2e. they do not cover 0 of the 2 call(s) and entry(s). not an error\n",
-		"../../samples/order-payment/spec":     "e2e: 2 scenario(s) marked e2e. they do not cover 0 of the 4 call(s) and entry(s). not an error\n",
+		"../../samples/order-payment/spec":     "e2e: 3 scenario(s) marked e2e. they do not cover 0 of the 5 call(s) and entry(s). not an error\n",
 		"../../samples/order-payment-app/spec": "e2e: 1 scenario(s) marked e2e. they do not cover 0 of the 2 call(s) and entry(s). not an error\n",
 	} {
 		var so, se bytes.Buffer

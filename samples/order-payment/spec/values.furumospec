@@ -1,0 +1,6 @@
+values 注文の明細 {
+  describe "注文する明細の数量"
+
+  item 数量: int 1..99 of 注文サーバー.カート明細 { describe "カートに入れた商品の数"; example 2 }
+  item 注文数量: int 1..99 of 注文サーバー.注文明細 { describe "注文した商品の数"; example 2 }
+}

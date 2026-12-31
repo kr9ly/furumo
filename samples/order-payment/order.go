@@ -19,6 +19,22 @@ const (
 
 type Order struct {
 	Status Status
+	Lines  []OrderLine
+}
+
+// 注文の明細。
+type OrderLine struct {
+	Quantity int
+}
+
+// カート。
+type Cart struct {
+	Lines []CartLine
+}
+
+// カートの明細。
+type CartLine struct {
+	Quantity int
 }
 
 // 決済のサービス。
@@ -44,7 +60,22 @@ type Server struct {
 	Payment Payment
 }
 
-// furumo: 注文サーバー.注文の代金を支払う #dbc6f9
+// furumo: 注文サーバー.注文する #58c1b6
+func (s *Server) Place(c *Cart) (*Order, Result) {
+	if len(c.Lines) == 0 {
+		// furumo: 注文サーバー.注文する.カートが空 #a450ff
+		return nil, Result{Name: "カートが空", Fail: true}
+	}
+	o := &Order{Status: Accepted}
+	for _, l := range c.Lines {
+		o.Lines = append(o.Lines, OrderLine{Quantity: l.Quantity})
+	}
+	c.Lines = nil
+	// furumo: 注文サーバー.注文する.注文完了 #8aa6fe
+	return o, Result{Name: "注文完了"}
+}
+
+// furumo: 注文サーバー.注文の代金を支払う #8964da
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
@@ -78,7 +109,7 @@ func (s *Server) Pay(o *Order) Result {
 	return Result{Name: "支払い完了"}
 }
 
-// furumo: 注文サーバー.注文を取り消す #069181
+// furumo: 注文サーバー.注文を取り消す #7cb511
 func (s *Server) Cancel(o *Order) Result {
 	switch o.Status {
 	case Cancelled:

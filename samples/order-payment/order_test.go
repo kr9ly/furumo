@@ -1,6 +1,9 @@
 package orderpayment
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // 決まった結果を返す決済。呼び出された回数を数える。
 type fakePayment struct {
@@ -99,4 +102,27 @@ func TestCancelWhileCharging(t *testing.T) {
 // furumo: 注文を取り消す.取り消しの途中の注文は取り消せない #65a92d
 func TestCancelWhileRefunding(t *testing.T) {
 	testCase{status: Refunding, want: Result{"取消処理中", true}, after: Refunding, operation: cancel}.run(t)
+}
+
+// furumo: 注文する.カートの中身を注文する #fc8664
+func TestPlace(t *testing.T) {
+	c := &Cart{Lines: []CartLine{{Quantity: 2}, {Quantity: 3}}}
+	o, got := (&Server{}).Place(c)
+	if got != (Result{Name: "注文完了"}) {
+		t.Fatalf("結果= %v, want 注文完了", got)
+	}
+	if o.Status != Accepted || !slices.Equal(o.Lines, []OrderLine{{Quantity: 2}, {Quantity: 3}}) {
+		t.Errorf("注文= %+v", *o)
+	}
+	if len(c.Lines) != 0 {
+		t.Errorf("カートに明細が残っている: %+v", c.Lines)
+	}
+}
+
+// furumo: 注文する.空のカートは注文できない #5f3df8
+func TestPlaceEmptyCart(t *testing.T) {
+	o, got := (&Server{}).Place(&Cart{})
+	if got != (Result{"カートが空", true}) || o != nil {
+		t.Errorf("結果= %v, 注文= %v", got, o)
+	}
 }

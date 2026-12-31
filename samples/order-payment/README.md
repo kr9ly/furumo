@@ -2,7 +2,7 @@
 
 AIがfurumospecを変えても、コードを直さなければ、furumospecとコードは乖離する。furumoは、その乖離している箇所を、AIのエージェントに報告する。エージェントは、報告が無くなるまでコードとテストを直す。
 
-この見本は、注文の支払いと取り消しを行うサーバーを題材にして、その報告を実際の変更で示す。furumoとfurumospecの説明は [ルートのREADME](../../README.md) にある。
+この見本は、カートの中身を注文し、支払い、取り消すサーバーを題材にして、その報告を実際の変更で示す。注文する操作は、カートの明細ごとに注文の明細を作り、カートを空にする。furumoとfurumospecの説明は [ルートのREADME](../../README.md) にある。
 
 ## 開発での使い方
 
@@ -22,7 +22,7 @@ AIに実装を任せるときは、次の2つを完了の条件にする。
 マーカーは、コメントに「furumo: 名前」と書く。名前は、furumospecの中の名前である。そのうしろの「#」と6桁の値はハッシュで、AIや人ではなく、furumoが書き込む。支払う操作を実装した関数には、次のように書いてある。
 
 ```go
-// furumo: 注文サーバー.注文の代金を支払う #dbc6f9
+// furumo: 注文サーバー.注文の代金を支払う #8964da
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
@@ -71,12 +71,12 @@ AIは、`move` の行の「受付済み」を「取消済み」に直す。こ�
 
 ### 2. furumoが、乖離しているコードとテストを報告する
 
-AIが `furumo drift -code . -since main spec/` を実行すると、furumoは、コードを2箇所とテストを1つ報告する。ほかの11個のテストは報告しない。この変更で、テストするシナリオの内容が変わらないからである。
+AIが `furumo drift -code . -since main spec/` を実行すると、furumoは、コードを2箇所とテストを1つ報告する。ほかの13個のテストは報告しない。この変更で、テストするシナリオの内容が変わらないからである。
 
 報告の1つ目は、決済を呼び出す行である。
 
 ```
-order.go:61: changed in furumospec: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
+order.go:92: changed in furumospec: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
   removed: call 決済.代金を請求する() > when fail カードが利用不可 > move 注文.状況: 請求中 to 受付済み
   added: call 決済.代金を請求する() > when fail カードが利用不可 > move 注文.状況: 請求中 to 取消済み
 ```
@@ -88,7 +88,7 @@ order.go:61: changed in furumospec: 注文サーバー.注文の代金を支払�
 報告の2つ目は、カードが使えない場合のテストである。
 
 ```
-order_test.go:48: changed in furumospec: 注文の代金を支払う.カードが使えず支払えない
+order_test.go:51: changed in furumospec: 注文の代金を支払う.カードが使えず支払えない
   removed: state changes: 注文サーバー: 状態「注文.状況」が「受付済み」になる
   added: state changes: 注文サーバー: 状態「注文.状況」が「取消済み」になる
 ```
@@ -98,7 +98,7 @@ furumoは、テストの報告に、そのシナリオの中で変わった状�
 報告の3つ目は、支払う関数の先頭である。
 
 ```
-order.go:47: changed in furumospec: 注文サーバー.注文の代金を支払う
+order.go:78: changed in furumospec: 注文サーバー.注文の代金を支払う
   call changed inside: 注文サーバー.注文の代金を支払う > 決済.代金を請求する. it appears at that call's marker
 ```
 
@@ -118,9 +118,9 @@ AIが `-fill` を付けて実行すると、furumoは、ハッシュの無いマ
 
 ```
 $ furumo drift -code . -fill spec/
-order.go:47: wrote #510e7a: 注文サーバー.注文の代金を支払う
-order.go:61: wrote #70986d: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
-order_test.go:48: wrote #c7a70b: 注文の代金を支払う.カードが使えず支払えない
+order.go:78: wrote #8a04a6: 注文サーバー.注文の代金を支払う
+order.go:92: wrote #70986d: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
+order_test.go:51: wrote #c7a70b: 注文の代金を支払う.カードが使えず支払えない
 ```
 
 ハッシュが合わないマーカーを、`-fill` は書き換えない。そのため、AIが見直していない箇所に、新しいハッシュが書き込まれることは無い。
@@ -143,13 +143,13 @@ furumoが報告する乖離は、3種類ある。
 
 ```
 $ furumo check spec/
-spec/server.furumospec:50: call 決済.代金を請求する() does not handle the fail "限度額超過"
+spec/server.furumospec:82: call 決済.代金を請求する() does not handle the fail "限度額超過"
 ```
 
 支払う操作の中の決済の呼び出しが、増えた結果を処理していない、というエラーである。AIがfurumospecの支払う操作に、この結果を処理する文を足す。そのあと `furumo drift -code . -since main spec/` を実行すると、furumoは、決済を呼び出している行を報告する。支払う関数の先頭も報告されるが、下の出力では省いてある。
 
 ```
-order.go:61: changed in furumospec: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
+order.go:92: changed in furumospec: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
   added: call 決済.代金を請求する() > callee may return: fail 限度額超過
   added: call 決済.代金を請求する() > when fail 限度額超過 > move 注文.状況: 請求中 to 受付済み
   added: call 決済.代金を請求する() > when fail 限度額超過 > fail カードが利用不可
@@ -163,8 +163,8 @@ furumospecに操作を足すと、furumoは、マーカーが1つも無い操作
 
 ```
 $ furumo drift -code . spec/
-spec/server.furumospec:69: no marker: 注文サーバー.注文の状況を取得する
-spec/server.furumospec:71: no marker: 注文サーバー.注文の状況を取得する.取得完了
+spec/server.furumospec:140: no marker: 注文サーバー.注文の状況を取得する
+spec/server.furumospec:143: no marker: 注文サーバー.注文の状況を取得する.取得完了
 ```
 
 1行目が操作で、2行目がその操作が返す結果である。行の先頭は、furumospecのファイル名と行番号である。シナリオを足した場合は、テストの無いシナリオが同じ形で報告される。
@@ -174,11 +174,11 @@ spec/server.furumospec:71: no marker: 注文サーバー.注文の状況を取�
 furumospecから結果を消すと、furumoは、その結果の名前を参照しているマーカーのある行を報告する。次の出力は、AIが、取り消す操作が返す結果のうち「取消処理中」をfurumospecから消したときの報告から、この種類の2行を抜き出したものである。
 
 ```
-order.go:95: removed from furumospec: 注文サーバー.注文を取り消す.取消処理中
-order_test.go:99: removed from furumospec: 注文を取り消す.取り消しの途中の注文は取り消せない
+order.go:126: not in furumospec: 注文サーバー.注文を取り消す.取消処理中
+order_test.go:102: not in furumospec: 注文を取り消す.取り消しの途中の注文は取り消せない
 ```
 
-`order.go:95` は、消した結果を返している行である。`order_test.go:99` は、その結果を検証していたテストである。AIは、この2行のコードを消す。
+`order.go:126` は、消した結果を返している行である。`order_test.go:102` は、その結果を検証していたテストである。AIは、この2行のコードを消す。
 
 ## furumoが報告しない乖離
 

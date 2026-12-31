@@ -20,12 +20,44 @@ system 決済 as ネットワーク越し {
 system 注文サーバー as ネットワーク越し {
   describe "注文のサーバー"
 
+  entity カート {
+    external "カートは、このfurumospecの外で作る"
+    references 明細: カート明細 [*] inverse カート "カートに入っている明細"
+  }
+
+  entity カート明細 {
+    external "カートに商品を追加する操作は、このfurumospecには書かない"
+    references カート: カート [1] "明細が入っているカート"
+  }
+
+  entity 注文明細 {
+    references 注文: 注文 [1] "明細が含まれる注文"
+    @note "注文の明細は、注文したあとに変えない"
+  }
+
   entity 注文 {
     state 状況: 受付済み   { describe "注文を受け付けた。まだ支払っていない" }
               | 請求中     { describe "代金を請求している" }
               | 支払い済み { describe "支払いが済んでいる" }
               | 返金中     { describe "代金を返金している" }
               | 取消済み   { describe "注文の取り消しが済んでいる" }
+  }
+
+  entry 注文する command by アプリ {
+    describe "カートの中身を注文する"
+    given カート: カート "購入者のカート"
+    given 中身: カート明細 [*] "カートの明細" { カート is カート }
+
+    when none 中身 {
+      fail カートが空
+    }
+
+    when any 中身 {
+      create 新しい注文: 注文 "今回の注文" { 状況 = 受付済み }
+      create 新しい明細: 注文明細 [*] from 中身 "注文の明細" { 注文 = 新しい注文; 注文数量 = 中身.数量 }
+      delete all 中身
+      result 注文完了
+    }
   }
 
   entry 注文の代金を支払う command by アプリ idempotent {

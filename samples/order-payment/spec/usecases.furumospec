@@ -53,3 +53,14 @@ usecase 注文を取り消す {
     scenario 取り消しの途中の注文は取り消せない
   }
 }
+
+usecase 注文する {
+  from 注文サーバー.注文する
+
+  case any 中身 {
+    scenario カートの中身を注文する { e2e }
+  }
+  case none 中身 {
+    scenario 空のカートは注文できない
+  }
+}
