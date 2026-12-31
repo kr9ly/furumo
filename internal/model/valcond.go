@@ -343,6 +343,8 @@ type condWriter struct {
 	vl *valueLayer
 	// 呼び出しの前の値として名前を書く項目（事後条件の文。afterTo が、1文ごとに決める）
 	prior map[int32]bool
+	// 集合の all を、比べ方を否定した any の文にしているあいだ真。「1件以上ある」の代わりに「1件も無い」と書く
+	none bool
 }
 
 // 式が、操作で入れる値（by）の項目を含むか。
@@ -771,6 +773,9 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 		return condPhrase{}, false
 	}
 	it := &w.vl.items[l.item]
+	if a.quant == "all" && it.parent >= 0 && w.vl.items[it.parent].coll != "" {
+		return condPhrase{}, false
+	}
 	if l.count && (a.r.item >= 0 || b.r.item >= 0) || !l.count && (it.kind != vInt || (it.parent >= 0) != (a.quant == "all")) {
 		return condPhrase{}, false
 	}
@@ -984,7 +989,9 @@ func (w *condWriter) pinned(l, r vOperand, op string) (string, bool) {
 	return "", false
 }
 
-// any と all の文。「数が在庫数より大きい明細がある」「全部の明細で数が在庫数以下」。
+// any と all の文。一覧（many）は「数が在庫数より大きい明細がある」「全部の明細で数が在庫数以下」。
+// レコードの集合（条件で選ぶ given と関連端）は「…に、数が在庫数より大きい明細が1件以上ある」。
+// 集合の all は、比べ方を否定して「…に、…が1件も無い」と書く。
 // any は、比べた文の終わりの形で「の」を付けるかを決める（「今日より前の明細がある」「数が3より大きい明細がある」）。
 func (w *condWriter) quantify(x *vExpr, p condPhrase) condPhrase {
 	if x.quant == "" || x.l.item < 0 {
@@ -994,11 +1001,23 @@ func (w *condWriter) quantify(x *vExpr, p condPhrase) condPhrase {
 	if it.parent < 0 {
 		return p
 	}
-	list := w.vl.items[it.parent].name
-	if x.quant == "any" {
-		if w.vl.items[it.parent].setGiven() {
-			return condPhrase{list + "に、" + p.attr() + w.vl.items[it.parent].srcRefs[0][1] + "が1件以上ある", endRu}
+	set := &w.vl.items[it.parent]
+	list := set.name
+	if set.coll != "" {
+		what := p.attr() + set.srcRefs[0][1]
+		switch {
+		case x.quant == "any" && w.none:
+			w.none = false
+			return condPhrase{list + "に、" + what + "が1件も無い", endAdj}
+		case x.quant == "any":
+			return condPhrase{list + "に、" + what + "が1件以上ある", endRu}
 		}
+		if neg := w.vl.negExpr(x); neg.kind != exNot {
+			w.none = true
+			return w.phrase(neg, false)
+		}
+	}
+	if x.quant == "any" {
 		return condPhrase{p.attr() + list + "がある", endRu}
 	}
 	return condPhrase{"全部の" + list + "で" + p.text, p.end}

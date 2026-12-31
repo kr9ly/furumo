@@ -325,7 +325,7 @@ func TestRelationCollectionAfterChangeElements(t *testing.T) {
   decision 判定する() {`, 1)
 	src += "values 上限値 {\n  item 定員: int 0..1000 of グループサーバー.グループ { describe \"定員\" }\n  グループサーバー.上限 is 内 when any 会員.グループ.定員 >= 100\n  グループサーバー.上限 is 超え when not (any 会員.グループ.定員 >= 100)\n}\n"
 	doc := collDoc(t, src)
-	want := "「追加先のグループ」の追加後に、定員が99の「追加する会員」のグループがある"
+	want := "「追加先のグループ」の追加後に、「追加する会員」のグループに、定員が99のグループが1件以上ある"
 	if !strings.Contains(doc, want) {
 		t.Errorf("行が無い: %s\n%s", want, doc)
 	}

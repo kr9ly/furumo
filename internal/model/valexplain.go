@@ -610,18 +610,16 @@ func (rw *rowWriter) quantify(a vAtom, s string, noun bool) string {
 	if a.quant < 0 {
 		return s
 	}
-	list := rw.vl.items[a.quant].name
-	if rw.vl.items[a.quant].setGiven() {
-		// 主語が条件の付いた名前なので、件を後ろに言う（「出荷が「未出荷」の注文に、合計が0のものがある」）
-		if noun {
-			s += "の"
-		}
-		return list + "に、" + s + "ものがある"
+	set := &rw.vl.items[a.quant]
+	list := set.name
+	if noun {
+		s += "の"
 	}
-	if !noun {
-		return s + list + "がある"
+	if set.coll != "" {
+		// レコードの集合（条件で選ぶ given と関連端）は、件を後ろに言う（「出荷が「未出荷」の注文に、合計が0の注文が1件以上ある」）
+		return list + "に、" + s + set.srcRefs[0][1] + "が1件以上ある"
 	}
-	return s + "の" + list + "がある"
+	return s + list + "がある"
 }
 
 // 日付の切り替わりの文。値の列で確認できる形にする。
