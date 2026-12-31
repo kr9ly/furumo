@@ -1828,6 +1828,10 @@ func (f *flow) describe(e env) string {
 		if slices.ContainsFunc(missing, func(p string) bool { return strings.HasPrefix(k, p) && (v == nil || v.st.Name != syntax.ExistState) }) {
 			continue
 		}
+		// 始めから存在し、無くならないレコードは、存在することを例に書かない
+		if v != nil && v.st.Kind == alwaysExistsKind {
+			continue
+		}
 		if text := describeValue(k, v, e.val(k)); text != "" {
 			parts = append(parts, text)
 		}

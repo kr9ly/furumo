@@ -6,6 +6,6 @@ testdata/corpus/relations/group/group.furumospec:9: warning: "状態" has no inc
 testdata/corpus/relations/group/group.furumospec:9: warning: "状態" has no outgoing transition from "有効"
 testdata/corpus/relations/group/group.furumospec:9: warning: "状態" has no outgoing transition from "退会済み"
 testdata/corpus/relations/group/group.furumospec:14: warning: "状態" has no outgoing transition from "削除済み"
-testdata/corpus/relations/group/group.furumospec:14: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<グループサーバー.グループ#1>" exists, "<グループサーバー.グループ#1>.状態" is "削除済み", "<グループサーバー.会員#1>" exists
+testdata/corpus/relations/group/group.furumospec:14: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<グループサーバー.グループ#1>.状態" is "削除済み"
   one path from the initial state (other paths may lead there too):
     1. "グループサーバー.会員がいないグループを消す" runs and ends with "消した"

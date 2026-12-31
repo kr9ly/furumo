@@ -2,7 +2,7 @@ exit 0
 == stdout
 no errors. 5 warning(s). 1 file(s), 1 system(s), 0 screen(s), 3 usecase(s)
 == stderr
-testdata/corpus/relation-values/key/key.furumospec:10: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.端末#1>" exists, "<サーバー.端末#1>.いまの認証キー" is "<サーバー.認証キー#1>", "<サーバー.端末#1>.状態" is "稼働中", "<サーバー.認証キー#1>.状態" is "有効", "<サーバー.認証キー#1>.端末" is "<サーバー.端末#1>", "<サーバー.認証キー#2>.状態" is "無効", "<サーバー.認証キー#2>.端末" is "<サーバー.端末#1>"
+testdata/corpus/relation-values/key/key.furumospec:10: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<サーバー.端末#1>.いまの認証キー" is "<サーバー.認証キー#1>", "<サーバー.端末#1>.状態" is "稼働中", "<サーバー.認証キー#1>.状態" is "有効", "<サーバー.認証キー#1>.端末" is "<サーバー.端末#1>", "<サーバー.認証キー#2>.状態" is "無効", "<サーバー.認証キー#2>.端末" is "<サーバー.端末#1>"
   one path from the initial state (other paths may lead there too):
     1. "サーバー.端末を登録する [キー=<サーバー.認証キー#2>, 端末=<サーバー.端末#1>]" runs and ends with "登録完了"
     2. "サーバー.商品の一覧を取得する [キー=<サーバー.認証キー#2>, 端末=<サーバー.端末#1>]" runs and ends with "一覧取得完了"

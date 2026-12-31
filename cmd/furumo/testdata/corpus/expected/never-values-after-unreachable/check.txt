@@ -3,6 +3,6 @@ exit 0
 no errors. 2 warning(s). 1 file(s), 1 system(s), 0 screen(s), 1 usecase(s)
 == stderr
 testdata/corpus/never-values/after-unreachable/spec.furumospec:6: warning: "状況" has no outgoing transition from "支払い済み"
-testdata/corpus/never-values/after-unreachable/spec.furumospec:6: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<店.注文#1>" exists, "<店.注文#1>.状況" is "支払い済み"
+testdata/corpus/never-values/after-unreachable/spec.furumospec:6: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<店.注文#1>.状況" is "支払い済み"
   one path from the initial state (other paths may lead there too):
     1. "店.支払う" runs and ends with "支払った"

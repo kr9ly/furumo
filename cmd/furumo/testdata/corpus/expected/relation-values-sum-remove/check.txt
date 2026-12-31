@@ -2,4 +2,4 @@ exit 0
 == stdout
 no errors. 1 warning(s). 1 file(s), 1 system(s), 0 screen(s), 1 usecase(s)
 == stderr
-testdata/corpus/relation-values/sum-remove/sum-remove.furumospec:8: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<グループサーバー.グループ#1>" exists, "<グループサーバー.会員#1>" exists
+testdata/corpus/relation-values/sum-remove/sum-remove.furumospec:8: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: all states are at their initial value

@@ -2,6 +2,6 @@ exit 0
 == stdout
 no errors. 1 warning(s). 1 file(s), 1 system(s), 0 screen(s), 1 usecase(s)
 == stderr
-testdata/corpus/relation-values/add/add.furumospec:8: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<グループサーバー.グループ#1>" exists, "<グループサーバー.会員#1>" exists, "<グループサーバー.会員#1>.グループ" contains "<グループサーバー.グループ#1>"
+testdata/corpus/relation-values/add/add.furumospec:8: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<グループサーバー.会員#1>.グループ" contains "<グループサーバー.グループ#1>"
   one path from the initial state (other paths may lead there too):
     1. "グループサーバー.グループに追加する" runs and ends with "追加した"
