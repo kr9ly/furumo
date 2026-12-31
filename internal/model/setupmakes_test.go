@@ -61,8 +61,7 @@ func TestSetupMakesByDeleteAndCreate(t *testing.T) {
 	other := strings.NewReplacer(
 		"entity 下書き {}", "entity 下書き {}\n  entity メモ {}",
 		"given 下書き: 下書き \"消す下書き\"\n    delete 下書き", "given メモ: メモ \"消すメモ\"\n    delete メモ")
-	// まとめて作る create [*] と、まとめて消す「delete all 一覧」。逆方向の関連端の delete all は、テストデータが削除を
-	// 反映しないので、数えない
+	// まとめて作る create [*] と、まとめて消す「delete all 一覧」と、逆方向の関連端の delete all
 	deleteSet := strings.NewReplacer(
 		"given 下書き: 下書き \"消す下書き\"\n    delete 下書き", "given 消す一覧: 下書き [*] \"消す下書きの一覧\"\n    delete all 消す一覧")
 	createAll := strings.NewReplacer(
@@ -79,7 +78,7 @@ func TestSetupMakesByDeleteAndCreate(t *testing.T) {
 		{"作る操作", create.Replace(setupMakesSrc), false},
 		{"まとめて作る操作", createAll.Replace(setupMakesSrc), false},
 		{"一覧をまとめて消す操作", deleteSet.Replace(setupMakesSrc), false},
-		{"関連端の先をまとめて消す操作", deleteAll.Replace(setupMakesSrc), true},
+		{"関連端の先をまとめて消す操作", deleteAll.Replace(setupMakesSrc), false},
 		{"受け取らない種類を消す操作", other.Replace(setupMakesSrc), true},
 	} {
 		rejected := false

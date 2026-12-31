@@ -140,9 +140,7 @@ func (m *Model) readEntities(sq sequence) map[*syntax.Entity]bool {
 	return out
 }
 
-// scenarioのどの経路でも、まとめて作るか消すレコードの種類（create … [*] と「delete all 一覧」）。
-// 逆方向の関連端の「delete all 名前.関連端」は数えない。テストデータが、この削除のあとの集合を、前の手順の値とつないで
-// いないと扱わず、準備した値のままの行を出すため
+// scenarioのどの経路でも、まとめて作るか消すレコードの種類（create … [*] と delete all）
 func remadeByAll(sq *sequence) map[*syntax.Entity]bool {
 	var out map[*syntax.Entity]bool
 	for _, p := range sq.all {

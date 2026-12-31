@@ -747,7 +747,7 @@ type traceRel struct {
 	members []setMember
 	// "member"で、始めに無いので集合の候補にしなかった組。同じ組で2回分けないために持つ
 	absent []setMember
-	// "move"が create … [*] か「delete all 一覧」なら、まとめて作るか消すレコードの種類。存在の state の遷移は記録に無いので、ここで持つ
+	// "move"が create … [*] か delete all なら、まとめて作るか消すレコードの種類。存在の state の遷移は記録に無いので、ここで持つ
 	remade *syntax.Entity
 	// "move"が「delete all 名前.関連端」なら、空になる集合の名前
 	cleared string
@@ -1379,6 +1379,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					ev := traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
 					ev.relw().cleared = fc.norm(it.Target[0]) + "." + it.Target[1]
 					ev.relw().others = othersUnchanged(f.m.deleteAlls[it].target)
+					ev.relw().remade = f.m.deleteAlls[it].target
 					// どの件が消えるかは決まらないので、その entity の集合は、抜けた件が決まらないとする
 					for _, set := range f.m.starSets {
 						if set.entity == f.m.deleteAlls[it].target {
