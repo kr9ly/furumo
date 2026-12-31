@@ -237,13 +237,38 @@ func (m *Model) setName(name string, triggers map[string]bool) (string, bool) {
 		if set.given.Name != name || triggers != nil && !slices.Contains(own, syntax.Item(set.given)) {
 			continue
 		}
-		s, ok := m.setSubject(set, m.givenName)
+		s, ok := m.setSubject(set, func(name string) string { return m.givenNameBeside(set.given, name) })
 		if !ok || out != "" && s != out {
 			return "", false
 		}
 		out = s
 	}
 	return out, out != ""
+}
+
+// given g と同じ本体に書いた given name の、仕様書の文の名前。同じ本体に無ければ givenName。
+// 操作ごとに同じ名前の given の説明が違うときに、集合の主語が、ほかの操作の説明にならないようにする。
+func (m *Model) givenNameBeside(g *syntax.Given, name string) string {
+	for _, tr := range m.allTriggers() {
+		body, _, _, found := m.trigger(tr)
+		if !found {
+			continue
+		}
+		var own bool
+		walkLowerItems(body, func(it syntax.Item) { own = own || it == syntax.Item(g) })
+		if !own {
+			continue
+		}
+		for _, it := range body {
+			if x, ok := it.(*syntax.Given); ok && x.Name == name {
+				if p := m.givenPhrase(body, x, 0); p != "" {
+					return p
+				}
+			}
+		}
+		break
+	}
+	return m.givenName(name)
 }
 
 // 条件の相手の given の、仕様書の文の名前。
