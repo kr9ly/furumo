@@ -413,7 +413,14 @@ func (w *walker) createEachEvent(c *eachCreate, fc fctx) traceEvent {
 	if len(values) > 0 {
 		label += ": " + strings.Join(values, "、")
 	}
-	return traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
+	ev := traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
+	ev.relw().each = c.stmt
+	return ev
+}
+
+// 経路が create … [*] の文 s を通ったか。
+func createsEach(p *keptPath, s *syntax.Create) bool {
+	return slices.ContainsFunc(p.trace, func(e traceEvent) bool { return e.rel().each == s })
 }
 
 // メッセージに、名前を引用符つきで並べる。

@@ -242,6 +242,9 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			for _, x := range inc {
 				included = appendUniqueString(included, x)
 			}
+			if cells[c] == "" && vl.items[c.item].kind == vMany {
+				cells[c] = "-"
+			}
 			cellKey = append(cellKey, fmt.Sprint(c), cells[c])
 		}
 		// 期待値の列は、表の行の全部を合わせた列にする（期待値の無い行は「-」）
@@ -295,11 +298,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		t.exps = append(t.exps, exp)
 		var ev []string
 		for _, e := range each {
-			if r.model == nil {
-				ev = append(ev, "-")
-				continue
+			v := "-"
+			if r.model != nil && createsEach(&tc.path, e.stmt) {
+				if x := modelValue(vl, r.model, e.coll, []int32{e.kid}); x != "" {
+					v = x
+				}
 			}
-			ev = append(ev, modelValue(vl, r.model, e.coll, []int32{e.kid}))
+			ev = append(ev, v)
 		}
 		t.eachVal = append(t.eachVal, ev)
 		t.others = append(t.others, r)

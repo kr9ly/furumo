@@ -583,7 +583,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				// テストケースが値を入れる入力欄は、行が読まなくても例の値（テストする人は、手順で何かの値を入れる）
 				row = append(row, exampleText(vl, c))
 			case r.model != nil && !reads[c] && copied[c]:
-				row = append(row, modelValue(vl, r.model, c, kids[c], members[c]...))
+				// 値の組が値を決めない（元の集合を読まない）行は「-」
+				if x := modelValue(vl, r.model, c, kids[c], members[c]...); x != "" {
+					row = append(row, x)
+				} else {
+					row = append(row, "-")
+				}
 			case r.model == nil || !reads[c]:
 				row = append(row, "-")
 			case relText(vl, r.rels, c) != "":
@@ -596,8 +601,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				included = append(included, inc...)
 				if it := &vl.items[c]; v == "" && entered[c] {
 					v = exampleText(vl, c)
-				} else if v == "" && (it.kind == vEnum || it.kind == vInt) {
-					// 値の組が値を決めない（どの値でもテストの結果は変わらない）、例の無い列挙と整数。空の欄は、例の無い境界だけにする
+				} else if v == "" && (it.kind == vEnum || it.kind == vInt || it.kind == vMany) {
+					// 値の組が値を決めない（どの値でもテストの結果は変わらない）、例の無い列挙と整数と集合。空の欄は、例の無い境界だけにする
 					v = "-"
 				}
 				row = append(row, v)
@@ -625,12 +630,14 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			row[2] = strings.Join(included, "。")
 		}
 		for _, e := range each {
-			switch {
-			case r.model == nil:
-				row = append(row, "-")
-			default:
-				row = append(row, modelValue(vl, r.model, e.coll, []int32{e.kid}))
+			v := "-"
+			// 作らない経路の行は、期待値が無い。値の組が値を決めない（元の集合を読まない）行も「-」
+			if r.model != nil && createsEach(&tc.path, e.stmt) {
+				if x := modelValue(vl, r.model, e.coll, []int32{e.kid}); x != "" {
+					v = x
+				}
 			}
+			row = append(row, v)
 		}
 		key := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00")
 		if id, ok := seen[key]; ok {

@@ -146,6 +146,7 @@ func (m *Model) createEachStmts() []*syntax.Create {
 type eachColumn struct {
 	coll, kid int32
 	target    string
+	stmt      *syntax.Create
 }
 
 // トリガー path の create [*] が写す値の列。
@@ -173,7 +174,7 @@ func (m *Model) eachColumns(path []string) []eachColumn {
 			}
 			for i, x := range m.vals.items {
 				if x.parent == coll && m.vals.items[x.base].name == f.from {
-					out = append(out, eachColumn{coll: coll, kid: int32(i), target: f.name})
+					out = append(out, eachColumn{coll: coll, kid: int32(i), target: f.name, stmt: c})
 					break
 				}
 			}

@@ -728,6 +728,8 @@ type traceEvent struct {
 
 // 経路の記録の、関係の欄。
 type traceRel struct {
+	// "move"が create … [*] なら、その文。テストデータは、この記録がある経路の行にだけ、作るレコードの値を出す
+	each *syntax.Create
 	// "given"で、集合を受け取る given についての条件（none 一覧、all 一覧.状態 is 確定）。経路は、この条件が成り立つ側を通る。
 	// 条件の Path の先頭が given の名前
 	set *syntax.Atom
