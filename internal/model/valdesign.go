@@ -796,11 +796,21 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				}
 				seen[k] = true
 				// 組のほかの条件（「会員の種類が一般で予約の件数が3以上」の「会員の種類が一般」）を、境界値の文の前に置く
-				others, gk := m.boundOthers(p, r.model, ca, ev)
+				before, after, gk := m.boundOthers(p, r.model, ca, ev)
+				others := andOf(before, after)
 				text := rw.atRow(r.model, rw.rowItems(c.atom), func() string {
 					t := rw.atomSentence(c.atom, c.atom.l.c-c.shift)
-					if others != nil {
-						t = rw.w.phrase(others, false).link() + t
+					// 書いた順につなぐ（同値分割の表の条件の欄と同じつなぎ方）
+					if after != nil {
+						// 要素の条件の境界は「…が1件以上ある」、ほかは名詞で終わる
+						p := condPhrase{t, endNoun}
+						if c.atom.quant >= 0 {
+							p.end = endRu
+						}
+						t = p.link() + rw.w.phrase(after, false).text
+					}
+					if before != nil {
+						t = rw.w.phrase(before, false).link() + t
 					}
 					return t
 				})
@@ -1075,11 +1085,12 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 // 同値パーティションの条件のうち、行の値で成り立つ and のまとまりから、境界の点の条件（点と同じ項目を比べる条件）を除いたもの。
 // 無ければ nil。境界値の文だけでは、どの組の境界かが読めない（「予約の件数が2」は、一般の会員の境界か、学生の会員の境界か）。
 // known が偽なら、行の値で、どのまとまりが成り立つかを決められなかった。
-func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, ev *rowEval) (*vExpr, bool) {
+// 組のほかの条件は、境界の点の条件より前に書いたもの（before）と、あとに書いたもの（after）に分ける。
+func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, ev *rowEval) (before, after *vExpr, known bool) {
 	if p.expr == nil || md == nil {
-		return nil, true
+		return nil, nil, true
 	}
-	known := true
+	known = true
 	vl := m.vals
 	k := atomKey(at, false)
 	for _, d := range disjuncts(p.expr) {
@@ -1090,7 +1101,7 @@ func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, ev *rowEval) (*
 		if !ok || !h {
 			continue
 		}
-		var others []*vExpr
+		var ahead, behind []*vExpr
 		found := false
 		for _, c := range conjuncts(d) {
 			hit := false
@@ -1098,22 +1109,36 @@ func (m *Model) boundOthers(p *vPartition, md *vModel, at vAtom, ev *rowEval) (*
 				ak := atomKey(a, false)
 				hit = hit || ak.x == k.x && ak.y == k.y && ak.quant == k.quant
 			}
-			if hit {
+			switch {
+			case hit:
 				found = true
-			} else {
-				others = append(others, c)
+			case found:
+				behind = append(behind, c)
+			default:
+				ahead = append(ahead, c)
 			}
 		}
-		if !found || len(others) == 0 {
+		if !found || len(ahead)+len(behind) == 0 {
 			continue
 		}
-		x := others[0]
-		for _, o := range others[1:] {
-			x = &vExpr{kind: exAnd, a: x, b: o}
-		}
-		return x, true
+		return andOf(ahead...), andOf(behind...), true
 	}
-	return nil, known
+	return nil, nil, known
+}
+
+// 式の and。nil は数えない。1つも無ければ nil。
+func andOf(xs ...*vExpr) *vExpr {
+	var out *vExpr
+	for _, x := range xs {
+		switch {
+		case x == nil:
+		case out == nil:
+			out = x
+		default:
+			out = &vExpr{kind: exAnd, a: out, b: x}
+		}
+	}
+	return out
 }
 
 // どの組の境界かを決められなかった境界値の、表の下の文と箇条書き。

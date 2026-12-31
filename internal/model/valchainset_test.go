@@ -70,3 +70,20 @@ func TestChainSetNotes(t *testing.T) {
 		}
 	}
 }
+
+// 境界値の組のほかの条件は、書いた順につなぐ。集合の条件が先なら、そのあとに1件の条件を続ける。
+func TestBoundaryConditionOrder(t *testing.T) {
+	m := loadDirFiles(t, "testdata/chainset")
+	if err := m.SetScope([]string{"サーバー"}); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := view.Render(m.testDesignDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	want := "合計が4999の注文が1件以上あり、「取り下げる注文」の合計が1000以上 |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	}
+}
