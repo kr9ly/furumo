@@ -222,6 +222,8 @@ go install github.com/kr9ly/furumo/cmd/furumo@latest
 
 仕様書はMarkdownで生成する。図はmermaidの記法で書く。GitHubと多くのエディターが、図として表示する。
 
+状態遷移グラフの検査の結果は、利用者のキャッシュのディレクトリに保存して、次の実行で使う。`-no-cache` を付けると使わない。`furumo cache clean` で全部消す（`furumo guide check`）。
+
 ## 速さ
 
 AIは、furumospecを直すたびに `furumo check` を実行する。ネットショップの見本で、その実行にかかる時間は、0.5秒である。
