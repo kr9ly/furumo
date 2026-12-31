@@ -61,6 +61,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 |---|---|
 | `"…" has no outgoing transition from "…"` | その値から変わる文が無い。終わりの値なら、そのままでよい。値の中の `state` の値は、自分の `move` で出るか、親の値が、中がその値のときに出れば、出られるものとする。親が出るのが、中が別の値のときだけなら、この警告が出る |
 | `… has no outgoing transition from "…" other than leave to. while the screen is shown, … stays …` | その値から出るのは、画面を離れたときの `leave to` だけで、画面を表示しているあいだは変わらない。外側の値だけが `leave to` を持つ中の値にも出る。親の値にこの警告が出るときは、中の値には重ねて出さない |
+| `"…" is created, but no operation changes or deletes it` | その `entity` のレコードを `create` する操作があって、消す操作も、作ったあとに変える操作も無い。意図どおりなら、`entity` の `{ }` に `@note` で理由を書く。その `entity` の `state` の値に「出る遷移が無い」の警告が出るときは、重ねて出さない |
 | `"…" can stay "…", which is declared transient: …` | `transient` を書いた値のまま止まる経路がある。経路の最後の行の分岐で、値を戻す。止まってよいと人が決めたら、その値の `{ }` に `@note` で理由を書く |
 | `"…" has no incoming transition into "…"` | その値に入る文が無い。`external` の書き忘れか、使わない値 |
 | `no entry that screen "…" calls reads data item "…"` | 画面の操作から呼ぶ `entry` が、欄の値を条件で読まない。欄がテストデータとつながらず、値を入れる手順も出ない。読む条件を `values` に書くか、欄を消す |

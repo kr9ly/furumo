@@ -1964,7 +1964,7 @@ func (m *Model) reportFlow() {
 	for p, where := range m.flow.cycles {
 		m.notef(p, "repeating call self has a path back to the same state: %s. the condition for it to end cannot be determined from the furumospec", where)
 	}
-	m.reportEdges()
+	m.reportNeverChanged(m.reportEdges())
 	m.reportNavigation()
 	for at := range m.flow.sameSkipped {
 		m.notef(at, "there are too many givens of the same entity, so the check for the same-instance case was skipped. only the case where all are different instances was checked")
@@ -1988,7 +1988,9 @@ func (m *Model) reportFlow() {
 // leave to のほかに出る遷移の無い値は、画面を表示しているあいだは出られないので、そのことを書いて警告する。
 // 外側の値だけが leave to を持つ中の値も、戻ったときは外側の leave to が当たるので、同じ文で警告する。
 // transient を書いた値に出る遷移が無ければ、宣言と両立しないので、エラーにする。
-func (m *Model) reportEdges() {
+func (m *Model) reportEdges() map[*syntax.State]bool {
+	// 出る遷移の無い値を知らせた state
+	stuck := map[*syntax.State]bool{}
 	infos := m.stateInfos()
 	// go exit のあるsystemの、exit reset のentity
 	resets := map[*syntax.State]bool{}
@@ -2044,16 +2046,20 @@ func (m *Model) reportEdges() {
 				// アプリを閉じると、exit reset のentityのstateは初期値に戻る。閉じることを、出る遷移に数える
 			case isTransient(v):
 				// 止まっていてはいけないと宣言したのに、出る遷移が無い。leave to は、画面を離れたときだけの遷移なので、数えない
+				stuck[st] = true
 				m.errf(transientOf(v), "%q is declared transient, but %q has no outgoing transition from %q", v.Name, st.Name, v.Name)
 			case parentStays(st):
 				// 中のstateを持つ親の値に、出る遷移が無い。親の値の警告が、画面を表示しているあいだ止まることを言っているので、中の値には重ねて出さない
 			case leaveToOf(v) != nil || m.leaveOuter(st):
+				stuck[st] = true
 				m.notef(v, "%q has no outgoing transition from %q other than leave to. while the screen is shown, %q stays %q", st.Name, v.Name, st.Name, v.Name)
 			default:
+				stuck[st] = true
 				m.notef(v, "%q has no outgoing transition from %q", st.Name, v.Name)
 			}
 		}
 	}
+	return stuck
 }
 
 func (m *Model) leaves(st *syntax.State, value string) bool {

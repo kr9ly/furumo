@@ -562,6 +562,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			m.resolveBody(it.Body, sc)
 		}
 	}
+	// 上の解決で決まった指す先を読むので、あとで記録する
+	for _, it := range items {
+		m.recordLifecycle(it, sc)
+	}
 }
 
 func (m *Model) hasTrigger(sys *System, name string) bool {

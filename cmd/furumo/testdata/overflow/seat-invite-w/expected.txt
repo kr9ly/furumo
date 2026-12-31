@@ -4,6 +4,7 @@ seat.furumospec:6: warning: there are 9 node(s) with no outgoing edge. no trigge
     1. "サーバー.招待枠を作る [招待元=<サーバー.予約#2>, 控室=<サーバー.席#1>]" runs and ends with "作成完了"
     2. "サーバー.予約する [予約=<サーバー.予約#1>, 席=<サーバー.席#1>, 紹介=<サーバー.予約#2>]" runs, then waits for "データベース.書き込む"
     3. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する", which ends with "予約完了"
+seat.furumospec:7: warning: "予約" is created, but no operation changes or deletes it
 seat.furumospec:22: call データベース.書き込む() does not handle "通信エラー", the fail of shape "ネットワーク越し"
 seat.furumospec:25: "席.状態" may be "予約済み" at this point, which is not written as a source value. it happens when "データベース.書き込む" returning result "書き込み完了" to "サーバー.予約する" changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
@@ -13,7 +14,7 @@ seat.furumospec:25: "席.状態" may be "予約済み" at this point, which is n
     4. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する", which ends with "予約完了"
     5. "データベース.書き込む" returns result "書き込み完了" to "サーバー.予約する"
 system "サーバー": paths with more than 2 calls in progress at the same time, or more than 2 records of "予約", were not searched
-2 error(s), 2 warning(s)
+2 error(s), 3 warning(s)
 graph 1: 32 node(s) (27 waiting), 108 edge(s)
   state: サーバー.席.状態
   nodes with no edge to another node: 9. e.g. "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.予約#2>" exists, "<サーバー.予約#2>.席" is "<サーバー.席#1>", "<サーバー.席#1>.状態" is "予約済み" / "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.予約#2>" exists, "<サーバー.予約#2>.席" is "<サーバー.席#1>", "<サーバー.予約#3>" exists, "<サーバー.予約#3>.席" is "<サーバー.席#1>". waiting call(s): サーバー.予約する [予約=<サーバー.予約#1>, 席=<サーバー.席#1>, 紹介=<サーバー.予約#2>]@22:データベース.書き込む, サーバー.予約する [予約=<サーバー.予約#1>, 席=<サーバー.席#1>, 紹介=<サーバー.予約#2>]@22:データベース.書き込む / "<サーバー.予約#1>" exists, "<サーバー.予約#1>.席" is "<サーバー.席#1>", "<サーバー.予約#2>" exists, "<サーバー.予約#2>.席" is "<サーバー.席#1>", "<サーバー.予約#3>" exists, "<サーバー.予約#3>.席" is "<サーバー.席#1>", "<サーバー.席#1>.状態" is "予約済み". waiting call(s): サーバー.予約する [予約=<サーバー.予約#1>, 席=<サーバー.席#1>, 紹介=<サーバー.予約#2>]@22:データベース.書き込む
