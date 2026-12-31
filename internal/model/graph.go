@@ -2157,13 +2157,9 @@ func (s graphStore) key(st *syntax.State) string {
 	return s.prefix + st.Name
 }
 
-func (s graphStore) value(st *syntax.State) (int, bool) {
-	i, ok := s.e.tab.ids[s.key(st)]
-	if !ok || i >= len(s.e.v) || s.e.v[i] == unset {
-		return 0, false
-	}
-	return int(s.e.v[i]), true
-}
+// 値は get で読む。leave や値の中の state の初期化は、前の値で結果が変わるので、状態のグラフの覚え書きが、読んだキーに
+// 数える必要がある。
+func (s graphStore) value(st *syntax.State) (int, bool) { return s.e.get(s.key(st)) }
 
 func (s graphStore) set(st *syntax.State, v int) { s.e.put(s.key(st), v) }
 
