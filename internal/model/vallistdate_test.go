@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 一覧の中の日付の比べ方は、日付の言い方で書く（「今日の1日前」「今日と同じか後」）。前は、数の言い方（「今日より1小さい」「今日以上」）だった。
+// 一覧の中の日付の比べ方は、日付の言い方で書く（「今日の1日前」「今日以後」）。前は、数の言い方（「今日より1小さい」「今日以上」）だった。
 func TestListDateWording(t *testing.T) {
 	m := loadRefundWith(t, listDateSpec)
 	data := renderTestDataScope(t, m, []string{"サーバー"})

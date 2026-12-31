@@ -231,7 +231,7 @@ func TestInnerSentences(t *testing.T) {
 		{at(id("上限"), id("カートの数"), 1), "カートの数が上限以上"},
 		{at(id("在庫数"), zeroRef, 1), "在庫数が0"},
 		{at(zeroRef, id("在庫数"), -1), "在庫数が2以上"},
-		{at(id("終了"), id("開始"), 3), "終了が開始の2日後と同じか前"},
+		{at(id("終了"), id("開始"), 3), "終了が開始の2日後以前"},
 		{at(id("開始"), id("終了"), -3), "終了が開始の4日以上後"},
 	} {
 		if got := rw.innerSentence(c.a, nil); got != c.want {

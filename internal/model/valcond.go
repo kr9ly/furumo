@@ -511,11 +511,11 @@ func comparePred(op, rhs string, timeKind bool, item bool) string {
 		case "<":
 			return rhs + "より前"
 		case "<=":
-			return rhs + "と同じか前"
+			return rhs + "以前"
 		case ">":
 			return rhs + "より後"
 		case ">=":
-			return rhs + "と同じか後"
+			return rhs + "以後"
 		}
 	}
 	switch op {
@@ -1030,7 +1030,7 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 		return w.quantify(x, condPhrase{join(subj, v, step && !inList && w.isBy(l), false), endNoun})
 	}
 	rhs := w.operand(r, of, inList)
-	// 一覧の中の項目は、その項目の型で書く（日付なら「今日と同じか後」）
+	// 一覧の中の項目は、その項目の型で書く（日付なら「今日以後」）
 	kof := of
 	if l.item >= 0 && !l.count && w.vl.items[l.item].parent >= 0 {
 		kof = &w.vl.items[l.item]

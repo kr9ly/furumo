@@ -566,7 +566,7 @@ func (rw *rowWriter) innerSentence(a vAtom, m *vModel) string {
 		pred = rs + "より" + mag(-delta-1) + small + "数以上"
 	}
 	if timeKind {
-		pred = strings.Replace(strings.Replace(pred, "数以下", "と同じか前", 1), "数以上", "と同じか後", 1)
+		pred = strings.Replace(strings.Replace(pred, "数以下", "以前", 1), "数以上", "以後", 1)
 		if strings.HasPrefix(pred, rs+"より") {
 			pred = rs + "の" + strings.TrimPrefix(pred, rs+"より")
 		}

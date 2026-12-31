@@ -20,7 +20,7 @@ sequenceDiagram
   participant p0 as 図書館の検索用の端末
   participant p1 as 図書館のサーバー
   p0->>p1: 貸出できる本の一覧を求める
-  Note over p1: 状態が貸出可。展示の終了日の有無がなしか、今日が展示の終了日と同じか前
+  Note over p1: 状態が貸出可。展示の終了日の有無がなしか、今日が展示の終了日以前
   Note over p1: 端末の版はなしか前の版
   p1-->>p0: 取得完了
 ```
@@ -32,7 +32,7 @@ sequenceDiagram
   participant p0 as 図書館の検索用の端末
   participant p1 as 図書館のサーバー
   p0->>p1: 貸出できる本の一覧を求める
-  Note over p1: 状態が貸出可。展示の終了日の有無がなしか、今日が展示の終了日と同じか前
+  Note over p1: 状態が貸出可。展示の終了日の有無がなしか、今日が展示の終了日以前
   Note over p1: 端末の版は今の版
   p1-->>p0: 変更なし
 ```

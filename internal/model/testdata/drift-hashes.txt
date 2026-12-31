@@ -19,7 +19,7 @@ coupon/spec	サーバー.クーポンを適用する.有効期限切れ	05b5a5
 coupon/spec	サーバー.クーポンを適用する.該当するクーポンなし	af348c
 coupon/spec	サーバー.クーポンを適用する.適用完了	884a5b
 coupon/spec	サーバー.クーポンを適用する.配布終了	f2991e
-coupon/spec	サーバー.利用可否を判定する	585107
+coupon/spec	サーバー.利用可否を判定する	0ebfde
 meeting-room/spec	アプリ.予約の完了.一覧を開く	96bc38
 meeting-room/spec	アプリ.予約の確認.一覧へ戻る	21a2f8
 meeting-room/spec	アプリ.予約の確認.予約ボタンを押す	e008bb
@@ -511,10 +511,10 @@ shop/spec	サーバー.カートを取得する.カートが空	56616c
 shop/spec	サーバー.カートを取得する.ログイン期限切れ	9eb006
 shop/spec	サーバー.カートを取得する.購入できない商品あり	a27602
 shop/spec	サーバー.カートを取得する.購入可	628cec
-shop/spec	サーバー.カードで注文を確定する	c4637c
+shop/spec	サーバー.カードで注文を確定する	1b5813
 shop/spec	サーバー.カードで注文を確定する > ログインを確認する	57c0b9
 shop/spec	サーバー.カードで注文を確定する > 出荷を依頼する	806ec6
-shop/spec	サーバー.カードで注文を確定する > 決済.与信を確保する	ff320d
+shop/spec	サーバー.カードで注文を確定する > 決済.与信を確保する	8ac6f6
 shop/spec	サーバー.カードで注文を確定する > 注文をやめる	fe20c1
 shop/spec	サーバー.カードで注文を確定する > 注文を始める	257a53
 shop/spec	サーバー.カードで注文を確定する.カートが空	a450ff
@@ -1344,9 +1344,9 @@ guide/value-types.md#1	出口を通る.夜間は出られない	82d08a
 guide/value-types.md#1	駐車場.出庫する	fae611
 guide/value-types.md#1	駐車場.出庫する.ゲートが閉鎖中	d701b3
 guide/value-types.md#1	駐車場.出庫する.出庫可	6fc11d
-guide/value-types.md#1	駐車場.駐車料金を精算する	027a9b
+guide/value-types.md#1	駐車場.駐車料金を精算する	0de19d
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.割引券を確認する	8f425c
-guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.料金を確認する	c708d1
+guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.料金を確認する	fe7530
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.車を検索する	6a15cb
 guide/value-types.md#1	駐車場.駐車料金を精算する.ナンバーの形式が不正	611108
 guide/value-types.md#1	駐車場.駐車料金を精算する.割引券が利用不可	803d71

@@ -1,3 +1,9 @@
-exit 0
+exit 1
 == stdout
+testdata/corpus/expense/src/server.ts:160: changed in furumospec: 経費サーバー.トークンを確かめる
+testdata/corpus/expense/src/server.ts:169: changed in furumospec: 経費サーバー.内容を確かめる
+testdata/corpus/expense/src/server.ts:186: changed in furumospec: 経費サーバー.締め切りを確かめる
+testdata/corpus/expense/src/server.ts:262: changed in furumospec: 経費サーバー.取り消し期限を確かめる
+testdata/corpus/expense/test/server-revoke.test.ts:100: changed in furumospec: 承認を取り消す.内容が変わった一次承認済みの申請は取り消せない
+testdata/corpus/expense/test/server-revoke.test.ts:132: changed in furumospec: 承認を取り消す.内容が変わった承認済みの申請は取り消せない
 == stderr
