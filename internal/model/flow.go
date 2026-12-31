@@ -160,9 +160,18 @@ func mustSameEnv(what string, got, want env) {
 	}
 }
 
+// 書くキーは、読んだキーにも数える。状態のグラフの覚え書きは、結果を開始の組み合わせとの差分で持つので、今の値を読まずに
+// 書く所（tx の取り消し、delete）があると、開始の値と同じ値を書いた結果が、違う値の組み合わせに当たったときに書かれない。
+func (e env) noteWrite(key string, i int) {
+	if t := e.tab.trace; t != nil {
+		t.note(e.tab, key, i, true)
+	}
+}
+
 // 値を1つ変えた組み合わせを、新しく作って返す。
 func (e env) with(key string, value int) env {
 	i := e.tab.id(key)
+	e.noteWrite(key, i)
 	n := len(e.v)
 	if i >= n {
 		n = i + 1
@@ -179,6 +188,7 @@ func (e env) with(key string, value int) env {
 // その場で値を入れる。作ったばかりの組み合わせにだけ使う。
 func (e env) put(key string, value int) {
 	i := e.tab.id(key)
+	e.noteWrite(key, i)
 	for len(e.v) <= i {
 		e.v = append(e.v, unset)
 	}
@@ -187,7 +197,12 @@ func (e env) put(key string, value int) {
 
 // その場で値を外す。作ったばかりの組み合わせにだけ使う。
 func (e env) del(key string) {
-	if i, ok := e.tab.ids[key]; ok && i < len(e.v) {
+	i, ok := e.tab.ids[key]
+	if !ok {
+		return
+	}
+	e.noteWrite(key, i)
+	if i < len(e.v) {
 		e.v[i] = unset
 	}
 }
