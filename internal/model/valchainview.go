@@ -351,7 +351,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		if !containsInt(t.cases, r.tcase) {
 			t.cases = append(t.cases, r.tcase)
 		}
-		for _, n := range ch.notes {
+		for _, n := range ch.tableNotes(ch.notes) {
 			t.notes = appendUniqueString(t.notes, n)
 		}
 		for _, n := range notes[r.tcase] {
@@ -843,6 +843,8 @@ type E2EValueGap struct {
 	Value string
 	// 上限で解けず、作れるかどうか分からない
 	Unsolved bool
+	// つないでいないので出していないときの、集合の呼び名。ほかは空
+	Unlinked string
 }
 
 // E2EValueGaps は、E2Eのテストデータで、前の手順の after が書いた値のあとでは作れなかったものを返す。
@@ -869,9 +871,9 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 	var out []E2EValueGap
 	for _, s := range secs {
 		rw := newRowWriter(s.m.vals)
-		gap := func(ci, step int, value string, unsolved bool) {
+		gap := func(ci, step int, value string, unsolved bool, unlinked string) {
 			tc := s.cases[ci]
-			g := E2EValueGap{System: system, Case: tc.num, Step: tc.nums.at(step), Value: value, Unsolved: unsolved}
+			g := E2EValueGap{System: system, Case: tc.num, Step: tc.nums.at(step), Value: value, Unsolved: unsolved, Unlinked: unlinked}
 			if tc.scen != nil {
 				g.File, g.Line = tc.scen.Pos()
 				g.Scenario = tc.scen.Name
@@ -886,7 +888,7 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 		for _, bo := range s.blocks {
 			for _, r := range bo.rows {
 				if r.aim == aimNever && r.never > 0 {
-					gap(r.tcase, r.never, "", false)
+					gap(r.tcase, r.never, "", false, "")
 				}
 			}
 			for _, b := range bo.blocked {
@@ -894,7 +896,7 @@ func (m *Model) stepValueGaps(system string, secs []vSectionRows) []E2EValueGap 
 				if !b.whole {
 					value = rw.rowCondition(&vValRow{cites: []vCite{b.cite}})
 				}
-				gap(b.tcase, b.step, value, b.unsolved)
+				gap(b.tcase, b.step, value, b.unsolved, b.unlinked)
 			}
 		}
 	}

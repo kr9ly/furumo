@@ -92,6 +92,39 @@ func (m *Model) namedEntity(body []syntax.Item, sc scope, name string) *syntax.E
 	return out
 }
 
+// 集合のレコードを変えうる entity。ents から、条件の相手だけの entity を除く。条件が相手そのものと比べるだけ
+// （「会員 is 会員」）なら、相手の値が変わっても、集合に入るレコードと、その値は変わらない。条件が相手の項目を読むとき
+// （右辺が2語以上）と、関連端の集合は、除かない。
+func (m *Model) changingEntities(coll int32, ents map[*syntax.Entity]bool) map[*syntax.Entity]bool {
+	it := &m.vals.items[coll]
+	if !it.setGiven() {
+		return ents
+	}
+	out := map[*syntax.Entity]bool{}
+	partnerRead := false
+	for _, set := range m.starSets {
+		if set.given.Name != it.coll {
+			continue
+		}
+		out[set.entity] = true
+		var walk func(x syntax.Expr)
+		walk = func(x syntax.Expr) {
+			switch x := x.(type) {
+			case *syntax.Binary:
+				walk(x.Left)
+				walk(x.Right)
+			case *syntax.Compare:
+				partnerRead = partnerRead || x.Right != nil && len(x.Right.Path) > 1 || len(x.Left.Path) > 1
+			}
+		}
+		walk(set.given.Set)
+	}
+	if partnerRead {
+		return ents
+	}
+	return out
+}
+
 // 前の手順の本体が、entity の集まり ents のレコードを変える文。無ければ ""。文は「注文を作成する」の形で、表の下の文に使う。
 // 名前が解けない文は、変えるとみなす。
 func (m *Model) changeIn(body []syntax.Item, sc scope, ents map[*syntax.Entity]bool) string {
@@ -157,6 +190,7 @@ func (m *Model) setLink(coll int32, cs *caseSteps, wrote map[int32]bool, multi m
 	if !ok {
 		return 0, "", false
 	}
+	ents = m.changingEntities(coll, ents)
 	for ref := range multi {
 		if sys := m.Systems[ref[0]]; sys != nil && others[sys.Entities[ref[1]]] {
 			return 0, "", false

@@ -143,17 +143,15 @@ func TestChainSetUnchanged(t *testing.T) {
 	}
 }
 
-// 前の手順が集合の条件の state を変えれば、つながず、変える手順を言う。
+// 前の手順が集合の条件の state を変えれば、つながず、変える手順を言う。集合を読む行は出さない。
 func TestChainSetChanged(t *testing.T) {
 	doc := renderChainSetDir(t, "testdata/chainsetchanged")
-	for _, want := range []string{
-		"手順1: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 手順2: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計）",
-		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順1が注文の出荷を変えるので、前の手順の値とつないでいない\n",
-		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文の合計は、手順のあいだで同じ注文の値か決まらないので、前の手順の値とつないでいない\n",
-	} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("%q が出力に無い:\n%s", want, doc)
-		}
+	want := "会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順1が注文の出荷を変えるので、前の手順の値とつないでいない。この値を読む行は出していない。テストケース: "
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	}
+	if strings.Contains(doc, "手順1: 会員が") {
+		t.Errorf("つないでいない集合の列がある:\n%s", doc)
 	}
 }
 

@@ -56,7 +56,7 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		// 値の探索が上限で止まったテストケースは、節を消さずに言う。行があれば表の下に、無ければ表の代わりに
 		t := unsolvedText(sec.unsolved, sec.data != nil || len(sec.extra) > 0)
 		var limits []string
-		for _, x := range []string{t, undecidedText(sec.undecided)} {
+		for _, x := range append([]string{t, undecidedText(sec.undecided)}, sec.unlinked...) {
 			if x != "" {
 				limits = append(limits, x)
 			}
@@ -158,6 +158,7 @@ type valueTestSection struct {
 	scens      []*syntax.Scenario
 	unsolved   []string    // 値の探索が上限で止まったテストケースの番号。data が nil なら、行が1つも無い
 	undecided  []string    // 前の手順が作るレコードの値が決まらず、行の無いテストケースの番号
+	unlinked   []string    // つないでいない集合を読むので、行を出していないことを言う文
 	cases      []vTestCase // 節のテストケース。表の番号の列は、cases の num
 	inputs     *view.Table // 見る範囲が入力欄を持つ system のときの、入力欄に入れる値の表（valinputdata.go）
 	inputCases int         // inputs に載せたテストケースの数（同じ行をまとめる前の数）
@@ -222,6 +223,14 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 			for _, n := range unsolved {
 				present[n] = true
 			}
+			for _, n := range s.caseNums(func(b vRowsOut) (idx []int) {
+				for _, u := range b.unlinked {
+					idx = append(idx, u.tcase)
+				}
+				return idx
+			}) {
+				present[n] = true
+			}
 			if tbl != nil {
 				for _, r := range tbl.Rows {
 					present[r[0]] = true
@@ -256,13 +265,13 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 				items = m.addItemRows(items, ids, nil, nil)
 			}
 		}
-		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 && len(s.undecidedNums()) == 0 && inputs == nil {
+		if (tbl == nil || len(tbl.Rows) == 0) && len(extra) == 0 && len(unsolved) == 0 && len(s.undecidedNums()) == 0 && len(s.unlinkedTexts()) == 0 && inputs == nil {
 			continue
 		}
 		if tbl != nil && len(tbl.Rows) == 0 {
 			tbl = nil
 		}
-		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved, undecided: s.undecidedNums(), inputs: inputs, inputCases: inputCases}
+		sec := valueTestSection{usecase: sq.usecase, key: sq.usecase.Name + "\x00" + strings.Join(s.from.Path, "."), trigger: sq.trigger, hasBlock: s.from.HasBlock, items: items, data: tbl, extra: extra, plainNotes: plainNotes, unsolved: unsolved, undecided: s.undecidedNums(), unlinked: s.unlinkedTexts(), inputs: inputs, inputCases: inputCases}
 		for _, c := range s.cases {
 			sec.scens = append(sec.scens, c.scen)
 		}

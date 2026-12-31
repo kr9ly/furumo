@@ -181,6 +181,8 @@ type vRowsOut struct {
 	eachUnmet []int
 	// 前の手順のあとでは作れなかった点（つながなければ作れる）。テストケースの順
 	blocked []vBlocked
+	// つないでいない集合を読むので、行を出さなかったテストケース
+	unlinked []vUnlinkedCase
 }
 
 // 前の手順のあとでは作れなかった点。
@@ -190,6 +192,8 @@ type vBlocked struct {
 	step  int // 値を書いた、いちばん後ろの前の手順の番号
 	// 上限で解けず、作れるかどうか分からない。whole は、点でなく、テストケースの全部の値
 	unsolved, whole bool
+	// つないでいないので出していない点の、集合の呼び名
+	unlinked string
 }
 
 // 組み合わせの行の、テストケースあたりの上限。
@@ -258,6 +262,7 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			}
 		}
 		d.cur = nil
+		rows = d.dropUnlinked(ci, c, rows, &out)
 		d.boundRels(rows)
 		for i := range rows {
 			rows[i].keys = d.rowKeys(&rows[i])
@@ -265,7 +270,7 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			if cm, ok := d.fullOf[rows[i].model]; ok {
 				rows[i].chain, rows[i].full = cm.ch, cm.full
 			} else if ch := c.chainAt(rows[i].at); ch != nil && ch.broken {
-				rows[i].unchained = ch.notes
+				rows[i].unchained = ch.tableNotes(ch.notes)
 			}
 			if rows[i].at < len(c.afters) {
 				rows[i].afters = d.afterVals(&rows[i], c.afters[rows[i].at])

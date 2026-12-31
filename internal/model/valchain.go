@@ -332,6 +332,10 @@ type vChain struct {
 	absorbed bool
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
+	// 前の手順が変えるのに、つないでいない集合。この集合を読む行は出さない（valunlinked.go）
+	unlinked []unlinkedSet
+	// 節の末尾で言う理由の文。表の下には重ねて書かない
+	said map[string]bool
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
 	broken bool
 	// 同じレコードの項目の対応
@@ -451,22 +455,23 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 	// トリガーの経路の分岐。要るときに1回だけ求める
 	var trigHits []pathHit
 	// トリガーが読む集合のうち、前の手順が変えるものの文
-	changedSetNotes := func(gi int, wrote map[int32]bool, linked func(int32) bool) []string {
+	changedSetNotes := func(gi int, wrote map[int32]bool, linked func(int32) bool) (notes []string, unlinked []unlinkedSet) {
 		if trigHits == nil {
 			trigHits = m.triggerHits(pm, &cs.trigger)
 		}
-		var notes []string
 		for _, it := range vl.stepItemsUsed(groupHits(vl, trigHits, gi), nil) {
 			if x := &vl.items[it]; x.kind != vMany || x.coll == "" {
 				continue
 			}
 			if num, what, ok := m.setLink(it, &cs, wrote, multi); !ok && what != "" && !linked(it) {
 				for _, name := range shown(it) {
-					notes = append(notes, fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(num), what))
+					note := fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(num), what)
+					notes = append(notes, note)
+					unlinked = append(unlinked, unlinkedSet{item: it, num: num, name: name, note: note})
 				}
 			}
 		}
-		return notes
+		return notes, unlinked
 	}
 	for gi := range vl.groups {
 		var sources []int
@@ -562,8 +567,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 		if !writes && len(steps) == 0 {
 			// つなぐ材料は作らず、集合のことだけを表の下で言う
-			if notes := changedSetNotes(gi, wrote, func(int32) bool { return false }); len(notes) > 0 {
-				out[gi] = &vChain{trig: cs.trigger.num, nums: cs.nums, broken: true, notes: notes}
+			if notes, unlinked := changedSetNotes(gi, wrote, func(int32) bool { return false }); len(notes) > 0 {
+				out[gi] = &vChain{trig: cs.trigger.num, nums: cs.nums, broken: true, notes: notes, unlinked: unlinked}
 			}
 			continue
 		}
@@ -727,7 +732,9 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 		}
 		// 集合のレコードを何件使うかによらず、前の手順が変える集合は言う
-		for _, note := range changedSetNotes(gi, wrote, func(c int32) bool { return linkOf(c).ok }) {
+		setNotes, unlinked := changedSetNotes(gi, wrote, func(c int32) bool { return linkOf(c).ok })
+		ch.unlinked = unlinked
+		for _, note := range setNotes {
 			ch.notes = appendUniqueString(ch.notes, note)
 		}
 		for _, st := range steps {

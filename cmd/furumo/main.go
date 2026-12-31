@@ -564,6 +564,9 @@ func printValueGaps(stdout io.Writer, what string, gaps []model.E2EValueGap) {
 			if g.Value != "" {
 				text = fmt.Sprintf(value, g.Value)
 			}
+			if g.Unlinked != "" {
+				text += fmt.Sprintf(" (%q changes in that step and is not linked across the steps)", g.Unlinked)
+			}
 			fmt.Fprintf(stdout, "  %s:%d: scenario %q, test case %s: after step %d, %s\n", g.File, g.Line, g.Scenario, g.Case, g.Step, text)
 		}
 	}
