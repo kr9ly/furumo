@@ -1526,12 +1526,7 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 		var ag []*fNode
 		for _, al := range sums {
 			ln := s.linkOf(al)
-			nonneg := ln.c >= 0
-			for _, t := range ln.ts {
-				it := s.b.items[t.ref.item]
-				nonneg = nonneg && t.k > 0 && it.low != nil && it.low.item < 0 && !strings.HasPrefix(it.low.lit, "-")
-			}
-			if nonneg {
+			if s.nonNegative(ln) {
 				ag = append(ag, leaf(lit{kind: lDiff, x: zeroRef, y: vref{item: ln.res, at: al.at}, c: 0}))
 			}
 		}
@@ -1566,20 +1561,51 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 			s.why = whyNone
 		}
 	}
-	if hi > int64(maxCopies) && !slices.ContainsFunc(anys, func(a *fNode) bool { return s.noElement(st, many, alls, a) }) {
+	// 足す値が全部0以上の合計は、1件の値だけで合計の上の端を超えれば、何件あっても超える。any の1件がそうなら、何件でも無い
+	if hi > int64(maxCopies) && !slices.ContainsFunc(anys, func(a *fNode) bool { return s.noElement(st, many, alls, a, sums) }) {
 		s.why = whySum
 		s.unb = []int32{many}
 	}
 	return false
 }
 
-// 全部の件の条件 alls と a の両方を満たす件が、ありえないか。件の中だけの条件で解く（ほかの条件を足しても、ありえないまま）。
-func (s *tsolver) noElement(st *tstate, many int32, alls []*fNode, a *fNode) bool {
+// 合計の足す値が、定数も項目も全部0以上か。
+func (s *tsolver) nonNegative(ln *vLink) bool {
+	nonneg := ln.c >= 0
+	for _, t := range ln.ts {
+		it := s.b.items[t.ref.item]
+		nonneg = nonneg && t.k > 0 && it.low != nil && it.low.item < 0 && !strings.HasPrefix(it.low.lit, "-")
+	}
+	return nonneg
+}
+
+// 全部の件の条件 alls と a の両方を満たし、その件の値だけで sums の上の端を超えない件が、ありえないか。件の中の条件と、
+// 合計の上の端で解く（ほかの条件を足しても、ありえないまま）。
+func (s *tsolver) noElement(st *tstate, many int32, alls []*fNode, a *fNode, sums []actLink) bool {
 	next := st.clone()
 	cp := next.newCopy(many)
 	ag := []*fNode{instNode(a, many, cp, s.b)}
 	for _, x := range alls {
 		ag = append(ag, instNode(x, many, cp, s.b))
+	}
+	for _, al := range sums {
+		ln := s.linkOf(al)
+		if !s.nonNegative(ln) {
+			continue
+		}
+		res, ok := s.varIdx(next, vref{item: ln.res, at: al.at})
+		if !ok {
+			continue
+		}
+		_, top := next.bounds(res)
+		for _, t := range ln.ts {
+			if s.b.items[t.ref.item].parent != many || top >= dMax {
+				continue
+			}
+			r := t.ref
+			r.copy = cp
+			ag = append(ag, leaf(lit{kind: lDiff, x: r, y: zeroRef, c: floorDiv(top-ln.c, t.k)}))
+		}
 	}
 	next.links, next.quants = nil, nil
 	if s.run(next, ag, nil) {

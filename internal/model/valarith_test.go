@@ -251,6 +251,17 @@ rule 足りる(x: int, y: int) { x + y <= 上限 }
 			t.Fatalf("why = %q", got)
 		}
 	})
+	// 1件の値だけで合計の上の端を超える any は、何件でも無い。超えない any は、解ける
+	t.Run("1件で合計の端を超える", func(t *testing.T) {
+		const many = "item 行: many 0.. of サーバー.カート { item 数: int 0..100 { example 1 } }\n"
+		res, _ := solveAssumes(t, items+many+"assume sum 行.数 <= 99\nassume any 行.数 is 100")
+		if res.status != solveUnsat {
+			t.Fatalf("res = %+v", res)
+		}
+		if res, _ := solveAssumes(t, items+many+"assume sum 行.数 <= 99\nassume any 行.数 is 99"); res.status != solveSat {
+			t.Fatalf("res = %+v", res)
+		}
+	})
 	// 上の端の無い項目で「無い」を言い切れないときは、解けなかったと、端を書くべき項目を返す
 	t.Run("端の無い項目で解けない", func(t *testing.T) {
 		res, b := solveAssumes(t, items+"assume u >= 1\nassume u * u is 2 * (v * v)")
