@@ -40,7 +40,7 @@ type vCol struct {
 }
 
 // 前の手順の値をつないだ行の表。rows は、同じ節の、つないだ行（chain が nil でない行と、起きない行）。
-func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string) ([]vShapedTable, []int32) {
+func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string, plain *view.Table) ([]vShapedTable, []int32) {
 	vl := m.vals
 	kids := m.sectionKids(s, nil)
 	root := func(i int32) int32 {
@@ -64,7 +64,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 	var tables []*shaped
 	byKey := map[string]*shaped{}
 	var shownItems []int32
-	nth := map[int]int{}
+	// 記号は、つながない表の行のあとから振る（同じ節で、IDが重ならないように）
+	nth := map[string]int{}
+	if plain != nil {
+		for _, row := range plain.Rows {
+			nth[row[0]]++
+		}
+	}
 	seen := map[string]bool{}
 	for _, r := range rows {
 		ch := r.chain
@@ -240,8 +246,8 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			continue
 		}
 		seen[ckey] = true
-		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[r.tcase])
-		nth[r.tcase]++
+		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[num])
+		nth[num]++
 		t.rows = append(t.rows, row)
 		t.cells = append(t.cells, cells)
 		t.exps = append(t.exps, exp)

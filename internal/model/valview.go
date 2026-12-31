@@ -161,7 +161,7 @@ func (m *Model) valueTestSections(g *Group) []valueTestSection {
 				notes[ci] = c.notes
 			}
 			var shown []int32
-			extra, shown = m.chainTables(s, chained, rw, calls, near, notes)
+			extra, shown = m.chainTables(s, chained, rw, calls, near, notes, tbl)
 			items = m.addItemRows(items, shown, m.sectionKids(s, nil))
 		}
 		// つながない行のテストケースの、値に入れていない前の手順の文
