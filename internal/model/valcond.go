@@ -834,6 +834,19 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 	return w.quantify(a, condPhrase{join(subj, pred, step && !inList && w.isBy(l), false), endNoun}), true
 }
 
+// 式が、下限が0以上の整数の項目だけでできているか。
+func (w *condWriter) sumNonNegative(o vOperand) bool {
+	if o.arith != nil || o.count || o.item < 0 || o.item >= int32(len(w.vl.items)) {
+		return false
+	}
+	it := &w.vl.items[o.item]
+	if it.kind != vInt || it.low == nil || it.low.item >= 0 || len(it.low.terms) > 0 {
+		return false
+	}
+	v, msg := parseConst(it.low.lit, vInt, "")
+	return msg == "" && v >= 0
+}
+
 // 整数の比べる側（項目、件数、整数の合計）と定数の比べ方を、端を含む形にする。
 func (w *condWriter) closedPred(l, r vOperand, op string) (string, vOperand) {
 	if a := l.arith; a != nil && a.op == 's' && w.intOperand(a.l) && len(l.terms) == 0 {
@@ -1058,6 +1071,10 @@ func (w *condWriter) notAtEnd(l, r vOperand) string {
 // 整数の項目と定数の比べ方が、項目の範囲の端と合わせて1つの値に決まるなら、その値。
 func (w *condWriter) pinned(l, r vOperand, op string) (string, bool) {
 	it := w.own(l)
+	// 下限が0以上の整数の項目の合計は、下限が0（件数が0なら合計は0）。上限は持たない
+	if a := l.arith; a != nil && a.op == 's' && w.sumNonNegative(a.l) && len(l.terms) == 0 {
+		it = &vItem{kind: vInt, low: &vOperand{item: -1, lit: "0"}}
+	}
 	if it == nil || it.kind != vInt || l.count || len(l.terms) > 0 || r.item >= 0 || r.str != nil || len(r.terms) > 0 {
 		return "", false
 	}
