@@ -236,6 +236,13 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		var cellKey []string
 		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
 		tc := &s.cases[r.tcase]
+		// create [*] が値を写す集合は、作る経路の行で読む。経路のどの条件も読まなければ、例の値の1件
+		copiedOf := map[int32]*vModel{}
+		for _, e := range each {
+			if r.model != nil && createsEach(&tc.path, e.stmt) && modelValue(vl, r.model, e.coll, kids[e.coll]) == "" {
+				copiedOf[e.coll] = m.copiedModel(&r, e.coll, kids[e.coll])
+			}
+		}
 		members := m.setMembers(tc.sq, &tc.path)
 		var included []string
 		for _, c := range cols {
@@ -243,6 +250,9 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			cells[c], inc = m.chainCell(vl, b, &r, c, reads, entered, kids, members[c.item])
 			for _, x := range inc {
 				included = appendUniqueString(included, x)
+			}
+			if md := copiedOf[c.item]; md != nil && (cells[c] == "" || cells[c] == "-") {
+				cells[c] = modelValue(vl, md, c.item, kids[c.item], members[c.item]...)
 			}
 			if cells[c] == "" && vl.items[c.item].kind == vMany {
 				cells[c] = "-"
@@ -302,7 +312,11 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		for _, e := range each {
 			v := "-"
 			if r.model != nil && createsEach(&tc.path, e.stmt) {
-				if x := modelValue(vl, r.model, e.coll, []int32{e.kid}); x != "" {
+				md := r.model
+				if c := copiedOf[e.coll]; c != nil {
+					md = c
+				}
+				if x := modelValue(vl, md, e.coll, []int32{e.kid}); x != "" {
 					v = x
 				}
 			}

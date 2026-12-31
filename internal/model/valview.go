@@ -585,7 +585,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				row = append(row, exampleText(vl, c))
 			case r.model != nil && !reads[c] && copied[c]:
 				// 値の組が値を決めない（元の集合を読まない）行は「-」
-				if x := modelValue(vl, r.model, c, kids[c], members[c]...); x != "" {
+				x := modelValue(vl, r.model, c, kids[c], members[c]...)
+				if x == "" && slices.ContainsFunc(each, func(e eachColumn) bool { return e.coll == c && createsEach(&tc.path, e.stmt) }) {
+					// create [*] が値を写す集合は、作る経路の行で読む
+					x = modelValue(vl, m.copiedModel(&r, c, kids[c]), c, kids[c], members[c]...)
+				}
+				if x != "" {
 					row = append(row, x)
 				} else {
 					row = append(row, "-")
@@ -634,7 +639,11 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			v := "-"
 			// 作らない経路の行は、期待値が無い。値の組が値を決めない（元の集合を読まない）行も「-」
 			if r.model != nil && createsEach(&tc.path, e.stmt) {
-				if x := modelValue(vl, r.model, e.coll, []int32{e.kid}); x != "" {
+				x := modelValue(vl, r.model, e.coll, []int32{e.kid})
+				if x == "" {
+					x = modelValue(vl, m.copiedModel(&r, e.coll, kids[e.coll]), e.coll, []int32{e.kid})
+				}
+				if x != "" {
 					v = x
 				}
 			}
@@ -666,6 +675,41 @@ func rowLetters(n int) string {
 	}
 	slices.Reverse(s)
 	return string(s)
+}
+
+// create [*] が値を写す集合 coll を、経路のどの条件も読まない行の、値の組。レコードは1件で、値は例の値。例の値が行の
+// 条件（集合の値の項目の条件など）に合わなければ、条件に合う値を解く。解けなければ、行の値の組のまま。
+func (m *Model) copiedModel(r *vValRow, coll int32, kids []int32) *vModel {
+	vl := m.vals
+	one := eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: coll, count: true}, y: zeroRef, c: 1}, quant: -1})
+	base := []*fNode{one}
+	if r.pathF != nil {
+		base = append(base, rowPins(vl, r.model, coll)...)
+		base = append(base, expandQuant(vl, r.pathF, map[int32]int64{coll: 1}))
+	}
+	var pins []*fNode
+	for _, k := range kids {
+		it := &vl.items[k]
+		x := vref{item: k, copy: 1}
+		switch {
+		case !vl.prep.exHas[k] || it.kind == vText:
+		case it.kind == vEnum && !it.ordered:
+			pins = append(pins, leaf(lit{kind: lEnum, x: x, set: 1 << uint(vl.prep.ex[k])}))
+		default:
+			pins = append(pins, eqNode(vAtom{l: lit{kind: lDiff, x: x, y: zeroRef, c: vl.prep.ex[k]}, quant: -1}))
+		}
+	}
+	b := r.block
+	if b == nil {
+		b = vl.all
+	}
+	k := &vChecker{vl: vl, b: b}
+	for _, parts := range [][]*fNode{append(slices.Clone(base), pins...), base} {
+		if res := k.solve(k.withAssumes(fAndOf(parts...))); res.status == solveSat {
+			return res.model
+		}
+	}
+	return r.model
 }
 
 func itemDescribe(it *vItem) string {
