@@ -1231,6 +1231,17 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				}
 				continue
 			}
+			// 集合を結ぶときに、あとで書く given を指す条件の文を作る。文の主語に説明を使うので、先に覚える
+			if len(f.m.starSets) > 0 {
+				for _, later := range stmts[i+1:] {
+					if g, ok := later.(*syntax.Given); ok && g.Text != "" {
+						if w.givenText == nil {
+							w.givenText = map[string]string{}
+						}
+						w.givenText[fc.norm(g.Name)] = g.Text
+					}
+				}
+			}
 			if len(f.m.starSets) > 0 {
 				f.m.putGiven(fc.sc, it)
 				st.env = f.bindLaterGiven(st.env, it.Name, fc)

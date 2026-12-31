@@ -22,7 +22,7 @@ func TestSetupCondNames(t *testing.T) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
 		}
 	}
-	for _, bad := range []string{"中身の数量", "選んだ明細.数量"} {
+	for _, bad := range []string{"中身の数量", "選んだ明細.数量", "「選んだ明細」"} {
 		if strings.Contains(doc, bad) {
 			t.Errorf("furumospec の名前 %q が出力にある:\n%s", bad, doc)
 		}
