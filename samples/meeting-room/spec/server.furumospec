@@ -22,6 +22,7 @@ system 予約サーバー as ネットワーク越し {
     references 枠: 枠 [1] "予約した枠"
     references 会員: 会員 [1] "予約した社員"
     unique 枠
+    @note "予約を取り消す操作を、まだ書いていない。予約が残ったままになるのは、意図どおり"
   }
 
   entry 空きを調べる query by アプリ {
