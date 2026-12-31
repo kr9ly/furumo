@@ -769,7 +769,9 @@ func (m *Model) boundaryTable(s vSectionRows, parts []vPartition, rw *rowWriter,
 				if !subst && p.point >= 0 && s.cases[r.tcase].substAt(p.point) {
 					continue
 				}
-				if lk := m.litKey(ca.l); lk != p.key && (!keySubset(lk, p.key) || !own[atomKey(ca, false)]) {
+				// 集合の合計の葉は、要素の項目も鍵に持つので、同値パーティションの鍵を含んでいればよい（同じ条件に書いた点だけ）
+				sum := vl.listSum(ca.l.x) || vl.listSum(ca.l.y)
+				if lk := m.litKey(ca.l); lk != p.key && (!keySubset(lk, p.key) || !own[atomKey(ca, false)]) && !(sum && own[atomKey(ca, false)] && keySubset(p.key, lk)) {
 					continue
 				}
 				if strict && p.expr != nil && !own[atomKey(ca, false)] {
