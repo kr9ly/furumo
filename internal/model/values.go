@@ -71,6 +71,8 @@ type vShared struct {
 	tgroups []*vTextGroup
 	// assume に書いた state ごとの、列挙の項目の番号（valstate.go）
 	stateOf map[*syntax.State]int32
+	// 行の条件の「名前 is null」の、given の名前ごとの項目の番号（valnull.go）
+	existOf map[string]int32
 	// 補助の項目のつながり（valarith.go）。auxFrozen は、補助の項目を足し終えたフラグ。
 	// 足し終えたあと（並行の処理）は、同じつながりを引くだけで、足さない
 	links     []vLink
@@ -148,6 +150,7 @@ const (
 	srcParent                 // many の中の項目。many のデータソースを継ぐ
 	srcState                  // assume に書いた state の値（valstate.go）。列にも文にも出さない
 	srcAux                    // 計算の項に割り当てた補助の項目（valarith.go）。列にも文にも出さない
+	srcExist                  // 行の条件の「名前 is null」（valnull.go）。列には出さない
 )
 
 type vItem struct {
@@ -1557,6 +1560,8 @@ func (r *vResolver) expr(at syntax.Item, e syntax.Expr) *vExpr {
 		return &vExpr{kind: k, a: r.expr(at, e.Left), b: r.expr(at, e.Right)}
 	case *syntax.NotExpr:
 		return &vExpr{kind: exNot, a: r.expr(at, e.X)}
+	case *syntax.IsNull:
+		return r.existCond(at, e)
 	case *syntax.Compare:
 		l := r.operand(at, e.Left)
 		if e.Values != nil {

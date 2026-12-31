@@ -768,6 +768,10 @@ func (d *rowDeriver) pinOnlyRows(ci int, c vRowCase) []vValRow {
 func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows []vValRow, anySat, anyCond *bool, firstF **fNode) []vValRow {
 	{
 		f, parts, exts := d.pathCond(hits)
+		if pi < len(c.pins) {
+			// 経路が有無を言う given の「is null」は、定数にする。成り立たない側の条件の点は、この経路の境界でない
+			f, parts = d.reduceExistNodes(f, parts, c.pins[pi])
+		}
 		f = d.withPins(f, c, pi)
 		if f == nil {
 			if len(exts) > 0 {

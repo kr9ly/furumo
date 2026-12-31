@@ -60,3 +60,24 @@ func TestCountBeforeDelete(t *testing.T) {
 		t.Errorf("通れる分岐が実行不可能になる:\n%s", all)
 	}
 }
+
+// 値の行の条件の「given is null」。経路が有無を言えば、その側の条件だけが残り、行を書いた順に左右されない。
+func TestRowNullCondition(t *testing.T) {
+	views := func(name string) string {
+		var out, errOut bytes.Buffer
+		if code := run([]string{"views", name, "-system", "サーバー", "testdata/row-null"}, &out, &errOut); code != 0 {
+			t.Fatalf("code %d: %s", code, errOut.String())
+		}
+		return out.String()
+	}
+	data := views("test-data")
+	for _, want := range []string{"| 1 | 1-a |  | - | 存在しない |", "| 2 | 2-a | 数量が上限より1小さい | 99 | 98 |"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+	scenario := views("scenario-tests")
+	if strings.Contains(scenario, "存在しないか") || !strings.Contains(scenario, "明細が存在する<br>- 数量が上限より小さい |") {
+		t.Errorf("経路が言う有無の条件が残る:\n%s", scenario)
+	}
+}

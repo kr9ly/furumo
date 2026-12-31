@@ -137,6 +137,7 @@ func (m *Model) pathDecisions(sq sequence, p keptPath) []pathDecision {
 		} else {
 			pd.texts, pd.ok = m.callCondTexts(pd.system, pd.name, pd.result)
 		}
+		pd.texts = m.existTexts(pd.texts, &p)
 		if h.sub != 0 && pd.ok {
 			ars := vl.subs.at(h.sub)
 			prior := make([]*vAfter, len(ars))

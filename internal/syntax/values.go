@@ -172,6 +172,13 @@ type Compare struct {
 	Values []string `json:"values,omitempty"`
 }
 
+// 「given の名前 is null」「given の名前 is not null」。
+type IsNull struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Not  bool   `json:"not,omitempty"`
+}
+
 // 「項目 in 範囲」「項目 not in 範囲」。
 type InRange struct {
 	Kind  string   `json:"kind"`
@@ -206,6 +213,7 @@ func (*InRange) expr()  {}
 func (*Matches) expr()  {}
 func (*RuleCall) expr() {}
 func (*NotExpr) expr()  {}
+func (*IsNull) expr()   {}
 
 // 式の項。項目の参照（Path）、一覧の件数（Count）、定数（Lit）、項どうしの計算（Arith）のどれか1つに、
 // 定数の足し引き（Terms）が付く。
@@ -861,6 +869,13 @@ func (p *parser) vPrimary() (Expr, error) {
 		if p.atKw("not") {
 			p.pos++
 			op = "is not"
+		}
+		if p.atKw("null") {
+			if quant != "" || len(left.Path) != 1 || left.Count || len(left.Terms) > 0 {
+				return nil, p.errAt(p.peek(), "only the name of a given can be compared with null")
+			}
+			p.pos++
+			return &IsNull{Kind: "isNull", Name: left.Path[0], Not: op == "is not"}, nil
 		}
 		right, err := p.arith()
 		if err != nil {

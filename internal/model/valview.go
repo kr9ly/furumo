@@ -528,7 +528,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			continue
 		}
 		num := s.cases[r.tcase].num
-		row := []string{num, "", rw.rowCondition(&r)}
+		tc := &s.cases[r.tcase]
+		row := []string{num, "", existSubjects(rw.rowCondition(&r), &tc.path)}
 		reads := map[int32]bool{}
 		for _, i := range r.reads {
 			reads[root(i)] = true

@@ -80,8 +80,15 @@ func (m *Model) absentBad(sq *sequence, p *keptPath) (bad []staleHit) {
 			hit = staleHit{point: -1, after: *ar}
 			items = afterReads(m.vals.blocks[ar.block].afters[ar.idx])
 		} else {
+			// 経路と合わない有無を言う行は、この経路では読まない
+			known := map[int32]uint64{}
+			for _, pin := range m.existPins(p) {
+				known[pin.item] = pin.set
+			}
 			for _, row := range m.vals.points[point].rows {
-				items = exprItems(row.expr, items)
+				if x, truth := reduceExist(m.vals, row.expr, known); truth != 0 {
+					items = exprItems(x, items)
+				}
 			}
 		}
 		if gs == nil {

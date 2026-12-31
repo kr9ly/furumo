@@ -1,0 +1,55 @@
+actor 購入者
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity カート {
+    external "会員の登録と一緒に、この仕様の外で作る"
+    references 明細: 明細 [*] inverse カート "カートの明細"
+  }
+  entity 商品 {
+    external "別の仕様で作る"
+    state 販売: 販売中 { describe "販売中" }
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    references 商品: 商品 [1] "明細の商品"
+    unique カート, 商品
+  }
+  decision 数を確かめる() { result 上限以内; result 上限に到達 }
+  entry 追加する command by 購入者 {
+    describe "商品をカートに追加する"
+    given カート: カート "購入者のカート"
+    given 商品: 商品 "追加する商品"
+    given 追加済み: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    call 数を確かめる() {
+      when result 上限以内 {
+        when 追加済み is null { create 追加済み { カート = カート; 商品 = 商品 } }
+        when 追加済み is not null { }
+        result 追加した
+      }
+      when result 上限に到達 { fail 上限に到達 }
+    }
+  }
+}
+shape ネットワーク越し { }
+
+bound 上限: int of サーバー {
+  describe "1つの商品を追加できる上限"
+  example 99
+}
+
+values 追加する {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 1 }
+  サーバー.数を確かめる is 上限以内 when 追加済み is null
+  サーバー.数を確かめる is 上限以内 when 追加済み is not null and 追加済み.数量 < 上限
+  サーバー.数を確かめる is 上限に到達 when 追加済み is not null and 追加済み.数量 >= 上限
+}
+
+usecase 追加する by 購入者 {
+  from サーバー.追加する {
+    case サーバー.数を確かめる is 上限以内 {
+      case 追加済み is null { scenario 新しく追加 }
+      case 追加済み is not null { scenario 数を増やす }
+    }
+    case サーバー.数を確かめる is 上限に到達 { scenario 上限 }
+  }
+}

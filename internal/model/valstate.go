@@ -128,6 +128,7 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 		return nil
 	}
 	pins := append(m.stateOnlyPins(p), m.sizePins(sq, p)...)
+	pins = append(pins, m.existPins(p)...)
 	if sq != nil {
 		pins = append(pins, m.givenPins(sq, p)...)
 	}

@@ -1701,6 +1701,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			by = em
 		}
 		if texts, ok := by.callCondTexts(o.call.to, o.call.callee, o.ret.label); ok {
+			texts = m.existTexts(texts, &p)
 			for _, t := range texts {
 				t, ok := m.assignedCond(assigned, o.at, t)
 				if !ok {
@@ -1765,6 +1766,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if !ok {
 			continue
 		}
+		texts = m.existTexts(texts, &p)
 		for _, t := range texts {
 			t, ok := m.assignedCond(assigned, decidedIn[di], t)
 			if !ok {
@@ -2117,6 +2119,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					continue
 				}
 				texts, _ := m.decisionTexts(ev.from, ev.callee, ev.label)
+				texts = m.existTexts(texts, &keptPath{trace: sp.trace})
 				for _, t := range texts {
 					if t.step && !strings.Contains(actions[i], t.text) {
 						actions[i] += "。" + t.text

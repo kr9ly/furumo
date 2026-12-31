@@ -193,7 +193,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			tables = append(tables, t)
 		}
 		num := s.cases[r.tcase].num
-		row := []string{num, "", rw.rowCondition(&r)}
+		row := []string{num, "", existSubjects(rw.rowCondition(&r), &s.cases[r.tcase].path)}
 		cells := map[vCol]string{}
 		var cellKey []string
 		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
