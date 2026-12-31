@@ -534,6 +534,12 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		}
 		tbl.Columns = append(tbl.Columns, name)
 		items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
+		// 集合と一覧の中の項目。テストする人が値を準備するのに、範囲が要る
+		for _, k := range kids[c] {
+			kid := &vl.items[k]
+			name := it.name + "の" + strings.TrimPrefix(kid.name, it.name+".")
+			items.Rows = append(items.Rows, []string{name, itemDescribe(kid), m.sourceText(it), rangeText(vl, kid), exampleText(vl, k)})
+		}
 	}
 	// 集合の条件に合わないレコードの列。どの行も「-」になる列は出さない。足すレコードは列の値で読めるので、テスト条件に
 	// は書かない
