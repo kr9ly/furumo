@@ -42,7 +42,7 @@ func changedItems(before, after map[string]string) []string {
 
 // テスト条件を変えると、判断を実装するコード（decision）、結果を返すコード（after）、テストデータを使うテスト（scenario）のマーカーが報告される。
 func TestDriftTestConditions(t *testing.T) {
-	base := driftHashesIn(t, "coupon/spec", nil)
+	base := driftHashesIn(t, "testdata/coupon/spec", nil)
 	for _, c := range []struct {
 		name string
 		edit *strings.Replacer
@@ -59,7 +59,7 @@ func TestDriftTestConditions(t *testing.T) {
 			// 両方に当てはまる組のテストデータも変わる
 			"クーポンを適用する.利用回数の上限を超えると適用できない クーポンを適用する.期限が切れたクーポンは適用できない サーバー.利用可否を判定する"},
 	} {
-		got := changedItems(base, driftHashesIn(t, "coupon/spec", c.edit.Replace))
+		got := changedItems(base, driftHashesIn(t, "testdata/coupon/spec", c.edit.Replace))
 		if strings.Join(got, " ") != c.want {
 			t.Errorf("%s: ハッシュが変わった項目: %v", c.name, got)
 		}

@@ -1,6 +1,10 @@
 system サーバー as ネットワーク越し {
   describe "ネットショップのサーバー"
 
+  entity 会員 {
+    external "会員の登録は、このfurumospecには書かない"
+  }
+
   entity クーポン {
     state 登録: 未登録   { describe "入れたコードのクーポンが無い" }
               | 登録済み {
@@ -8,22 +12,26 @@ system サーバー as ネットワーク越し {
                   external "運営者がクーポンを作る。このfurumospecには書かない"
                   @note "クーポンを消す操作は、このfurumospecでは扱わない。登録済みのまま終わるのは意図どおり"
                 }
+    external "運営者がクーポンを作る。このfurumospecには書かない"
   }
 
   entity 注文 {
-    state クーポン: 未適用   { describe "注文にクーポンを使っていない" }
-                  | 適用済み { describe "注文にクーポンを1枚使っている" }
+    external "注文は、注文の仕様で作る"
+    references 会員: 会員 [1] "注文した会員"
+    references 利用: クーポン利用 [0..1] "注文に使っているクーポンの利用"
   }
 
   entity クーポン利用 {
-    @note "その会員とそのクーポンの組。利用回数を持つ（値の層の項目）"
+    references クーポン: クーポン [1] "使ったクーポン"
+    references 会員: 会員 [1] "クーポンを使った会員"
   }
 
   decision 利用可否を判定する() {
-    describe "クーポンの有効期限、利用回数、注文の合計金額からクーポンを使えるかを確かめる"
+    describe "クーポンの有効期限、利用回数、残り枚数、注文の合計金額からクーポンを使えるかを確かめる"
     result 利用可
     fail 有効期限切れ
     fail 利用回数超過
+    fail 配布終了
     fail 最低購入金額未満
   }
 
@@ -31,18 +39,22 @@ system サーバー as ネットワーク越し {
     describe "コードを入れたクーポンを注文に使う"
     given 注文: 注文 "クーポンを使う注文"
     given クーポン: クーポン "入れたコードのクーポン"
+    given 会員: 注文.会員
+    given 利用履歴: クーポン利用 [*] "この会員のこのクーポンの利用" { クーポン is クーポン and 会員 is 会員 }
 
-    when 注文.クーポン is 適用済み { fail クーポン適用済み }
-    when 注文.クーポン is 未適用 {
+    when 注文.利用 is not null { fail クーポン適用済み }
+    when 注文.利用 is null {
       when クーポン.登録 is 未登録 { fail 該当するクーポンなし }
       when クーポン.登録 is 登録済み {
         call 利用可否を判定する() {
           when result 利用可 {
-            move 注文.クーポン: 未適用 to 適用済み
+            create 新しい利用: クーポン利用 "今回の利用" { クーポン = クーポン; 会員 = 会員 }
+            move 注文.利用: null to 新しい利用
             result 適用完了
           }
           when fail 有効期限切れ { fail 有効期限切れ }
           when fail 利用回数超過 { fail 利用回数超過 }
+          when fail 配布終了 { fail 配布終了 }
           when fail 最低購入金額未満 { fail 最低購入金額未満 }
         }
       }
@@ -52,10 +64,13 @@ system サーバー as ネットワーク越し {
   entry クーポンを解除する command by アプリ {
     describe "注文に使ったクーポンを外す"
     given 注文: 注文 "クーポンを外す注文"
+    given 外す利用: 注文.利用
+    given クーポン: 外す利用.クーポン
 
-    when 注文.クーポン is 未適用 { fail クーポン未適用 }
-    when 注文.クーポン is 適用済み {
-      move 注文.クーポン: 適用済み to 未適用
+    when 注文.利用 is null { fail クーポン未適用 }
+    when 注文.利用 is not null {
+      move 注文.利用: 外す利用 to null
+      delete 外す利用
       result 解除完了
     }
   }

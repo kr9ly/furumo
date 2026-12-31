@@ -98,7 +98,7 @@ func TestStepValueCondsOneSetup(t *testing.T) {
 
 // テストデータの行が2つ以上なら、1つの値に決まらない（クーポンの見本の「クーポンを解除する」。利用回数が1と0の2行）。
 func TestStepValueCondsMany(t *testing.T) {
-	paths, _ := filepath.Glob("../../samples/coupon/spec/*.furumospec")
+	paths, _ := filepath.Glob("testdata/coupon/spec/*.furumospec")
 	sort.Strings(paths)
 	var b strings.Builder
 	for _, p := range paths {

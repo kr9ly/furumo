@@ -10,8 +10,8 @@ import (
 // クーポンの見本のテスト条件を書き換えて、テストデータの差分を、サーバーのテストで出す。
 func couponDataDiff(t *testing.T, edit func(string) string) string {
 	t.Helper()
-	before := loadSample(t, "coupon/spec", nil)
-	after := loadSample(t, "coupon/spec", edit)
+	before := loadSample(t, "testdata/coupon/spec", nil)
+	after := loadSample(t, "testdata/coupon/spec", edit)
 	for _, m := range []*Model{before, after} {
 		if err := m.SetScope([]string{"サーバー"}); err != nil {
 			t.Fatal(err)
@@ -76,7 +76,7 @@ func TestDiffTestDataShift(t *testing.T) {
 			t.Errorf("%q が出力に無い。出力:\n%s", want, got)
 		}
 	}
-	if docs := DiffViews(loadSample(t, "coupon/spec", nil), loadSample(t, "coupon/spec", nil)); len(docs) != 0 {
+	if docs := DiffViews(loadSample(t, "testdata/coupon/spec", nil), loadSample(t, "testdata/coupon/spec", nil)); len(docs) != 0 {
 		t.Errorf("同じfurumospecどうしで、変更点の文書が%d個ある", len(docs))
 	}
 }
@@ -124,8 +124,8 @@ func TestDiffTestDataAddedValues(t *testing.T) {
 func TestDiffUntested(t *testing.T) {
 	changes := func(before, after func(string) string) string {
 		t.Helper()
-		b := loadSample(t, "coupon/spec", before)
-		a := loadSample(t, "coupon/spec", after)
+		b := loadSample(t, "testdata/coupon/spec", before)
+		a := loadSample(t, "testdata/coupon/spec", after)
 		for _, m := range []*Model{b, a} {
 			if err := m.SetScope([]string{"サーバー"}); err != nil {
 				t.Fatal(err)

@@ -19,7 +19,12 @@ func loadSample(t *testing.T, dir string, edit func(string) string) *Model {
 
 func loadSampleFiles(t *testing.T, dir string, edit func(string) string) []*syntax.File {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("../../samples", dir, "*.furumospec"))
+	root := "../../samples"
+	// testdata/ で始まる名前は、テストの題材（見本が変わっても、題材は変えない）
+	if strings.HasPrefix(dir, "testdata/") {
+		root = "."
+	}
+	paths, err := filepath.Glob(filepath.Join(root, dir, "*.furumospec"))
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("見本が読めない: %v", err)
 	}

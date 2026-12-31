@@ -1,11 +1,12 @@
 usecase クーポンを適用する {
   from サーバー.クーポンを適用する {
-    case 注文.クーポン is 適用済み { scenario クーポンを適用済みの注文には適用できない }
-    case 注文.クーポン is 未適用 {
+    case 注文.利用 is not null { scenario クーポンを適用済みの注文には適用できない }
+    case 注文.利用 is null {
       case クーポン.登録 is 未登録 { scenario 無いコードのクーポンは適用できない }
       case クーポン.登録 is 登録済み {
         case サーバー.利用可否を判定する is 有効期限切れ { scenario 期限が切れたクーポンは適用できない }
         case サーバー.利用可否を判定する is 利用回数超過 { scenario 利用回数の上限を超えると適用できない }
+        case サーバー.利用可否を判定する is 配布終了 { scenario 残り枚数が無いと適用できない }
         case サーバー.利用可否を判定する is 最低購入金額未満 { scenario 合計金額が足りないと適用できない }
         case サーバー.利用可否を判定する is 利用可 { scenario クーポンを適用する { e2e } }
       }
@@ -15,7 +16,7 @@ usecase クーポンを適用する {
 
 usecase クーポンを解除する {
   from サーバー.クーポンを解除する {
-    case 注文.クーポン is 適用済み { scenario クーポンを解除する { e2e { setup クーポンを適用する } } }
-    case 注文.クーポン is 未適用 { scenario クーポンを適用していない注文からは解除できない }
+    case 注文.利用 is not null { scenario クーポンを解除する { e2e { setup クーポンを適用する } } }
+    case 注文.利用 is null { scenario クーポンを適用していない注文からは解除できない }
   }
 }
