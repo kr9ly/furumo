@@ -259,6 +259,7 @@ func (m *Model) givenNameBeside(g *syntax.Given, name string) string {
 		if !own {
 			continue
 		}
+		name = m.argName(tr, g, name)
 		for _, it := range body {
 			if x, ok := it.(*syntax.Given); ok && x.Name == name {
 				if p := m.givenPhrase(body, x, 0); p != "" {

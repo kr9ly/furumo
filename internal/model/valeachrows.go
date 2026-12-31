@@ -87,32 +87,56 @@ func (m *Model) registerBulkSets(resolvers []*vResolver) {
 		return
 	}
 	for _, tr := range m.allTriggers() {
-		body, _, _, ok := m.valueTrigger(tr)
+		body, _, _, ok := m.trigger(tr)
 		if !ok {
 			continue
 		}
-		walkLowerItems(body, func(it syntax.Item) {
-			path := ""
-			switch it := it.(type) {
-			case *syntax.Move:
-				if it.All && len(it.Target) == 2 {
-					path = it.Target[0]
-				}
-			case *syntax.Delete:
-				if it.All {
-					path = strings.Join(it.Target, ".")
-				}
-			case *syntax.Create:
-				path = it.From
-			}
-			if path == "" {
-				return
-			}
+		sys := m.Systems[tr[0]]
+		var scr *Screen
+		if len(tr) > 2 {
+			scr = sys.Screens[tr[len(tr)-2]]
+		}
+		m.walkBulkPaths(sys, scr, body, nil, map[*syntax.Process]bool{}, func(path string) {
 			if ref, text, ok := m.relCollectionOf(path); ok {
 				resolvers[0].collItem(path, ref, text)
 			}
 		})
 	}
+}
+
+// 本体 body と、そこから呼ぶ process の本体の、delete all、move all、create [*] が処理する集合の path。process の引数の名前は、
+// 呼び出し元の名前に置き換える（手順の名前と同じにするため）。alias は、いまの本体の引数の名前と、呼び出し元の名前。
+func (m *Model) walkBulkPaths(sys *System, scr *Screen, body []syntax.Item, alias map[string]string, active map[*syntax.Process]bool, yield func(path string)) {
+	walkLowerItems(body, func(it syntax.Item) {
+		path := ""
+		switch it := it.(type) {
+		case *syntax.Move:
+			if it.All && len(it.Target) == 2 {
+				path = it.Target[0]
+			}
+		case *syntax.Delete:
+			if it.All {
+				path = strings.Join(it.Target, ".")
+			}
+		case *syntax.Create:
+			path = it.From
+		case *syntax.Call:
+			if len(it.Target) != 1 {
+				return
+			}
+			p := processOf(sys, scr, it.Target[0])
+			if p == nil || active[p] {
+				return
+			}
+			next := argNames(p, it, alias)
+			active[p] = true
+			m.walkBulkPaths(sys, scr, p.Body, next, active, yield)
+			delete(active, p)
+		}
+		if path != "" {
+			yield(aliasName(path, alias))
+		}
+	})
 }
 
 // 行の値の組の、集合 s の件数と、写す項目の値がレコードごとに違うか。件数を読まない行は、例の値の1件になる。

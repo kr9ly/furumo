@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -15,23 +16,17 @@ import (
 func withProcesses(sys *System, scr *Screen, body []syntax.Item) []syntax.Item {
 	var out []syntax.Item
 	seen := map[*syntax.Process]bool{}
-	var walk func(items []syntax.Item)
-	walk = func(items []syntax.Item) {
+	var walk func(items []syntax.Item, alias map[string]string)
+	walk = func(items []syntax.Item, alias map[string]string) {
 		walkLowerItems(items, func(it syntax.Item) {
 			c, ok := it.(*syntax.Call)
 			if !ok || len(c.Target) != 1 {
 				return
 			}
-			p := sys.Processes[c.Target[0]]
-			if scr != nil {
-				for _, s := range sys.chain(scr) {
-					if s.Processes[c.Target[0]] != nil {
-						p = s.Processes[c.Target[0]]
-					}
-				}
-			}
+			p := processOf(sys, scr, c.Target[0])
 			if p != nil && !seen[p] {
 				seen[p] = true
+				next := argNames(p, c, alias)
 				// 同じ名前と種類の given は、呼ぶ側の本体にあるものと同じ。重ねない（given の件数を数える処理がある）
 				for _, it := range p.Body {
 					g, isGiven := it.(*syntax.Given)
@@ -39,15 +34,85 @@ func withProcesses(sys *System, scr *Screen, body []syntax.Item) []syntax.Item {
 						out = append(out, it)
 					}
 				}
-				walk(p.Body)
+				walk(p.Body, next)
 			}
 		})
 	}
-	walk(body)
+	walk(body, nil)
 	if out == nil {
 		return body
 	}
 	return append(slices.Clip(body), out...)
+}
+
+// 画面 scr（無ければ nil）の本体から呼ぶ名前 name の process。内側の画面の process が先。無ければ nil。
+func processOf(sys *System, scr *Screen, name string) *syntax.Process {
+	p := sys.Processes[name]
+	if scr != nil {
+		for _, s := range sys.chain(scr) {
+			if s.Processes[name] != nil {
+				p = s.Processes[name]
+			}
+		}
+	}
+	return p
+}
+
+// call c が呼ぶ process の引数の名前と、呼び出し元での名前。alias は、c がある本体の引数の名前と、呼び出し元での名前。
+func argNames(p *syntax.Process, c *syntax.Call, alias map[string]string) map[string]string {
+	next := map[string]string{}
+	for i, prm := range p.Params {
+		if i < len(c.Args) {
+			next[prm.Name] = aliasName(c.Args[i], alias)
+		}
+	}
+	return next
+}
+
+// 名前（先頭が引数の名前なら、呼び出し元での名前に置き換える）。
+func aliasName(path string, alias map[string]string) string {
+	head, rest, dotted := strings.Cut(path, ".")
+	if to, ok := alias[head]; ok {
+		head = to
+	}
+	if dotted {
+		return head + "." + rest
+	}
+	return head
+}
+
+// トリガー tr の本体から呼ぶ process の本体に given g があるときに、g の条件の相手の名前 name を、呼び出し元での名前にする。
+// name が process の引数の名前でなければ、name のまま。
+func (m *Model) argName(tr []string, g *syntax.Given, name string) string {
+	body, _, _, ok := m.trigger(tr)
+	if !ok {
+		return name
+	}
+	sys := m.Systems[tr[0]]
+	var scr *Screen
+	if len(tr) > 2 {
+		scr = sys.Screens[tr[len(tr)-2]]
+	}
+	out, active := name, map[*syntax.Process]bool{}
+	var walk func(items []syntax.Item, alias map[string]string)
+	walk = func(items []syntax.Item, alias map[string]string) {
+		walkLowerItems(items, func(it syntax.Item) {
+			if it == syntax.Item(g) {
+				out = aliasName(name, alias)
+			}
+			c, isCall := it.(*syntax.Call)
+			if !isCall || len(c.Target) != 1 {
+				return
+			}
+			if p := processOf(sys, scr, c.Target[0]); p != nil && !active[p] {
+				active[p] = true
+				walk(p.Body, argNames(p, c, alias))
+				delete(active, p)
+			}
+		})
+	}
+	walk(body, nil)
+	return out
 }
 
 // items の直下に、g と同じ名前と種類の given があるか。
