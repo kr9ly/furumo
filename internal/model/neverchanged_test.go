@@ -39,6 +39,12 @@ system サーバー as 越し {
 		{name: "after で項目を変える", other: `entry 数える command by 利用者 { given 記録: 記録 "記録"; result 数えた }`,
 			values: `values 数える { item 回数: int 0.. of サーバー.記録 { describe "回数"; example 1 }
   after サーバー.数える is 数えた { 回数 to 回数 + 1 } }`},
+		{name: "作る操作の after は初期値", want: true,
+			values: `values 数える { item 回数: int 0.. of サーバー.記録 { describe "回数"; example 1 }
+  after サーバー.作る is 作った { 記録.回数 to 1 } }`},
+		{name: "作る操作の after でも、前からあるレコードに書けば変える", items: "", other: "",
+			after: "", values: `values 数える { item 回数: int 0.. of サーバー.グループ { describe "回数"; example 1 }
+  after サーバー.作る is 作った { グループ.回数 to グループ.回数 + 1 } }`, want: true},
 	}
 	for _, c := range cases {
 		src := strings.NewReplacer("ITEMS", c.items, "INIT", c.init, "AFTER", c.after, "OTHER", c.other).Replace(base) + c.values

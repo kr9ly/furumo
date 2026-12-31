@@ -1,6 +1,11 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"maps"
+	"slices"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // create する操作があって、消す操作も変える操作も無い entity を知らせる（2026-12-31）。state で書いた形は
 // 「出る遷移が無い」の警告が出るので、レコードで書いた形だけが黙ることの無いようにする。
@@ -85,31 +90,64 @@ func (m *Model) markAfterChanges() {
 	if m.vals == nil || m.vals.vShared == nil {
 		return
 	}
-	mark := func(item int32) {
-		it := m.vals.items[item]
-		if it.src != srcEntity {
-			return
-		}
-		for _, ref := range it.srcRefs {
-			if sys := m.Systems[ref[0]]; sys != nil {
-				m.markChanged(sys.Entities[ref[1]])
-			}
-		}
-	}
 	for _, b := range m.vals.blocks {
 		for _, a := range b.afters {
 			// born は、create の { } の値の項目
 			if a.born != nil {
 				continue
 			}
+			// 作る操作の after が、その操作で作ったレコードに書くものは、create の { } と同じに初期値なので数えない
+			created, given := m.createdIn(a.call)
+			mark := func(item int32, path []string) {
+				it := m.vals.items[item]
+				if len(path) > 1 && created[path[0]] != nil {
+					return
+				}
+				for _, ref := range it.srcRefs {
+					sys := m.Systems[ref[0]]
+					if sys == nil || it.src != srcEntity {
+						continue
+					}
+					e := sys.Entities[ref[1]]
+					// 名前を付けない項目は、操作がその entity の given を持たなければ、作ったレコードの項目
+					if len(path) == 1 && !given[e] && slices.Contains(slices.Collect(maps.Values(created)), e) {
+						continue
+					}
+					m.markChanged(e)
+				}
+			}
 			for _, to := range a.tos {
-				mark(to.item)
+				mark(to.item, to.decl.Item)
 			}
 			for _, is := range a.iss {
-				mark(is.item)
+				mark(is.item, is.decl.Item)
 			}
 		}
 	}
+}
+
+// 呼び出し call の本体が create する名前と entity、create でない given の entity。本体が無ければ空。
+func (m *Model) createdIn(call [2]string) (created map[string]*syntax.Entity, given map[*syntax.Entity]bool) {
+	created, given = map[string]*syntax.Entity{}, map[*syntax.Entity]bool{}
+	body, _, sc, ok := m.trigger(call[:])
+	if !ok {
+		return
+	}
+	walkLowerItems(body, func(it syntax.Item) {
+		switch it := it.(type) {
+		case *syntax.Create:
+			if e := m.namedEntity(body, sc, it.Name); e != nil {
+				created[it.Name] = e
+			}
+		case *syntax.Given:
+			if !it.Created {
+				if e, _ := m.givenEntity(it, sc); e != nil {
+					given[e] = true
+				}
+			}
+		}
+	})
+	return
 }
 
 // reportEdges のあとに呼ぶ。state の値に「出る遷移が無い」をもう知らせた entity には、重ねて出さない。

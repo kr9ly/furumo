@@ -83,7 +83,8 @@ func (m *Model) namedEntity(body []syntax.Item, sc scope, name string) *syntax.E
 				out, _ = m.givenEntity(it, sc)
 			}
 		case *syntax.Create:
-			if it.Name == name {
+			// 型を書かない create は、同じ名前の given のレコードを作るので、given の側で決まる
+			if it.Name == name && len(it.Type) > 0 {
 				out, _ = m.givenEntity(&syntax.Given{Type: it.Type}, sc)
 			}
 		}
