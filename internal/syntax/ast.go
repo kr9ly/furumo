@@ -86,6 +86,8 @@ type Reference struct {
 	// 「subsets 名前」。この関連端は、同じレコードの関連端 名前 が指すレコードしか指さない
 	Subsets string `json:"subsets,omitempty"`
 	Text    string `json:"text"`
+	// 「{ external "理由" }」。始めから、または外で作られた時から、この関連端はレコードを指していることがある。書いていなければ nil
+	External *External `json:"external,omitempty"`
 }
 
 // entity の中の「unique 名前, 名前」。並べた関連端と項目の値の組が、同じレコードは2つ無い。

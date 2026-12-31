@@ -17,6 +17,7 @@ var places = map[string]string{
 	"systemのfail": "fail directly under system",
 	"entity":      "entity",
 	"値":           "state value",
+	"関連端":         "references",
 	"screen":      "screen",
 	"operation":   "operation",
 	"decision":    "decision",

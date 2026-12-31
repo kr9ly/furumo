@@ -8,7 +8,8 @@ import (
 )
 
 // 外で作られて存在するようになったレコード（組み合わせ e の、存在するかのキー existKey）の関連端を決めた組み合わせを、全部返す。
-// 多重度 1 は、存在するレコードのどれかを指す。0..1 は、null か、そのどれか。unique の組が、ほかの存在するレコードと
+// 多重度 1 は、存在するレコードのどれかを指す。0..1 は、external を宣言した関連端なら null かそのどれか、
+// 宣言していなければ null。unique の組が、ほかの存在するレコードと
 // 同じになる組み合わせは、返さない。多重度 * の関連端は、空のまま。
 func (g *graph) born(e env, existKey string) []env {
 	v := g.f.vars[existKey]
@@ -37,7 +38,7 @@ func (g *graph) pointRefs(e env, ent *syntax.Entity, self int, names []string) [
 	prefix := g.inst(ent, self) + "."
 	for _, name := range names {
 		r := g.m.refs[ent][name]
-		if r.decl.Inverse != "" || r.decl.Mult == "*" || r.target == nil {
+		if r.decl.Inverse != "" || r.decl.Mult == "*" || r.decl.Mult == "0..1" && r.decl.External == nil || r.target == nil {
 			continue
 		}
 		var next []env
@@ -167,7 +168,7 @@ func (g *graph) widenForUnique(sl *slice) {
 }
 
 // グラフの始めの組み合わせを、全部返す。外で作られるレコードのうち、始めから存在するものは、スライスが読むか変える
-// 関連端が、存在するレコードを指している。指し方が1つも無ければ、null のままにする。
+// 関連端が、pointRefs の規則で決まる値を持つ。指し方が1つも無ければ、null のままにする。
 func (g *graph) starts(sl *slice) []env {
 	ents, used := g.outsideRefs(sl)
 	out := []env{g.f.newEnv()}

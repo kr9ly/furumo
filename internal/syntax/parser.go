@@ -70,6 +70,7 @@ const (
 	ctxSystem
 	ctxSystemFail
 	ctxEntity
+	ctxReference
 	ctxValue
 	ctxScreen
 	ctxOperation
@@ -92,7 +93,7 @@ const (
 
 var ctxName = map[ctx]string{
 	ctxTop: "the top level", ctxShape: "shape", ctxSystem: "system", ctxSystemFail: "fail directly under system",
-	ctxEntity: "entity", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation", ctxDecision: "decision",
+	ctxEntity: "entity", ctxReference: "references", ctxValue: "state value", ctxScreen: "screen", ctxOperation: "operation", ctxDecision: "decision",
 	ctxOutcome: "operation result", ctxPolicy: "policy", ctxBody: "body", ctxUsecase: "usecase", ctxScenario: "scenario",
 	ctxGroup: "group", ctxE2E: "e2e",
 	ctxValues: "values", ctxItem: "item", ctxRule: "rule", ctxBoundBlock: "bound", ctxRange: "range", ctxEnumValue: "enumeration value", ctxSetup: "setup",
@@ -105,6 +106,7 @@ var allowed = map[ctx]map[string]bool{
 	ctxSystem:     set("fail", "entity", "entry", "operation", "screen", "process", "decision", "policy", "on", "do", "describe", "leave"),
 	ctxSystemFail: set("never"),
 	ctxEntity:     set("state", "many", "references", "external", "unique"),
+	ctxReference:  set("external"),
 	ctxValue:      set("state", "screen", "show", "external", "transient", "describe", "leave"),
 	ctxScreen:     set("given", "state", "policy", "process", "on", "do", "invariant", "describe", "show", KwInput),
 	ctxOperation:  set("result", "fail", "describe"),
@@ -1524,6 +1526,26 @@ func (p *parser) reference(n Node) (Item, error) {
 		return nil, p.errAt(p.peek(), "references needs a description, in quotes, of the record it points at")
 	}
 	r.Text, _ = p.str("the description")
+	if p.hasBlock() {
+		at := p.peek()
+		items, err := p.block(ctxReference)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			x, ok := it.(*External)
+			if !ok {
+				continue
+			}
+			if r.External != nil {
+				return nil, p.errAt(at, "write external once in the block of a reference")
+			}
+			r.External = x
+		}
+		if r.External == nil {
+			return nil, p.errAt(at, "the block of a reference holds external \"reason\"")
+		}
+	}
 	return r, nil
 }
 

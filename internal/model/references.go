@@ -73,6 +73,18 @@ func (m *Model) addRefs(e *syntax.Entity) {
 			continue
 		}
 		names[r.Name] = r
+		if x := r.External; x != nil {
+			switch {
+			case externalOf(e) == nil:
+				m.errf(x, "external on reference \"%s\" needs external in entity \"%s\"", r.Name, e.Name)
+			case r.Inverse != "":
+				m.errf(x, "external cannot be written on an inverse reference. write it on the reference \"%s\" is the inverse of", r.Name)
+			case r.Mult == "1":
+				m.errf(x, "external cannot be written on a [1] reference. it always points at a record")
+			case r.Mult == "*":
+				m.errf(x, "external cannot be written on a [*] reference. it starts with no records")
+			}
+		}
 		if m.refs == nil {
 			m.refs = map[*syntax.Entity]map[string]*refEnd{}
 		}
