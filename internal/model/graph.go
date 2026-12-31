@@ -106,6 +106,10 @@ type graph struct {
 	freshPrefix []string
 	freshAt     []bool
 	freshTab    *vartab
+	// checkDangling が使う。見る関連端と、そこまで調べた refKeys の数。名前の表が違えば、作り直す
+	dang     []danglingRef
+	dangSeen int
+	dangTab  *vartab
 	// entityごとの、件の名前。inst が、初めて使う番号まで作って覚える
 	instNames map[*syntax.Entity][]string
 	// 存在の state を持つ entity を指す関連端があるか。無ければ、指す先が無くなることは無い

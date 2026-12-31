@@ -109,7 +109,9 @@ func TestEnvValuesAreReadThroughGet(t *testing.T) {
 
 // get を通らずに、組み合わせの値に触ってよい関数。キーは「関数 フィールド」。
 var allowedEnvAccess = map[string]string{
-	"graph.finishInner envData.v": "作業用の領域にある結果の組み合わせを、写して持つだけ。値で結果を決めない",
+	"danglingRef.get vartab.ids":        "名前の番号を引くだけ。経路を読むあいだの記録（trace）があるときは get を通す",
+	"danglingRef.existValue vartab.ids": "名前の番号を引くだけ。経路を読むあいだの記録（trace）があるときは get を通す",
+	"graph.finishInner envData.v":       "作業用の領域にある結果の組み合わせを、写して持つだけ。値で結果を決めない",
 	// 読む関数そのもの
 	"env.get envData.v":  "記録する関数",
 	"env.get vartab.ids": "記録する関数",

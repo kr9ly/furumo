@@ -97,18 +97,16 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 	}
 	e := n.env
 	// 関連端のキーだけを見る。見つかる食い違いは、キーの順に依らない（文は関連端ごとで、例はこの組み合わせ）
-	for _, key := range g.f.refKeys {
-		v := g.f.vars[key]
-		if v == nil || v.ref == nil || v.ref.target == nil {
-			continue
-		}
-		x, ok := e.get(key)
+	refs := g.danglingRefs(e.tab)
+	for ri := range refs {
+		r := &refs[ri]
+		x, ok := r.get(e)
 		if !ok {
 			continue
 		}
+		key, v, exist := r.key, r.v, r.exist
 		target := pointsAt(v, x)
-		exist := g.m.existStates[v.ref.target]
-		if target == "" || target == g.freshInst(v.ref.target) || exist == nil || !g.m.existTracked[exist] {
+		if target == "" || target == r.fresh {
 			continue
 		}
 		// 指す先の存在をこのスライスが持たなければ、組み合わせから削除されたかは分からない。関連端を付ける操作は
@@ -118,7 +116,7 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 		}
 		// 組み合わせに無い state は初期値（存在しない）
 		existKey := g.existKeyOf(target)
-		if x, ok := e.get(existKey); ok && x == valueIndex(exist, syntax.ExistYes) {
+		if x, ok := r.existValue(e, x, existKey); ok && x == valueIndex(exist, syntax.ExistYes) {
 			continue
 		}
 		if before := g.nodes[from]; len(before.waits) == 0 {
@@ -138,6 +136,92 @@ func (g *graph) checkDangling(from int, n gnode, name string) {
 		ex := danglingEx{at: trailAt{node: g.expanding, step: g.stepLabel(), name: name}}
 		g.quietRead(func() { ex.state = g.f.describe(e) })
 		g.dangling[u.at][msg] = ex
+	}
+}
+
+// checkDangling が見る関連端のキー1つ。指す先の存在をスライスが持ちうるものだけを持つ。名前を引いた番号は覚える
+type danglingRef struct {
+	key   string
+	v     *fvar
+	exist *syntax.State // 指す先の entity の、存在の state
+	fresh string        // ノードに持たないレコードの名前
+	id    int           // key の番号。名前の表に、まだ無ければ -1
+	// 関連端の値ごとの、指す先の存在のキーの番号+1。0は、まだ引いていない
+	existIDs []int
+}
+
+// g.f.refKeys のうち、checkDangling が見るもの。refKeys と名前の表が伸びた分だけを足す
+func (g *graph) danglingRefs(tab *vartab) []danglingRef {
+	if g.dangTab != tab {
+		g.dangTab, g.dangSeen, g.dang = tab, 0, g.dang[:0]
+	}
+	for ; g.dangSeen < len(g.f.refKeys); g.dangSeen++ {
+		key := g.f.refKeys[g.dangSeen]
+		v := g.f.vars[key]
+		if v == nil || v.ref == nil || v.ref.target == nil {
+			continue
+		}
+		exist := g.m.existStates[v.ref.target]
+		if exist == nil || !g.m.existTracked[exist] {
+			continue
+		}
+		g.dang = append(g.dang, danglingRef{key: key, v: v, exist: exist, fresh: g.freshInst(v.ref.target), id: -1})
+	}
+	return g.dang
+}
+
+// e.get(r.key) と同じ。
+func (r *danglingRef) get(e env) (int, bool) {
+	if e.tab.trace != nil {
+		return e.get(r.key)
+	}
+	if r.id < 0 {
+		i, ok := e.tab.ids[r.key]
+		if !ok {
+			return 0, false
+		}
+		r.id = i
+	}
+	x := rawAt(e, r.id)
+	if verifyGraphMemo {
+		mustSameGet("checkDangling", e, r.key, x)
+	}
+	if x == unset {
+		return 0, false
+	}
+	return int(x), true
+}
+
+// e.get(key) と同じ。key は、関連端の値が val のときの、指す先の存在のキー。
+func (r *danglingRef) existValue(e env, val int, key string) (int, bool) {
+	if e.tab.trace != nil {
+		return e.get(key)
+	}
+	for len(r.existIDs) <= val {
+		r.existIDs = append(r.existIDs, 0)
+	}
+	if r.existIDs[val] == 0 {
+		i, ok := e.tab.ids[key]
+		if !ok {
+			return 0, false
+		}
+		r.existIDs[val] = i + 1
+	}
+	x := rawAt(e, r.existIDs[val]-1)
+	if verifyGraphMemo {
+		mustSameGet("checkDangling", e, key, x)
+	}
+	if x == unset {
+		return 0, false
+	}
+	return int(x), true
+}
+
+// 番号で引いた値が、名前で引いた値と同じことを確かめる。
+func mustSameGet(what string, e env, key string, got int16) {
+	want, ok := e.get(key)
+	if ok != (got != unset) || ok && want != int(got) {
+		panic(fmt.Sprintf("%s: the value read by index differs from the one read by name: %q, %d, %d", what, key, got, want))
 	}
 }
 
