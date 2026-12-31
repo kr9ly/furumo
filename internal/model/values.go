@@ -1982,6 +1982,12 @@ func (m *Model) givenPhrase(body []syntax.Item, g *syntax.Given, depth int) stri
 	if g.Text != "" {
 		return "「" + g.Text + "」"
 	}
+	if len(g.Where) > 0 && depth <= 8 {
+		if s := m.condGivenSubject(body, g, depth); s != "" {
+			return s
+		}
+		return ""
+	}
 	rel := m.relGivens[g]
 	if rel == nil || depth > 8 {
 		return ""
@@ -2004,6 +2010,67 @@ func (m *Model) givenPhrase(body []syntax.Item, g *syntax.Given, depth int) stri
 		}
 	}
 	return ""
+}
+
+// 説明の無い、条件で選ぶ given の呼び名（「カートが「購入者のカート」で商品が「追加する商品」の明細」）。振る舞いの層の
+// 主語（walker.subject）と同じ形。作れなければ空。
+func (m *Model) condGivenSubject(body []syntax.Item, g *syntax.Given, depth int) string {
+	sys, ok := m.systemOfBody(body)
+	if !ok {
+		return ""
+	}
+	ent, _ := m.givenEntity(g, scope{sys: sys})
+	if ent == nil {
+		return ""
+	}
+	// given の名前の主語
+	subject := func(name string) string {
+		for _, it := range body {
+			if b, ok := it.(*syntax.Given); ok && b.Name == name && b != g {
+				if p := m.givenPhrase(body, b, depth+1); p != "" {
+					return p
+				}
+			}
+		}
+		return "「" + name + "」"
+	}
+	var parts []string
+	for _, c := range g.Where {
+		value := ""
+		if m.refs[ent][c.Field] == nil {
+			if given, item, dotted := strings.Cut(c.Name, "."); dotted {
+				value = subject(given) + "の" + item
+			} else if constant, ok := m.conditionConstText(sys.Name, ent, c.Field, c.Name); ok {
+				value = constant
+			} else {
+				value = "「" + m.itemLabel(c.Name) + "」"
+			}
+		}
+		if value == "" {
+			value = subject(c.Name)
+		}
+		parts = append(parts, c.Field+"が"+value)
+	}
+	return strings.Join(parts, "で") + "の" + g.Type[len(g.Type)-1]
+}
+
+// 本体 body を持つ system。
+func (m *Model) systemOfBody(body []syntax.Item) (*System, bool) {
+	if len(body) == 0 {
+		return nil, false
+	}
+	for _, sname := range sortedKeys(m.Systems) {
+		sys := m.Systems[sname]
+		for _, tr := range m.allTriggers() {
+			if tr[0] != sname {
+				continue
+			}
+			if b, _, _, ok := m.trigger(tr); ok && len(b) > 0 && &b[0] == &body[0] {
+				return sys, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // 集合に足すか外すか、集合に入っているかを言う文に出る名前（given の名前を含む）。

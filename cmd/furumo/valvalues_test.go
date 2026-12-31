@@ -14,7 +14,7 @@ func TestSetUnreadHopValue(t *testing.T) {
 	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/set-unread-hop"}, &out, &errOut); code != 0 {
 		t.Fatalf("code %d: %s", code, errOut.String())
 	}
-	if want := "| 1 | 1 | (カートが「会員のカート」で商品が「商品」の明細1, 1) |"; !strings.Contains(out.String(), want) {
+	if want := "| 1 | 1 | (「カートが「会員のカート」で商品が「商品」の明細」1, 1) |"; !strings.Contains(out.String(), want) {
 		t.Errorf("%q が無い:\n%s", want, out.String())
 	}
 }
@@ -162,5 +162,16 @@ func TestCreateOneItemLine(t *testing.T) {
 	}
 	if want := "「注文の明細」が作成される: 注文は「確定した注文」、数量は明細数量"; !strings.Contains(out.String(), want) || strings.Contains(out.String(), "数量が明細数量になる") {
 		t.Errorf("%q の1行になっていない:\n%s", want, out.String())
+	}
+}
+
+// 条件で選ぶ given の説明は、テストデータの列の見出しとテスト条件の文に使う。
+func TestConditionGivenDescription(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/desc-given"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	if want := "| 上限 | 「追加済みの明細」の数量 | 「移す元の明細」の数量 |"; !strings.Contains(out.String(), want) {
+		t.Errorf("%q が無い:\n%s", want, out.String())
 	}
 }

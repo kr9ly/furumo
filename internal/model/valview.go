@@ -1120,7 +1120,12 @@ func (m *Model) setMembers(sq *sequence, p *keptPath) map[int32][]includedGiven 
 			return
 		}
 		if !slices.ContainsFunc(out[id], func(o includedGiven) bool { same, _ := sameGiven(p.trace, o.name, record); return same }) {
-			out[id] = append(out[id], includedGiven{name: record, subject: p.subjectOf(record)})
+			// 値の層の名前と同じに、「」で囲む（組の値と続けて読めるように）
+			subject := p.subjectOf(record)
+			if !strings.HasPrefix(subject, "「") {
+				subject = "「" + subject + "」"
+			}
+			out[id] = append(out[id], includedGiven{name: record, subject: subject})
 		}
 	}
 	for _, ev := range p.trace {

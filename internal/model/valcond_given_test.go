@@ -107,7 +107,7 @@ func TestGivenItemConditionTwoGivens(t *testing.T) {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
 	m, _ := Build([]*syntax.File{f})
-	if data := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(data, "先.行番号") || !strings.Contains(data, "明細.行番号") {
+	if data := renderTestDataScope(t, m, []string{"サーバー"}); !strings.Contains(data, "注文が「開いている注文」で行番号が3の明細の行番号") || !strings.Contains(data, "注文が「開いている注文」で行番号が「入力した行番号」の明細の行番号") {
 		t.Errorf("given の名前を付けた列が無い:\n%s", data)
 	}
 }
