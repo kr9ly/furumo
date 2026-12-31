@@ -120,6 +120,10 @@ func (m *Model) valueTestsDocOf(g *Group) (view.Doc, map[*syntax.Scenario]bool, 
 		}
 		d.Blocks[i].Sub = blocks
 	}
+	// 条件に合わないレコードの値を調べきれなかった欄があるときだけ、その欄の意味を書く
+	if hasCell(d.Blocks, unsolvedCell) {
+		d.Intro[0] += "。「解けなかった」は、足すと結果が変わるレコードの値を書いていない欄。値を調べきれなかったか、前の手順が作るレコードの値が決まらないので調べていない"
+	}
 	return d, links, rows
 }
 
@@ -1332,4 +1336,21 @@ func appendElementRows(m *Model, rows [][]string, c int32, name string, kids []i
 		}
 	}
 	return rows
+}
+
+// まとまりのどれかの表に、欄の値が text の欄があるか。
+func hasCell(blocks []view.Block, text string) bool {
+	for _, b := range blocks {
+		if b.Table != nil {
+			for _, row := range b.Table.Rows {
+				if slices.Contains(row, text) {
+					return true
+				}
+			}
+		}
+		if hasCell(b.Sub, text) {
+			return true
+		}
+	}
+	return false
 }
