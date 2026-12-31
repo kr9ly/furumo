@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ type ValueCoverage struct {
 	Gaps    []ValueGap
 	// 全部の分岐先で期待結果と事後条件が同じなので、テストでは結果を区別できない判断（2026-12-29。テスト条件は数える）
 	SameResult []string
+	// create [*] の元の集合の、値の違う2件を作れなかったテストケースの番号。テストデータに、2件以上の行が無い
+	EachUnmet []string
 }
 
 // カバーしていないカバレッジアイテム、または、カバーしたかを確かめられなかったもの。furumospecの箇所ごとに1つ。
@@ -111,12 +114,21 @@ func (m *Model) valueCoverageIn(system string, secs []vSectionRows) []ValueCover
 			parts, order, skipped = m.equivPartitions(s, calls, near)
 		}
 		unprep := m.unprepared(s, near)
-		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 && len(skipped) == 0 {
+		var unmet []int
+		for _, b := range s.blocks {
+			unmet = append(unmet, b.eachUnmet...)
+		}
+		sort.Ints(unmet)
+		unmet = slices.Compact(unmet)
+		if len(parts) == 0 && len(unsolved) == 0 && len(unprep) == 0 && len(skipped) == 0 && len(unmet) == 0 {
 			continue
 		}
 		c := ValueCoverage{System: system, Usecase: sq.usecase.Name, From: strings.Join(s.from.Path, "."), NoItems: rows && len(parts) == 0}
 		for _, pi := range skipped {
 			c.SameResult = append(c.SameResult, m.vals.points[pi].label)
+		}
+		for _, ci := range unmet {
+			c.EachUnmet = append(c.EachUnmet, s.cases[ci].num)
 		}
 		gaps := map[[2]string]*ValueGap{}
 		var keys [][2]string

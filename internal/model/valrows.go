@@ -39,9 +39,10 @@ const (
 	aimInvalid
 	aimExternal
 	aimNever
+	aimEach // create [*] の件数の行。テストケースの中で、いちばん後ろ
 )
 
-var aimWords = [...]string{"代表", "境界", "範囲の端", "観点", "組み合わせ", "優先順位", "無効な値", "外の要因", "起きない"}
+var aimWords = [...]string{"代表", "境界", "範囲の端", "観点", "組み合わせ", "優先順位", "無効な値", "外の要因", "起きない", "件数"}
 
 func (a vAim) String() string { return aimWords[a] }
 
@@ -89,6 +90,8 @@ type vCite struct {
 
 // テストデータの行。
 type vValRow struct {
+	// create [*] の件数の行の、テスト条件の文。ほかは ""
+	note string
 	// つなげない after があって、つながずに導いた行の、表の下の文（「手順1で日数が変わる値を、…つなげていない」）
 	unchained []string
 	tcase     int // 節の中のテストケースの番号（入力の順）
@@ -164,12 +167,16 @@ type vRowCase struct {
 	pins [][]vPin
 	// まとめた経路ごとの、前の手順の値をつなぐ材料（valchain.go）。前の手順がこのまとまりの値を書かなければ nil
 	chains []*vChain
+	// create [*] で値を写すテストケースの、このまとまりで件数の行を足す集合
+	each []eachSpec
 }
 
 // 導いた結果。
 type vRowsOut struct {
 	rows     []vValRow
 	unsolved []int // 上限で解けなかった計算があったテストケース。行が欠けているかもしれない
+	// create [*] の元の集合の、違う値の2件を作れなかったテストケース
+	eachUnmet []int
 	// 前の手順のあとでは作れなかった点（つながなければ作れる）。テストケースの順
 	blocked []vBlocked
 }
@@ -238,6 +245,13 @@ func deriveValueRowsWith(vl *valueLayer, b *vBlock, cases []vRowCase, rank []int
 			rows = d.hintRows(ci, c)
 		} else {
 			rows = d.caseRows(ci, c)
+		}
+		if len(c.each) > 0 {
+			var unmet []int32
+			rows, unmet = d.eachRows(ci, c, rows)
+			for range unmet {
+				out.eachUnmet = append(out.eachUnmet, ci)
+			}
 		}
 		d.cur = nil
 		d.boundRels(rows)
@@ -1449,6 +1463,9 @@ func modelInt(m *vModel, r vref) (int64, bool) {
 // 行の中身の鍵。元ごとに、ねらいの語と元を、項目の名前で書く（番号に依らない）。
 // 元のねらいは、元の種類で決まる（重ねた範囲の端は、境界の行に重なっても「範囲の端」）。
 func (d *rowDeriver) rowKeys(r *vValRow) []string {
+	if r.aim == aimEach {
+		return []string{r.aim.String() + "|" + r.note}
+	}
 	if len(r.cites) == 0 {
 		k := r.aim.String()
 		if r.path >= 0 {

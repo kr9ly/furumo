@@ -18,7 +18,9 @@ func TestCreateEachUnreadSource(t *testing.T) {
 // 値の条件が1つも無く create [*] で値を写すだけの操作も、節と行を出す。
 func TestCreateEachOnlyOperation(t *testing.T) {
 	doc := renderValueTests(t, loadDirFiles(t, "testdata/eachonly"))
-	if want := "| 1 | 1-a |  | (3) | (3) |"; !strings.Contains(doc, want) {
-		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	for _, want := range []string{"| 1 | 1-a | カートが「注文するカート」の明細が0件 | 0件 | 0件 |", "| (3) (4) | (3) (4) |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
 	}
 }

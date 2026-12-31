@@ -70,6 +70,9 @@ func (rw *rowWriter) rowCondition(r *vValRow) string {
 	if r.aim == aimNever {
 		return "実行不可能"
 	}
+	if r.note != "" {
+		return r.note
+	}
 	var changed *valueLayer
 	if r.model != nil && len(r.model.changes) > 0 {
 		// 集合の件数と中身は、呼び出しの時点の値なので、「〜の追加後」を付けて書く（件数は名前の前、要素は文の先頭）

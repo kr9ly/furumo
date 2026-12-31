@@ -1,0 +1,50 @@
+actor 購入者
+
+shape 内部 {
+  fail 条件不足 not applied
+}
+
+system サーバー as 内部 {
+  describe "サーバー"
+
+  entity カート {
+    references 明細: 明細 [*] inverse カート "カートの明細"
+    external "カートの仕様で作る"
+  }
+  entity 明細 {
+    references カート: カート [1] "明細が入っているカート"
+    external "カートの仕様で作る"
+  }
+  entity 注文明細 {
+    state 受付: 受付済み { describe "受け付けた注文の明細" }
+  }
+
+  entry 注文を確定する command by 購入者 {
+    describe "注文を確定する"
+    given カート: カート "注文するカート"
+    given 中身: 明細 [*] { カート is カート }
+    call 確定できるか確かめる() {
+      when result 確定する {
+        create 新しい明細: 注文明細 [*] from 中身 "注文の明細" { 受付 = 受付済み; 注文数量 = 中身.数量 }
+        result 確定した
+      }
+      when result 確定しない { fail 条件不足 }
+    }
+  }
+
+  decision 確定できるか確かめる() { result 確定する; result 確定しない }
+}
+
+values 数量 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 3 }
+  item 注文数量: int 1..99 of サーバー.注文明細 { describe "注文した数量"; example 3 }
+  サーバー.確定できるか確かめる is 確定する when count 中身 <= 1
+  サーバー.確定できるか確かめる is 確定しない when count 中身 > 1
+}
+
+usecase 確定する by 購入者 {
+  from サーバー.注文を確定する {
+    case サーバー.確定できるか確かめる is 確定する { scenario 注文を確定する }
+    case サーバー.確定できるか確かめる is 確定しない { scenario 注文を確定できない }
+  }
+}

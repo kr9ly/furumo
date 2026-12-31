@@ -526,6 +526,9 @@ func printValueCoverage(v model.ValueCoverage) bool {
 		}
 		return strings.Join(q, ", ")
 	}
+	if len(v.EachUnmet) > 0 {
+		fmt.Fprintf(stdout, "    no values give 2 records that differ to the set of a create [*], so the test data has no row with 2 or more records. test case(s) %s\n", strings.Join(v.EachUnmet, ", "))
+	}
 	for _, d := range v.SameResult {
 		fmt.Fprintf(stdout, "    decision %q gives the same expected result and postcondition on every result, so no test can tell its results apart\n", d)
 	}
