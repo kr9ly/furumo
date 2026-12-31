@@ -70,9 +70,13 @@ func TestChainSetRowsHold(t *testing.T) {
 		{"chainsettwoinput", func(in []int) []int { return in }, both},
 		{"chainsetdelete", func([]int) []int { return nil }, sumBooking},
 		{"chainsetdeletetwosums", func([]int) []int { return nil }, both},
+		{"chainsetdeletestate", func([]int) []int { return nil }, sumBooking},
+		{"chainsetremove", func([]int) []int { return nil }, sumBooking},
 	} {
 		t.Run(c.dir, func(t *testing.T) {
 			doc := renderChainSetDir(t, "testdata/"+c.dir)
+			// 関連端の集合の題材は、集合と項目の呼び名を、予約の題材のものに読み替える
+			doc = strings.NewReplacer("「調べる社員」のグループ", "「社員の予約」", "人数", "時間", "のグループが1件", "の予約が1件").Replace(doc)
 			var head []string
 			rows := 0
 			for _, line := range strings.Split(doc, "\n") {
