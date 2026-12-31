@@ -32,3 +32,11 @@ func TestCreateEachRowsUnmet(t *testing.T) {
 		t.Errorf("unmet = %v", unmet)
 	}
 }
+
+// 1件が1以上を足す合計が1以下なら、2件以上は無い。探索の上限で止まったことにしない。
+func TestSumUpperBoundsCount(t *testing.T) {
+	m := loadDirFiles(t, "testdata/sumlimit")
+	if doc := renderValueTests(t, m); strings.Contains(doc, "上限で止まった") {
+		t.Errorf("打ち切りになった:\n%s", doc)
+	}
+}

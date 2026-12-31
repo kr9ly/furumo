@@ -5,6 +5,7 @@ import (
 	"math/bits"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -1539,6 +1540,32 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 			return false
 		}
 		s.why = whyNone
+	}
+	// 1件が足す値が全部1以上の合計は、件数が写しの上限を超えれば、合計もそれに応じて大きい。その合計がありえなければ、
+	// 上限を超える件数は無い（合計が1以下で、数量が1以上なら、2件以上は無い）
+	if hi > int64(maxCopies) {
+		for _, al := range sums {
+			ln := s.linkOf(al)
+			least := ln.c
+			positive := ln.c >= 0
+			for _, t := range ln.ts {
+				it := s.b.items[t.ref.item]
+				low, err := int64(0), error(nil)
+				if it.low != nil && it.low.item < 0 {
+					low, err = strconv.ParseInt(it.low.lit, 10, 64)
+				}
+				positive = positive && t.k > 0 && err == nil && low >= 0
+				least += t.k * low
+			}
+			if !positive || least <= 0 {
+				continue
+			}
+			over := leaf(lit{kind: lDiff, x: zeroRef, y: vref{item: ln.res, at: al.at}, c: -least * int64(maxCopies+1)})
+			if !s.run(st.clone(), []*fNode{over}, nil) && s.why == whyNone {
+				return false
+			}
+			s.why = whyNone
+		}
 	}
 	if hi > int64(maxCopies) && !slices.ContainsFunc(anys, func(a *fNode) bool { return s.noElement(st, many, alls, a) }) {
 		s.why = whySum
