@@ -120,6 +120,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			return n
 		}
 		count := map[[2]int]int{}
+		entry := map[[3]int]bool{} // 手順、項目、時点。一覧は、件数と要素の値が、同じ時点の同じ列
 		var steps []vCol
 		if r.full != nil {
 			for _, a := range append(append([]vAssign(nil), r.full.ints...), r.full.enums...) {
@@ -149,7 +150,8 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 						continue
 					}
 					for _, st := range ch.steps {
-						if st.at == a.ref.at {
+						if e := [3]int{st.num, int(i), int(st.at)}; st.at == a.ref.at && !entry[e] {
+							entry[e] = true
 							k := [2]int{st.num, int(i)}
 							count[k]++
 							steps = append(steps, vCol{kind: colStep, item: i, num: st.num, nth: count[k]})
