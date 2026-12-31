@@ -80,3 +80,14 @@ func TestBulkRowsHaveNonMatchingRecord(t *testing.T) {
 		}
 	}
 }
+
+// 値の条件の行が無いテストケースでも、経路の集合の条件（any は1件以上）が許さない件数の行は出さない。
+func TestCreateEachRowsFollowSetCondition(t *testing.T) {
+	doc := renderValueTests(t, loadDirFiles(t, "testdata/eachany"))
+	if strings.Contains(doc, "「カートの明細」が0件") {
+		t.Errorf("1件以上の経路に、0件の行が出た:\n%s", doc)
+	}
+	if !strings.Contains(doc, "「カートの明細」が1件") {
+		t.Errorf("1件の行が無い:\n%s", doc)
+	}
+}

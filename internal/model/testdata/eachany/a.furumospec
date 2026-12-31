@@ -1,0 +1,31 @@
+actor 利用者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity カート { external "このfurumospecの外で作る" }
+  entity 明細 {
+    external "このfurumospecの外で作る"
+    references カート: カート [1] "明細が入っているカート"
+  }
+  entity 注文明細 { }
+  entry 注文する command by 利用者 {
+    describe "カートの中身を注文する"
+    given カート: カート "注文するカート"
+    given 中身: 明細 [*] "カートの明細" { カート is カート }
+    when none 中身 { fail カートが空 }
+    when any 中身 {
+      create 新しい明細: 注文明細 [*] from 中身 "注文の明細" { 注文数量 = 中身.数量 }
+      result 注文完了
+    }
+  }
+}
+values 明細の値 {
+  item 数量: int 1..99 of サーバー.明細 { describe "明細の数量"; example 2 }
+  item 注文数量: int 1..99 of サーバー.注文明細 { describe "注文の明細の数量"; example 2 }
+}
+usecase 注文する by 利用者 {
+  from サーバー.注文する {
+    case any 中身 { scenario 注文する }
+    case none 中身 { scenario 空のカートは注文できない }
+  }
+}

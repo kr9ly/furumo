@@ -168,7 +168,8 @@ func (d *rowDeriver) eachRows(ci int, c vRowCase, rows []vValRow) (out []vValRow
 			}
 		}
 		if f == nil {
-			f = nTrue
+			// 値の条件の行が無いテストケース。経路の集合の条件（any は1件以上）だけを当てる
+			f = d.pinsOnly(c)
 		}
 		d.cur = c.chainAt(at)
 		for _, n := range []int64{0, 1, 2} {
@@ -189,6 +190,22 @@ func (d *rowDeriver) eachRows(ci int, c vRowCase, rows []vValRow) (out []vValRow
 	}
 	d.cur = nil
 	return rows, unmet
+}
+
+// テストケースの経路のどれかの、集合などの条件。条件の無い経路があれば、何も絞らない。
+func (d *rowDeriver) pinsOnly(c vRowCase) *fNode {
+	var ors []*fNode
+	for _, pins := range c.pins {
+		n := d.k.pinNode(pins)
+		if n == nil {
+			return nTrue
+		}
+		ors = append(ors, n)
+	}
+	if len(ors) == 0 {
+		return nTrue
+	}
+	return fOrOf(ors...)
 }
 
 // 経路の条件 f のもとで、集合 s が n 件の値の組を解く。値は例の値に寄せる。2件は、写す項目の値が違うもの。
