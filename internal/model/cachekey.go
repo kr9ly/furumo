@@ -11,6 +11,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -141,7 +142,12 @@ func writeSyntax(b *strings.Builder, v reflect.Value, seen map[any]bool) {
 		}
 		b.WriteByte(']')
 	case reflect.String:
-		fmt.Fprintf(b, "%q", v.String())
+		var buf [64]byte
+		b.Write(strconv.AppendQuote(buf[:0], v.String()))
+	case reflect.Bool:
+		b.WriteString(strconv.FormatBool(v.Bool()))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		b.WriteString(strconv.FormatInt(v.Int(), 10))
 	case reflect.Map:
 		keys := v.MapKeys()
 		slices.SortFunc(keys, func(a, c reflect.Value) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(c)) })
@@ -216,7 +222,8 @@ func (m *Model) globalFacts(c *codec) string {
 type keyParts struct {
 	c      *codec
 	common [32]byte // 実行ファイル、unit の本体を除いた宣言、全体の事実
-	bodies map[*unit][32]byte
+	// unit、process、policy の本体のハッシュ。保存する結果の持ち主の確認（refTable.bodyHash）と同じ値を使う
+	refs *refTable
 }
 
 func (m *Model) keyParts(t *refTable) (*keyParts, bool) {
@@ -224,7 +231,7 @@ func (m *Model) keyParts(t *refTable) (*keyParts, bool) {
 	if exe == "" {
 		return nil, false
 	}
-	p := &keyParts{c: &codec{t: t}, bodies: map[*unit][32]byte{}}
+	p := &keyParts{c: &codec{t: t}, refs: t}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\nperms %v\n%s", exe, !m.noPerms, m.globalFacts(p.c))
 	seen := map[any]bool{}
@@ -234,26 +241,6 @@ func (m *Model) keyParts(t *refTable) (*keyParts, bool) {
 	}
 	p.common = sha256.Sum256([]byte(b.String()))
 	return p, p.c.fail == ""
-}
-
-func (p *keyParts) body(u *unit) [32]byte {
-	if sum, ok := p.bodies[u]; ok {
-		return sum
-	}
-	var b strings.Builder
-	seen := map[any]bool{}
-	var body []syntax.Item
-	switch x := u.at.(type) {
-	case *syntax.Entry:
-		body = x.Body
-	case *syntax.On:
-		body = x.Body
-	case *syntax.Do:
-		body = x.Body
-	}
-	writeSyntax(&b, reflect.ValueOf(body), seen)
-	p.bodies[u] = sha256.Sum256([]byte(b.String()))
-	return p.bodies[u]
 }
 
 // スライス sl の鍵。作れなければ ""。
@@ -268,7 +255,7 @@ func (m *Model) sliceKey(p *keyParts, sl *slice) string {
 			return
 		}
 		done[u] = true
-		fmt.Fprintf(&b, "body %s %x\n", u.label, p.body(u))
+		fmt.Fprintf(&b, "body %s %s\n", u.label, p.refs.bodyHash(u.at))
 		for _, e := range sortedEntries(p.c, u.calls) {
 			add(m.byEntry[e])
 		}
