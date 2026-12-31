@@ -80,6 +80,8 @@ func goBuildID(head []byte) string {
 // グラフが読まない、値の層の構文。
 var notInKey = map[string]bool{"Usecase": true, "ValueRow": true, "After": true, "Assume": true, "Priority": true, "UntestedAspect": true, "ValueExample": true}
 
+var nodeType = reflect.TypeOf(syntax.Node{})
+
 // 構文木を文にする。unit（entry、on、do）の本体は書かない（keyParts.body が別に求める）。
 func writeSyntax(b *strings.Builder, v reflect.Value, seen map[any]bool) {
 	switch v.Kind() {
@@ -115,7 +117,7 @@ func writeSyntax(b *strings.Builder, v reflect.Value, seen map[any]bool) {
 		} else {
 			for i := 0; i < t.NumField(); i++ {
 				f := t.Type().Field(i)
-				if !f.IsExported() || unitLike && f.Name == "Body" {
+				if !f.IsExported() || unitLike && f.Name == "Body" || f.Name == "Line" {
 					continue
 				}
 				b.WriteString(f.Name)
@@ -126,9 +128,14 @@ func writeSyntax(b *strings.Builder, v reflect.Value, seen map[any]bool) {
 		}
 		b.WriteByte('}')
 	case reflect.Struct:
+		// 位置（ファイルと行）は入れない。行がずれても同じ結果を使い、位置はいまの構文木から取る
+		if v.Type() == nodeType {
+			b.WriteString(v.FieldByName("Kind").String())
+			return
+		}
 		b.WriteByte('{')
 		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).IsExported() {
+			if v.Type().Field(i).IsExported() && v.Type().Field(i).Name != "Line" {
 				writeSyntax(b, v.Field(i), seen)
 				b.WriteByte(';')
 			}

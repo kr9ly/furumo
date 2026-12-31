@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -175,6 +176,52 @@ func (m *Model) refTable() *refTable {
 	return t
 }
 
+// 呼び先の move の食い違いの文は、move の位置を書く（flow の bad）。
+var calleeMove = regexp.MustCompile(`in the callee's move \(([^()]*:\d+)\)`)
+
+func position(x positioned) string {
+	path, line := x.Pos()
+	return path + ":" + strconv.Itoa(line)
+}
+
+// 保存する文が位置を書いた move の、参照の名前と位置。
+func (t *refTable) pins(dangling map[string]map[string]savedExample, bads map[string]map[string]savedBad, startBad map[string]map[string]string) map[string]string {
+	at := map[string]bool{}
+	find := func(msg string) {
+		for _, m := range calleeMove.FindAllStringSubmatch(msg, -1) {
+			at[m[1]] = true
+		}
+	}
+	for _, msgs := range dangling {
+		for msg := range msgs {
+			find(msg)
+		}
+	}
+	for _, msgs := range bads {
+		for msg := range msgs {
+			find(msg)
+		}
+	}
+	for _, msgs := range startBad {
+		for msg := range msgs {
+			find(msg)
+		}
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for x, name := range t.names {
+		if _, ok := x.(*syntax.Move); !ok {
+			continue
+		}
+		if pos := position(x.(positioned)); at[pos] {
+			out[name] = pos
+		}
+	}
+	return out
+}
+
 // 参照できないものがあれば、保存しない（作り直す）。
 type codec struct {
 	t    *refTable
@@ -234,6 +281,8 @@ type savedResult struct {
 	Cuts             map[string]savedCut
 	// 参照を持つ宣言の本体のハッシュ
 	Owners map[string]string
+	// 報告の文に「(ファイル:行)」を書いた move の参照と、その位置。行がずれたら、この結果は使わない
+	Pins map[string]string
 }
 
 type savedExample struct {
@@ -366,6 +415,7 @@ func (m *Model) encodeResult(t *refTable, r *sliceResult) ([]byte, bool) {
 		s.Cuts[sys] = saved
 	}
 	s.Owners = c.owners
+	s.Pins = t.pins(s.Dangling, s.Bads, s.StartBad)
 	data, err := json.Marshal(s)
 	return data, err == nil && c.fail == ""
 }
@@ -378,6 +428,11 @@ func (m *Model) decodeResult(t *refTable, data []byte) (*sliceResult, bool) {
 	}
 	for name, hash := range s.Owners {
 		if x, ok := t.items[name]; !ok || t.bodyHash(x) != hash {
+			return nil, false
+		}
+	}
+	for name, pos := range s.Pins {
+		if x, ok := t.items[name].(positioned); !ok || position(x) != pos {
 			return nil, false
 		}
 	}

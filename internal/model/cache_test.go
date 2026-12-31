@@ -156,3 +156,23 @@ func TestCacheAfterEdit(t *testing.T) {
 		t.Errorf("編集のあとに使い回したスライスが1つも無い")
 	}
 }
+
+// 行がずれただけなら、全部のスライスが置き場の結果になる。位置は、いまの構文木から取る。
+func TestCacheSurvivesLineShift(t *testing.T) {
+	defer VerifyCache(true)
+	for _, dir := range []string{"../../samples/meeting-room/spec", "../../samples/order-payment/spec", "../../cmd/furumo/testdata/corpus/records/move-all-ref", "../../cmd/furumo/testdata/corpus/expense/spec"} {
+		sources := sampleSources(t, dir)
+		shifted := map[string]string{}
+		for name, src := range sources {
+			shifted[name] = "// コメント\n\n" + src
+		}
+		cacheStore, verifyCache = nil, false
+		want, _, _ := cacheRun(t, shifted)
+		cacheStore = &memoryStore{}
+		cacheRun(t, sources)
+		got, hits, misses := cacheRun(t, shifted)
+		if got != want || misses != 0 || hits != int64(cacheSlices) {
+			t.Errorf("%s: hits=%d misses=%d slices=%d same=%v\n%s\n---\n%s", dir, hits, misses, cacheSlices, got == want, got, want)
+		}
+	}
+}
