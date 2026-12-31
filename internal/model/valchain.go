@@ -237,7 +237,7 @@ func (m *Model) givenRefs(sq *sequence, trace []traceEvent) map[string][2]string
 		if s == nil || callee == "" || s.Entries[callee] == nil {
 			continue
 		}
-		for _, it := range s.Entries[callee].Body {
+		for _, it := range m.entryBody(s.Entries[callee]) {
 			if g, ok := it.(*syntax.Given); ok {
 				switch {
 				case len(g.Type) == 1:
@@ -267,7 +267,7 @@ func (m *Model) traceGivens(sq *sequence, trace []traceEvent) map[[2]string]int 
 		for _, p := range e.Params {
 			local[norm(p.Type)]++
 		}
-		for _, it := range e.Body {
+		for _, it := range m.entryBody(e) {
 			if g, ok := it.(*syntax.Given); ok {
 				local[norm(g.Type)]++
 			}

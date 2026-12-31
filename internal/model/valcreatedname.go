@@ -20,7 +20,7 @@ func (m *Model) nameCreatedWrites() {
 		texts[k] = text
 	}
 	for _, tr := range m.allTriggers() {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}

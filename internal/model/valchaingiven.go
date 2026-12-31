@@ -87,7 +87,7 @@ func (m *Model) receivedRecords(cs *caseSteps, entity *syntax.Entity, steps []ch
 	}
 	var givens []string
 	for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			return nil, false
 		}

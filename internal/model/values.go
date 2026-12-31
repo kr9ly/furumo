@@ -400,6 +400,7 @@ func (m *Model) addTopValue(it syntax.Item) {
 
 // 名前の解決と番号づけ。トップレベルを先に解決し、ブロックはトップレベルの名前も引く。
 func (m *Model) resolveValues() {
+	m.buildValueBodies()
 	// 値の定義が無くても、delete all と move all の操作があれば、件数の行のために値の層を作る
 	if m.vals == nil && m.hasBulkStatement() {
 		m.vals = &valueLayer{subs: &subTable{}, blocks: []*vBlock{{decl: &syntax.Values{}}}}
@@ -1107,7 +1108,7 @@ func (m *Model) uniqueAssumes() {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
 			var gs []*syntax.Given
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				if g, ok := it.(*syntax.Given); ok {
 					gs = append(gs, g)
 				}
@@ -1150,10 +1151,10 @@ func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
 			byEnt := map[*syntax.Entity][]string{}
-			for _, v := range m.valueRelGivens(sys.Entries[ename].Body, scope{sys: sys}) {
+			for _, v := range m.valueRelGivens(m.entryBody(sys.Entries[ename]), scope{sys: sys}) {
 				byEnt[v.ent] = append(byEnt[v.ent], v.name)
 			}
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				if g, ok := it.(*syntax.Given); ok {
 					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
 						byEnt[ent] = append(byEnt[ent], g.Name)
@@ -1163,7 +1164,7 @@ func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
 			// 同じ entity の given があるところで、別の名前を付けて作るレコードは、その given とは別のレコードになりうる。
 			// 名前を付けない項目にまとめると、given のレコードの値として扱う（given が存在しない経路で、書いた値が消える）
 			sc := scope{sys: sys}
-			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
+			walkLowerItems(m.entryBody(sys.Entries[ename]), func(it syntax.Item) {
 				c, ok := it.(*syntax.Create)
 				if !ok || len(c.Type) == 0 || c.Mult == "*" {
 					return
@@ -1276,10 +1277,10 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 			}
 			// このトリガーの、entity ごとの given の数
 			count := map[*syntax.Entity]int{}
-			for _, v := range m.valueRelGivens(sys.Entries[ename].Body, scope{sys: sys}) {
+			for _, v := range m.valueRelGivens(m.entryBody(sys.Entries[ename]), scope{sys: sys}) {
 				count[v.ent]++
 			}
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				if g, ok := it.(*syntax.Given); ok {
 					if ent, _ := m.givenEntity(g, scope{sys: sys}); ent != nil {
 						count[ent]++
@@ -1287,7 +1288,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 				}
 			}
 			// 名前を付けていない関係は、「（もとの given の説明）の（references の名前）」
-			for _, v := range m.valueRelGivens(sys.Entries[ename].Body, scope{sys: sys}) {
+			for _, v := range m.valueRelGivens(m.entryBody(sys.Entries[ename]), scope{sys: sys}) {
 				for k, id := range sh.qualOf {
 					if k.qual == v.name && !sh.aliased[id] && v.base.Text != "" {
 						if desc[k] == nil {
@@ -1298,7 +1299,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 				}
 			}
 			// create で作るレコードは、書いた説明で呼ぶ
-			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
+			walkLowerItems(m.entryBody(sys.Entries[ename]), func(it syntax.Item) {
 				c, ok := it.(*syntax.Create)
 				if !ok || c.Text == "" || c.Mult == "*" {
 					return
@@ -1327,13 +1328,13 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 					}
 				}
 			}
-			members := collMembers(sys.Entries[ename].Body)
-			for _, it := range sys.Entries[ename].Body {
+			members := collMembers(m.entryBody(sys.Entries[ename]))
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				g, ok := it.(*syntax.Given)
 				if !ok {
 					continue
 				}
-				phrase := m.givenPhrase(sys.Entries[ename].Body, g, 0)
+				phrase := m.givenPhrase(m.entryBody(sys.Entries[ename]), g, 0)
 				if phrase == "" {
 					continue
 				}
@@ -2087,7 +2088,7 @@ func (m *Model) systemOfBody(body []syntax.Item) (*System, bool) {
 			if tr[0] != sname {
 				continue
 			}
-			if b, _, _, ok := m.trigger(tr); ok && len(b) > 0 && &b[0] == &body[0] {
+			if b, _, _, ok := m.valueTrigger(tr); ok && len(b) > 0 && &b[0] == &body[0] {
 				return sys, true
 			}
 		}

@@ -11,7 +11,7 @@ import (
 // 関連端の条件の相手は given で、graph の検査（unique.go）が確かめる。
 func (m *Model) checkGivenItemConds() {
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -110,7 +110,7 @@ func givenCondOther(vl *valueLayer, field int32, others []int32) int32 {
 func (m *Model) compileGivenConds() {
 	vl := m.vals
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -297,7 +297,7 @@ func (m *Model) givenPins(sq *sequence, p *keptPath) (out []vPin) {
 		return nil
 	}
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -330,7 +330,7 @@ func (m *Model) givenPins(sq *sequence, p *keptPath) (out []vPin) {
 
 func (m *Model) hasGiven(sq *sequence, p *keptPath, g *syntax.Given) bool {
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -365,7 +365,7 @@ func (m *Model) givenCondNodes() (out []*fNode) {
 		if !m.inScope(tr[0]) {
 			continue
 		}
-		if body, _, _, ok := m.trigger(tr); ok {
+		if body, _, _, ok := m.valueTrigger(tr); ok {
 			walkLowerItems(body, func(it syntax.Item) {
 				if g, ok := it.(*syntax.Given); ok {
 					out = append(out, m.vals.givenConds[g]...)
@@ -398,7 +398,7 @@ func (m *Model) conditionConstText(sys string, ent *syntax.Entity, field, consta
 // 名前の解決の終わり（aliasQuals の前）に呼ぶ。同じ entity の given が1つのトリガーでは、aliasQuals が名前を付けない項目にする。
 func (m *Model) resolveGivenCondItems(resolvers []*vResolver) {
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok || len(resolvers) == 0 {
 			continue
 		}
@@ -435,7 +435,7 @@ func (m *Model) resolveSetConds(resolvers []*vResolver) {
 	defer m.qualifySetCondItems()
 	defer m.qualifyHopItems()
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok || len(resolvers) == 0 {
 			continue
 		}
@@ -493,7 +493,7 @@ func (m *Model) resolveSetConds(resolvers []*vResolver) {
 func (m *Model) qualifySetCondItems() {
 	vl := m.vals
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -594,7 +594,7 @@ type hopFix struct {
 func (m *Model) hopFixes() (out []hopFix) {
 	vl := m.vals
 	for _, tr := range m.allTriggers() {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}

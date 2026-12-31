@@ -35,7 +35,7 @@ func (m *Model) noteEntryReturns() {
 	m.returns = map[*syntax.Return][2]string{}
 	for sysName, s := range m.Systems {
 		for name, e := range s.Entries {
-			walkLowerItems(e.Body, func(x syntax.Item) {
+			walkLowerItems(m.entryBody(e), func(x syntax.Item) {
 				if r, ok := x.(*syntax.Return); ok && !r.Fail {
 					m.returns[r] = [2]string{sysName, name}
 				}

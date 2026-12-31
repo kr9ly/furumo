@@ -65,7 +65,7 @@ func (vl *valueLayer) eachSpecs(specs []eachSpec, block int) []eachSpec {
 func (m *Model) hasBulkStatement() bool {
 	found := false
 	for _, tr := range m.allTriggers() {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -87,7 +87,7 @@ func (m *Model) registerBulkSets(resolvers []*vResolver) {
 		return
 	}
 	for _, tr := range m.allTriggers() {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}

@@ -171,7 +171,7 @@ func (m *Model) buildCallReadsIn() {
 		for _, name := range sortedKeys(sys.Entries) {
 			c := [2]string{sysName, name}
 			seen := map[[2]string]bool{c: true}
-			walk(sysName, sys.Entries[name].Body, seen)
+			walk(sysName, m.entryBody(sys.Entries[name]), seen)
 			set := map[int32]bool{}
 			for d := range seen {
 				for it := range m.callReads[d] {

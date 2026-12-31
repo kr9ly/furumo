@@ -17,7 +17,7 @@ const givenScopeMark = "\x01given:"
 // refs の entity の given があって、name の名前の given が無いトリガーがあるか。
 func (m *Model) triggerWithout(refs [][2]string, name string) bool {
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}

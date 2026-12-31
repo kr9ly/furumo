@@ -37,7 +37,7 @@ func (m *Model) movedRefs() map[string][]string {
 		for _, sname := range sortedKeys(m.Systems) {
 			sys := m.Systems[sname]
 			for _, ename := range sortedKeys(sys.Entries) {
-				note(sys.Entries[ename].Body)
+				note(m.entryBody(sys.Entries[ename]))
 			}
 			for _, pname := range sortedKeys(sys.Processes) {
 				note(sys.Processes[pname].Body)
@@ -82,7 +82,7 @@ func (m *Model) movedEnds() map[*refEnd]bool {
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			note(sys, sys.Entries[ename].Body)
+			note(sys, m.entryBody(sys.Entries[ename]))
 		}
 		for _, pname := range sortedKeys(sys.Processes) {
 			note(sys, sys.Processes[pname].Body)
@@ -96,7 +96,7 @@ func (m *Model) movedEnds() map[*refEnd]bool {
 func (m *Model) pathEnds(sq *sequence, p *keptPath, path string) (ends []*refEnd) {
 	segs := strings.Split(path, ".")
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -422,7 +422,7 @@ func (m *Model) pathMayMove(path string) bool {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
 			sc := scope{sys: sys, givens: map[string]*syntax.Entity{}, rels: map[string]*relGiven{}}
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				g, ok := it.(*syntax.Given)
 				if !ok || g.Name != segs[0] {
 					continue

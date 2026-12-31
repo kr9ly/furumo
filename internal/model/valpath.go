@@ -421,7 +421,7 @@ func givensKey(tr []string) (k [3]string) {
 }
 
 func (m *Model) triggerGivens(tr []string) triggerGivens {
-	body, _, sc, ok := m.trigger(tr)
+	body, _, sc, ok := m.valueTrigger(tr)
 	if !ok {
 		return triggerGivens{}
 	}

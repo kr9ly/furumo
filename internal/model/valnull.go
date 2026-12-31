@@ -29,7 +29,7 @@ func (r *vResolver) existCond(at syntax.Item, e *syntax.IsNull) *vExpr {
 	for _, sname := range sortedKeys(r.m.Systems) {
 		sys := r.m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
+			walkLowerItems(r.m.entryBody(sys.Entries[ename]), func(it syntax.Item) {
 				if g, ok := it.(*syntax.Given); ok && g.Name == name {
 					found, optional = true, optional || g.Mult == "0..1"
 				}

@@ -1,0 +1,49 @@
+actor 利用者
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 会員 { external "別の画面で作る" }
+  entity 注文 {
+    references 会員: 会員 [1] "注文した会員"
+    state 状態: 受付 { describe "受付の注文" } | 出荷 { describe "出荷した注文" }
+  }
+  entity 明細 { references 会員: 会員 [1] "控えの会員" }
+  decision 確かめる() { result よい; result だめ }
+  entry 注文を受ける command by 利用者 {
+    describe "注文を受ける"
+    given 会員: 会員 "受ける会員"
+    create 新注文: 注文 "受けた注文" { 会員 = 会員; 状態 = 受付 }
+    result 受けた
+  }
+  entry 実行する command by 利用者 {
+    describe "実行する"
+    given 会員: 会員 "実行する会員"
+    given 一覧: 注文 [*] "会員の注文" { 会員 is 会員 and 状態 is 受付 }
+    delete all 一覧
+    call 確かめる() {
+      when result よい { result よい }
+      when result だめ { fail 条件不足 }
+    }
+  }
+}
+
+values 注文 {
+  item 金額: int 0..1000 of サーバー.注文 { describe "注文の金額"; example 10 }
+  item 番号: int 1..999 of サーバー.注文 { describe "注文の番号"; example 1 }
+  item 枚数: int 0..100 of サーバー.会員 { describe "会員の枚数"; example 3 }
+  サーバー.確かめる is よい when 会員.枚数 >= 2
+  サーバー.確かめる is だめ when 会員.枚数 < 2
+  after サーバー.実行する is よい { 会員.枚数 to 会員.枚数 + 1 }
+}
+
+usecase 受ける by 利用者 {
+  from サーバー.注文を受ける { scenario 受ける { e2e } }
+}
+
+usecase 実行する by 利用者 {
+  from サーバー.実行する {
+    case サーバー.確かめる is よい { scenario よい }
+    case サーバー.確かめる is だめ { scenario だめ }
+  }
+}

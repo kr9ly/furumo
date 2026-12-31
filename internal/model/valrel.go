@@ -120,7 +120,7 @@ func (m *Model) relCollectionOf(path string) (ref [2]string, text string, ok boo
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				g, isGiven := it.(*syntax.Given)
 				if !isGiven || g.Name != segs[0] {
 					continue
@@ -167,7 +167,7 @@ func (m *Model) setGivenOf(name string) (ref [2]string, ok bool) {
 func (m *Model) setGivens(name string) (ref [2]string, set, ok bool) {
 	record := false
 	for _, tr := range m.allTriggers() {
-		body, _, sc, found := m.trigger(tr)
+		body, _, sc, found := m.valueTrigger(tr)
 		if !found {
 			continue
 		}
@@ -227,7 +227,7 @@ func (m *Model) setName(name string, triggers map[string]bool) (string, bool) {
 	var own []syntax.Item // triggers の操作の given。triggers が空なら全部
 	if triggers != nil {
 		for _, tr := range m.allTriggers() {
-			if body, _, _, ok := m.trigger(tr); ok && triggers[triggerName(tr)] {
+			if body, _, _, ok := m.valueTrigger(tr); ok && triggers[triggerName(tr)] {
 				walkLowerItems(body, func(it syntax.Item) { own = append(own, it) })
 			}
 		}
@@ -250,7 +250,7 @@ func (m *Model) setName(name string, triggers map[string]bool) (string, bool) {
 // 操作ごとに同じ名前の given の説明が違うときに、集合の主語が、ほかの操作の説明にならないようにする。
 func (m *Model) givenNameBeside(g *syntax.Given, name string) string {
 	for _, tr := range m.allTriggers() {
-		body, _, _, found := m.trigger(tr)
+		body, _, _, found := m.valueTrigger(tr)
 		if !found {
 			continue
 		}
@@ -274,7 +274,7 @@ func (m *Model) givenNameBeside(g *syntax.Given, name string) string {
 // 条件の相手の given の、仕様書の文の名前。
 func (m *Model) givenName(name string) string {
 	for _, tr := range m.allTriggers() {
-		body, _, _, found := m.trigger(tr)
+		body, _, _, found := m.valueTrigger(tr)
 		if !found {
 			continue
 		}
@@ -436,7 +436,7 @@ func (m *Model) collLabels(triggers map[string]bool) map[int32]string {
 				if triggers != nil && !triggers[triggerName([]string{sname, ename})] {
 					continue
 				}
-				for _, it := range sys.Entries[ename].Body {
+				for _, it := range m.entryBody(sys.Entries[ename]) {
 					if g, ok := it.(*syntax.Given); ok && g.Name == segs[0] && g.Text != "" && !slices.Contains(texts, g.Text) {
 						texts = append(texts, g.Text)
 					}
@@ -514,7 +514,7 @@ func (m *Model) checkAssumeNames() {
 	collect := func() {
 		names = map[string]bool{}
 		for _, tr := range m.allTriggers() {
-			body, _, _, ok := m.trigger(tr)
+			body, _, _, ok := m.valueTrigger(tr)
 			if !ok {
 				continue
 			}
@@ -583,7 +583,7 @@ func (m *Model) memberNodes() {
 	names := map[string]bool{}
 	for _, sys := range m.Systems {
 		for _, entry := range sys.Entries {
-			for _, it := range entry.Body {
+			for _, it := range m.entryBody(entry) {
 				if g, ok := it.(*syntax.Given); ok {
 					names[g.Name] = true
 				}
@@ -676,7 +676,7 @@ func (m *Model) collEnd(path string) *refEnd {
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				g, ok := it.(*syntax.Given)
 				if !ok || g.Name != segs[0] {
 					continue
@@ -948,7 +948,7 @@ func (m *Model) givenText(name string) string {
 			if m.sectionTriggers != nil && !m.sectionTriggers[triggerName([]string{sname, ename})] {
 				continue
 			}
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				if g, ok := it.(*syntax.Given); ok && g.Name == name && g.Text != "" && !slices.Contains(texts, g.Text) {
 					texts = append(texts, g.Text)
 				}
@@ -1191,7 +1191,7 @@ func (m *Model) onCollPath(path string, end *refEnd) bool {
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			for _, it := range sys.Entries[ename].Body {
+			for _, it := range m.entryBody(sys.Entries[ename]) {
 				g, ok := it.(*syntax.Given)
 				if !ok || g.Name != segs[0] {
 					continue
@@ -1243,7 +1243,7 @@ func (m *Model) sumAfterItems() {
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			walkItems(sys.Entries[ename].Body, func(it syntax.Item) {
+			walkItems(m.entryBody(sys.Entries[ename]), func(it syntax.Item) {
 				switch c := it.(type) {
 				case *syntax.SetChange:
 					if n := len(c.Target); n > 1 {

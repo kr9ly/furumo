@@ -16,7 +16,7 @@ import (
 func (m *Model) checkSharedSetGivens() {
 	vl := m.vals
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -67,7 +67,7 @@ func (m *Model) setNamesTwice(sq *sequence, p *keptPath) (twice map[string]bool)
 	}
 	seen := map[string]string{} // 集合の名前ごとの、先に見た操作
 	for _, tr := range triggers {
-		body, _, _, ok := m.trigger(tr)
+		body, _, _, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -103,7 +103,7 @@ func (m *Model) relationMembers(sq *sequence, p *keptPath, set string) (out []re
 		return nil
 	}
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -251,7 +251,7 @@ func (m *Model) manyUnstated(sq *sequence, p *keptPath, set string) string {
 		return ""
 	}
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -471,7 +471,7 @@ func (m *Model) setHopApart(sq *sequence, p *keptPath, read map[string]staleHit,
 		it := sh.items[id]
 		members := m.membersOn(sq, p, it.coll)
 		for _, tr := range pathTriggers(sq, p) {
-			body, _, _, ok := m.trigger(tr)
+			body, _, _, ok := m.valueTrigger(tr)
 			if !ok {
 				continue
 			}
@@ -517,7 +517,7 @@ func (m *Model) setTwoWays(sq *sequence, p *keptPath, read map[string]staleHit) 
 		return nil
 	}
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -675,7 +675,7 @@ func (m *Model) membershipStated(p *keptPath, set *syntax.Given, record string) 
 // その record は集合に入っている。
 func (m *Model) sameReferenceConds(sq *sequence, p *keptPath, set *syntax.Given, record string) bool {
 	for _, tr := range pathTriggers(sq, p) {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}

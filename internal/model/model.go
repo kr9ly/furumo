@@ -112,6 +112,9 @@ type Model struct {
 	sectionAlias map[int32]bool
 	// delete する given の、集合の項目が読む関連端の先（addHopRecords）
 	hopRecs map[*syntax.Entry][]hopRec
+	// 値の層が読む本体（呼ぶ process の本体をつないだもの。valbodies.go）
+	entryBodies   map[*syntax.Entry][]syntax.Item
+	triggerBodies map[string][]syntax.Item
 	// 節の値の層で、given の説明を取るトリガー（triggerName）。ほかは nil（全部のトリガー）
 	sectionTriggers map[string]bool
 	casesCache      map[casesKey]keptCases

@@ -18,7 +18,7 @@ var constantValue = regexp.MustCompile(`^-?[0-9]`)
 // create の値の項目を after にする。resolvers はブロックの順の名前の解決。
 func (m *Model) resolveCreated(resolvers []*vResolver) {
 	for _, tr := range m.allTriggers() {
-		body, _, sc, ok := m.trigger(tr)
+		body, _, sc, ok := m.valueTrigger(tr)
 		if !ok {
 			continue
 		}
@@ -154,7 +154,7 @@ func (m *Model) eachColumns(path []string) []eachColumn {
 	if len(m.createEach) == 0 {
 		return nil
 	}
-	body, _, _, ok := m.trigger(path)
+	body, _, _, ok := m.valueTrigger(path)
 	if !ok {
 		return nil
 	}

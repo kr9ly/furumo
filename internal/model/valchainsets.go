@@ -48,7 +48,7 @@ func (m *Model) setEntities(coll int32) (ents, others map[*syntax.Entity]bool, n
 				}
 				// 右辺が given の名前なら、条件の相手
 				for _, tr := range m.allTriggers() {
-					body, _, sc, found := m.trigger(tr)
+					body, _, sc, found := m.valueTrigger(tr)
 					if !found {
 						continue
 					}
@@ -221,7 +221,7 @@ func (m *Model) setLink(coll int32, cs *caseSteps, wrote map[int32]bool, multi m
 			}
 		}
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-			body, _, sc, found := m.trigger(tr)
+			body, _, sc, found := m.valueTrigger(tr)
 			if !found {
 				return 0, "", false
 			}

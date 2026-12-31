@@ -41,7 +41,7 @@ func (m *Model) namedEntities(name string) (out []*syntax.Entity) {
 	for _, sname := range sortedKeys(m.Systems) {
 		sys := m.Systems[sname]
 		for _, ename := range sortedKeys(sys.Entries) {
-			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
+			walkLowerItems(m.entryBody(sys.Entries[ename]), func(it syntax.Item) {
 				var e *syntax.Entity
 				switch x := it.(type) {
 				case *syntax.Given:

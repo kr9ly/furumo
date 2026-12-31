@@ -41,7 +41,7 @@ func (m *Model) addHopRecords() {
 			entry := sys.Entries[ename]
 			givens := map[string]*syntax.Given{}
 			var deleted []string
-			walkLowerItems(entry.Body, func(it syntax.Item) {
+			walkLowerItems(m.entryBody(entry), func(it syntax.Item) {
 				switch x := it.(type) {
 				case *syntax.Given:
 					givens[x.Name] = x

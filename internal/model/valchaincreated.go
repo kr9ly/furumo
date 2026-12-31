@@ -53,7 +53,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		}
 		creates := map[string]*syntax.Create{}
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-			body, _, sc, found := m.trigger(tr)
+			body, _, sc, found := m.valueTrigger(tr)
 			// 作るほかに、集合を変える文があれば、扱わない
 			if !found || m.changeIn(withoutDeletes(withoutCreates(body)), sc, ents) != "" {
 				return nil, nil, 0, false

@@ -70,7 +70,7 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 			return nil, false
 		}
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-			body, _, sc, found := m.trigger(tr)
+			body, _, sc, found := m.valueTrigger(tr)
 			// 消すほかに、集合を変える文があれば、扱わない
 			if !found || m.changeIn(withoutCreates(withoutDeletes(body)), sc, ents) != "" {
 				return nil, false
@@ -112,7 +112,7 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 // 手順の経路の given の名前の、entity と仕様書の呼び方。
 func (m *Model) stepRecord(sp *stepPath, name string) (e *syntax.Entity, subject string) {
 	for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-		if body, _, sc, found := m.trigger(tr); found && e == nil {
+		if body, _, sc, found := m.valueTrigger(tr); found && e == nil {
 			e = m.namedEntity(body, sc, name)
 			walkLowerItems(body, func(x syntax.Item) {
 				if g, ok := x.(*syntax.Given); ok && g.Name == name && !g.Created && subject == "" {
@@ -147,7 +147,7 @@ func (m *Model) removedFromRelation(coll int32, cs *caseSteps, wrote map[int32]b
 			return nil, false
 		}
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-			body, _, sc, found := m.trigger(tr)
+			body, _, sc, found := m.valueTrigger(tr)
 			// この関連端の remove のほかに、集合を変える文があれば、扱わない
 			if !found || m.changeIn(dropItems(body, func(x syntax.Item) bool {
 				c, ok := x.(*syntax.SetChange)
