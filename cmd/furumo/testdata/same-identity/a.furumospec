@@ -1,0 +1,27 @@
+actor 会員
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system サーバー as ネットワーク越し {
+  entity 住所 { external "住所の登録は、この仕様には書かない" }
+  entity 会員 {
+    external "会員の登録は、この仕様には書かない"
+    references 届け先: 住所 [1] "届け先の住所"
+  }
+  entry 届け先を変える command by 会員 {
+    describe "届け先を変える"
+    given 会員: 会員 "届け先を変える会員"
+    given 新しい住所: 住所 "新しい届け先の住所"
+    given 元の住所: 住所 "いまの届け先の住所"
+    when 会員.届け先 is 元の住所 {
+      move 会員.届け先: 元の住所 to 新しい住所
+      result 変えた
+    }
+    when 会員.届け先 is not 元の住所 { fail 届け先が違う }
+  }
+}
+
+usecase 届け先を変える by 会員 {
+  from サーバー.届け先を変える
+  case 会員.届け先 is 元の住所 { scenario 届け先を変える }
+  case 会員.届け先 is not 元の住所 { scenario 届け先が違う }
+}

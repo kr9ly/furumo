@@ -542,7 +542,76 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 			merged = append(merged, []keptPath{p})
 		}
 	}
+	m.sayIdentity(sq, rows)
 	return rows, merged
+}
+
+// 同じ種類の given が2つ以上あるトリガーで、事前条件と操作が同じになり、期待結果か事後条件が違うテストケースに、
+// どの given が同じレコードかを事前条件に書く。when で分けていないと、条件の文がどちらの場合かを言わないため。
+// 期待結果も事後条件も同じ場合は、中身が同じテストケースとして、先に1つになる
+func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
+	body, _, _, ok := m.trigger(sq.from.Path)
+	if !ok {
+		return
+	}
+	var names []string // givenの名前。書いた順
+	walkLowerItems(body, func(it syntax.Item) {
+		if g, ok := it.(*syntax.Given); ok && g.Mult != "*" {
+			names = append(names, g.Name)
+		}
+	})
+	if len(names) < 2 {
+		return
+	}
+	var keys []string
+	groups := map[string][]int{}
+	for i, r := range rows {
+		key := r.cells[0] + "\x00" + refCell(r.conds, strings.Count(r.cells[0], rowSep)+1)
+		if groups[key] == nil {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], i)
+	}
+	rep := func(p keptPath, name string) string {
+		if r, ok := p.same[name]; ok {
+			return r
+		}
+		return name
+	}
+	for _, key := range keys {
+		group := groups[key]
+		if len(group) < 2 {
+			continue
+		}
+		for x, a := range names {
+			for _, b := range names[x+1:] {
+				first := rows[group[0]].p
+				e := first.givenEnts[a]
+				if e == nil || first.givenEnts[b] != e {
+					continue
+				}
+				differs := false
+				for _, i := range group[1:] {
+					p := rows[i].p
+					differs = differs || (rep(p, a) == rep(p, b)) != (rep(first, a) == rep(first, b))
+				}
+				if !differs {
+					continue
+				}
+				for _, i := range group {
+					r := &rows[i]
+					rel := "とは別のレコード"
+					if rep(r.p, a) == rep(r.p, b) {
+						rel = "と同じレコード"
+					}
+					text := r.p.subjectOf(a) + "が" + r.p.subjectOf(b) + rel
+					if !slices.ContainsFunc(r.conds, func(c preCond) bool { return c.text == text }) {
+						r.conds = append(r.conds[:len(r.conds):len(r.conds)], preCond{about: "same\x00" + a + "\x00" + b, text: text, row: r.trig})
+					}
+				}
+			}
+		}
+	}
 }
 
 // テストケース1つの、番号と事前条件。rowsは、テストケースの行の数。
