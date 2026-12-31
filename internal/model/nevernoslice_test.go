@@ -106,3 +106,34 @@ system アプリ as 端末の中 {
 		}
 	}
 }
+
+// idempotent の entry が、呼んだ entry で重ねて進む分も数える。自分で move を書く形も、書かない形も同じ。
+func TestIdempotentThroughEntry(t *testing.T) {
+	const head = `actor 利用者
+shape 遠い { }
+system 在庫 as 遠い {
+  entity 注文 { state 回数: 無し | 一回 | 二回 }
+  entry 進める command(注文: 注文) by 利用者 {
+    when 注文.回数 is 無し { move 注文.回数: 無し to 一回; result 進めた }
+    when 注文.回数 is 一回 { move 注文.回数: 一回 to 二回; result 進めた }
+    when 注文.回数 is 二回 { result 進めた }
+  }
+}
+system サーバー as 遠い {
+  entity 記録 { state 受付: 前 | 後 }
+  entry 中継する command(注文: 在庫.注文, 記録: 記録) by 利用者 idempotent {
+`
+	const call = `call 在庫.進める(注文) { when result 進めた { result 中継した } } } }`
+	for name, src := range map[string]string{
+		"moveを書かない": call,
+		"moveを書く":   "move 記録.受付: 前 | 後 to 後\n    " + call,
+	} {
+		var msgs []string
+		for _, d := range build(t, head+src) {
+			msgs = append(msgs, d.Msg)
+		}
+		if got := strings.Join(msgs, "\n"); !strings.Contains(got, "declared idempotent") {
+			t.Errorf("%s: idempotent のエラーが無い:\n%s", name, got)
+		}
+	}
+}

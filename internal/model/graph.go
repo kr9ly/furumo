@@ -1346,8 +1346,15 @@ units:
 		// グラフの経路と同じ覚え書き（memoRun）で使い回す。
 		// 大きいスライスでは、この検査が、グラフを作る時間の半分を占めていた（2026-12-25）。
 		binds := g.bindings(u.givens)
+		// 状態を変える entry を呼ぶ entry は、呼んだ先の処理まで読む。フロー解析（f.run）は、entry の呼び出しを
+		// 読まないので、呼んだ先で重ねて進む分が数えられない
+		forwards := g.m.callsWritingEntry(u)
 		once := func(e env, fc fctx, bi int) []end {
 			res := g.memoRun(memoPrefix{kind: 'i', u: u, n: int32(bi)}, e, func() {
+				if forwards {
+					g.runThrough(u, e, fc)
+					return
+				}
 				set := envSet{}
 				set.add(e)
 				g.resumed = false
@@ -1401,6 +1408,29 @@ units:
 			}
 		}
 	}
+}
+
+// entry u の本体を、組み合わせ e から、呼び出し先の処理を待たずに実行したものとして最後まで読み、終わりを
+// g.sink に出す。never と invariant の報告は、ここではしない（ノードの展開が調べる）。
+func (g *graph) runThrough(u *unit, e env, fc fctx) {
+	set := envSet{}
+	set.add(e)
+	g.cur, g.resumed, g.busy = u, false, 0
+	key := g.id(u.label)
+	remote, onEnd, replaying := g.w.remote, g.w.onEnd, g.replaying
+	defer func() { g.w.remote, g.w.onEnd, g.replaying = remote, onEnd, replaying }()
+	g.replaying = true
+	out := func(name string, s pstate) {
+		b := g.nextBatch()
+		for _, k := range sortedKeys(s.env) {
+			*g.sink = append(*g.sink, gresult{env: s.env[k], name: name, batch: b})
+		}
+	}
+	g.w.onEnd = func(s pstate) { out(s.name, s) }
+	g.w.remote = func(c *syntax.Call, sys *System, st pstate, cfc fctx, whens []*syntax.When, outcome func(string, pstate), next func(pstate)) {
+		g.deliver(c, sys, st, cfc, key, whens, outcome, next)
+	}
+	g.w.walk(statements(u.body), 0, pstate{env: set, path: u.label}, fc, nil, func(s pstate) { out("", s) }, out)
 }
 
 // トリガーに適用されるinvariant1つ。screenのinvariantは、そのscreenがアクティブな間だけ調べる。

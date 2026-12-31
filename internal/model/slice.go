@@ -800,7 +800,7 @@ func cancelStmts(items []syntax.Item) []*syntax.Cancel {
 }
 
 // どのスライスにも入らないトリガーのうち、呼び出しの結果を受け取ったあとの never か、呼び出しと invariant を
-// 持つもの。そのまま置くと、どのグラフも本体を読まないので、書いた never と invariant が検査されない。そういう
+// 持つもの、状態を変える entry を呼ぶ idempotent の entry。そのまま置くと、どのグラフも本体を読まないので、書いた never と invariant と idempotent が検査されない。そういう
 // トリガーは move を書かないので、never が調べられる対象になるのは呼び出しの結果を受け取ったあとだけで、
 // invariant を成り立たなくできるのは呼んだ先だけである。
 func (m *Model) uncheckedTriggers(sls []*slice) []*unit {
@@ -818,11 +818,26 @@ func (m *Model) uncheckedTriggers(sls []*slice) []*unit {
 	}
 	var out []*unit
 	for _, u := range m.units {
-		if !in[u] && len(u.writes) == 0 && (m.neverAfterCall(u, byEntry) || len(u.calls) > 0 && m.hasInvariant(u)) {
+		if !in[u] && len(u.writes) == 0 && (m.neverAfterCall(u, byEntry) || len(u.calls) > 0 && m.hasInvariant(u) || idempotentEntry(u) && m.callsWritingEntry(u)) {
 			out = append(out, u)
 		}
 	}
 	return out
+}
+
+func idempotentEntry(u *unit) bool {
+	e, ok := u.at.(*syntax.Entry)
+	return ok && e.Idempotent
+}
+
+// トリガーが、状態を変える entry（query でない entry）を呼ぶか。呼ぶ process の中の呼び出しも含む。
+func (m *Model) callsWritingEntry(u *unit) bool {
+	for e := range u.calls {
+		if m.entryWrites(e) {
+			return true
+		}
+	}
+	return false
 }
 
 // トリガーの本体か、トリガーのある screen と親の screen に、invariant があるか。
