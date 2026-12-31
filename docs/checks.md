@@ -133,6 +133,8 @@ furumospecから状態遷移グラフを作り、その形を調べる。1つの
 
 グラフは、`check` が作る。`furumo debug graph <起点のディレクトリ>` で、スライスごとのノードとエッジの数、どのノードにも現れない値、ほかのノードへ出るエッジの無いノードを出力する。`check` は、割り込みでの遷移元の不整合、`invariant`、内から起きる `never`、冪等性をエラーに、到達できない値と終端のノードを警告として報告する。
 
+次に起きるトリガーが無い state の警告（`there are … node(s) with no outgoing edge`）は、レコードや、同時に進む呼び出しの数の上限で先を探索しなかった state を数えない。上限が無ければ起きるトリガーがあるので、「どのトリガーも起きない」は事実ではない。探索していないことは、`not searched` の行が言う。進めないレコードは、state ごとの `has no outgoing transition from` と、作るだけの entity の警告が知らせる。
+
 - 割り込みでの遷移元の不整合のエラーには、待っているあいだにその `state` を変えたトリガーを1つ添える（2026-12-24）。「it happens when A.S.やめる changes the state while waiting for the call to another system」。グラフのノードに初めて着いたエッジで遡り、その `state` の値が変わった、いちばん近いエッジのラベルを出す。遡るのは1本の経路だけ。前は、どのトリガーかが無く、書く人が実験して確認していた
 
 - 入っているもの: トリガーのエッジ、`external` の値へのエッジ、`go`、同じ `entity` の複数の件、待っているノード、割り込み、`cancel`、`maybe applied` の `fail`
