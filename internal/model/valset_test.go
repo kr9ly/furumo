@@ -924,8 +924,9 @@ system サーバー as 内部 {
     given カート: カート "購入者のカート"
     given 商品: 商品 "追加する商品"
     given 追加済み: 明細 [0..1] { カート is カート and 商品 is 商品 }
+    given おまけ: 商品 "おまけの商品"
     when 追加済み is null {
-      create 新しい明細: 明細 "追加した明細" { カート = カート; 商品 = 商品; 数量 = 1 }
+      create 新しい明細: 明細 "追加した明細" { カート = カート; 商品 = おまけ; 数量 = 1 }
       result 追加した
     }
     when 追加済み is not null {
@@ -1211,7 +1212,7 @@ system サーバー as 内部 {
     when 追加済み is null {
       call 在庫があるかを確かめる() {
         when result ある {
-          create 新しい明細: 明細 "追加した明細" { カート = カート; 商品 = 商品; 数量 = 1 }
+          create 追加済み { カート = カート; 商品 = 商品; 数量 = 1 }
           result 追加した
         }
         when result 無い { result 在庫不足 }
@@ -1942,7 +1943,7 @@ system サーバー as 内部 {
     given 登録済み: お気に入り [0..1] { 会員 is 会員 and 商品 is 商品 }
     when 登録済み is not null { result 登録完了 }
     when 登録済み is null {
-      create 新しいお気に入り: お気に入り "登録したお気に入り" { 会員 = 会員; 商品 = 商品 }
+      create 登録済み { 会員 = 会員; 商品 = 商品 }
       result 登録完了
     }
   }
