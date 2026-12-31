@@ -301,7 +301,8 @@ func (m *Model) exitKeepText() string {
 				continue
 			}
 			for _, it := range e.Items {
-				if st, ok := it.(*syntax.State); ok && len(st.Values) > 0 {
+				// レコードの有無の state は、内部のものなので並べない
+				if st, ok := it.(*syntax.State); ok && len(st.Values) > 0 && st.Name != syntax.ExistState {
 					v := st.Values[0]
 					vals = append(vals, orName(describeOf(v), v.Name))
 				}
