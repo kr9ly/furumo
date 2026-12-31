@@ -491,9 +491,27 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			delete(wrote, i)
 		}
 		ch.same = m.sameRecordItems(used, wrote, &cs.trigger)
+		// 前の手順が変えない集合は、どの手順でも同じ値
+		type setState struct {
+			num  int
+			what string
+			ok   bool
+		}
+		sets := map[int32]setState{}
+		linkOf := func(c int32) setState {
+			st, done := sets[c]
+			if !done {
+				st.num, st.what, st.ok = m.setLink(c, &cs, wrote, multi)
+				sets[c] = st
+			}
+			return st
+		}
 		for _, it := range g.use {
 			item := &vl.items[it]
 			for _, ref := range item.srcRefs {
+				if item.kind == vMany && item.coll != "" && linkOf(it).ok {
+					continue
+				}
 				if item.src == srcEntity && (multi[ref] || several[ref]) && (!ch.same.entities[ref] || item.kind == vMany) && !tm.stepItems[it] {
 					tm.stepItems[it] = true
 					format := "%sは、手順のあいだで同じ%sの値か決まらないので、前の手順の値とつないでいない"
@@ -504,10 +522,25 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					if item.kind == vMany && item.coll != "" {
 						format = "%sは、手順で使う%sが1件ではないので、前の手順の値とつないでいない"
 					}
-					for _, name := range shown(it) {
+					// つなぐ集合のレコードの項目は、集合と一緒に同じ値になる
+					names := shown(it)
+					if vl.items[it].written == "" {
+						linked := map[string]bool{}
+						for k, x := range vl.items {
+							if x.base == it && int32(k) != it && x.parent >= 0 && linkOf(x.parent).ok {
+								p := vl.items[x.parent].name
+								linked[p+"の"+strings.TrimPrefix(x.name, p+".")] = true
+							}
+						}
+						names = slices.DeleteFunc(names, func(n string) bool { return linked[n] })
+					}
+					for _, name := range names {
 						note := fmt.Sprintf(format, name, ref[1])
 						if _, ok := ch.copied[it]; !ok && item.kind == vText && wrote[it] {
 							note = fmt.Sprintf("%sは、手順が書き換える文字列なので、前の手順の値とつないでいない", name)
+						}
+						if st := sets[it]; item.kind == vMany && item.coll != "" && st.what != "" {
+							note = fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(st.num), st.what)
 						}
 						if item.kind == vMany && item.coll == "" {
 							note = fmt.Sprintf("%sは一覧なので、前の手順の値とつないでいない", name)

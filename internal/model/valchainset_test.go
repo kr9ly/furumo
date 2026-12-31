@@ -4,13 +4,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kr9ly/furumo/internal/syntax"
 	"github.com/kr9ly/furumo/internal/view"
 )
 
 // 前の手順の値をつないだ表の、集合の列。
 func renderChainSet(t *testing.T) string {
 	t.Helper()
-	m := loadDirFiles(t, "testdata/chainset")
+	return renderChainSetDir(t, "testdata/chainset")
+}
+
+func renderChainSetDir(t *testing.T, dir string) string {
+	t.Helper()
+	m := loadDirFiles(t, dir)
 	_, data, err := view.Render(m.valueTestsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +27,7 @@ func renderChainSet(t *testing.T) string {
 // 手順で入れる集合は、件数と要素の値をまとめて1列にする。
 func TestChainSetOneColumn(t *testing.T) {
 	doc := renderChainSet(t)
-	if !strings.Contains(doc, "手順2: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） |") {
+	if !strings.Contains(doc, "最初: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） |") {
 		t.Errorf("集合の列が無い:\n%s", doc)
 	}
 	if strings.Contains(doc, "回目") {
@@ -32,7 +38,7 @@ func TestChainSetOneColumn(t *testing.T) {
 // トリガーの時点の集合の組には、つながない表と同じに、含まれるレコードの名前を付ける。前の手順の集合には付けない。
 func TestChainSetMemberName(t *testing.T) {
 	doc := renderChainSet(t)
-	if !strings.Contains(doc, "| (500) (2500) | (「取り下げる注文」4999) (500) | 4999 |") {
+	if !strings.Contains(doc, "| (「取り下げる注文」4999) (500) | 4999 |") {
 		t.Errorf("組に名前が無い:\n%s", doc)
 	}
 }
@@ -49,7 +55,7 @@ func TestChainSetCreateEach(t *testing.T) {
 func TestChainSetNonMatch(t *testing.T) {
 	doc := renderChainSet(t)
 	for _, want := range []string{
-		"手順2: 会員がほかの会員で出荷が「未出荷」の注文（合計） | 手順2: 会員が「ログインしている会員」で出荷が「出荷済み」の注文（合計） |",
+		"最初: 会員がほかの会員で出荷が「未出荷」の注文（合計） | 最初: 会員が「ログインしている会員」で出荷が「出荷済み」の注文（合計） |",
 		"| (「取り下げる注文」4999) (500) | 4999 | (5000) | (5000) |",
 	} {
 		if !strings.Contains(doc, want) {
@@ -62,8 +68,7 @@ func TestChainSetNonMatch(t *testing.T) {
 func TestChainSetNotes(t *testing.T) {
 	doc := renderChainSet(t)
 	for _, want := range []string{
-		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文の合計は、手順のあいだで同じ注文の値か決まらないので、前の手順の値とつないでいない\n",
-		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順で使う注文が1件ではないので、前の手順の値とつないでいない\n",
+		"\n「取り下げる注文」の合計は、手順のあいだで同じ注文の値か決まらないので、前の手順の値とつないでいない\n",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)
@@ -85,5 +90,73 @@ func TestBoundaryConditionOrder(t *testing.T) {
 	want := "合計が4999の注文が1件以上あり、「取り下げる注文」の合計が1000以上 |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が出力に無い:\n%s", want, doc)
+	}
+}
+
+// 前の手順の文が集合を変えるとみなすか。名前が解けない文は、変えるとみなす。
+func TestSetChangeStatements(t *testing.T) {
+	m := loadDirFiles(t, "testdata/chainset")
+	var order, account *syntax.Entity
+	var sc scope
+	for _, sys := range m.Systems {
+		order, account = sys.Entities["注文"], sys.Entities["会員"]
+		sc = scope{sys: sys}
+	}
+	given := func(name, typ string) syntax.Item { return &syntax.Given{Name: name, Type: []string{typ}} }
+	bind := []syntax.Item{given("対象", "注文"), given("一覧", "注文"), given("人", "会員"), given("申請", "申請")}
+	for _, c := range []struct {
+		name string
+		stmt syntax.Item
+		want string
+	}{
+		{"create", &syntax.Create{Name: "新", Type: []string{"注文"}}, "注文を作成する"},
+		{"create の別の entity", &syntax.Create{Name: "新", Type: []string{"申請"}}, ""},
+		{"delete", &syntax.Delete{Target: []string{"対象"}}, "注文を削除する"},
+		{"delete all", &syntax.Delete{All: true, Target: []string{"一覧"}}, "注文を削除する"},
+		{"move", &syntax.Move{Target: []string{"対象", "出荷"}}, "注文の出荷を変える"},
+		{"move all", &syntax.Move{All: true, Target: []string{"一覧", "出荷"}}, "注文の出荷を変える"},
+		{"関連端の move", &syntax.Move{Target: []string{"対象", "会員"}}, "注文の会員を変える"},
+		{"move の別の entity", &syntax.Move{Target: []string{"申請", "受付"}}, ""},
+		{"画面の state の move", &syntax.Move{Target: []string{"読み込み"}}, ""},
+		{"add", &syntax.SetChange{Add: true, Item: "対象", Target: []string{"人", "注文一覧"}}, "注文の注文一覧を変える"},
+		{"remove", &syntax.SetChange{Item: "対象", Target: []string{"人", "注文一覧"}}, "注文の注文一覧を変える"},
+		{"解けない名前", &syntax.Delete{Target: []string{"不明"}}, "不明を削除する"},
+	} {
+		body := append(append([]syntax.Item{}, bind...), c.stmt)
+		if got := m.changeIn(body, sc, map[*syntax.Entity]bool{order: true}); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	if order == nil || account == nil {
+		t.Fatal("entity が無い")
+	}
+}
+
+// 前の手順が集合を変えなければ、1つの列につなぐ。
+func TestChainSetUnchanged(t *testing.T) {
+	doc := renderChainSet(t)
+	for _, want := range []string{
+		"| 最初: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 手順2: 「取り下げる注文」の合計 |",
+		"| (「取り下げる注文」1000) (2000) | 1000 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "の注文の合計は、手順のあいだで") {
+		t.Errorf("つないだ集合の項目を、つないでいないと言う:\n%s", doc)
+	}
+}
+
+// 前の手順が集合の条件の state を変えれば、つながず、変える手順を言う。
+func TestChainSetChanged(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetchanged")
+	for _, want := range []string{
+		"手順1: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 手順2: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計）",
+		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順1が注文の出荷を変えるので、前の手順の値とつないでいない\n",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
 	}
 }
