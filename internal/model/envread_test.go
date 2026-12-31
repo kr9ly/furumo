@@ -126,9 +126,10 @@ var allowedEnvAccess = map[string]string{
 	"env.encode envData.v": "組み合わせを文字列にする。集合の重なりを除くのと、結果を並べる順に使う。同じ経路の組み合わせどうしは、" +
 		"読んだか書いたキーでしか違わないので、重なりと並びは読んだ値で決まる。memoRunは、差分を当てたあとで同じ順に並べ直す（applyLeaf）",
 	// 読んだキーを記録していないときだけ使うもの（copyByIndex）。記録しているあいだは、名前で get を通して読む
-	"keepByIndexAt envData.v":   "組み合わせの一部を、番号のまま写す（graph.inSlice、dropScreen、normalize）。copyByIndex が、読んだキーを記録していない（tab.trace が無い）ことを確かめてから呼ぶ",
-	"graph.normalize envData.v": "初期値と同じstateを除く（keepByIndexAt）。初期値を、番号のまま親の値から求める（initialAt。normalizeVals と同じ）。copyByIndex を確かめてから読む",
-	"mustSameEnv envData.v":     "検証のモードで、番号のまま写した組み合わせと、名前で写したものを比べる",
+	"keepByIndexAt envData.v":      "組み合わせの一部を、番号のまま写す（graph.inSlice、dropScreen、normalize）。copyByIndex が、読んだキーを記録していない（tab.trace が無い）ことを確かめてから呼ぶ",
+	"graph.normalize envData.v":    "初期値と同じstateを除く（keepByIndexAt）。初期値を、番号のまま親の値から求める（initialAt。normalizeVals と同じ）。copyByIndex を確かめてから読む",
+	"mustSameEnv envData.v":        "検証のモードで、番号のまま写した組み合わせと、名前で写したものを比べる",
+	"graph.dropOverflow envData.v": "待ちの無くなる遷移で、ノードに持たないレコードの値を外す。経路を読み終えて、覚え書きの結果を当てたあとに呼ぶ",
 	// 経路を読む前に使うもの
 	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）

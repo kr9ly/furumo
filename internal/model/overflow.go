@@ -1,6 +1,10 @@
 package model
 
-import "github.com/kr9ly/furumo/internal/syntax"
+import (
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
 
 // レコードの数の上限を超える create。
 //
@@ -58,22 +62,77 @@ func (g *graph) overflowName(fc fctx) string {
 
 // トリガーが終わる組み合わせから、ノードに持たないレコードの値を外す。そのレコードを指す関連端が残る組み合わせは、
 // ノードにしない（false）。そのことを数える。
+// 名前を調べた結果は、組み合わせの番号ごとに覚える。verifyGraphMemo では、覚えずに外した結果と比べる
 func (g *graph) dropOverflow(x env) (env, bool) {
-	for e := range g.m.existStates {
-		x = dropFresh(x, []string{g.freshInst(e) + "."})
+	if g.freshPrefix == nil {
+		g.freshPrefix = []string{}
+		for e := range g.m.existStates {
+			g.freshPrefix = append(g.freshPrefix, g.freshInst(e)+".")
+		}
+		for _, ends := range g.m.refs {
+			for _, r := range ends {
+				g.refsToExist = g.refsToExist || g.m.existStates[r.target] != nil
+			}
+		}
 	}
-	for _, key := range x.sortedKeys() {
+	if g.freshTab != x.tab {
+		g.freshTab, g.freshAt = x.tab, g.freshAt[:0]
+	}
+	names := x.tab.names
+	for i := len(g.freshAt); i < len(names); i++ {
+		fresh := false
+		for _, p := range g.freshPrefix {
+			fresh = fresh || strings.HasPrefix(names[i], p)
+		}
+		g.freshAt = append(g.freshAt, fresh)
+	}
+	orig := x
+	var nv []int16
+	for i, v := range x.v {
+		if v != unset && g.freshAt[i] {
+			if nv == nil {
+				nv = append([]int16(nil), x.v...)
+			}
+			nv[i] = unset
+		}
+	}
+	if nv != nil {
+		x = &envData{tab: x.tab, v: nv}
+	}
+	if verifyGraphMemo {
+		want := orig
+		for e := range g.m.existStates {
+			want = dropFresh(want, []string{g.freshInst(e) + "."})
+		}
+		mustSameEnv("dropOverflow", x, want)
+	}
+	// 指す先が無くなる関連端のうち、名前の順で最初のものの entity を数える
+	first := ""
+	var target *syntax.Entity
+	if !g.refsToExist {
+		return x, true
+	}
+	for i, val := range x.v {
+		if val == unset {
+			continue
+		}
+		key := names[i]
 		v := g.f.vars[key]
 		if v == nil || v.ref == nil || g.m.existStates[v.ref.target] == nil || pointsAt(v, x.val(key)) != g.freshInst(v.ref.target) {
 			continue
 		}
-		if g.untracked == nil {
-			g.untracked = map[string]bool{}
+		if target == nil || key < first {
+			first, target = key, v.ref.target
 		}
-		g.untracked[x.encode()] = true
-		g.bounded = true
-		g.cutRecords(v.ref.target)
-		return x, false
 	}
-	return x, true
+	if target == nil {
+		return x, true
+	}
+	if g.untracked == nil {
+		g.untracked = map[string]bool{}
+	}
+	g.untracked[x.encode()] = true
+	g.bounded = true
+	g.cutRecords(target)
+	return x, false
 }

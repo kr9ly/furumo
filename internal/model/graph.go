@@ -101,7 +101,14 @@ type graph struct {
 	// 検証のモード（VerifyGraphMemo）で使う。経路を読むあいだの記録、読み直しているか、見つけた食い違い
 	events    *[]string
 	replaying bool
-	memoFail  string
+	// dropOverflow が使う。ノードに持たないレコードの値の名前の先頭と、組み合わせの番号ごとに、その値の名前かどうか。
+	// freshTab は、番号を調べた名前の表。表が違えば、調べ直す
+	freshPrefix []string
+	freshAt     []bool
+	freshTab    *vartab
+	// 存在の state を持つ entity を指す関連端があるか。無ければ、指す先が無くなることは無い
+	refsToExist bool
+	memoFail    string
 	// 覚え書きの実行のあいだの、結果を受け取ったあとの遷移元の食い違い。覚え書きを使うときに、添えるトリガーを求め直す
 	badLog    *[]badCall
 	wholeSeen map[string]bool
@@ -2308,8 +2315,8 @@ func (g *graph) nodeKey(n gnode) string {
 	env := n.env
 	if len(env.tab.alwaysExists) > 0 {
 		e := &envData{tab: env.tab, v: append([]int16(nil), env.v...)}
-		for i, on := range env.tab.alwaysExists {
-			if on && i < len(e.v) && e.v[i] == 1 {
+		for _, i := range env.tab.alwaysIdx {
+			if i < len(e.v) && e.v[i] == 1 {
 				e.v[i] = unset
 			}
 		}
@@ -2323,8 +2330,8 @@ func (g *graph) nodeKey(n gnode) string {
 func (g *graph) addAlwaysExists(id int, e env) {
 	at := g.nodes[id].env
 	var v []int16
-	for i, on := range e.tab.alwaysExists {
-		if on && i < len(e.v) && e.v[i] == 1 && (i >= len(at.v) || at.v[i] == unset) {
+	for _, i := range e.tab.alwaysIdx {
+		if i < len(e.v) && e.v[i] == 1 && (i >= len(at.v) || at.v[i] == unset) {
 			if v == nil {
 				v = append([]int16(nil), at.v...)
 			}
@@ -2342,8 +2349,8 @@ func (g *graph) addAlwaysExists(id int, e env) {
 // ノードに持つ組み合わせ。normalized（区別に使う値）に、区別から外した存在の値を戻す。
 func keepAlwaysExists(e env, normalized []int16) []int16 {
 	out := append([]int16(nil), normalized...)
-	for i, on := range e.tab.alwaysExists {
-		if on && i < len(e.v) && e.v[i] == 1 {
+	for _, i := range e.tab.alwaysIdx {
+		if i < len(e.v) && e.v[i] == 1 {
 			for len(out) <= i {
 				out = append(out, unset)
 			}

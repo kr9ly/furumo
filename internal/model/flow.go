@@ -39,6 +39,8 @@ type vartab struct {
 	trace *readTrace
 	// 値が「存在する」でも、ノードの区別では入っていないのと同じに扱うキー（alwaysExistsKind）
 	alwaysExists []bool
+	// alwaysExists が真の番号。遷移ごとに、名前の表の全部を調べないために持つ
+	alwaysIdx []int
 }
 
 func (t *vartab) id(key string) int {
@@ -657,7 +659,10 @@ func (f *flow) register(prefix string, st *syntax.State, many bool) (string, *fv
 		for len(f.tab.alwaysExists) <= i {
 			f.tab.alwaysExists = append(f.tab.alwaysExists, false)
 		}
-		f.tab.alwaysExists[i] = true
+		if !f.tab.alwaysExists[i] {
+			f.tab.alwaysExists[i] = true
+			f.tab.alwaysIdx = append(f.tab.alwaysIdx, i)
+		}
 	}
 	if strings.HasPrefix(st.Name, memberState) {
 		f.flagKeys = append(f.flagKeys, key)
