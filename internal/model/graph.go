@@ -106,6 +106,8 @@ type graph struct {
 	freshPrefix []string
 	freshAt     []bool
 	freshTab    *vartab
+	// readsOutside の結果
+	outside map[*unit]bool
 	// dropOverflow が使う。名前の番号ごとの、関連端の変数と、指す先のノードに持たないレコードの名前
 	overAt []overRef
 	// checkDangling が使う。見る関連端と、そこまで調べた refKeys の数。名前の表が違えば、作り直す
@@ -948,7 +950,24 @@ func bindingText(b map[string]string) string {
 
 // 経路を読み、結果を集める。
 // トリガー（と、それが呼び出すentry）が、スライスの外のstateを読むかどうか。
+// ノードの展開のたびに呼ぶので、トリガーごとに1回だけ求める。verifyGraphMemo では、覚えた値を、求め直した値と比べる
 func (g *graph) readsOutside(u *unit) bool {
+	r, ok := g.outside[u]
+	if !ok {
+		r = g.readsOutsideSlow(u)
+		if g.outside == nil {
+			g.outside = map[*unit]bool{}
+		}
+		g.outside[u] = r
+	}
+	if verifyGraphMemo && r != g.readsOutsideSlow(u) {
+		panic(fmt.Sprintf("readsOutside: the remembered result differs from the one built again: %q", u.label))
+	}
+	return r
+}
+
+// readsOutside と同じ。覚えずに求める。
+func (g *graph) readsOutsideSlow(u *unit) bool {
 	for st := range u.reads {
 		if !g.sl.states[st] {
 			return true
