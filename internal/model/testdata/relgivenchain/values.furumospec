@@ -1,0 +1,34 @@
+bound 利用上限回数: int of サーバー.クーポン { describe "1人がそのクーポンを使える回数の上限"; example 3 }
+assume 利用上限回数 >= 1
+bound 配布枚数: int of サーバー.クーポン { describe "クーポンを先着で配る枚数"; example 100 }
+item 残り枚数: int 0..配布枚数 of サーバー.クーポン { describe "まだ使える枚数"; example 10 }
+assume 配布枚数 >= 1
+assume 注文.クーポン is 適用済み implies 残り枚数 < 配布枚数
+
+values クーポンを適用する {
+  describe "クーポンを使うときの日付、金額、回数"
+
+  item 有効期限: date of サーバー.クーポン { describe "クーポンの有効期限の日"; example 2027-01-31 }
+  item 利用日: date of environment { describe "クーポンを使う日"; example 2027-01-15 }
+  item 合計金額: int 1.. of サーバー.注文 { describe "注文の合計金額（円）"; example 5000 }
+  item 最低購入金額: int 0.. of サーバー.クーポン { describe "クーポンを使える注文の合計金額の下限（円）"; example 3000 }
+
+  サーバー.利用可否を判定する is 利用可 when 利用日 <= 有効期限 and count 利用履歴 < 利用上限回数 and 残り枚数 >= 1 and 合計金額 >= 最低購入金額
+  サーバー.利用可否を判定する is 有効期限切れ when 利用日 > 有効期限
+  サーバー.利用可否を判定する is 利用回数超過 when count 利用履歴 >= 利用上限回数
+  サーバー.利用可否を判定する is 配布終了 when 残り枚数 is 0
+  サーバー.利用可否を判定する is 最低購入金額未満 when 合計金額 < 最低購入金額
+  priority サーバー.利用可否を判定する: 有効期限切れ, 利用回数超過, 配布終了, 最低購入金額未満
+
+  after サーバー.クーポンを適用する is 適用完了 {
+    クーポン.残り枚数 to クーポン.残り枚数 - 1
+  }
+}
+
+values クーポンを解除する {
+  describe "クーポンを外すときの枚数"
+
+  after サーバー.クーポンを解除する is 解除完了 {
+    クーポン.残り枚数 to クーポン.残り枚数 + 1
+  }
+}

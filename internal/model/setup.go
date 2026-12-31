@@ -1536,7 +1536,8 @@ func (m *Model) linkSetups(sq sequence, steps []setupStep, binds []stepBind, new
 				out.ids[k][g] = newID(e)
 			}
 		}
-		for g := range derived[k] {
+		// レコードの番号は、名前の順に振る
+		for _, g := range sortedKeys(derived[k]) {
 			if e := givens[k][g]; e != nil {
 				out.fresh[k][g] = newID(e)
 			}
@@ -1615,25 +1616,31 @@ func (l setupLinks) recordsOf(k int, written map[string]recWrite) (map[string]st
 		}
 		asg[g] = r
 	}
-	for g := range givens {
+	// 持ち主も関係で決まる given（given クーポン: 外す利用.クーポン）があるので、持ち主を先に決める
+	var derive func(g string)
+	derive = func(g string) {
 		key := l.derived[k][g]
-		if key == "" {
-			continue
+		if _, done := asg[g]; done || key == "" {
+			return
 		}
 		i := strings.LastIndex(key, ".")
+		derive(key[:i])
 		if owner, ok := asg[key[:i]]; ok {
 			if w, ok := written[owner+key[i:]]; ok && w.from != nil && w.to != syntax.Null && strings.HasPrefix(w.to, "\x07") {
 				asg[g] = w.to
-				continue
+				return
 			}
 			// 指す先を前の手順が書いていなければ、始める前のデータで、持ち主のレコードの関連端が指すレコード。
 			// 同じ持ち主の同じ関連端は、どの手順から読んでも同じレコードにする（前は、手順ごとに新しいレコードにしていた）
 			if e := givens[g]; e != nil && strings.HasPrefix(owner, "\x07") {
 				asg[g] = "\x07" + e.Name + "#" + owner[1:] + "/" + key[i+1:]
-				continue
+				return
 			}
 		}
 		asg[g] = l.fresh[k][g]
+	}
+	for _, g := range sortedKeys(givens) {
+		derive(g)
 	}
 	// 同じ手順の、関係で決まらない2つの given が、同じレコードになった（名前の規則か結ぶ行で）。いまは、そのテストケースを組まない
 	seen := map[string]bool{}
