@@ -1,0 +1,65 @@
+package model
+
+import (
+	"strings"
+	"testing"
+)
+
+// move を書かないトリガーも、呼び出しの結果を受け取ったあとの never は、状態遷移グラフで調べる。
+func TestNeverInReadOnlyTrigger(t *testing.T) {
+	const head = `actor 利用者
+shape 遠い { fail 不通 not applied }
+system 外 as 遠い { operation 問い合わせる query { result 答えた } }
+system サーバー as 遠い {
+  entity 注文 { state 状況: 新規 | 取消 }
+  entity 会員 { state 区分: 通常 | 停止 }
+  entry 取り消す command(注文: 注文) by 利用者 {
+    when 注文.状況 is 新規 { move 注文.状況: 新規 to 取消; result 取り消した }
+    when 注文.状況 is 取消 { result 対象外 }
+  }
+  entry 止める command(会員: 会員) by 利用者 {
+    when 会員.区分 is 通常 { move 会員.区分: 通常 to 停止; result 止めた }
+    when 会員.区分 is 停止 { result 対象外 }
+  }
+`
+	call := func(body string) string {
+		return "call 外.問い合わせる() { when fail 不通 { fail 不通 }\n when result 答えた {\n" + body + "\n} }"
+	}
+	cases := map[string]struct {
+		src  string
+		want bool
+	}{
+		"呼び出しのあとのnever": {`entry 調べる query(注文: 注文) by 利用者 {` + call(`when 注文.状況 is 取消 { never "無い" }
+      when 注文.状況 is 新規 { result 調べた }`) + `}`, true},
+		"読むstateが2つのスライスに分かれる": {`entry 調べる query(注文: 注文, 会員: 会員) by 利用者 {` + call(`when 注文.状況 is 取消 and 会員.区分 is 停止 { never "無い" }
+      when 注文.状況 is 新規 or 会員.区分 is 通常 { result 調べた }`) + `}`, true},
+		"processの中のnever": {`entry 調べる query(注文: 注文) by 利用者 {` + call(`call 確かめる(注文) { when result よし { result 調べた } }`) + `}
+  process 確かめる(注文: 注文) { when 注文.状況 is 取消 { never "無い" }
+    when 注文.状況 is 新規 { result よし } }`, true},
+		"moveするentryを呼んだあと": {`entry 中継する command(注文: 注文) by 利用者 {
+    call サーバー.取り消す(注文) {
+      when result 取り消した { when 注文.状況 is 取消 { never "無い" }
+        when 注文.状況 is 新規 { result 調べた } }
+      when result 対象外 { result 対象外 } } }`, true},
+		"呼んだentryの先頭のnever": {`entry 調べる query(注文: 注文) by 利用者 {
+    when 注文.状況 is 取消 { never "無い" }
+    when 注文.状況 is 新規 { result 調べた } }
+  entry 中継する command(注文: 注文) by 利用者 {
+    call サーバー.取り消す(注文) {
+      when result 取り消した { call サーバー.調べる(注文) { when result 調べた { result 中継した } } }
+      when result 対象外 { result 対象外 } } }`, true},
+		"呼び出しの前のneverは、仮定": {`entry 調べる query(注文: 注文) by 利用者 {
+    when 注文.状況 is 取消 { never "無い" }
+    when 注文.状況 is 新規 { result 調べた } }`, false},
+	}
+	for name, c := range cases {
+		var msgs []string
+		for _, d := range build(t, head+c.src+"\n}\n") {
+			msgs = append(msgs, d.Msg)
+		}
+		got := strings.Join(msgs, "\n")
+		if strings.Contains(got, "written as never") != c.want {
+			t.Errorf("%s: never のエラー=%v。報告:\n%s", name, !c.want, got)
+		}
+	}
+}

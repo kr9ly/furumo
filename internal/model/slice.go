@@ -330,15 +330,18 @@ func (m *Model) slices() []*slice {
 	done := map[int]bool{}
 	// 到達したかどうかは、起点ごとの番号で持つ。起点ごとに配列を作り直すと、起点の数とstateの数の積の手間になる。
 	reach := make([]int, len(states))
-	for i := range states {
-		if hasIn[comp[i]] || done[comp[i]] {
-			continue
+	// 起点の state から到達できる state のスライスを作る。mark は、呼ぶたびに違う番号
+	mark := 0
+	build := func(seeds []int) *slice {
+		mark++
+		var stack, visited []int
+		for _, i := range seeds {
+			if reach[i] != mark {
+				reach[i] = mark
+				stack = append(stack, i)
+				visited = append(visited, i)
+			}
 		}
-		done[comp[i]] = true
-		mark := i + 1
-		stack := []int{i}
-		visited := []int{i}
-		reach[i] = mark
 		for len(stack) > 0 {
 			x := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
@@ -351,7 +354,7 @@ func (m *Model) slices() []*slice {
 			}
 		}
 		sort.Ints(visited)
-		sl := &slice{states: map[*syntax.State]bool{}, root: states[i]}
+		sl := &slice{states: map[*syntax.State]bool{}, root: states[seeds[0]]}
 		used := map[*unit]bool{}
 		for _, j := range visited {
 			sl.states[states[j]] = true
@@ -380,12 +383,64 @@ func (m *Model) slices() []*slice {
 				}
 			}
 		}
+		return sl
+	}
+	sortUnits := func(sl *slice) {
+		sort.Slice(sl.units, func(a, b int) bool { return order[sl.units[a]] < order[sl.units[b]] })
+	}
+	for i := range states {
+		if hasIn[comp[i]] || done[comp[i]] {
+			continue
+		}
+		done[comp[i]] = true
+		sl := build([]int{i})
 		// 関連端だけが起点で、変えるトリガーが無ければ、調べるものが無い
 		if i >= len(m.states) && len(sl.units) == 0 {
 			continue
 		}
-		sort.Slice(sl.units, func(a, b int) bool { return order[sl.units[a]] < order[sl.units[b]] })
+		sortUnits(sl)
 		m.sliceCache = append(m.sliceCache, sl)
+	}
+	for _, u := range m.uncheckedNevers(m.sliceCache) {
+		var seeds []int
+		for _, x := range members[u] {
+			for st := range x.reads {
+				if j, ok := idx[st]; ok {
+					seeds = append(seeds, j)
+				}
+			}
+		}
+		if len(seeds) == 0 {
+			continue
+		}
+		slices.Sort(seeds)
+		seeds = slices.Compact(seeds)
+		// 読む state を全部持つスライスに足す。どのトリガーも変えない state は、足りなくても、スライスに足せる。
+		// 全部持つスライスが無ければ、読む state を起点にしたスライスを作る
+		var into *slice
+		for _, sl := range m.sliceCache {
+			if !slices.ContainsFunc(seeds, func(j int) bool { return len(writers[j]) > 0 && !sl.states[states[j]] }) {
+				into = sl
+				break
+			}
+		}
+		if into == nil {
+			into = build(seeds)
+			m.sliceCache = append(m.sliceCache, into)
+		}
+		for _, j := range seeds {
+			if st := states[j]; !into.states[st] {
+				into.states[st] = true
+				if j < len(m.states) {
+					into.ordered = append(into.ordered, st)
+				}
+			}
+		}
+		slices.SortFunc(into.ordered, func(a, b *syntax.State) int { return idx[a] - idx[b] })
+		if !slices.Contains(into.units, u) {
+			into.units = append(into.units, u)
+			sortUnits(into)
+		}
 	}
 	m.dropUnobserved(m.sliceCache, callers)
 	if m.sliceCache == nil {
@@ -742,6 +797,86 @@ func cancelStmts(items []syntax.Item) []*syntax.Cancel {
 	}
 	walk(items)
 	return out
+}
+
+// どのスライスにも入らないトリガーのうち、呼び出しの結果を受け取ったあとの never を持つもの。そのまま置くと、
+// どのグラフも本体を読まないので、その never が検査されない。そういうトリガーは move を書かないので、never が
+// 調べられる対象になるのは、呼び出しの結果を受け取ったあとだけである。
+func (m *Model) uncheckedNevers(sls []*slice) []*unit {
+	in := map[*unit]bool{}
+	for _, sl := range sls {
+		for _, u := range sl.units {
+			in[u] = true
+		}
+	}
+	byEntry := map[*syntax.Entry]*unit{}
+	for _, u := range m.units {
+		if e, ok := u.at.(*syntax.Entry); ok {
+			byEntry[e] = u
+		}
+	}
+	var out []*unit
+	for _, u := range m.units {
+		if !in[u] && len(u.writes) == 0 && m.neverAfterCall(u, byEntry) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// トリガーの本体と、その中で呼ぶ process、policy、entry に、呼び出しのあとの never があるか。
+func (m *Model) neverAfterCall(u *unit, byEntry map[*syntax.Entry]*unit) bool {
+	type visit struct {
+		at    any
+		after bool
+	}
+	seen := map[visit]bool{}
+	var walk func(items []syntax.Item, sc scope, after bool) bool
+	enter := func(at any, items []syntax.Item, sc scope, after bool) bool {
+		if seen[visit{at, after}] {
+			return false
+		}
+		seen[visit{at, after}] = true
+		return walk(items, sc, after)
+	}
+	walk = func(items []syntax.Item, sc scope, after bool) bool {
+		for _, it := range items {
+			switch it := it.(type) {
+			case *syntax.When:
+				if after && it.Cond != nil && isNeverBlock(it.Body) || walk(it.Body, sc, after) {
+					return true
+				}
+			case *syntax.Tx:
+				if walk(it.Body, sc, after) {
+					return true
+				}
+			case *syntax.PolicyUse:
+				if p := m.policy(it.Name, sc); p != nil && enter(p, p.Items, sc, after) {
+					return true
+				}
+			case *syntax.Call:
+				remote := len(it.Target) == 2
+				if len(it.Target) == 1 && sc.sys != nil {
+					if p := sc.sys.Processes[it.Target[0]]; p != nil && enter(p, p.Body, sc, after) {
+						return true
+					}
+				}
+				// 呼び先の entry の本体
+				for e := range u.calls {
+					if remote && e.Name == it.Target[1] && byEntry[e] != nil && byEntry[e].sc.sys.Name == it.Target[0] &&
+						enter(e, byEntry[e].body, byEntry[e].sc, after) {
+						return true
+					}
+				}
+				if walk(it.Body, sc, after || remote) {
+					return true
+				}
+				after = after || remote
+			}
+		}
+		return false
+	}
+	return walk(u.body, u.sc, false)
 }
 
 // 文の並びに、ほかのsystemの呼び出し（応答を待ちうるもの）があるか。
