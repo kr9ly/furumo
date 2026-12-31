@@ -54,16 +54,7 @@ func (m *Model) resolveCreated(resolvers []*vResolver) {
 
 // create [*] の { } の値の項目を確かめる。作る entity の値の項目に、定数か、元の集合の同じ型の値の項目を書ける。
 func (m *Model) checkCreateEachItems() {
-	var cs []*syntax.Create
-	for c := range m.createEach {
-		cs = append(cs, c)
-	}
-	slices.SortFunc(cs, func(a, b *syntax.Create) int {
-		_, x := a.Pos()
-		_, y := b.Pos()
-		return x - y
-	})
-	for _, c := range cs {
+	for _, c := range m.createEachStmts() {
 		each := m.createEach[c]
 		for i, f := range each.fields {
 			if f.item {
@@ -117,6 +108,78 @@ func (m *Model) checkCreateEachItem(c *syntax.Create, each *eachCreate, in synta
 	case !constantValue.MatchString(in.Value):
 		report("%q cannot be set to %q. write a constant or \"%s.<value item>\"", in.Name, in.Value, c.From)
 	}
+}
+
+// create [*] が写す元の項目を、集合の中の項目にする（条件が読まなくても、テストデータの列に出す）。
+func (m *Model) registerCreateEachItems(resolvers []*vResolver) {
+	if len(resolvers) == 0 {
+		return
+	}
+	for _, c := range m.createEachStmts() {
+		each := m.createEach[c]
+		for _, f := range each.fields {
+			if !f.item || f.from == "" {
+				continue
+			}
+			if _, id, ok := m.bornItem(m.owner[each.src.entity], each.src.entity, f.from); ok {
+				resolvers[0].collChild(c.From, id)
+			}
+		}
+	}
+}
+
+// create [*] の文。書いた順。
+func (m *Model) createEachStmts() []*syntax.Create {
+	var cs []*syntax.Create
+	for c := range m.createEach {
+		cs = append(cs, c)
+	}
+	slices.SortFunc(cs, func(a, b *syntax.Create) int {
+		_, x := a.Pos()
+		_, y := b.Pos()
+		return x - y
+	})
+	return cs
+}
+
+// テストデータの表の、create [*] が値を写す列。coll は元の集合、kid は写す項目。
+type eachColumn struct {
+	coll, kid int32
+	target    string
+}
+
+// トリガー path の create [*] が写す値の列。
+func (m *Model) eachColumns(path []string) []eachColumn {
+	if len(m.createEach) == 0 {
+		return nil
+	}
+	body, _, _, ok := m.trigger(path)
+	if !ok {
+		return nil
+	}
+	var out []eachColumn
+	walkLowerItems(body, func(it syntax.Item) {
+		c, ok := it.(*syntax.Create)
+		if !ok || m.createEach[c] == nil {
+			return
+		}
+		coll, ok := m.vals.collOf[c.From]
+		if !ok {
+			return
+		}
+		for _, f := range m.createEach[c].fields {
+			if !f.item || f.from == "" {
+				continue
+			}
+			for i, x := range m.vals.items {
+				if x.parent == coll && m.vals.items[x.base].name == f.from {
+					out = append(out, eachColumn{coll: coll, kid: int32(i), target: f.name})
+					break
+				}
+			}
+		}
+	})
+	return out
 }
 
 // 全部のトリガーの path。名前の順。

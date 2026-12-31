@@ -471,6 +471,21 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			kids[p] = append(kids[p], int32(i))
 		}
 	}
+	// create [*] が値を写す項目は、元の集合の列に出し、作るレコードの値を期待値の列にする
+	var each []eachColumn
+	if s.from != nil {
+		each = m.eachColumns(s.from.Path)
+	}
+	copied := map[int32]bool{} // 行の経路が読まなくても値を出す集合
+	for _, e := range each {
+		if !slices.Contains(cols, e.coll) {
+			cols = append(cols, e.coll)
+		}
+		if !slices.Contains(kids[e.coll], e.kid) {
+			kids[e.coll] = append(kids[e.coll], e.kid)
+		}
+		copied[e.coll] = true
+	}
 	items = &view.Table{Columns: []string{"データ項目", "説明", "データソース", "範囲", "例"}}
 	tbl = &view.Table{Columns: []string{"番号", "ID", "テスト条件"}}
 	for _, c := range cols {
@@ -485,6 +500,46 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		}
 		tbl.Columns = append(tbl.Columns, name)
 		items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
+	}
+	// 集合の条件に合わないレコードの列。どの行も「-」になる列は出さない。足すレコードは列の値で読めるので、テスト条件に
+	// は書かない
+	type shownNonMatch struct {
+		nonMatch
+		cells map[[2]int]string
+	}
+	var others []shownNonMatch
+	for _, c := range cols {
+		if vl.items[c].kind != vMany {
+			continue
+		}
+		for _, x := range m.nonMatchColumns(c) {
+			sn := shownNonMatch{nonMatch: x, cells: map[[2]int]string{}}
+			shown := false
+			for gi, bo := range s.blocks {
+				for i := range bo.rows {
+					r := &bo.rows[i]
+					if !slices.Contains(r.reads, c) {
+						sn.cells[[2]int{gi, i}] = "-"
+						continue
+					}
+					cell := m.nonMatchCell(r, x, kids[c])
+					sn.cells[[2]int{gi, i}] = cell
+					shown = shown || cell != "-"
+				}
+			}
+			if shown {
+				name := x.header
+				if ks := kids[c]; len(ks) > 0 {
+					var ns []string
+					for _, k := range ks {
+						ns = append(ns, strings.TrimPrefix(vl.items[k].name, vl.items[c].name+"."))
+					}
+					name += "（" + strings.Join(ns, ", ") + "）"
+				}
+				tbl.Columns = append(tbl.Columns, name)
+				others = append(others, sn)
+			}
+		}
 	}
 	// 事後条件の値の列。節のどれかの行に値があれば出す
 	hasAfter := map[int32]bool{}
@@ -503,6 +558,10 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		tbl.Columns = append(tbl.Columns, "期待値: "+vl.items[c].name)
 	}
 
+	for _, e := range each {
+		tbl.Columns = append(tbl.Columns, "期待値: "+vl.items[e.kid].name[strings.LastIndex(vl.items[e.kid].name, ".")+1:])
+		tbl.Columns[len(tbl.Columns)-1] = "期待値: " + e.target
+	}
 	// 行は、テストケースの順、記号の順
 	type ref struct{ g, i int }
 	var refs []ref
@@ -554,6 +613,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			case r.model != nil && !reads[c] && entered[c]:
 				// テストケースが値を入れる入力欄は、行が読まなくても例の値（テストする人は、手順で何かの値を入れる）
 				row = append(row, exampleText(vl, c))
+			case r.model != nil && !reads[c] && copied[c]:
+				row = append(row, modelValue(vl, r.model, c, kids[c], members[c]...))
 			case r.model == nil || !reads[c]:
 				row = append(row, "-")
 			case relText(vl, r.rels, c) != "":
@@ -565,7 +626,9 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				v := modelValue(vl, r.model, c, kids[c], members[c]...)
 				// 値の項目の条件がある集合は、レコードが条件を満たすときだけ含む。組に名前が付けば、満たしている
 				for _, mk := range members[c] {
-					if v == "0件" || v == "" || vl.setConds[vl.setGivenOf(c)] != nil && !strings.Contains(v, "("+mk.subject) {
+					// 組に名前が付いていれば、含まれることは列から読める。件数だけの列は、文で書く
+					named := strings.Contains(v, "("+mk.subject)
+					if v == "0件" || v == "" || named || vl.setConds[vl.setGivenOf(c)] != nil {
 						continue
 					}
 					included = append(included, vl.items[c].name+"に"+mk.subject+"が含まれる")
@@ -578,6 +641,10 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				}
 				row = append(row, v)
 			}
+		}
+		for _, x := range others {
+			at := [2]int{rf.g, rf.i}
+			row = append(row, x.cells[at])
 		}
 		for _, c := range afterCols {
 			v := "-"
@@ -595,6 +662,14 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				included = append(included, row[2])
 			}
 			row[2] = strings.Join(included, "。")
+		}
+		for _, e := range each {
+			switch {
+			case r.model == nil:
+				row = append(row, "-")
+			default:
+				row = append(row, modelValue(vl, r.model, e.coll, []int32{e.kid}))
+			}
 		}
 		key := fmt.Sprint(r.tcase) + "\x00" + strings.Join(row[2:], "\x00")
 		if id, ok := seen[key]; ok {

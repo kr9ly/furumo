@@ -417,6 +417,7 @@ func (m *Model) resolveValues() {
 	if m.errCount() == n0 {
 		m.resolveCreated(resolvers)
 		m.checkCreateEachItems()
+		m.registerCreateEachItems(resolvers)
 		m.resolveGivenCondItems(resolvers)
 		m.resolveSetConds(resolvers)
 		m.checkGivenItemConds()

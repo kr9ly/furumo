@@ -710,8 +710,11 @@ usecase 調べる by 担当者 {
 	}
 	m, _ := Build([]*syntax.File{f})
 	doc := renderTestDataScope(t, m, []string{"サーバー"})
-	if !strings.Contains(doc, "(1000) (1000) (1000)") || strings.Contains(doc, "(500)") {
-		t.Errorf("一覧の要素が、集合の条件に合わない:\n%s", doc)
+	// 集合の列の要素は、条件に合う値。(500) は、条件に合わないレコードの列にだけ出る
+	for _, want := range []string{"件 | (1000) (1000) (1000) | - | - |", "が2件 | (1000) (1000) | (1000) | (500) |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("一覧の要素が、集合の条件に合わない:\n%s", doc)
+		}
 	}
 }
 

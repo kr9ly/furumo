@@ -1314,8 +1314,8 @@ guide/value-records.md#2	会員サーバー.統合する.確定でない	fc8e41
 guide/value-records.md#2	会員サーバー.統合する.統合完了	d4b30e
 guide/value-records.md#2	入会特典を付ける.特典を付ける	b3102a
 guide/value-records.md#2	入会特典を付ける.統合済みの会員には付けない	431033
-guide/value-records.md#3	グループに追加する.会員をグループに追加する	1990cc
-guide/value-records.md#3	グループに追加する.定員のグループには追加できない	de7c9d
+guide/value-records.md#3	グループに追加する.会員をグループに追加する	69f1f5
+guide/value-records.md#3	グループに追加する.定員のグループには追加できない	43a709
 guide/value-records.md#3	グループに追加する.追加済みのグループには追加できない	da0671
 guide/value-records.md#3	グループサーバー.グループに追加する	727cda
 guide/value-records.md#3	グループサーバー.グループに追加する > 定員を判定する	654824

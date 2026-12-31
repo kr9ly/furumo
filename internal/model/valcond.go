@@ -613,6 +613,9 @@ func (w *condWriter) sentence(x *vExpr, step bool) string {
 func (w *condWriter) phrase(x *vExpr, step bool) condPhrase {
 	switch x.kind {
 	case exOr:
+		if p, ok := w.rangeOr(x); ok {
+			return p
+		}
 		// or は「か、」でつなぎ、1つの文に収める。「。または」でつなぐと、and を句点で切る文の中で、どこまでが or の片側か読めない
 		ds := disjuncts(x)
 		// 同じ主語の、定数との比べ方どうしは、主語を1つにする（「チャージ金額が999以下か、50001以上」）
@@ -817,6 +820,43 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 		pred = comparePred("is", w.operand(lo, it, inList), false, false)
 	}
 	return w.quantify(a, condPhrase{join(subj, pred, step && !inList && w.isBy(l), false), endNoun}), true
+}
+
+// or の両側が、一覧か集合の同じ整数の項目の any で、片方が「より小さい」側、もう片方が「より大きい」側なら、1つの文にする
+// （「明細に、数量が2より小さいか5より大きい明細が1件以上ある」）。all の範囲を否定した文と同じ形。
+func (w *condWriter) rangeOr(x *vExpr) (condPhrase, bool) {
+	a, b := x.a, x.b
+	if a.kind != exCompare || b.kind != exCompare || a.quant != "any" || b.quant != "any" {
+		return condPhrase{}, false
+	}
+	plain := func(o vOperand) bool { return !o.count && len(o.terms) == 0 && o.arith == nil && o.str == nil }
+	l := a.l
+	if l.item < 0 || !plain(l) || b.l.item != l.item || !plain(b.l) || !plain(a.r) || !plain(b.r) {
+		return condPhrase{}, false
+	}
+	it := &w.vl.items[l.item]
+	if it.parent < 0 || it.kind != vInt {
+		return condPhrase{}, false
+	}
+	side := func(op string) int {
+		switch op {
+		case "<", "<=":
+			return -1
+		case ">", ">=":
+			return 1
+		}
+		return 0
+	}
+	if side(a.op)*side(b.op) != -1 {
+		return condPhrase{}, false
+	}
+	if side(a.op) == 1 {
+		a, b = b, a
+	}
+	out := comparePred(a.op, w.operand(a.r, it, true), false, false) + "か" + comparePred(b.op, w.operand(b.r, it, true), false, false)
+	set := &w.vl.items[it.parent]
+	what := condPhrase{join(w.operand(l, it, true), out, false, false), endAdj}.attr() + set.elementNoun()
+	return condPhrase{set.name + "に、" + what + "が1件以上ある", endRu}, true
 }
 
 // or の子の文。中の and は、前の条件の終わりの形でつなぐ（「本人確認が未確認で支払い金額が50001以上か、…」）。

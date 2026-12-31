@@ -111,6 +111,9 @@ type vValRow struct {
 	// 前の手順の値をつないで解いた行の、つないだ材料と、全部の時点の値の組。つながなければ nil
 	chain *vChain
 	full  *vModel
+	// 経路の分岐の式（境界などの条件を足す前）と、解くブロック。条件に合わないレコードの列が使う（valnonmatch.go）
+	pathF *fNode
+	block *vBlock
 	// 例の無い境界からの差で書く項目と、行が成り立つための境界の条件（valrowbound.go）
 	rels     []vRel
 	premises []vPremise
@@ -797,6 +800,11 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 			*firstF = f
 		}
 		n0 := len(rows)
+		defer func() {
+			for i := n0; i < len(rows); i++ {
+				rows[i].pathF, rows[i].block = f, d.k.b
+			}
+		}()
 		// 境界: 比べる式ごとの等号の点。経路のほかの条件のもとで、いつも成り立つ or（priority で足した、前の分岐先の否定。
 		// クーポンが無しなら「クーポンが無し、または経過が残り日数以下」）の点は、この経路の境界ではない
 		var atoms []vAtom
