@@ -1026,7 +1026,7 @@ func (vl *valueLayer) setGivenOf(c int32) *syntax.Given {
 	return nil
 }
 
-// 条件で選ぶ集合の given の項目の番号ごとの、経路が含むと言う 1件の given。delete したレコードは、消した
+// 集合（条件で選ぶ given と関連端）の項目の番号ごとの、経路が含むと言う 1件の given。delete したレコードは、消した
 // あとの集合には無い。同じ操作で add、remove するレコードは、追加と削除の条件が言うので、書かない。
 func (m *Model) setMembers(sq *sequence, p *keptPath) map[int32][]includedGiven {
 	vl := m.vals
@@ -1051,6 +1051,21 @@ func (m *Model) setMembers(sq *sequence, p *keptPath) map[int32][]includedGiven 
 	for _, ev := range p.trace {
 		for _, x := range ev.rel().members {
 			if id, ok := vl.collOf[x.set.Name]; ok && x.in && vl.items[id].setGiven() {
+				add(id, x.record)
+			}
+		}
+	}
+	for _, path := range sortedKeys(vl.collOf) {
+		id := vl.collOf[path]
+		if vl.items[id].setGiven() {
+			continue
+		}
+		rm := m.relationMembers(sq, p, path)
+		if len(rm) == 0 || !m.pathReadsSet(sq, p, path) {
+			continue
+		}
+		for _, x := range rm {
+			if x.in {
 				add(id, x.record)
 			}
 		}

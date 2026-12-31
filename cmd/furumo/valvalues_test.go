@@ -14,7 +14,7 @@ func TestSetUnreadHopValue(t *testing.T) {
 	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/set-unread-hop"}, &out, &errOut); code != 0 {
 		t.Fatalf("code %d: %s", code, errOut.String())
 	}
-	if want := "| 4 | 4-a | 数量が在庫数と同じ | 1 | 1 | (1, 1) |"; !strings.Contains(out.String(), want) {
+	if want := "| 1 | 1 | (カートが「会員のカート」で商品が「商品」の明細1, 1) |"; !strings.Contains(out.String(), want) {
 		t.Errorf("%q が無い:\n%s", want, out.String())
 	}
 }

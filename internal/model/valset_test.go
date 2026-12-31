@@ -1505,7 +1505,7 @@ usecase 変える by 購入者 {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
 	m, _ := Build([]*syntax.File{f})
-	if data, want := renderTestData(t, m), "| (11) (3) |"; !strings.Contains(data, want) {
+	if data, want := renderTestData(t, m), "| (「選んだ明細」11) (「もう1件」3) |"; !strings.Contains(data, want) {
 		t.Errorf("%q が無い:\n%s", want, data)
 	}
 	f, errs = syntax.Parse("g.furumospec", `actor 購入者
