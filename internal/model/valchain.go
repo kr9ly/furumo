@@ -424,6 +424,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 	}
 	out := make([]*vChain, len(vl.groups))
+	// トリガーの経路の分岐。要るときに1回だけ求める
+	var trigHits []pathHit
 	for gi := range vl.groups {
 		var steps []chainStep
 		writes := false
@@ -461,6 +463,24 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
 		if !writes && len(steps) == 0 {
+			// つながなくても、トリガーが読む集合を前の手順が変えるなら、そのことを表の下で言う。つなぐ材料は作らない
+			var notes []string
+			if trigHits == nil {
+				trigHits = m.triggerHits(pm, &cs.trigger)
+			}
+			for _, it := range vl.stepItemsUsed(groupHits(vl, trigHits, gi), nil) {
+				if x := &vl.items[it]; x.kind != vMany || x.coll == "" {
+					continue
+				}
+				if num, what, ok := m.setLink(it, &cs, wrote, multi); !ok && what != "" {
+					for _, name := range shown(it) {
+						notes = append(notes, fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(num), what))
+					}
+				}
+			}
+			if len(notes) > 0 {
+				out[gi] = &vChain{trig: cs.trigger.num, nums: cs.nums, broken: true, notes: notes}
+			}
 			continue
 		}
 		if len(steps) > 120 {
@@ -669,6 +689,19 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		out[gi] = ch
 	}
 	return out
+}
+
+// ユースケースのトリガーの経路が通る、値の分岐。
+func (m *Model) triggerHits(pm *pathMaps, sp *stepPath) []pathHit {
+	seq, kp := sp.seq, sp.state
+	if seq == nil {
+		seq = &sequence{}
+	}
+	if kp == nil {
+		kp = &keptPath{trace: sp.trace}
+	}
+	hits, _, _ := m.pathHitsOf(pm, seq, kp)
+	return m.hitsInScope(hits)
 }
 
 // まとまり gi が、state の値を読むか（state の分岐点か、assume に書いた state）。

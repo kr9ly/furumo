@@ -156,3 +156,12 @@ func TestChainSetChanged(t *testing.T) {
 		}
 	}
 }
+
+// 前の手順が、このまとまりの値を持たずに集合を変える（レコードを作る）ときも、つないでいないことを言う。
+func TestChainSetCreatedNote(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetcreate")
+	want := "会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順1が注文を作成するので、前の手順の値とつないでいない"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+}
