@@ -859,6 +859,9 @@ func (w *condWriter) intOperand(o vOperand) bool {
 // 整数と定数の比べ方は、端を含む語で言う（「1以下」「6以上」）。
 func (w *condWriter) boundPred(it *vItem, l, r vOperand, op string) string {
 	op, r = constPred(it, l, r, op)
+	if v, ok := w.pinned(l, r, op); ok {
+		return v
+	}
 	return comparePred(op, w.operand(r, it, true), false, false)
 }
 
@@ -1006,8 +1009,9 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 	op, r = w.closedPred(l, r, op)
 	subj := w.operand(l, of, inList)
 	// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く（範囲が0以上の項目の「1より小さい」は「0」）
-	if v, ok := w.pinned(l, r, op); ok && !inList {
-		return condPhrase{join(subj, v, step && w.isBy(l), false), endNoun}
+	// 一覧と集合の中の項目も同じ（「数量が1か6以上の明細」）
+	if v, ok := w.pinned(l, r, op); ok {
+		return w.quantify(x, condPhrase{join(subj, v, step && !inList && w.isBy(l), false), endNoun})
 	}
 	rhs := w.operand(r, of, inList)
 	// 一覧の中の項目は、その項目の型で書く（日付なら「今日と同じか後」）
@@ -1053,7 +1057,7 @@ func (w *condWriter) notAtEnd(l, r vOperand) string {
 
 // 整数の項目と定数の比べ方が、項目の範囲の端と合わせて1つの値に決まるなら、その値。
 func (w *condWriter) pinned(l, r vOperand, op string) (string, bool) {
-	it := w.item(l)
+	it := w.own(l)
 	if it == nil || it.kind != vInt || l.count || len(l.terms) > 0 || r.item >= 0 || r.str != nil || len(r.terms) > 0 {
 		return "", false
 	}
