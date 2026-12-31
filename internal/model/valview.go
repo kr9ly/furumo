@@ -473,14 +473,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 	tbl = &view.Table{Columns: []string{"番号", "ID", "テスト条件"}}
 	for _, c := range cols {
 		it := &vl.items[c]
-		name := it.name
-		if ks := kids[c]; len(ks) > 0 {
-			var ns []string
-			for _, k := range ks {
-				ns = append(ns, strings.TrimPrefix(vl.items[k].name, it.name+"."))
-			}
-			name += "（" + strings.Join(ns, ", ") + "）"
-		}
+		name := it.name + kidsText(vl, c, kids)
 		tbl.Columns = append(tbl.Columns, name)
 		items.Rows = append(items.Rows, []string{it.name, itemDescribe(it), m.sourceText(it), rangeText(vl, it), exampleText(vl, c)})
 		items.Rows = appendElementRows(m, items.Rows, c, it.name, kids[c])
@@ -512,15 +505,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				}
 			}
 			if shown {
-				name := x.header
-				if ks := kids[c]; len(ks) > 0 {
-					var ns []string
-					for _, k := range ks {
-						ns = append(ns, strings.TrimPrefix(vl.items[k].name, vl.items[c].name+"."))
-					}
-					name += "（" + strings.Join(ns, ", ") + "）"
-				}
-				tbl.Columns = append(tbl.Columns, name)
+				tbl.Columns = append(tbl.Columns, x.header+kidsText(vl, c, kids))
 				others = append(others, sn)
 			}
 		}
@@ -607,16 +592,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 				// 例の無い境界は、テストする環境で決まる。値を書かず、ほかの項目を境界からの差で書く
 				row = append(row, "")
 			default:
-				v := modelValue(vl, r.model, c, kids[c], members[c]...)
-				// 値の項目の条件がある集合は、レコードが条件を満たすときだけ含む。組に名前が付けば、満たしている
-				for _, mk := range members[c] {
-					// 組に名前が付いていれば、含まれることは列から読める。件数だけの列は、文で書く
-					named := strings.Contains(v, "("+mk.subject)
-					if v == "0件" || v == "" || named || vl.setConds[vl.setGivenOf(c)] != nil {
-						continue
-					}
-					included = append(included, vl.items[c].name+"に"+mk.subject+"が含まれる")
-				}
+				v, inc := setValue(vl, r.model, c, kids[c], members[c])
+				included = append(included, inc...)
 				if it := &vl.items[c]; v == "" && entered[c] {
 					v = exampleText(vl, c)
 				} else if v == "" && (it.kind == vEnum || it.kind == vInt) {
@@ -779,6 +756,21 @@ func exampleText(vl *valueLayer, i int32) string {
 		return formatValue(it, p.ex[i])
 	}
 	return ""
+}
+
+// 値の組の中の、項目 c の値と、値の組から読めない「集合に含まれる」の文。集合の組には、含まれる given の名前を付ける。
+func setValue(vl *valueLayer, m *vModel, c int32, kids []int32, members []includedGiven) (v string, included []string) {
+	v = modelValue(vl, m, c, kids, members...)
+	// 値の項目の条件がある集合は、レコードが条件を満たすときだけ含む。組に名前が付けば、満たしている
+	for _, mk := range members {
+		// 組に名前が付いていれば、含まれることは列から読める。件数だけの列は、文で書く
+		named := strings.Contains(v, "("+mk.subject)
+		if v == "0件" || v == "" || named || vl.setConds[vl.setGivenOf(c)] != nil {
+			continue
+		}
+		included = append(included, vl.items[c].name+"に"+mk.subject+"が含まれる")
+	}
+	return v, included
 }
 
 // 値の組の中の、項目 c の値。一覧は、件数と、要素の値の組「(3, 10) (3, 10)」。

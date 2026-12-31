@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,6 +44,16 @@ type vCol struct {
 func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls map[[2]string]bool, near map[int32]bool, notes map[int][]string, plain *view.Table) ([]vShapedTable, []int32) {
 	vl := m.vals
 	kids := m.sectionKids(s, nil)
+	// create [*] が値を写す項目は、元の集合の列に出し、作るレコードの値を期待値の列にする（つながない表と同じ）
+	var each []eachColumn
+	if s.from != nil {
+		each = m.eachColumns(s.from.Path)
+	}
+	for _, e := range each {
+		if !slices.Contains(kids[e.coll], e.kid) {
+			kids[e.coll] = append(kids[e.coll], e.kid)
+		}
+	}
 	root := func(i int32) int32 {
 		if p := vl.items[i].parent; p >= 0 {
 			return p
@@ -59,6 +70,8 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		// 期待値の列の項目
 		expects []int32
 		cases   []int
+		eachVal [][]string // 行ごとの、create [*] が作るレコードの値
+		others  []vValRow  // 表の行の元の行。条件に合わないレコードの列を解く
 		notes   []string
 	}
 	var tables []*shaped
@@ -192,6 +205,20 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				addCol(vCol{kind: colInit, item: i})
 			}
 		}
+		// 行の経路が読まなくても、値を写す集合は、列に出す
+		for _, e := range each {
+			reads[e.coll] = true
+			if !slices.ContainsFunc(cols, func(c vCol) bool { return c.item == e.coll }) {
+				switch tm.kind(b, e.coll) {
+				case timeStep:
+					addCol(vCol{kind: colStep, item: e.coll, num: ch.trig})
+				case timeState:
+					addCol(vCol{kind: colInit, item: e.coll})
+				default:
+					addCol(vCol{kind: colPlain, item: e.coll})
+				}
+			}
+		}
 		text := chainStepsText(ch)
 		// 手順の番号の読み替えが違うテストケースは、列の見出しの番号が違うので、表を分ける
 		key := text + "\x00" + fmt.Sprint(ch.nums.renum, ch.nums.inputs)
@@ -206,8 +233,15 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		cells := map[vCol]string{}
 		var cellKey []string
 		entered := m.enteredItems(s.cases[r.tcase].nums.inputs)
+		tc := &s.cases[r.tcase]
+		members := m.setMembers(tc.sq, &tc.path)
+		var included []string
 		for _, c := range cols {
-			cells[c] = m.chainCell(vl, b, &r, c, reads, entered, kids)
+			var inc []string
+			cells[c], inc = m.chainCell(vl, b, &r, c, reads, entered, kids, members[c.item])
+			for _, x := range inc {
+				included = appendUniqueString(included, x)
+			}
 			cellKey = append(cellKey, fmt.Sprint(c), cells[c])
 		}
 		// 期待値の列は、表の行の全部を合わせた列にする（期待値の無い行は「-」）
@@ -243,6 +277,12 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				}
 			}
 		}
+		if len(included) > 0 {
+			if row[2] != "" {
+				included = append(included, row[2])
+			}
+			row[2] = strings.Join(included, "。")
+		}
 		ckey := fmt.Sprint(r.tcase) + "\x00" + row[2] + "\x00" + strings.Join(cellKey, "\x00") + "\x00" + fmt.Sprint(r.afters)
 		if seen[ckey] {
 			continue
@@ -253,6 +293,16 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 		t.rows = append(t.rows, row)
 		t.cells = append(t.cells, cells)
 		t.exps = append(t.exps, exp)
+		var ev []string
+		for _, e := range each {
+			if r.model == nil {
+				ev = append(ev, "-")
+				continue
+			}
+			ev = append(ev, modelValue(vl, r.model, e.coll, []int32{e.kid}))
+		}
+		t.eachVal = append(t.eachVal, ev)
+		t.others = append(t.others, r)
 		for _, c := range cols {
 			if indexCol(t.cols, c) < 0 {
 				t.cols = append(t.cols, c)
@@ -312,6 +362,42 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				t.rows[i] = append(t.rows[i], v)
 			}
 		}
+		// 集合の条件に合わないレコードの列は、トリガーの時点の集合の列の値に足すレコード
+		var nonHeads []string
+		var nonCells [][]string
+		for _, col := range triggerColumns(t.cols) {
+			if vl.items[col.item].kind != vMany {
+				continue
+			}
+			head := colHead(vl, col, t.nums, allNames[col.item], kids)
+			prefix := ""
+			if col.kind != colPlain {
+				prefix = head[:strings.Index(head, ": ")+2]
+			}
+			for _, x := range m.nonMatchColumns(col.item) {
+				var cells []string
+				shown := false
+				for i := range t.others {
+					r := &t.others[i]
+					cell := "-"
+					if slices.Contains(r.reads, col.item) {
+						cell = m.nonMatchCell(r, x, kids[col.item])
+					}
+					cells = append(cells, cell)
+					shown = shown || cell != "-"
+				}
+				if shown {
+					nonHeads = append(nonHeads, prefix+x.header+kidsText(vl, col.item, kids))
+					nonCells = append(nonCells, cells)
+				}
+			}
+		}
+		heads = append(heads, nonHeads...)
+		for i := range t.rows {
+			for _, cells := range nonCells {
+				t.rows[i] = append(t.rows[i], cells[i])
+			}
+		}
 		for _, e := range t.expects {
 			name := vl.items[e].name
 			if n := allNames[e]; n != "" && name == vl.items[e].written {
@@ -327,6 +413,12 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				}
 				t.rows[i] = append(t.rows[i], v)
 			}
+		}
+		for _, e := range each {
+			heads = append(heads, "期待値: "+e.target)
+		}
+		for i := range t.rows {
+			t.rows[i] = append(t.rows[i], t.eachVal[i]...)
 		}
 		out = append(out, vShapedTable{nums: strings.Join(nums, "・"), steps: t.text, table: &view.Table{Columns: heads, Rows: t.rows}, notes: t.notes})
 	}
@@ -380,14 +472,7 @@ func colHead(vl *valueLayer, c vCol, sn stepNums, label string, kids map[int32][
 	if label != "" && name == it.written {
 		name = label
 	}
-	// 一覧は、中の項目の名前を添える（つながない表と同じ）
-	if ks := kids[c.item]; len(ks) > 0 {
-		var ns []string
-		for _, k := range ks {
-			ns = append(ns, strings.TrimPrefix(vl.items[k].name, it.name+"."))
-		}
-		name += "（" + strings.Join(ns, ", ") + "）"
-	}
+	name += kidsText(vl, c.item, kids)
 	switch c.kind {
 	case colInit:
 		return "最初: " + name
@@ -405,6 +490,33 @@ func colHead(vl *valueLayer, c vCol, sn stepNums, label string, kids map[int32][
 	return name
 }
 
+// 一覧の列の見出しに添える、中の項目の名前。「（数量, 金額）」。中の項目が無ければ ""。
+func kidsText(vl *valueLayer, item int32, kids map[int32][]int32) string {
+	ks := kids[item]
+	if len(ks) == 0 {
+		return ""
+	}
+	var ns []string
+	for _, k := range ks {
+		ns = append(ns, strings.TrimPrefix(vl.items[k].name, vl.items[item].name+"."))
+	}
+	return "（" + strings.Join(ns, ", ") + "）"
+}
+
+// 項目ごとに1つの、トリガーの時点にいちばん近い列。表の列の順。
+func triggerColumns(cols []vCol) []vCol {
+	var out []vCol
+	for _, c := range cols {
+		i := slices.IndexFunc(out, func(o vCol) bool { return o.item == c.item })
+		if i < 0 {
+			out = append(out, c)
+		} else if colOrder(c, 0) > colOrder(out[i], 0) {
+			out[i] = c
+		}
+	}
+	return out
+}
+
 // 表の前の文の、行う手順の部分。「手順1で「ポイントで払う」を行う」。
 func chainStepsText(ch *vChain) string {
 	var parts []string
@@ -420,18 +532,19 @@ func chainStepsText(ch *vChain) string {
 }
 
 // つないだ行の、列 c の値。entered は、テストケースが値を入れる入力欄のデータ項目（enteredItems）。トリガーの手順の列で
-// 行が読まなくても、例の値にする。
-func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, entered map[int32]bool, kids map[int32][]int32) string {
+// 行が読まなくても、例の値にする。集合の組の名前と含まれる文（members）は、トリガーの時点の値だけに付ける
+// （含むかは、トリガーの始めで決まる）。
+func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, entered map[int32]bool, kids map[int32][]int32, members []includedGiven) (string, []string) {
 	if r.model == nil || c.kind == colExpect {
-		return "-"
+		return "-", nil
 	}
 	// 文字列は時点を持たないので、行の値をそのまま書く。書く値は、書いたあとの値と同じ
 	if vl.items[c.item].kind == vText {
 		switch {
 		case c.kind == colStep && c.num != r.chain.trig && r.chain.copiedFrom(c.item, c.num):
-			return modelValue(vl, r.model, c.item, nil)
+			return modelValue(vl, r.model, c.item, nil), nil
 		case c.kind == colInit || c.kind == colAfter:
-			return modelValue(vl, r.model, c.item, nil)
+			return modelValue(vl, r.model, c.item, nil), nil
 		}
 	}
 	tm := r.chain.times
@@ -453,17 +566,17 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 				}
 			}
 			if !found {
-				return "-"
+				return "-", nil
 			}
 		} else if !reads[c.item] {
 			if entered[c.item] {
-				return exampleText(vl, c.item)
+				return exampleText(vl, c.item), nil
 			}
-			return "-"
+			return "-", nil
 		}
 	case colAfter, colPlain:
 		if !reads[c.item] && !hasAt(r.full, c.item, 0) {
-			return "-"
+			return "-", nil
 		}
 	}
 	md := r.full
@@ -471,12 +584,12 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 		md = r.model
 	}
 	if !hasAt(md, c.item, at) {
-		return "-"
+		return "-", nil
 	}
 	if at == 0 {
-		return modelValue(vl, r.model, c.item, kids[c.item])
+		return setValue(vl, r.model, c.item, kids[c.item], members)
 	}
-	return modelValue(vl, modelAt(md, at), c.item, kids[c.item])
+	return modelValue(vl, modelAt(md, at), c.item, kids[c.item]), nil
 }
 
 // 一覧の中の項目（補助の項目を除く）。一覧でなければ空。

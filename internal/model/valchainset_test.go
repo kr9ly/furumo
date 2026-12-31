@@ -28,3 +28,32 @@ func TestChainSetOneColumn(t *testing.T) {
 		t.Errorf("1回しか入れない集合の列が、分かれた:\n%s", doc)
 	}
 }
+
+// トリガーの時点の集合の組には、つながない表と同じに、含まれるレコードの名前を付ける。前の手順の集合には付けない。
+func TestChainSetMemberName(t *testing.T) {
+	doc := renderChainSet(t)
+	if !strings.Contains(doc, "| (500) (2500) | (「取り下げる注文」4999) (500) | 4999 |") {
+		t.Errorf("組に名前が無い:\n%s", doc)
+	}
+}
+
+// create [*] が写す値の期待値の列は、つないだ表にも出す。
+func TestChainSetCreateEach(t *testing.T) {
+	doc := renderChainSet(t)
+	if !strings.Contains(doc, "最初: カートが「注文するカート」の明細（数量） | 期待値: 注文数量 |") || !strings.Contains(doc, "| (99) | (99) |") {
+		t.Errorf("期待値の列が無い:\n%s", doc)
+	}
+}
+
+// 条件に合わないレコードの列は、つないだ表にも、トリガーの時点の集合の列の名前で出す。
+func TestChainSetNonMatch(t *testing.T) {
+	doc := renderChainSet(t)
+	for _, want := range []string{
+		"手順2: 会員がほかの会員で出荷が「未出荷」の注文（合計） | 手順2: 会員が「ログインしている会員」で出荷が「出荷済み」の注文（合計） |",
+		"| (「取り下げる注文」4999) (500) | 4999 | (5000) | (5000) |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
+		}
+	}
+}

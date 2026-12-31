@@ -211,6 +211,25 @@ func rowPins(vl *valueLayer, md *vModel, skip int32) []*fNode {
 	return out
 }
 
+// つないだ行の、トリガーより前の時点の値を固定する葉。補助の項目は固定しない。
+func timePins(vl *valueLayer, md *vModel) []*fNode {
+	if md == nil {
+		return nil
+	}
+	var out []*fNode
+	for _, a := range md.ints {
+		if a.ref.item >= 0 && a.ref.at != 0 && vl.items[a.ref.item].aux == 0 {
+			out = append(out, eqNode(vAtom{l: lit{kind: lDiff, x: a.ref, y: zeroRef, c: a.v}, quant: -1}))
+		}
+	}
+	for _, a := range md.enums {
+		if a.ref.item >= 0 && a.ref.at != 0 {
+			out = append(out, leaf(lit{kind: lEnum, x: a.ref, set: 1 << uint(a.v)}))
+		}
+	}
+	return out
+}
+
 // 集合 coll の要素 1..n を、表に出る値に固定する葉。解いた写しが n より少なければ、残りは表と同じ値（値の項目の条件
 // がある集合は解いた1件目、ほかは例の値）。
 func elemPins(vl *valueLayer, md *vModel, coll int32, n int64) []*fNode {
@@ -342,6 +361,8 @@ func (m *Model) nonMatchCell(r *vValRow, c nonMatch, kids []int32) string {
 		}
 		counts[c.coll] = n + add
 		parts := rowPins(vl, r.model, c.coll)
+		// 前の手順の値をつないだ行は、前の時点の値も固定する（前の手順の条件を外して解かないように）
+		parts = append(parts, timePins(vl, r.full)...)
 		if elements {
 			parts = append(parts, elemPins(vl, r.model, c.coll, n)...)
 		}
