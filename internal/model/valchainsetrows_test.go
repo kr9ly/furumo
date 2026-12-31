@@ -370,3 +370,50 @@ func TestCreateValueNoBlockReads(t *testing.T) {
 		}
 	}
 }
+
+// 手順が作った注文の合計を書かないときは、テストする人が指定できない。行は、その合計が何であっても成り立つものだけを
+// 出す。表に出た行を、合計を範囲の中の値に変えて確かめる。
+func TestChainReceivedUnwrittenRowsHold(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chaingivenunwritten")
+	const set = "会員が「ログインしている会員」で出荷が「未出荷」の注文"
+	_, table, found := strings.Cut(doc, "| 番号 | ID | テスト条件 | 最初: "+set+"（合計） |")
+	if !found {
+		t.Fatalf("つないだ表が無い:\n%s", doc)
+	}
+	seen := 0
+	for _, line := range strings.Split(table, "\n")[2:] {
+		if !strings.HasPrefix(line, "|") {
+			break
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		seen++
+		for _, made := range []int{0, 999, 1000, 4999, 5000, 100000} {
+			orders := append(cellValues(t, cells[3]), made)
+			if !slices.ContainsFunc(orders, func(n int) bool { return n >= 5000 }) && made >= 1000 {
+				t.Errorf("作る値が%dのとき、分岐の条件に合わない: %s", made, line)
+			}
+			for _, text := range strings.Split(cells[2], "。") {
+				var n int
+				switch {
+				case text == set+"に「取り下げる注文」が含まれる":
+				case strings.HasPrefix(text, set+"に、合計が"):
+					fmt.Sscanf(strings.TrimPrefix(text, set+"に、合計が"), "%d", &n)
+					if !slices.Contains(orders, n) {
+						t.Errorf("作る値が%dのとき、%q が成り立たない: %s", made, text, line)
+					}
+				default:
+					t.Errorf("読めない条件 %q: %s", text, line)
+				}
+			}
+		}
+	}
+	if seen != 1 {
+		t.Errorf("行が%d件:\n%s", seen, table)
+	}
+	if strings.Contains(doc, "手順1のあと: ") || strings.Contains(doc, "| 「取り下げる注文」の合計 |") {
+		t.Errorf("指定できない値の列が出た:\n%s", doc)
+	}
+}

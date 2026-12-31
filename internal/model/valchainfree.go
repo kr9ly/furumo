@@ -16,6 +16,21 @@ import (
 type freeKid struct {
 	coll, kid int32
 	i, k      int
+	// このレコードを受け取る given の項目（valchaingiven.go）。同じ値
+	same []int32
+}
+
+// 項目 it の値が、変数 r の値と同じであることの式。列挙は、値の名前ごとの「または」。
+func (vl *valueLayer) sameValue(it int32, r vref) *fNode {
+	x := vref{item: it}
+	if v := &vl.items[it]; v.kind == vEnum {
+		var by []*fNode
+		for i := range v.enum {
+			by = append(by, fAndOf(vl.valueNode(x, int64(i)), vl.valueNode(r, int64(i))))
+		}
+		return fOrOf(by...)
+	}
+	return fAndOf(leaf(lit{kind: lDiff, x: x, y: r}), leaf(lit{kind: lDiff, x: r, y: x}))
 }
 
 // 項目の範囲の下の端と上の端。定数の端を持つ整数と、列挙だけ扱う。
@@ -46,19 +61,29 @@ func (vl *valueLayer) valueNode(x vref, v int64) *fNode {
 }
 
 // 値を書かない項目を、下の端（high が偽）か上の端に固定する式。要素の番号は件数で決まるので、件数ごとの「または」。
-func (vl *valueLayer) freePins(free []freeKid, high bool) *fNode {
+// more は、作るレコードのほかに、最初の集合に入れるレコードの数の下限。
+func (vl *valueLayer) freePins(free []freeKid, high bool, more int) *fNode {
 	byColl := map[int32][]freeKid{}
 	var colls []int32
+	var all []*fNode
 	for _, f := range free {
+		// 集合の要素でない項目（受け取る given の値）
+		if f.coll < 0 {
+			lo, hi, _ := vl.kidEnds(f.kid)
+			if high {
+				lo = hi
+			}
+			all = append(all, vl.valueNode(vref{item: f.kid}, lo))
+			continue
+		}
 		if byColl[f.coll] == nil {
 			colls = append(colls, f.coll)
 		}
 		byColl[f.coll] = append(byColl[f.coll], f)
 	}
-	var all []*fNode
 	for _, coll := range colls {
 		var by []*fNode
-		for n := byColl[coll][0].k; n <= maxCopies; n++ {
+		for n := byColl[coll][0].k + more; n <= maxCopies; n++ {
 			parts := []*fNode{eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: coll, count: true}, y: zeroRef, c: int64(n)}, quant: -1})}
 			for _, f := range byColl[coll] {
 				lo, hi, _ := vl.kidEnds(f.kid)
@@ -85,10 +110,18 @@ func (d *rowDeriver) holdsForAny(f *fNode, md *vModel, free []freeKid) bool {
 		}
 	}
 	open := map[vref]bool{}
-	for _, x := range free {
-		open[vref{item: x.kid, copy: int16(int(counts[x.coll]) - x.k + x.i + 1)}] = true
-	}
 	var parts []*fNode
+	for _, x := range free {
+		if x.coll < 0 {
+			open[vref{item: x.kid}] = true
+			continue
+		}
+		r := vref{item: x.kid, copy: int16(int(counts[x.coll]) - x.k + x.i + 1)}
+		open[r] = true
+		for _, it := range x.same {
+			parts = append(parts, vl.sameValue(it, r))
+		}
+	}
 	for _, a := range md.ints {
 		if a.ref.item >= 0 && a.ref.at == 0 && vl.items[a.ref.item].aux == 0 && !open[a.ref] {
 			parts = append(parts, eqNode(vAtom{l: lit{kind: lDiff, x: a.ref, y: zeroRef, c: a.v}, quant: -1}))

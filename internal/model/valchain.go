@@ -326,6 +326,8 @@ type vChain struct {
 	// 前の手順が作ったレコードを受け取る、トリガーの given の名前と、その値の項目（valchaingiven.go）
 	madeGivens map[string]bool
 	madeItems  map[int32]bool
+	// madeItems のうち、作る手順が値を書かない項目。準備できないので、列に出さない
+	freeGivens map[int32]bool
 	// このまとまりの前の手順を、ほかのまとまりの表が取り込んだ。前の手順の条件だけの行は、そちらの表の行が持つ
 	absorbed bool
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
@@ -550,7 +552,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 				return ok
 			})
 		}
-		if !writes && len(steps) == 0 && changesCount() {
+		if !writes && len(steps) == 0 && (changesCount() || m.readsReceived(&cs, vl.groups[gi])) {
 			// 表の前の文に、行う手順を書く
 			for _, r := range rs {
 				if r.sp.setup {

@@ -95,7 +95,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 			}
 			if !match {
 				// given が受け取るレコードは、トリガーの経路が集合に含まれると言う
-				if received[name] {
+				if _, ok := received[name]; ok {
 					return nil, nil, 0, false
 				}
 				continue
@@ -121,7 +121,14 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 					if _, _, ok := vl.kidEnds(kid); !ok {
 						return nil, nil, 0, false
 					}
-					free = append(free, freeKid{coll: coll, kid: kid, i: k - 1})
+					fk := freeKid{coll: coll, kid: kid, i: k - 1}
+					// このレコードを受け取る given の項目は、要素の項目と同じ値
+					for _, it := range received[name] {
+						if vl.unqualified(it) == vl.unqualified(vl.items[kid].base) {
+							fk.same = append(fk.same, it)
+						}
+					}
+					free = append(free, fk)
 					continue
 				}
 				values = append(values, f)
@@ -160,6 +167,11 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		for i, values := range records {
 			for _, f := range values {
 				parts = append(parts, copyNode(vl, f, coll, int16(n-k+i+1)))
+			}
+		}
+		for _, f := range free {
+			for _, it := range f.same {
+				parts = append(parts, vl.sameValue(it, vref{item: f.kid, copy: int16(n - k + f.i + 1)}))
 			}
 		}
 		by = append(by, fAndOf(parts...))
@@ -380,7 +392,7 @@ func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []
 		if !ok {
 			continue
 		}
-		if f, _ := m.receivedValue(all, made, mr, it, vl.groups[gi], &vTimes{}); f == nil {
+		if f, _, _ := m.receivedValue(all, made, mr, it, vl.groups[gi], &vTimes{}); f == nil {
 			continue
 		}
 		for _, st := range all {

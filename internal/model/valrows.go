@@ -365,11 +365,12 @@ func (d *rowDeriver) solveAs(f *fNode, text *tAssign) solveResult {
 		// 値を書かない項目があれば、その値が何であっても行の式が成り立つ値の組を探す
 		if len(ch.free) > 0 && r.status == solveSat && !d.holdsForAny(f, r.model, ch.free) {
 			found := false
-			for _, high := range []bool{false, true} {
-				x := solve(fAndOf(g, d.k.vl.freePins(ch.free, high)))
+			// 端だけで確かめられなければ、作るレコードのほかに1件以上ある最初の集合も試す（作るレコードだけの集合が
+			// 条件を満たす組は、作る値に依る）
+			for i := 0; i < 4 && !found; i++ {
+				x := solve(fAndOf(g, d.k.vl.freePins(ch.free, i%2 == 1, i/2)))
 				if x.status == solveSat && d.holdsForAny(f, x.model, ch.free) {
 					r, found = x, true
-					break
 				}
 			}
 			if !found {
@@ -1365,7 +1366,7 @@ func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
 		if a.quant < 0 {
 			x, okx := d.auxInt(r.model, a.l.x, 0)
 			y, oky := d.auxInt(r.model, a.l.y, 0)
-			if okx && oky && x-y == a.l.c {
+			if okx && oky && x-y == a.l.c && d.holdsForMade(r.model, eqNode(a)) {
 				return i
 			}
 			continue
@@ -1373,7 +1374,7 @@ func (d *rowDeriver) satisfiedBy(rows []vValRow, a vAtom) int {
 		// 一覧の中の式: どれかの写しで成り立つか
 		for cp := int16(1); cp <= maxCopies; cp++ {
 			l := instLit(a.l, a.quant, cp, d.k.b)
-			if atomHolds(r.model, l) && atomHolds(r.model, eqLit(l)) {
+			if atomHolds(r.model, l) && atomHolds(r.model, eqLit(l)) && d.holdsForMade(r.model, eqNode(a)) {
 				return i
 			}
 		}
@@ -1770,4 +1771,11 @@ func (n *fNode) kidsOrSelf() []*fNode {
 		return n.kids
 	}
 	return []*fNode{n}
+}
+
+// 前の手順が作るレコードの、値を書かない項目がある行の値の組 m が、式 f を、その値が何であっても満たすか。ほかの行は真。
+// 値の組が持つその項目の値は、解いた値で、テストする人は指定できない。行に点を重ねる前に確かめる。
+func (d *rowDeriver) holdsForMade(m *vModel, f *fNode) bool {
+	cm, ok := d.fullOf[m]
+	return !ok || cm.ch == nil || len(cm.ch.free) == 0 || d.holdsForAny(f, m, cm.ch.free)
 }

@@ -170,8 +170,8 @@ usecase 取り下げる by 購入者 {
     case 取り下げる注文.会員 is 会員 {
       case 取り下げる注文.出荷 is 出荷済み { scenario 出荷した注文は取り下げない }
       case 取り下げる注文.出荷 is 未出荷 {
-        case サーバー.取り下げたあとの合計を確かめる is 取り下げる { scenario 注文を取り下げる { e2e { setup 注文を確定する; given 取り下げる注文 is 新しい注文 } } }
-        case サーバー.取り下げたあとの合計を確かめる is 取り下げない { scenario 取り下げできない { e2e { setup 注文を確定する; given 取り下げる注文 is 新しい注文 } } }
+        case サーバー.取り下げたあとの合計を確かめる is 取り下げる { scenario 注文を取り下げる { e2e { setup 注文を確定する; new 取り下げる注文 } } }
+        case サーバー.取り下げたあとの合計を確かめる is 取り下げない { scenario 取り下げできない { e2e { setup 注文を確定する; new 取り下げる注文 } } }
       }
     }
   }

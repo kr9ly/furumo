@@ -132,7 +132,9 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 				cols = append(cols, c)
 			}
 		}
-		ok := func(i int32) bool { return near[i] && m.providable(&vl.items[i], calls) && vl.items[i].aux == 0 }
+		ok := func(i int32) bool {
+			return near[i] && m.providable(&vl.items[i], calls) && vl.items[i].aux == 0 && !ch.freeGivens[i]
+		}
 		// 最初の値と、手順の入れる値は、全部の時点の値の組から
 		lastWrite := func(item int32) int {
 			es := tm.ends[item]
