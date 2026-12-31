@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -422,6 +423,21 @@ func (m *Model) samePins(p *keptPath) []vPin {
 		return nil
 	}
 	var out []vPin
+	// 経路が同じレコードにした given の組（同じ種類の given が2つあるとき）。条件の文で読まなくても、値は同じ
+	rep := func(name string) string {
+		if r, ok := p.same[name]; ok {
+			return r
+		}
+		return name
+	}
+	if len(p.same) > 0 {
+		for k := range vl.samePair {
+			if rep(vl.items[k[0]].qual) == rep(vl.items[k[1]].qual) {
+				out = append(out, vPin{item: k[0], other: k[1], pair: true})
+			}
+		}
+		slices.SortFunc(out, func(a, b vPin) int { return cmp.Or(cmp.Compare(a.item, b.item), cmp.Compare(a.other, b.other)) })
+	}
 	for _, ev := range p.trace {
 		if ev.rel().same[0] == "" {
 			continue

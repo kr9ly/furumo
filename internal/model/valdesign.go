@@ -1576,6 +1576,12 @@ func (m *Model) designPreconds(s vSectionRows, parts []vPartition) []string {
 	var out []string
 	for _, pc := range c.conds {
 		t := pc.text
+		// 同じレコードか別かが、成功で終わるテストケースのあいだで分かれるときは、節の事前条件でない
+		if strings.HasPrefix(pc.about, "same\x00") && slices.ContainsFunc(s.cases, func(o vTestCase) bool {
+			return o.succ && !slices.ContainsFunc(o.conds, func(q preCond) bool { return q.text == t })
+		}) {
+			continue
+		}
 		// ユースケースのトリガーの手順の事前条件と、準備するデータだけ。前の手順の事前条件（手順が呼んだ呼び出しの結果と、
 		// 2行目からの手順の前提）は、その操作のテスト条件ではない。準備するデータは、前に手順があれば、手順1の行にある
 		if pc.row != c.trig && (pc.prior || pc.row > 0) || skip[t] || pc.about == t || strings.HasPrefix(pc.about, "decision\x00") || strings.HasPrefix(pc.about, "値の条件") {

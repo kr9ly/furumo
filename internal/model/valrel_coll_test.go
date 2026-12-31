@@ -375,7 +375,7 @@ func TestRelationCollectionTwoChanges(t *testing.T) {
 ` + src[j:]
 	src += "values 上限値 {\n  グループサーバー.上限 is 内 when count 会員.グループ <= 2\n  グループサーバー.上限 is 超え when not (count 会員.グループ <= 2)\n}\n"
 	doc := collDoc(t, src)
-	for _, want := range []string{"の追加のあとの「追加する会員」のグループが2件 | 0件 |", "グループが3件 | 1件 |"} {
+	for _, want := range []string{"の追加のあとの「追加する会員」のグループが2件。「追加先のグループ」が「2つ目のグループ」とは別のレコード | 0件 |", "グループが3件。「追加先のグループ」が「2つ目のグループ」とは別のレコード | 1件 |"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)
 		}
@@ -433,8 +433,8 @@ usecase U by 管理者 {
 
 func TestRelationCollectionAfterMove(t *testing.T) {
 	for _, c := range []struct{ read, want string }{
-		{"先", "「移す会員」の追加後の「移す先」の会員が3件 | 2件 |"},
-		{"元", "「移す会員」の削除後の「移す前のグループ」の会員が0件 | 1件 |"},
+		{"先", "「移す会員」の追加後の「移す先」の会員が3件。「移す前のグループ」が「移す先」とは別のレコード | 2件 |"},
+		{"元", "「移す会員」の削除後の「移す前のグループ」の会員が0件。「移す前のグループ」が「移す先」とは別のレコード | 1件 |"},
 	} {
 		doc := renderTestDataScope(t, loadRefundWith(t, strings.ReplaceAll(moveSpec, "count 先.会員 <= 3", "count "+c.read+".会員 <= 3")), []string{"S"})
 		if !strings.Contains(doc, c.want) {

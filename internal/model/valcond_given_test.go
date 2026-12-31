@@ -123,7 +123,7 @@ func TestGivenItemConditionSameRecord(t *testing.T) {
 	}
 	m, _ := Build([]*syntax.File{f})
 	data := renderTestDataScope(t, m, []string{"サーバー"})
-	for _, want := range []string{"| 1 | 1-a | - | 3 | 3 | 3 | 3 |", "| 2 | 2-a | - | 3 | 4 | 4 | 3 |"} {
+	for _, want := range []string{"と同じレコード | 3 | 3 | 3 | 3 |", "とは別のレコード | 3 | 4 | 4 | 3 |"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("%q が無い:\n%s", want, data)
 		}

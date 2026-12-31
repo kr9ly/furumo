@@ -722,6 +722,8 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			}
 			row[2] = strings.Join(included, "。")
 		}
+		// 同じ種類の given が同じレコードか別かは、値の列からは読めないので、テスト仕様書の事前条件と同じ文で言う
+		row[2] = withIdentity(row[2], tc)
 		for _, e := range each {
 			v := "-"
 			// 作らない経路の行は、期待値が無い。値の組が値を決めない（元の集合を読まない）行も「-」
@@ -1391,4 +1393,18 @@ func hasCell(blocks []view.Block, text string) bool {
 		}
 	}
 	return false
+}
+
+// 行のテスト条件の文に、テストケースの事前条件の、given が同じレコードか別かの文を足す。
+func withIdentity(text string, tc *vTestCase) string {
+	for _, pc := range tc.conds {
+		if !strings.HasPrefix(pc.about, "same\x00") || pc.row != tc.trig {
+			continue
+		}
+		if text != "" {
+			text += "。"
+		}
+		text += pc.text
+	}
+	return text
 }

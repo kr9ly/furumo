@@ -1450,7 +1450,7 @@ usecase 変える by 購入者 {
 		t.Fatalf("構文のエラー: %v", errs[0])
 	}
 	m, _ := Build([]*syntax.File{f})
-	if data, want := renderTestData(t, m), "「選んだ明細」の削除後の「移す前のカート」の明細が0件 | 1件 |"; !strings.Contains(data, want) {
+	if data, want := renderTestData(t, m), "「選んだ明細」の削除後の「移す前のカート」の明細が0件。「移す先のカート」が「移す前のカート」とは別のレコード | 1件 |"; !strings.Contains(data, want) {
 		t.Errorf("%q が無い:\n%s", want, data)
 	}
 }
