@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -235,6 +236,51 @@ func TestInnerSentences(t *testing.T) {
 	} {
 		if got := rw.innerSentence(c.a, nil); got != c.want {
 			t.Errorf("%v\n got  %s\n want %s", c.a.l, got, c.want)
+		}
+	}
+}
+
+// 1つのテストケースの行が26を超えたら、記号は z の次が aa、ab。
+func TestRowLetters(t *testing.T) {
+	var is, ge, lt []string
+	for i := range 30 {
+		is = append(is, fmt.Sprintf("  item 数%d: int 0..100 of サーバー.注文 { example 20 }", i))
+		ge = append(ge, fmt.Sprintf("数%d >= 10", i))
+		lt = append(lt, fmt.Sprintf("数%d < 10", i))
+	}
+	src := `actor 利用者
+
+shape 内部 { fail 対象外 not applied }
+
+system サーバー as 内部 {
+  entity 注文 { external "外で作る" }
+  entry 申し込む command by 利用者 {
+    given 注文: 注文 "対象の注文"
+    call 確かめる() {
+      when result 可 { result 受けた }
+      when result 不可 { result 断った }
+    }
+  }
+  decision 確かめる() { result 可; result 不可 }
+}
+
+values 確認 {
+` + strings.Join(is, "\n") + `
+  サーバー.確かめる is 可 when ` + strings.Join(ge, " and ") + `
+  サーバー.確かめる is 不可 when ` + strings.Join(lt, " or ") + `
+}
+
+usecase 申し込む by 利用者 {
+  from サーバー.申し込む {
+    case サーバー.確かめる is 可 { scenario 受ける }
+    case サーバー.確かめる is 不可 { scenario 断る }
+  }
+}
+`
+	doc := renderValueTests(t, buildSrc(t, src))
+	for _, want := range []string{"| 1 | 1-z |", "| 1 | 1-aa |", "| 1 | 1-ab |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が出力に無い:\n%s", want, doc)
 		}
 	}
 }

@@ -662,7 +662,7 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 			}
 			continue
 		}
-		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[r.tcase])
+		row[1] = num + "-" + rowLetters(nth[r.tcase])
 		seen[key] = row[1]
 		if ids != nil {
 			ids[[2]int{rf.g, rf.i}] = row[1]
@@ -671,6 +671,16 @@ func (m *Model) valueTable(s vSectionRows, rw *rowWriter, calls map[[2]string]bo
 		tbl.Rows = append(tbl.Rows, row)
 	}
 	return items, tbl
+}
+
+// テストケースの中の n 番目（0から）の行の記号。a から z の次は aa、ab（表計算の列の記号と同じ振り方）。
+func rowLetters(n int) string {
+	var s []byte
+	for ; n >= 0; n = n/26 - 1 {
+		s = append(s, byte('a'+n%26))
+	}
+	slices.Reverse(s)
+	return string(s)
 }
 
 func itemDescribe(it *vItem) string {

@@ -246,7 +246,7 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			continue
 		}
 		seen[ckey] = true
-		row[1] = fmt.Sprintf("%s-%c", num, 'a'+nth[num])
+		row[1] = num + "-" + rowLetters(nth[num])
 		nth[num]++
 		t.rows = append(t.rows, row)
 		t.cells = append(t.cells, cells)
