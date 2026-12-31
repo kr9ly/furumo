@@ -965,7 +965,8 @@ usecase 商品を追加する by 購入者 {
 			t.Errorf("エラーが出る: %v", d)
 		}
 	}
-	// 作ったレコードの値は、given のレコードと別でも、同じ場合でも、事後条件に出る
+	// 作ったレコードの値は、given のレコードと別でも、同じ場合でも、事後条件に出る。
+	// 2つの経路は、関連端を作成の行にまとめると同じ行になるので、テストケースは1つ
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}
@@ -973,8 +974,8 @@ usecase 商品を追加する by 購入者 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(data), "「追加した明細」の数量が1になる"); n != 2 {
-		t.Errorf("事後条件の行が %d（期待は 2）:\n%s", n, data)
+	if n := strings.Count(string(data), "「追加した明細」の数量が1になる"); n != 1 {
+		t.Errorf("事後条件の行が %d（期待は 1）:\n%s", n, data)
 	}
 }
 

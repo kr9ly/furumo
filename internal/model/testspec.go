@@ -1538,7 +1538,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				}
 				if v := p.vars[ev.key]; v != nil && !v.many && v.st.Name != syntax.ExistState {
 					if v.ref == nil {
-						created.value(v.prefix, label)
+						created.value(v.prefix, createdValue{label, ""})
+					} else if ev.moved != syntax.Null && v.member == "" {
+						created.value(v.prefix, createdValue{label, createdRef(v, ev.moved)})
 					} else if ev.moved == syntax.Null {
 						if unlinked == nil {
 							unlinked = map[string]string{}
@@ -3188,33 +3190,57 @@ type createdLines []createdLine
 
 type createdLine struct {
 	prefix, line string
-	values       []string
+	values       []createdValue
 }
+
+// 値の行（label）と、作成で結ぶ関連端なら、作成の行の「:」のあとに書く形（ref）。
+type createdValue struct{ label, ref string }
 
 func (c *createdLines) add(key, line string) {
 	*c = append(*c, createdLine{prefix: strings.TrimSuffix(key, syntax.ExistState), line: line})
 }
 
-func (c createdLines) value(prefix, label string) {
+func (c createdLines) value(prefix string, v createdValue) {
 	for i := range c {
-		if c[i].prefix == prefix && !slices.Contains(c[i].values, label) {
-			c[i].values = append(c[i].values, label)
+		if c[i].prefix == prefix && !slices.Contains(c[i].values, v) {
+			c[i].values = append(c[i].values, v)
 		}
 	}
 }
 
-// 作成するレコードの値が1つなら、「…が作成される: 値」の1行にする。
+// 作成で結ぶ関連端を、作成の行に書く形（カートは「会員のカート」）にする。
+func createdRef(v *fvar, moved string) string {
+	i := valueIndex(v.st, moved)
+	if i == absent {
+		return ""
+	}
+	t := v.st.Values[i].Name
+	if i < len(v.vtext) {
+		t = v.vtext[i]
+	}
+	return v.ref.decl.Name + "は" + t
+}
+
+// 作成するレコードの値は、「…が作成される: 値」の行にまとめる。値が2つ以上なら読点で並べる（2026-12-31）。
 func (c createdLines) merge(state []string, stateAt []int) ([]string, []int) {
 	for _, x := range c {
-		if len(x.values) != 1 {
-			continue
+		var values []string
+		// stateの説明を先に、関連端をあとに並べる（書いた順だと「カートは「会員のカート」、有効な会員」になりうる）
+		for _, refs := range []bool{false, true} {
+			for _, v := range x.values {
+				if j := slices.Index(state, v.label); (v.ref != "") == refs && j >= 0 && slices.Contains(state, x.line) {
+					t := v.ref
+					if t == "" {
+						t = v.label
+					}
+					values = append(values, t)
+					state, stateAt = slices.Delete(state, j, j+1), slices.Delete(stateAt, j, j+1)
+				}
+			}
 		}
-		i, j := slices.Index(state, x.line), slices.Index(state, x.values[0])
-		if i < 0 || j < 0 {
-			continue
+		if len(values) > 0 {
+			state[slices.Index(state, x.line)] += ": " + strings.Join(values, "、")
 		}
-		state[i] += ": " + state[j]
-		state, stateAt = slices.Delete(state, j, j+1), slices.Delete(stateAt, j, j+1)
 	}
 	return state, stateAt
 }
