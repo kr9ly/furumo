@@ -309,6 +309,8 @@ type vChain struct {
 	nums  stepNums
 	// 前の手順の番号ごとの、その手順が呼ぶ操作（列の見出しは、その操作の given の説明で言う）
 	ops map[int]map[string]bool
+	// 前の手順が消すレコード（集合の項目ごと。valchainremoved.go）。最初の集合の値に足す
+	removed map[int32][]includedGiven
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
@@ -427,7 +429,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 	// トリガーの経路の分岐。要るときに1回だけ求める
 	var trigHits []pathHit
 	// トリガーが読む集合のうち、前の手順が変えるものの文
-	changedSetNotes := func(gi int, wrote map[int32]bool) []string {
+	changedSetNotes := func(gi int, wrote map[int32]bool, linked func(int32) bool) []string {
 		if trigHits == nil {
 			trigHits = m.triggerHits(pm, &cs.trigger)
 		}
@@ -436,7 +438,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			if x := &vl.items[it]; x.kind != vMany || x.coll == "" {
 				continue
 			}
-			if num, what, ok := m.setLink(it, &cs, wrote, multi); !ok && what != "" {
+			if num, what, ok := m.setLink(it, &cs, wrote, multi); !ok && what != "" && !linked(it) {
 				for _, name := range shown(it) {
 					notes = append(notes, fmt.Sprintf("%sは、手順%dが%sので、前の手順の値とつないでいない", name, cs.nums.at(num), what))
 				}
@@ -482,7 +484,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
 		if !writes && len(steps) == 0 {
 			// つなぐ材料は作らず、集合のことだけを表の下で言う
-			if notes := changedSetNotes(gi, wrote); len(notes) > 0 {
+			if notes := changedSetNotes(gi, wrote, func(int32) bool { return false }); len(notes) > 0 {
 				out[gi] = &vChain{trig: cs.trigger.num, nums: cs.nums, broken: true, notes: notes}
 			}
 			continue
@@ -522,10 +524,28 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			ok   bool
 		}
 		sets := map[int32]setState{}
+		priorReads := map[int32]bool{}
+		for sp, ids := range used {
+			if sp != &cs.trigger {
+				for _, i := range ids {
+					priorReads[i] = true
+				}
+			}
+		}
 		linkOf := func(c int32) setState {
 			st, done := sets[c]
 			if !done {
 				st.num, st.what, st.ok = m.setLink(c, &cs, wrote, multi)
+				// 消すことだけなら、つないで、最初の集合に消すレコードを足す
+				if !st.ok && st.what != "" {
+					if names, ok := m.removedOnly(c, &cs, wrote, priorReads); ok {
+						st.ok = true
+						if ch.removed == nil {
+							ch.removed = map[int32][]includedGiven{}
+						}
+						ch.removed[c] = names
+					}
+				}
 				sets[c] = st
 			}
 			return st
@@ -611,7 +631,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 		}
 		// 集合のレコードを何件使うかによらず、前の手順が変える集合は言う
-		for _, note := range changedSetNotes(gi, wrote) {
+		for _, note := range changedSetNotes(gi, wrote, func(c int32) bool { return linkOf(c).ok }) {
 			ch.notes = appendUniqueString(ch.notes, note)
 		}
 		for _, st := range steps {

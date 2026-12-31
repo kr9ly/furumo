@@ -166,11 +166,30 @@ func TestChainSetCreatedNote(t *testing.T) {
 	}
 }
 
-// 集合のレコードを1件しか使わない手順でも、集合を変えるなら言う（前は、黙って最初の値を出した）。
-func TestChainSetDeletedNote(t *testing.T) {
+// 前の手順がレコードを消すだけで、消すレコードが集合に入ると経路が言えば、最初の集合に消すレコードを足す。
+func TestChainSetDeletedRecord(t *testing.T) {
 	doc := renderChainSetDir(t, "testdata/chainsetdelete")
+	for _, want := range []string{
+		"| (7) (「取り消す予約」1) |",
+		"| 「社員の予約」が0件 | (「取り消す予約」1) |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "つないでいない") {
+		t.Errorf("つないだ集合を、つないでいないと言っている:\n%s", doc)
+	}
+}
+
+// 消すレコードが集合に入ると経路が言わなければ、足さずに、つないでいないと言う。レコードを1件しか使わなくても言う。
+func TestChainSetDeletedUnknownMember(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetdeleteother")
 	want := "「社員の予約」は、手順1が予約を削除するので、前の手順の値とつないでいない"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+	if strings.Contains(doc, "「取り消す予約」") {
+		t.Errorf("経路が言わないレコードを足している:\n%s", doc)
 	}
 }

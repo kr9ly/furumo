@@ -638,7 +638,13 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 		return "-", nil
 	}
 	if at == 0 {
+		if names := r.chain.removed[c.item]; c.kind == colInit && len(names) > 0 {
+			return setValue(vl, withRemoved(r.model, c.item, names), c.item, kids[c.item], append(slices.Clip(members), names...))
+		}
 		return setValue(vl, r.model, c.item, kids[c.item], members)
+	}
+	if names := r.chain.removed[c.item]; c.kind == colInit && len(names) > 0 {
+		return setValue(vl, withRemoved(modelAt(md, at), c.item, names), c.item, kids[c.item], names)
 	}
 	return modelValue(vl, modelAt(md, at), c.item, kids[c.item]), nil
 }
