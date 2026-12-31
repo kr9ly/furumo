@@ -311,6 +311,9 @@ type vChain struct {
 	ops map[int]map[string]bool
 	// 前の手順が消すレコード（集合の項目ごと。valchainremoved.go）。最初の集合の値に足す
 	removed map[int32][]includedGiven
+	// 前の手順が作るレコードの数（集合の項目ごと。valchaincreated.go）。最初の集合の値から除く。made は、作るレコードの式
+	created map[int32]int
+	made    []*fNode
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
@@ -483,6 +486,28 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			steps = append(steps, st)
 		}
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
+		// 値の項目を持たない集合にレコードを作るだけの手順は、値を書かなくても、件数をつなぐ
+		createsCount := func() bool {
+			if trigHits == nil {
+				trigHits = m.triggerHits(pm, &cs.trigger)
+			}
+			hits := groupHits(vl, trigHits, gi)
+			return slices.ContainsFunc(vl.stepItemsUsed(hits, nil), func(c int32) bool {
+				if x := &vl.items[c]; x.kind != vMany || x.coll == "" {
+					return false
+				}
+				_, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, hits, nil)
+				return ok
+			})
+		}
+		if !writes && len(steps) == 0 && createsCount() {
+			// 表の前の文に、行う手順を書く
+			for _, r := range rs {
+				if r.sp.setup {
+					steps = append(steps, chainStep{num: r.sp.num, op: r.sp.op, label: r.sp.label})
+				}
+			}
+		}
 		if !writes && len(steps) == 0 {
 			// つなぐ材料は作らず、集合のことだけを表の下で言う
 			if notes := changedSetNotes(gi, wrote, func(int32) bool { return false }); len(notes) > 0 {
@@ -545,6 +570,18 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 							ch.removed = map[int32][]includedGiven{}
 						}
 						ch.removed[c] = names
+					} else {
+						if trigHits == nil {
+							trigHits = m.triggerHits(pm, &cs.trigger)
+						}
+						if made, k, ok := m.createdOnly(c, &cs, steps, g, tm, groupHits(vl, trigHits, gi), priorReads); ok {
+							st.ok = true
+							if ch.created == nil {
+								ch.created = map[int32]int{}
+							}
+							ch.created[c] = k
+							ch.made = append(ch.made, made)
+						}
 					}
 				}
 				sets[c] = st
@@ -856,6 +893,7 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 			all = append(all, tm.shiftNode(b, e.f, at))
 		}
 	}
+	all = append(all, ch.made...)
 	// 前の手順が書いた文字列は、書いた値と等しい（書く前の値は、どの条件も読まない）
 	for _, st := range ch.steps {
 		for _, ar := range st.afters {
@@ -1083,6 +1121,9 @@ func (d *rowDeriver) atTrigger(r solveResult) solveResult {
 			cp.ints = append(cp.ints, vAssign{ref: vref{item: o.item, at: o.at}, v: base + o.c})
 		}
 		full = &cp
+	}
+	if ch := d.cur; ch != nil && len(ch.created) > 0 {
+		full = withinCount(d.k.vl, full, ch.created)
 	}
 	m := &vModel{opaque: full.opaque, texts: full.texts}
 	for _, a := range full.ints {

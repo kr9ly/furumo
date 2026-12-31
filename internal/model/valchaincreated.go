@@ -1,0 +1,308 @@
+package model
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/kr9ly/furumo/internal/syntax"
+)
+
+// 前の手順が集合 coll を変えるのが、条件に合うレコードを作ることだけなら、作るレコードを返す。
+// 作るレコードは、トリガーの時点の集合の要素の、終わりの k 個にする。最初の集合は、その前の要素である。始めに置くと、
+// 「条件に合うレコードが1件以上ある」の行が要素の1番に置くレコードと重なる。件数は解くまで決まらないので、件数ごとの
+// 「または」にする。
+//
+// 作るレコードの項目の値が、create の { } で決まる場合だけにする。決まらない値をソルバーに選ばせると、テストする人が
+// 準備できない行が出る。扱わない形は ok が偽（表の下で、つながないと言う）。
+func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, trigHits []pathHit, priorReads map[int32]bool) (made *fNode, k int, ok bool) {
+	vl := m.vals
+	it := &vl.items[coll]
+	if priorReads[coll] || !it.setGiven() || readsQuantified(vl, trigHits, coll) {
+		return nil, 0, false
+	}
+	ents, _, _, found := m.setEntities(coll)
+	if !found {
+		return nil, 0, false
+	}
+	entity, rels, ok := m.setRelations(it.coll)
+	if !ok || m.triggerHasRecord(&cs.trigger, entity) {
+		return nil, 0, false
+	}
+	// 集合の中の項目
+	var kids []int32
+	for i := range vl.items {
+		if x := &vl.items[i]; x.parent == coll && x.aux == 0 {
+			if x.kind == vText {
+				return nil, 0, false
+			}
+			kids = append(kids, int32(i))
+		}
+	}
+	// create の { } 以外で、前の手順が同じ entity の値を書けば、扱わない
+	written := map[int32]bool{}
+	for _, st := range steps {
+		for _, ar := range st.afters {
+			if a := vl.blocks[ar.block].afters[ar.idx]; a.born == nil {
+				for _, t := range a.tos {
+					written[t.item] = true
+				}
+				for _, is := range a.iss {
+					written[is.item] = true
+				}
+			}
+		}
+	}
+	if m.writesEntity(written, entity) {
+		return nil, 0, false
+	}
+	var records [][]*fNode // 作るレコードごとの、項目の式（要素の番号を付ける前）
+	for i := range cs.prior {
+		sp := &cs.prior[i]
+		if sp.seq == nil {
+			return nil, 0, false
+		}
+		creates := map[string]*syntax.Create{}
+		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
+			body, _, sc, found := m.trigger(tr)
+			// 作るほかに、集合を変える文があれば、扱わない
+			if !found || m.changeIn(withoutCreates(body), sc, ents) != "" {
+				return nil, 0, false
+			}
+			walkLowerItems(body, func(x syntax.Item) {
+				if c, isCreate := x.(*syntax.Create); isCreate {
+					creates[c.Name] = c
+				}
+			})
+		}
+		for j := range sp.trace {
+			name := madeRecord(&sp.trace[j])
+			if name == "" {
+				continue
+			}
+			e, _ := m.stepRecord(sp, name)
+			if e == nil || e != entity && ents[e] {
+				return nil, 0, false
+			}
+			if e != entity {
+				continue
+			}
+			c := creates[name]
+			if c == nil || c.Mult != "" {
+				return nil, 0, false
+			}
+			for _, r := range rels {
+				// 作るレコードの関連端が、条件の相手と同じレコードを指す
+				same := slices.ContainsFunc(c.Inits, func(in syntax.Init) bool { return in.Name == r[0] && in.Value == r[1] })
+				a, b := sp.named[r[1]], cs.trigger.named[r[1]]
+				if !same || a != b && (a != "" && b != "" || sp.setup) {
+					return nil, 0, false
+				}
+			}
+			k++
+			if k > maxCopies {
+				return nil, 0, false
+			}
+			var values []*fNode
+			for _, kid := range kids {
+				f := m.createdValue(steps, sp.num, name, kid, g, tm)
+				if f == nil {
+					return nil, 0, false
+				}
+				values = append(values, f)
+			}
+			records = append(records, values)
+		}
+	}
+	if k == 0 {
+		return nil, 0, false
+	}
+	count := vref{item: coll, count: true}
+	var by []*fNode
+	for n := k; n <= maxCopies; n++ {
+		parts := []*fNode{eqNode(vAtom{l: lit{kind: lDiff, x: count, y: zeroRef, c: int64(n)}, quant: -1})}
+		for i, values := range records {
+			for _, f := range values {
+				parts = append(parts, copyNode(vl, f, coll, int16(n-k+i+1)))
+			}
+		}
+		by = append(by, fAndOf(parts...))
+	}
+	return fOrOf(by...), k, true
+}
+
+// 本体から、create の文と、create が作る文（作ったレコードの関連端の move）を除く。
+func withoutCreates(body []syntax.Item) []syntax.Item {
+	return dropItems(body, func(x syntax.Item) bool {
+		switch x := x.(type) {
+		case *syntax.Create:
+			return true
+		case *syntax.Move:
+			return x.Created
+		}
+		return false
+	})
+}
+
+// 手順 num の create name が、集合の中の項目 kid に書く値の式。書かなければ nil。
+func (m *Model) createdValue(steps []chainStep, num int, name string, kid int32, g *vBlock, tm *vTimes) *fNode {
+	vl := m.vals
+	base := vl.unqualified(vl.items[kid].base)
+	for _, st := range steps {
+		if st.num != num {
+			continue
+		}
+		for _, ar := range st.afters {
+			a := vl.blocks[ar.block].afters[ar.idx]
+			if a.born == nil || strings.TrimPrefix(a.decl.Call[1], "create ") != name {
+				continue
+			}
+			for _, t := range a.tos {
+				if vl.unqualified(t.item) == base {
+					x := t
+					x.item = kid
+					return tm.afterEqNode(g, &x, st.at)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// 条件で選ぶ集合 name の entity と、条件の「関連端 is given」の組。ほかの形の条件があれば ok が偽。
+func (m *Model) setRelations(name string) (entity *syntax.Entity, rels [][2]string, ok bool) {
+	for _, set := range m.starSets {
+		if set.given.Name != name {
+			continue
+		}
+		entity, rels = set.entity, nil
+		var walk func(x syntax.Expr) bool
+		walk = func(x syntax.Expr) bool {
+			switch x := x.(type) {
+			case nil:
+				return true
+			case *syntax.Binary:
+				return x.Kind == "and" && walk(x.Left) && walk(x.Right)
+			case *syntax.Compare:
+				if x.Op != "is" || x.Right == nil || len(x.Right.Path) != 1 || len(x.Left.Path) != 1 || m.refs[set.entity][x.Left.Path[0]] == nil {
+					return false
+				}
+				rels = append(rels, [2]string{x.Left.Path[0], x.Right.Path[0]})
+				return true
+			}
+			return false
+		}
+		if !walk(set.given.Set) {
+			return nil, nil, false
+		}
+	}
+	return entity, rels, entity != nil
+}
+
+// トリガーが、entity の1件のレコードの given を持つか（作るレコードがその given なら、最初の準備が変わる）。
+func (m *Model) triggerHasRecord(sp *stepPath, entity *syntax.Entity) bool {
+	if sp.seq == nil {
+		return true
+	}
+	found := false
+	for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
+		body, _, sc, ok := m.trigger(tr)
+		if !ok {
+			return true
+		}
+		walkLowerItems(body, func(x syntax.Item) {
+			if g, isGiven := x.(*syntax.Given); isGiven && g.Set == nil && g.Mult != "*" {
+				e, _ := m.givenEntity(g, sc)
+				found = found || e == entity
+			}
+		})
+	}
+	return found
+}
+
+// 分岐の条件が、集合 coll の any か all を読むか。
+func readsQuantified(vl *valueLayer, hits []pathHit, coll int32) bool {
+	var walk func(x *vExpr) bool
+	walk = func(x *vExpr) bool {
+		if x == nil {
+			return false
+		}
+		if x.quant != "" && slices.ContainsFunc(exprItems(x, nil), func(i int32) bool { return i == coll || vl.items[i].parent == coll }) {
+			return true
+		}
+		return walk(x.a) || walk(x.b)
+	}
+	for _, h := range hits {
+		for _, row := range vl.points[h.point].rows {
+			if walk(row.expr) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ev が1件のレコードの create なら、その名前。
+func madeRecord(ev *traceEvent) string {
+	if ev.kind != "move" || ev.moved != syntax.ExistYes {
+		return ""
+	}
+	name, found := strings.CutSuffix(ev.key, "."+syntax.ExistState)
+	if !found {
+		return ""
+	}
+	return name
+}
+
+// 値の組から、集合 coll の要素の終わりの k 個（前の手順が作るレコード）を除く。
+func withoutCreated(vl *valueLayer, md *vModel, coll int32, k int) *vModel {
+	out := *md
+	n := 0
+	for _, a := range md.ints {
+		if a.ref.item == coll && a.ref.count && a.ref.copy == 0 {
+			n = int(a.v)
+		}
+	}
+	filter := func(as []vAssign) []vAssign {
+		var kept []vAssign
+		for _, a := range as {
+			switch {
+			case a.ref.item == coll && a.ref.count:
+				a.v -= int64(k)
+			case a.ref.copy > 0 && vl.items[a.ref.item].parent == coll:
+				if int(a.ref.copy) > n-k {
+					continue
+				}
+			}
+			kept = append(kept, a)
+		}
+		return kept
+	}
+	out.ints, out.enums = filter(md.ints), filter(md.enums)
+	return &out
+}
+
+// 値の組から、集合の件数より後ろの要素を除く。作るレコードの式は件数ごとの「または」なので、どの件数でも使わない要素の
+// 値が組に残り、要素の条件を見るときにレコードとして数えてしまう。
+func withinCount(vl *valueLayer, md *vModel, colls map[int32]int) *vModel {
+	n := map[int32]int64{}
+	for _, a := range md.ints {
+		if _, ok := colls[a.ref.item]; ok && a.ref.count && a.ref.at == 0 && a.ref.copy == 0 {
+			n[a.ref.item] = a.v
+		}
+	}
+	filter := func(as []vAssign) []vAssign {
+		var kept []vAssign
+		for _, a := range as {
+			if a.ref.copy > 0 {
+				if c, ok := n[vl.items[a.ref.item].parent]; ok && int64(a.ref.copy) > c {
+					continue
+				}
+			}
+			kept = append(kept, a)
+		}
+		return kept
+	}
+	out := *md
+	out.ints, out.enums = filter(md.ints), filter(md.enums)
+	return &out
+}

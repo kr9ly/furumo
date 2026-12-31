@@ -228,3 +228,47 @@ func TestChainSetDeletedState(t *testing.T) {
 		t.Errorf("経路が state を言わないのに、つないでいる:\n%s", doc)
 	}
 }
+
+// 前の手順がレコードを作るだけで、項目の値を create の { } が決めれば、最初の集合は、トリガーの時点の集合から
+// 作るレコードを除いたもの。「1件以上ある」のレコードは、集合の中にある。
+func TestChainSetCreatedRecord(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetcreatevalue")
+	for _, want := range []string{
+		"| 「社員の予約」の時間の合計が7 | (5) | (1) | 2 |",
+		"| 「社員の予約」に、時間が1の予約が1件以上ある | (1) | (5) | 2 |",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "つないでいない") {
+		t.Errorf("つないだ集合を、つないでいないと言っている:\n%s", doc)
+	}
+}
+
+// 値の項目の無い集合も、件数をつなぐ。表の前の文に、行う手順を書く。
+func TestChainSetCreatedCount(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetcreatecount")
+	for _, want := range []string{"番号1・2: 手順1で「予約する」を行う", "| 「社員の予約」が3件 | 2件 |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+}
+
+// テスト仕様書の事前条件も、前の手順が作る前と消す前の件数を言う（テストデータの「最初:」の列と同じ）。
+func TestChainSetCountPrecondition(t *testing.T) {
+	for dir, want := range map[string]string{
+		"testdata/chainsetcreatecount": "「社員の予約」が1件",
+		"testdata/chainsetdeletecount": "「社員の予約」が4件",
+	} {
+		m := loadDirFiles(t, dir)
+		_, data, err := view.Render(m.testsDoc(), view.Options{Table: "md", Graph: "text", Seq: "steps"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%q が無い:\n%s", want, data)
+		}
+	}
+}

@@ -95,7 +95,15 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 			if !hasAt(r.full, i, at) {
 				return "", false
 			}
-			return vl.items[i].name + "が" + modelValue(vl, modelAt(r.full, at), i, listKids(vl, i)), true
+			md := modelAt(r.full, at)
+			// 前の手順がレコードを作る集合と消す集合は、始める前の件数を言う
+			if at == 0 {
+				if k := r.chain.created[i]; k > 0 {
+					md = withoutCreated(vl, md, i, k)
+				}
+				md = withRemoved(md, i, r.chain.removed[i])
+			}
+			return vl.items[i].name + "が" + modelValue(vl, md, i, listKids(vl, i)), true
 		}
 		if len(got) > 1 {
 			// 1つの値に決まらない。行によって、始める前の値が違う項目（どの行でも同じ値の項目は、指したシナリオの条件のままでよい）

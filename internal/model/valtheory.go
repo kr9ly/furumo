@@ -260,9 +260,9 @@ type tstate struct {
 	enums    []enumDom
 	opaque   []oAssign
 	quants   []lit
-	expanded []int32 // 写しを作った一覧
-	bad      bool    // 項目の範囲を足したときに矛盾した
-	copies   int16   // 作った写しの数。写しの番号は1から
+	expanded []int32     // 写しを作った一覧
+	bad      bool        // 項目の範囲を足したときに矛盾した
+	copies   []copyCount // 一覧ごとの、作った写しの数。写しの番号は、一覧ごとに1から
 	links    []actLink
 }
 
@@ -271,7 +271,7 @@ func newState() *tstate {
 }
 
 func (st *tstate) clone() *tstate {
-	c := &tstate{n: st.n, bad: st.bad, copies: st.copies}
+	c := &tstate{n: st.n, bad: st.bad, copies: slices.Clone(st.copies)}
 	c.vars = append([]vref(nil), st.vars...)
 	c.d = append([]int64(nil), st.d...)
 	c.enums = append([]enumDom(nil), st.enums...)
@@ -930,8 +930,7 @@ func (s *tsolver) atLeaf(st *tstate) bool {
 		var ag []*fNode
 		next := st.clone()
 		for _, blk := range blocks {
-			next.copies++
-			cp := next.copies
+			cp := next.newCopy(many)
 			for _, a := range alls {
 				ag = append(ag, instNode(a, many, cp, s.b))
 			}
@@ -1224,4 +1223,22 @@ func hasStronger(a *fNode, b *lit) bool {
 		}
 	}
 	return false
+}
+
+type copyCount struct {
+	many int32
+	n    int16
+}
+
+// 一覧 many の、次の写しの番号。番号を一覧ごとに振るのは、要素の番号を「1から件数まで」として読む処理があるため
+// （手順で作るレコードを集合の要素に置く式と、表の値）。
+func (st *tstate) newCopy(many int32) int16 {
+	for i := range st.copies {
+		if st.copies[i].many == many {
+			st.copies[i].n++
+			return st.copies[i].n
+		}
+	}
+	st.copies = append(st.copies, copyCount{many, 1})
+	return 1
 }

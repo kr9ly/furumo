@@ -1451,8 +1451,7 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 		ag := []*fNode{leaf(lit{kind: lDiff, x: cnt, y: zeroRef, c: n}), leaf(lit{kind: lDiff, x: zeroRef, y: cnt, c: -n})}
 		copies := make([]int16, n)
 		for j := range copies {
-			next.copies++
-			copies[j] = next.copies
+			copies[j] = next.newCopy(many)
 			for _, a := range alls {
 				ag = append(ag, instNode(a, many, copies[j], s.b))
 			}
@@ -1577,8 +1576,7 @@ func (s *tsolver) sumExpand(st *tstate, many int32) bool {
 // 全部の件の条件 alls と a の両方を満たす件が、ありえないか。件の中だけの条件で解く（ほかの条件を足しても、ありえないまま）。
 func (s *tsolver) noElement(st *tstate, many int32, alls []*fNode, a *fNode) bool {
 	next := st.clone()
-	next.copies++
-	cp := next.copies
+	cp := next.newCopy(many)
 	ag := []*fNode{instNode(a, many, cp, s.b)}
 	for _, x := range alls {
 		ag = append(ag, instNode(x, many, cp, s.b))
