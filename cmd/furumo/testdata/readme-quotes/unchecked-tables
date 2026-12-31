@@ -1,0 +1,19 @@
+# 照らさない表。「READMEのパス 表の見出しの行 || 理由」
+samples/coupon/README.md | 条件 | 使える場合 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/coupon/README.md | 仕様書 | ファイル | 読む人 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/coupon/README.md | 番号 | シナリオ | 事前条件 | 期待結果 | 事後条件 | || 事前条件の記号を、文に置き換えて載せた表
+samples/coupon/README.md | ID | 変更 | 変わったところ | || 定義で照らす
+samples/meeting-room/README.md | 報告の種類 | 報告されるもの | `furumo check` の終わり方 | 直す人 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/meeting-room/README.md | 仕様書 | 載っていること | 人が判断すること | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/meeting-room/README.md | テスト仕様書 | 検証するもの | 準備するもの | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/meeting-room/README.md | テスト仕様書 | 事前条件 | 手順 | 期待結果 | 事後条件 | || READMEで足した列を除いて照らす: テスト仕様書
+samples/meeting-room/README.md | 出力 | 示していること | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/meeting-room/README.md | 仕様書 | 載っているもの | 人が判断すること | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/meeting-room/README.md | パス | 中身 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment/README.md | 完了の条件 | 条件にする理由 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment/README.md | マーカーを置く箇所 | 名前の例 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment/README.md | パス | 中身 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment/README.md | すること | コマンド | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment-app/README.md | furumospecに書いたもの | マーカーが入る箇所 | 名前の例 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment-app/README.md | パス | 中身 | || 題材やファイルの説明の表で、仕様書の表ではない
+samples/order-payment-app/README.md | すること | コマンド | || 題材やファイルの説明の表で、仕様書の表ではない

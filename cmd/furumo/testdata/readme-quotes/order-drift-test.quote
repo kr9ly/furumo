@@ -1,0 +1,6 @@
+page: samples/order-payment/README.md
+quote: order_test.go:51:
+from: git:samples/order-payment
+replace: when fail カードが利用不可 {\n          move 注文.状況: 請求中 to 受付済み
+with: when fail カードが利用不可 {\n          move 注文.状況: 請求中 to 取消済み
+run: drift -code {code} -since main

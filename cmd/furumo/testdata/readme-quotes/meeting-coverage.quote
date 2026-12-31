@@ -1,0 +1,4 @@
+page: samples/meeting-room/README.md
+quote: $ furumo coverage spec/
+from: sample:samples/meeting-room/spec
+run: coverage

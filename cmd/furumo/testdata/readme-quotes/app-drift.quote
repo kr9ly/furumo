@@ -1,0 +1,6 @@
+page: samples/order-payment-app/README.md
+quote: src/payment.ts:129:
+from: git:samples/order-payment-app
+replace: もう1度試すボタンが表示される。支払うボタン
+with: もう1度試すボタンと、問い合わせ先が表示される。支払うボタン
+run: drift -code {code} -since main

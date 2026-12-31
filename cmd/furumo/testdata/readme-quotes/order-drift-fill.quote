@@ -1,0 +1,12 @@
+page: samples/order-payment/README.md
+quote: $ furumo drift -code . -fill
+from: git:samples/order-payment
+replace: when fail カードが利用不可 {\n          move 注文.状況: 請求中 to 受付済み
+with: when fail カードが利用不可 {\n          move 注文.状況: 請求中 to 取消済み
+replace:  #8964da
+with:
+replace:  #15f4ed
+with:
+replace:  #ac8447
+with:
+run: drift -code {code} -fill

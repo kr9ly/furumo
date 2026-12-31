@@ -1,0 +1,11 @@
+page: samples/order-payment/README.md
+quote: order.go:92: changed in furumospec: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
+has: callee may return
+from: git:samples/order-payment
+base-replace: when fail カードが利用不可 {\n          move 注文.状況: 請求中 to 受付済み
+base-with: when fail カードが利用不可 {\n          move 注文.状況: 請求中 to 取消済み
+replace:     fail カードが利用不可\n
+with:     fail カードが利用不可\n    fail 限度額超過\n
+replace:         when fail 通信エラー {
+with:         when fail 限度額超過 {\n          move 注文.状況: 請求中 to 受付済み\n          fail カードが利用不可\n        }\n        when fail 通信エラー {
+run: drift -code {code} -since main

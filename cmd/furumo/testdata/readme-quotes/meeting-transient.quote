@@ -1,0 +1,6 @@
+page: samples/meeting-room/README.md
+quote: spec/app.furumospec:49:
+from: sample:samples/meeting-room/spec
+replace: when fail 通信エラー { move 送信状態: 送信中 to 送信失敗 }
+with: when fail 通信エラー { show "通信できなかった、と表示される" }
+run: check

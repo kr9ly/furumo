@@ -1,0 +1,8 @@
+page: samples/order-payment/README.md
+quote: order.go:126:
+from: git:samples/order-payment
+replace:     when 注文.状況 is 返金中 {\n      fail 取消処理中\n    }\n\n
+with:
+replace:   case 注文.状況 is 返金中 {\n    scenario 取り消しの途中の注文は取り消せない\n  }\n
+with:
+run: drift -code {code}

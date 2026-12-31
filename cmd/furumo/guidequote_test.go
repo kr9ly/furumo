@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,11 +20,15 @@ import (
 //	page     ページのファイル名
 //	quote    引用のコードブロックの1行目の先頭（ページの中で1つに決まること）
 //	from     題材。「ページ#番号」はページの何番目の完結した例か（1から）。「sample:パス」は見本のディレクトリ（書き換えない。
-//	         出力のパスは、見本のディレクトリからにする）。ほかは定義の隣からのパス
+//	         出力のパスは、見本のディレクトリからにする）。ほかは定義の隣からのパス。
+//	         「git:パス」は見本の全体。複製を main にコミットしてから replace を当てる（コマンドの {code} は複製の場所）。
+//	         「sample:」の題材に replace を書くと、複製を書き換える（コマンドの {orig} は書き換える前の場所）
 //	replace  題材の中の文字列。with に置き換える。何組でも書ける。改行は \n
 //	append   題材の終わりに足す行。何行でも書ける
 //	file     題材を置くファイル名（出力の中の名前）。省くと g.furumospec
 //	run      コマンドの引数。何行でも書ける。出力を全部つなげて照らす
+//	has      引用の中にある文字列。1行目の先頭が同じ引用を区別する
+//	base-replace, base-with  from が git: の題材で、コミットの前に当てる置き換え
 //	match    part なら、引用の行が出力の行の中にあればよい。省くと、行の全体が一致すること
 //
 // 出力の引用でないコードブロックは、testdata/guide-quotes/unchecked に理由を書く。どちらにも無いブロックがあれば失敗にする
@@ -34,6 +39,9 @@ const guideQuoteDir = "testdata/guide-quotes"
 type quoteDef struct {
 	name, page, quote, from, file, match string
 	replace, with, appends, runs         []string
+	has                                  string // 1行目が同じ引用を区別する、引用の中の文字列
+	// from が git: の題材で、コミットの前に当てる書き換え
+	baseReplace, baseWith []string
 }
 
 // ページの、furumospecの例でないコードブロック。
@@ -65,8 +73,8 @@ func guideBlocks(page string) (quotes []guideBlock, examples []string) {
 	return quotes, examples
 }
 
-func readQuoteDefs(t *testing.T) []quoteDef {
-	paths, err := filepath.Glob(filepath.Join(guideQuoteDir, "*.quote"))
+func readQuoteDefs(t *testing.T, defDir string) []quoteDef {
+	paths, err := filepath.Glob(filepath.Join(defDir, "*.quote"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +96,8 @@ func readQuoteDefs(t *testing.T) []quoteDef {
 				d.page = v
 			case "quote":
 				d.quote = v
+			case "has":
+				d.has = v
 			case "from":
 				d.from = v
 			case "file":
@@ -98,6 +108,10 @@ func readQuoteDefs(t *testing.T) []quoteDef {
 				d.replace = append(d.replace, unquoted)
 			case "with":
 				d.with = append(d.with, unquoted)
+			case "base-replace":
+				d.baseReplace = append(d.baseReplace, unquoted)
+			case "base-with":
+				d.baseWith = append(d.baseWith, unquoted)
 			case "append":
 				d.appends = append(d.appends, v)
 			case "run":
@@ -106,7 +120,7 @@ func readQuoteDefs(t *testing.T) []quoteDef {
 				t.Fatalf("%s: 分からないキー %q", d.name, k)
 			}
 		}
-		if d.page == "" || d.quote == "" || d.from == "" || len(d.runs) == 0 || len(d.replace) != len(d.with) {
+		if d.page == "" || d.quote == "" || d.from == "" || len(d.runs) == 0 || len(d.replace) != len(d.with) || len(d.baseReplace) != len(d.baseWith) {
 			t.Fatalf("%s: page、quote、from、run が要る。replace と with は同じ数", d.name)
 		}
 		out = append(out, d)
@@ -128,8 +142,15 @@ func guidePage(t *testing.T, name string) string {
 
 // 題材を組み立てて、コマンドの出力の行を返す。
 func quoteOutput(t *testing.T, d quoteDef) []string {
+	if dir, ok := strings.CutPrefix(d.from, "git:"); ok {
+		return runGitQuote(t, d, filepath.Join("../..", dir))
+	}
 	if dir, ok := strings.CutPrefix(d.from, "sample:"); ok {
-		return runQuote(d, filepath.Join("../..", dir), filepath.Join("../..", filepath.Dir(dir)))
+		orig := filepath.Join("../..", dir)
+		if len(d.replace) == 0 && len(d.appends) == 0 {
+			return runQuote(d, orig, filepath.Dir(orig))
+		}
+		return runQuote(d, editedSample(t, d, orig), "")
 	}
 	var src string
 	if page, num, ok := strings.Cut(d.from, "#"); ok {
@@ -166,13 +187,23 @@ func quoteOutput(t *testing.T, d quoteDef) []string {
 func runQuote(d quoteDef, dir, trim string) []string {
 	var out bytes.Buffer
 	for _, cmd := range d.runs {
-		run(append(strings.Fields(cmd), "-no-cache", dir), &out, &out)
+		args := strings.Fields(cmd)
+		// {orig} は、書き換える前の見本のディレクトリ（-before に渡す）
+		if orig, ok := strings.CutPrefix(d.from, "sample:"); ok {
+			for i := range args {
+				args[i] = strings.ReplaceAll(args[i], "{orig}", filepath.Join("../..", orig))
+			}
+		}
+		run(append(args, "-no-cache", dir), &out, &out)
+	}
+	if trim == "" {
+		trim = filepath.Dir(dir)
 	}
 	return strings.Split(strings.ReplaceAll(out.String(), trim+string(filepath.Separator), ""), "\n")
 }
 
 func TestGuideQuotes(t *testing.T) {
-	defs := readQuoteDefs(t)
+	defs := readQuoteDefs(t, guideQuoteDir)
 	unchecked := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(guideQuoteDir, "unchecked"))
 	if err != nil {
@@ -258,4 +289,94 @@ func TestGuideQuotes(t *testing.T) {
 			t.Errorf("unchecked: 引用が無い: %q", key)
 		}
 	}
+}
+
+// 見本の複製を作って、題材の書き換えを当てる。複製の場所は、一時ディレクトリの下の、見本と同じ名前のディレクトリ（spec）。
+func editedSample(t *testing.T, d quoteDef, orig string) string {
+	dir := filepath.Join(t.TempDir(), filepath.Base(orig))
+	if err := os.CopyFS(dir, os.DirFS(orig)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.furumospec"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	editFiles(t, d.name, files, d.replace, d.with)
+	if len(d.appends) > 0 {
+		if err := os.WriteFile(filepath.Join(dir, d.file), []byte(strings.Join(d.appends, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// files のうち、old があるはじめのファイルで、old の1か所を置き換える。old が無ければ失敗。
+func editFiles(t *testing.T, name string, files, replace, with []string) {
+	for i, old := range replace {
+		done := false
+		for _, f := range files {
+			data, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), old) {
+				continue
+			}
+			if err := os.WriteFile(f, []byte(strings.Replace(string(data), old, with[i], 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			done = true
+			break
+		}
+		if !done {
+			t.Fatalf("%s: 題材に %q が無い", name, old)
+		}
+	}
+}
+
+// 見本の全体を一時ディレクトリに複製して、base-replace を当てた状態を main にコミットしてから、replace を当てて、コマンドを
+// 実行する。コマンドの {code} は複製のディレクトリで、furumospecのディレクトリ（spec）は最後に足す。
+//
+// gitは、利用者とシステムの設定を読まず、一時ディレクトリの外のリポジトリを探さない。
+func runGitQuote(t *testing.T, d quoteDef, orig string) []string {
+	tmp := t.TempDir()
+	// gitのフックの中でテストを実行すると、これらが呼び出し元のリポジトリを指す
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// 利用者のキャッシュのディレクトリに書かない
+	t.Setenv("FURUMO_CACHE", "off")
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(tmp))
+	dir := filepath.Join(tmp, filepath.Base(orig))
+	if err := os.CopyFS(dir, os.DirFS(orig)); err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, pattern := range []string{"spec/*.furumospec", "*.go", "*.ts", "src/*.ts", "test/*.ts"} {
+		found, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, found...)
+	}
+	git := func(args ...string) {
+		args = append([]string{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: git %v: %v\n%s", d.name, args, err, out)
+		}
+	}
+	editFiles(t, d.name, files, d.baseReplace, d.baseWith)
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	editFiles(t, d.name, files, d.replace, d.with)
+	var out bytes.Buffer
+	for _, cmd := range d.runs {
+		args := strings.Fields(strings.ReplaceAll(cmd, "{code}", dir))
+		run(append(args, filepath.Join(dir, "spec")), &out, &out)
+	}
+	return strings.Split(strings.ReplaceAll(out.String(), dir+string(filepath.Separator), ""), "\n")
 }

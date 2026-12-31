@@ -1,0 +1,7 @@
+page: samples/coupon/README.md
+quote: values.furumospec:31:
+from: sample:samples/coupon/spec
+replace: assume 使ったクーポン.残り枚数 < 配布枚数\n
+with:
+run: check
+match: part

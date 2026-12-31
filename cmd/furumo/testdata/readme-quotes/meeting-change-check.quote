@@ -1,0 +1,4 @@
+page: samples/meeting-room/README.md
+quote: $ furumo check change/spec/
+from: sample:samples/meeting-room/change/spec
+run: check

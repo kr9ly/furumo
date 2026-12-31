@@ -1,0 +1,6 @@
+page: samples/order-payment/README.md
+quote: $ furumo check spec/
+from: sample:samples/order-payment/spec
+replace:     fail カードが利用不可\n
+with:     fail カードが利用不可\n    fail 限度額超過\n
+run: check

@@ -1,0 +1,8 @@
+page: samples/coupon/README.md
+quote: | 3-a | 変更
+from: sample:samples/coupon/spec
+replace: 利用日 <= 有効期限
+with: 利用日 < 有効期限
+replace: 利用日 > 有効期限
+with: 利用日 >= 有効期限
+run: views test-data -system サーバー -before {orig}

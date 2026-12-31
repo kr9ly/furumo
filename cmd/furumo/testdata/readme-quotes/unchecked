@@ -1,0 +1,8 @@
+# 照らさない引用。「READMEのパス 引用の1行目の先頭 || 理由」
+samples/coupon/README.md furumo views scenario-tests || 実行するコマンドの一覧で、出力ではない
+samples/meeting-room/README.md state 読み込み状態: 読み込み中 || 説明のために書き換えたfurumospecの断片で、出力ではない
+samples/meeting-room/README.md do 空きを読み込む while || 続きを省いたfurumospecの断片で、出力ではない
+samples/meeting-room/README.md when fail 通信エラー { show || 説明のために書き換えたfurumospecの断片で、出力ではない
+samples/order-payment/README.md call 決済.代金を請求する() { || 続きを省いたfurumospecの断片で、出力ではない
+samples/order-payment/README.md // furumo: 注文サーバー.注文の代金を支払う > || ハッシュを消したマーカーの例で、出力ではない
+samples/order-payment-app/README.md shape ネットワーク越し { || 一部を省いたfurumospecの断片で、出力ではない

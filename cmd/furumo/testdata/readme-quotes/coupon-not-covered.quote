@@ -1,0 +1,6 @@
+page: samples/coupon/README.md
+quote: values.furumospec:16:
+from: sample:samples/coupon/spec
+replace: 合計金額 < 最低購入金額
+with: 合計金額 < 最低購入金額 - 1
+run: check

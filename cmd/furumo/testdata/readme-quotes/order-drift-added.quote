@@ -1,0 +1,6 @@
+page: samples/order-payment/README.md
+quote: $ furumo drift -code . spec/
+from: git:samples/order-payment
+replace: result 返金取消完了\n    }\n  }\n
+with: result 返金取消完了\n    }\n  }\n\n  entry 注文の状況を取得する query by 購入者 {\n    describe "注文の状況を取得する"\n    given 注文: 注文 "調べる注文"\n    result 取得完了\n  }\n
+run: drift -code {code}
