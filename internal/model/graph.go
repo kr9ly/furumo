@@ -106,6 +106,8 @@ type graph struct {
 	freshPrefix []string
 	freshAt     []bool
 	freshTab    *vartab
+	// dropOverflow が使う。名前の番号ごとの、関連端の変数と、指す先のノードに持たないレコードの名前
+	overAt []overRef
 	// checkDangling が使う。見る関連端と、そこまで調べた refKeys の数。名前の表が違えば、作り直す
 	dang     []danglingRef
 	dangSeen int

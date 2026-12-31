@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -76,7 +77,7 @@ func (g *graph) dropOverflow(x env) (env, bool) {
 		}
 	}
 	if g.freshTab != x.tab {
-		g.freshTab, g.freshAt = x.tab, g.freshAt[:0]
+		g.freshTab, g.freshAt, g.overAt = x.tab, g.freshAt[:0], g.overAt[:0]
 	}
 	names := x.tab.names
 	for i := len(g.freshAt); i < len(names); i++ {
@@ -116,13 +117,15 @@ func (g *graph) dropOverflow(x env) (env, bool) {
 		if val == unset {
 			continue
 		}
-		key := names[i]
-		v := g.f.vars[key]
-		if v == nil || v.ref == nil || g.m.existStates[v.ref.target] == nil || pointsAt(v, x.val(key)) != g.freshInst(v.ref.target) {
+		r := g.overRefAt(x, i)
+		if verifyGraphMemo {
+			g.mustSameOverRef(x, i, r)
+		}
+		if r.v == nil || pointsAt(r.v, int(val)) != r.fresh {
 			continue
 		}
-		if target == nil || key < first {
-			first, target = key, v.ref.target
+		if key := names[i]; target == nil || key < first {
+			first, target = key, r.v.ref.target
 		}
 	}
 	if target == nil {
@@ -135,4 +138,46 @@ func (g *graph) dropOverflow(x env) (env, bool) {
 	g.bounded = true
 	g.cutRecords(target)
 	return x, false
+}
+
+// 名前の番号1つについて、指す先が無くなることがあるかを覚えたもの。
+type overRef struct {
+	known bool
+	v     *fvar  // 存在の state を持つ entity を指す関連端の変数。ほかは nil
+	fresh string // v の指す先の、ノードに持たないレコードの名前
+}
+
+// 組み合わせの番号 i の overRef。名前の変数が、まだ登録されていないときは、覚えない
+func (g *graph) overRefAt(x env, i int) overRef {
+	if i < len(g.overAt) && g.overAt[i].known {
+		return g.overAt[i]
+	}
+	v := g.varAt(x, i)
+	if v == nil {
+		return overRef{}
+	}
+	r := g.overRefOf(v)
+	for len(g.overAt) <= i {
+		g.overAt = append(g.overAt, overRef{})
+	}
+	g.overAt[i] = r
+	return r
+}
+
+func (g *graph) overRefOf(v *fvar) overRef {
+	if v.ref == nil || g.m.existStates[v.ref.target] == nil {
+		return overRef{known: true}
+	}
+	return overRef{known: true, v: v, fresh: g.freshInst(v.ref.target)}
+}
+
+// 覚えた値が、名前で引いて作り直した値と同じことを確かめる。
+func (g *graph) mustSameOverRef(x env, i int, got overRef) {
+	var want overRef
+	if v := g.f.vars[x.tab.names[i]]; v != nil {
+		want = g.overRefOf(v)
+	}
+	if got.v != want.v || got.fresh != want.fresh {
+		panic(fmt.Sprintf("dropOverflow: the remembered reference differs from the one built again: %q", x.tab.names[i]))
+	}
 }
