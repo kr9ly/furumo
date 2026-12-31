@@ -316,6 +316,8 @@ type walker struct {
 	f        *flow
 	subjects map[string]bool
 	caseHits map[*syntax.Case]int
+	// caseの並びが聞く分岐で、caseに無い値を通った経路があったか（並びの最初のcaseごとに、その値の1つ）
+	unlisted map[*syntax.Case]string
 	scenHits map[*syntax.Scenario]int
 	// caseには全部一致したが、scenarioに到達せずに終わった経路。
 	loose   map[string]bool
@@ -593,6 +595,14 @@ func (w *walker) event(st pstate, wn *syntax.When, siblings []*syntax.When, subj
 				}
 			}
 			break
+		}
+	}
+	if st.pos == deadPos && len(fork) > 0 && fork[0].Cond != nil && strings.Join(fork[0].Cond.Path, ".") == subject {
+		if w.unlisted == nil {
+			w.unlisted = map[*syntax.Case]string{}
+		}
+		if old, ok := w.unlisted[fork[0]]; !ok || value < old {
+			w.unlisted[fork[0]] = value
 		}
 	}
 	if s := scenarioAt(st.pos); s != nil && w.tracing {
@@ -2632,7 +2642,7 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 			case !hit && w.subjects[joinedKey+subject]:
 				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q. it is also checked in a when joined with or%s", subject, strings.Join(it.Cond.Values, " | "), orHint)
 			case !hit:
-				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q", subject, strings.Join(it.Cond.Values, " | "))
+				m.errf(it, "no path matches this case. no path beyond the cases so far takes the branch where %q is %q%s", subject, strings.Join(it.Cond.Values, " | "), unlistedHint(items, it, w))
 			}
 			m.reportUsecase(u, it.Items, w, live && hit)
 		case *syntax.Scenario:
@@ -2643,6 +2653,24 @@ func (m *Model) reportUsecase(u *syntax.Usecase, items []syntax.Item, w *walker,
 			}
 		}
 	}
+}
+
+// 前に書いたcaseの並びが、別の条件を聞いていて、経路がそのcaseに無い値で終わったときの、直し方。
+func unlistedHint(items []syntax.Item, at *syntax.Case, w *walker) string {
+	for _, it := range items {
+		if it == syntax.Item(at) {
+			break
+		}
+		c, ok := it.(*syntax.Case)
+		if !ok || c.Cond == nil || samePath(c.Cond.Path, at.Cond.Path) {
+			continue
+		}
+		if value, ok := w.unlisted[c]; ok {
+			subject := strings.Join(c.Cond.Path, ".")
+			return fmt.Sprintf(". an earlier case asks %q, and a path where %q is %q enters no case. add a case for that value, or write this case before it", subject, subject, value)
+		}
+	}
+	return ""
 }
 
 // トリガーを起こすものを返す。onとentryは、byの発生元。doは、systemが自分で起こすので""。
