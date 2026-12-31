@@ -272,3 +272,19 @@ func TestChainSetCountPrecondition(t *testing.T) {
 		}
 	}
 }
+
+// 値を書く文が無く、集合にレコードを消すだけの手順も、件数をつなぐ。
+func TestChainSetDeletedCountOnly(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetdeletecountonly")
+	if strings.Contains(doc, "が含まれる") {
+		t.Errorf("消すレコードを、トリガーの時点の集合に含まれると言っている:\n%s", doc)
+	}
+	for _, want := range []string{"| 「社員の予約」が2件 | 3件（「取り消す予約」を含む） |", "| 「社員の予約」が0件 | 1件（「取り消す予約」を含む） |"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%q が無い:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "つないでいない") {
+		t.Errorf("つないだ集合を、つないでいないと言っている:\n%s", doc)
+	}
+}

@@ -655,12 +655,12 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 			return setValue(vl, withoutCreated(vl, r.model, c.item, k), c.item, kids[c.item], nil)
 		}
 		if names := r.chain.removed[c.item]; c.kind == colInit && len(names) > 0 {
-			return setValue(vl, withRemoved(r.model, c.item, names), c.item, kids[c.item], append(slices.Clip(members), names...))
+			return removedValue(vl, withRemoved(r.model, c.item, names), c.item, kids[c.item], members, names)
 		}
 		return setValue(vl, r.model, c.item, kids[c.item], members)
 	}
 	if names := r.chain.removed[c.item]; c.kind == colInit && len(names) > 0 {
-		return setValue(vl, withRemoved(modelAt(md, at), c.item, names), c.item, kids[c.item], names)
+		return removedValue(vl, withRemoved(modelAt(md, at), c.item, names), c.item, kids[c.item], nil, names)
 	}
 	return modelValue(vl, modelAt(md, at), c.item, kids[c.item]), nil
 }
@@ -926,4 +926,23 @@ func (vl *valueLayer) writtenOnly(st chainStep, item int32) bool {
 		}
 	}
 	return written && !slices.ContainsFunc(reads, func(r int32) bool { return r >= 0 && vl.unqualified(r) == item })
+}
+
+// 前の手順が消すレコードを足した、最初の集合の値。消すレコードは、値の組があれば組に名前が付く。件数だけの欄は、
+// 欄の中で「（「取り消す予約」を含む）」と言う。テスト条件の欄には出さない（テスト条件はトリガーの時点を言うが、
+// 消すレコードは、その時点の集合に含まれない）。
+func removedValue(vl *valueLayer, md *vModel, c int32, kids []int32, members, removed []includedGiven) (string, []string) {
+	v, included := setValue(vl, md, c, kids, append(slices.Clip(members), removed...))
+	var unnamed []string
+	for _, x := range removed {
+		text := vl.items[c].name + "に" + x.subject + "が含まれる"
+		if i := slices.Index(included, text); i >= 0 {
+			included = slices.Delete(included, i, i+1)
+			unnamed = append(unnamed, x.subject)
+		}
+	}
+	if len(unnamed) > 0 {
+		v += "（" + strings.Join(unnamed, "と") + "を含む）"
+	}
+	return v, included
 }

@@ -30,6 +30,14 @@ func cellValues(t *testing.T, cell string) (kept []int) {
 	if cell == "0件" || cell == "-" {
 		return nil
 	}
+	// 件数だけの欄。「（「…」を含む）」のレコードは、手順が消すので、トリガーの時点の件数から引く
+	if m := regexp.MustCompile(`^(\d+)件(?:（(.+)を含む）)?$`).FindStringSubmatch(cell); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		if m[2] != "" {
+			n -= strings.Count(m[2], "「")
+		}
+		return make([]int, n)
+	}
 	rest := regexp.MustCompile(`\(「[^」]+」\d+\)`).ReplaceAllString(cell, "")
 	for _, m := range regexp.MustCompile(`\((\d+)\)`).FindAllStringSubmatch(rest, -1) {
 		n, _ := strconv.Atoi(m[1])
@@ -73,6 +81,7 @@ func TestChainSetRowsHold(t *testing.T) {
 		{"chainsetdeletetwosums", func([]int) []int { return nil }, both},
 		{"chainsetdeletestate", func([]int) []int { return nil }, sumBooking},
 		{"chainsetremove", func([]int) []int { return nil }, sumBooking},
+		{"chainsetdeletecountonly", func([]int) []int { return nil }, func(s rowSets) bool { return len(s.booking) < 3 }},
 	} {
 		t.Run(c.dir, func(t *testing.T) {
 			doc := renderChainSetDir(t, "testdata/"+c.dir)

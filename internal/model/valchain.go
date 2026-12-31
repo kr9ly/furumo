@@ -524,8 +524,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			steps = append(steps, st)
 		}
 		// 前の手順が値を書かず、値の分岐も通らなければ、つながない
-		// 値の項目を持たない集合にレコードを作るだけの手順は、値を書かなくても、件数をつなぐ
-		createsCount := func() bool {
+		// 値の項目を持たない集合にレコードを作るか消すだけの手順は、値を書かなくても、件数をつなぐ
+		changesCount := func() bool {
 			if trigHits == nil {
 				trigHits = m.triggerHits(pm, &cs.trigger)
 			}
@@ -534,11 +534,15 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 				if x := &vl.items[c]; x.kind != vMany || x.coll == "" {
 					return false
 				}
-				_, _, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, hits, nil)
+				if _, _, _, ok := m.createdOnly(c, &cs, nil, vl.groups[gi], nil, hits, nil); ok {
+					return true
+				}
+				// 消すだけの手順も同じ
+				_, ok := m.removedOnly(c, &cs, wrote, nil)
 				return ok
 			})
 		}
-		if !writes && len(steps) == 0 && createsCount() {
+		if !writes && len(steps) == 0 && changesCount() {
 			// 表の前の文に、行う手順を書く
 			for _, r := range rs {
 				if r.sp.setup {
