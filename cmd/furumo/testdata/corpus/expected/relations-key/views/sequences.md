@@ -85,7 +85,7 @@ sequenceDiagram
 sequenceDiagram
   actor p0 as 店の端末
   participant p1 as 店の端末を管理するサーバー
-  Note over p1: 事前条件: 端末が添えた認証キーは「未発行の認証キー。または無効な認証キー」
+  Note over p1: 事前条件: 端末が添えた認証キーは「無効な認証キー」
   p0->>p1: 商品の一覧を取得する
   p1-->>p0: エラー: 認証エラー
 ```

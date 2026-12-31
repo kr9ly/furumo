@@ -1,14 +1,12 @@
 exit 0
 == stdout
-no errors. 8 warning(s). 1 file(s), 1 system(s), 0 screen(s), 2 usecase(s)
+system "所属サーバー": paths with more than 1 record of "所属" were not searched
+no errors. 7 warning(s). 1 file(s), 1 system(s), 0 screen(s), 2 usecase(s)
 == stderr
-testdata/corpus/relations/membership/membership.furumospec:7: warning: "状態" has no incoming transition into "退会済み", and no external either
-testdata/corpus/relations/membership/membership.furumospec:7: warning: "状態" has no outgoing transition from "有効"
-testdata/corpus/relations/membership/membership.furumospec:7: warning: "状態" has no outgoing transition from "退会済み"
-testdata/corpus/relations/membership/membership.furumospec:10: warning: "状態" has no incoming transition into "削除済み", and no external either
-testdata/corpus/relations/membership/membership.furumospec:10: warning: "状態" has no outgoing transition from "削除済み"
-testdata/corpus/relations/membership/membership.furumospec:10: warning: "状態" has no outgoing transition from "有効"
-testdata/corpus/relations/membership/membership.furumospec:13: warning: "状態" has no outgoing transition from "作成済み"
-testdata/corpus/relations/membership/membership.furumospec:13: warning: there are 1 node(s) with no outgoing edge. no trigger continues from there. example: "<所属サーバー.所属#1>.グループ" is "<所属サーバー.グループ#1>", "<所属サーバー.所属#1>.会員" is "<所属サーバー.会員#1>", "<所属サーバー.所属#1>.状態" is "作成済み"
-  one path from the initial state (other paths may lead there too):
-    1. "所属サーバー.所属させる" runs and ends with "所属させた"
+testdata/corpus/relations/membership/membership.furumospec:8: warning: "状態" has no incoming transition into "退会済み", and no external either
+testdata/corpus/relations/membership/membership.furumospec:8: warning: "状態" has no outgoing transition from "有効"
+testdata/corpus/relations/membership/membership.furumospec:8: warning: "状態" has no outgoing transition from "退会済み"
+testdata/corpus/relations/membership/membership.furumospec:12: warning: "状態" has no incoming transition into "削除済み", and no external either
+testdata/corpus/relations/membership/membership.furumospec:12: warning: "状態" has no outgoing transition from "削除済み"
+testdata/corpus/relations/membership/membership.furumospec:12: warning: "状態" has no outgoing transition from "有効"
+testdata/corpus/relations/membership/membership.furumospec:15: warning: "状態" has no outgoing transition from "作成済み"
