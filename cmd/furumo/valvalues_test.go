@@ -194,3 +194,16 @@ func TestListRangeBoundaryPartitions(t *testing.T) {
 		}
 	}
 }
+
+// 誤りで終わる行は、無効の同値パーティションに入るレコードを1件だけにする（違反する値を混ぜない）。
+func TestInvalidRowHasOneRecord(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/list-range"}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d: %s", code, errOut.String())
+	}
+	for _, want := range []string{"| 2 | 2-b | 明細に、数量が6の明細が1件以上ある | (6) |", "| 2 | 2-c | 明細に、数量が99の明細が1件以上ある | (99) |"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%q が無い:\n%s", want, out.String())
+		}
+	}
+}

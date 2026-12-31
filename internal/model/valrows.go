@@ -298,6 +298,18 @@ type rowDeriver struct {
 	shifted map[[2]int32]bool // 足し引きして比べる項目の組（shiftedPair）
 }
 
+// 式 eq が集合 quant の中の比べ方で、集合の件数を1件にしても f と一緒に解けるなら、件数1件を足した式。ほかは eq。
+func (d *rowDeriver) oneRecord(f, eq *fNode, quant int32) *fNode {
+	if quant < 0 {
+		return eq
+	}
+	one := eqNode(vAtom{l: lit{kind: lDiff, x: vref{item: quant, count: true}, y: zeroRef, c: 1}, quant: -1})
+	if g := fAndOf(eq, one); d.solveQuiet(fAndOf(f, g)).status == solveSat {
+		return g
+	}
+	return eq
+}
+
 func (d *rowDeriver) solve(f *fNode) solveResult {
 	return d.solveAs(f, nil)
 }
@@ -840,6 +852,11 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 					eq = fAndOf(ctx, eq)
 				}
 			}
+			// 誤りで終わるテストケースは、無効の同値パーティションに入るレコードを1件だけにする（同値分割の、無効の同値
+			// パーティションは1つずつテストする規則）。集合の件数を1件にして解ければ、そうする
+			if !c.success {
+				eq = d.oneRecord(f, eq, a.quant)
+			}
 			// 端数の切り替わりは、その割り算の値が境界にある組で出す（「切り上げた数が上限額と同じ」で、合計金額が割り切れる組と、余りが1の組）。
 			// 境界の点と一緒に成り立つ組が無ければ、ほかの点と同じに扱う
 			var p vAtom
@@ -910,13 +927,17 @@ func (d *rowDeriver) pathRows(ci int, c vRowCase, pi int, hits []pathHit, rows [
 				d.seen[key] = true
 				continue
 			}
-			r := d.solve(fAndOf(f, eqNode(e.atom)))
+			eq := eqNode(e.atom)
+			if !c.success {
+				eq = d.oneRecord(f, eq, e.atom.quant)
+			}
+			r := d.solve(fAndOf(f, eq))
 			if r.status != solveSat {
-				d.noteBlocked(ci, fAndOf(f, eqNode(e.atom)), e)
+				d.noteBlocked(ci, fAndOf(f, eq), e)
 				continue
 			}
 			d.seen[key] = true
-			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.usedReads(fAndOf(f, eqNode(e.atom)), r.model), cites: []vCite{e}})
+			rows = append(rows, vValRow{tcase: ci, path: -1, aim: aimEnd, model: r.model, reads: d.usedReads(fAndOf(f, eq), r.model), cites: []vCite{e}})
 		}
 		// 日付の観点
 		for _, a := range atoms {
@@ -1622,11 +1643,25 @@ func (d *rowDeriver) atomContexts(f *fNode, ctx, oc *fNode, ctxs, only map[vAtom
 			d.atomContexts(k, ctx, oc, ctxs, only)
 		}
 	case fLit:
-		if f.lit.kind == lDiff && ctx != nil {
-			k := atomKey(vAtom{l: f.lit, quant: -1}, false)
+		if ctx == nil {
+			return
+		}
+		add := func(l lit, quant int32) {
+			k := atomKey(vAtom{l: l, quant: quant}, false)
 			if _, ok := ctxs[k]; !ok {
 				ctxs[k] = ctx
 				only[k] = oc
+			}
+		}
+		switch f.lit.kind {
+		case lDiff:
+			add(f.lit, -1)
+		case lQuant:
+			// 集合の any の中の比べる式も、ほかの側が成り立たない組を先に試す
+			for _, k := range f.lit.q.kidsOrSelf() {
+				if k.op == fLit && k.lit.kind == lDiff {
+					add(k.lit, f.lit.many)
+				}
 			}
 		}
 	}
