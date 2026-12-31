@@ -560,7 +560,8 @@ func (m *Model) checkFork(fork []*syntax.When, sc scope, outer []syntax.Expr) {
 		}
 		st, many, _ := m.stateQuiet(a.Path, sc)
 		if st == nil {
-			skip("%q is not a state or a reference that can be counted", path)
+			// 隠れた存在の state は、内部の名前を出さず、レコードの名前で言う
+			skip("%q is not a state or a reference that can be counted", strings.TrimSuffix(path, "."+syntax.ExistState))
 			return
 		}
 		ax := axis{path: path, prefix: strings.Join(a.Path[:len(a.Path)-1], "."), st: st, many: many, points: len(st.Values), outer: -1}

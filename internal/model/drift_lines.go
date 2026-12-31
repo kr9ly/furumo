@@ -164,10 +164,21 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 			p.emit(ctx, head)
 			p.items(inner(head), v.Items)
 		}
+	case *syntax.Exists:
+		// 存在するかの条件は、内部の形に置き換えてある。furumospecの書き方で出す
+		p.emit(ctx, existsLine(it))
 	default:
 		// ここに書いていない種類の文は、ハッシュの計算と同じ形で書く。行としては読みにくいが、変わったことは出る。
 		p.emit(ctx, p.d.text(it, p.sc))
 	}
+}
+
+// 存在するかの条件の、furumospecの書き方。
+func existsLine(x *syntax.Exists) string {
+	if x.Yes {
+		return x.Given + " is not null"
+	}
+	return x.Given + " is null"
 }
 
 func sorted(in []string) []string {
