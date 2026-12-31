@@ -64,15 +64,10 @@ func TestChainSetNonMatch(t *testing.T) {
 	}
 }
 
-// 表の下の文は、どのレコードの項目かを言う。集合は一覧と呼ばない。
+// 前の手順が値を書きも読みもしない項目には、つながないと言わない。
 func TestChainSetNotes(t *testing.T) {
-	doc := renderChainSet(t)
-	for _, want := range []string{
-		"\n「取り下げる注文」の合計は、手順のあいだで同じ注文の値か決まらないので、前の手順の値とつないでいない\n",
-	} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("%q が出力に無い:\n%s", want, doc)
-		}
+	if doc := renderChainSet(t); strings.Contains(doc, "前の手順の値とつないでいない") {
+		t.Errorf("つながないと言った:\n%s", doc)
 	}
 }
 
@@ -154,6 +149,7 @@ func TestChainSetChanged(t *testing.T) {
 	for _, want := range []string{
 		"手順1: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 手順2: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計）",
 		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文は、手順1が注文の出荷を変えるので、前の手順の値とつないでいない\n",
+		"\n会員が「ログインしている会員」で出荷が「未出荷」の注文の合計は、手順のあいだで同じ注文の値か決まらないので、前の手順の値とつないでいない\n",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が出力に無い:\n%s", want, doc)

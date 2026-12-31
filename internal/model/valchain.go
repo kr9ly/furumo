@@ -506,6 +506,38 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			}
 			return st
 		}
+		// 前の手順が読むか書く項目（一覧と集合の中の項目は、一覧の項目）
+		prior := map[int32]bool{}
+		for sp, ids := range used {
+			if sp != &cs.trigger {
+				for _, i := range ids {
+					prior[i] = true
+				}
+			}
+		}
+		for i := range wrote {
+			prior[i] = true
+		}
+		// 項目 it の値を、前の手順が使うか。同じレコードの項目（元の項目が同じ）か、つながない集合の中の項目を使えば、使う
+		relevant := func(it int32) bool {
+			if prior[it] {
+				return true
+			}
+			if vl.items[it].kind == vMany && vl.items[it].coll != "" {
+				return false
+			}
+			base := vl.unqualified(it)
+			for k, x := range vl.items {
+				// 集合の中の項目の元の項目は base
+				if vl.unqualified(int32(k)) != base && !(x.parent >= 0 && vl.unqualified(x.base) == base) {
+					continue
+				}
+				if prior[int32(k)] || x.parent >= 0 && prior[x.parent] && !(vl.items[x.parent].coll != "" && linkOf(x.parent).ok) {
+					return true
+				}
+			}
+			return false
+		}
 		for _, it := range g.use {
 			item := &vl.items[it]
 			for _, ref := range item.srcRefs {
@@ -533,6 +565,10 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 							}
 						}
 						names = slices.DeleteFunc(names, func(n string) bool { return linked[n] })
+					}
+					// 前の手順が値を書きも読みもしない項目には、つながないと言わない
+					if !relevant(it) {
+						names = nil
 					}
 					for _, name := range names {
 						note := fmt.Sprintf(format, name, ref[1])
