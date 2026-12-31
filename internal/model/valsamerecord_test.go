@@ -9,7 +9,7 @@ import (
 // 値の条件が同じ値では成り立たない行は、「実行不可能」になる。テスト条件の欄は、テスト仕様書と同じ文で、同じレコードか別かを言う。
 func TestSameRecordRowsShareValues(t *testing.T) {
 	doc := renderScoped(t, sameRecordCompareSpec, "サーバー", (*Model).valueTestsDoc)
-	if !strings.Contains(doc, "| 1-2 | 1-2-a | 実行不可能 | - | - |") {
+	if !strings.Contains(doc, "| 1-2 | 1-2-a | 実行不可能。「新しい届け先の住所」が「いまの届け先の住所」と同じレコード | - | - |") {
 		t.Errorf("同じレコードでは成り立たない条件の行が、実行不可能になっていない:\n%s", doc)
 	}
 	design := renderScoped(t, sameRecordCompareSpec, "サーバー", (*Model).testDesignDoc)

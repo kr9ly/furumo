@@ -566,7 +566,9 @@ func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
 	var keys []string
 	groups := map[string][]int{}
 	for i, r := range rows {
-		key := r.cells[0] + "\x00" + refCell(r.conds, strings.Count(r.cells[0], rowSep)+1)
+		// 値の条件が両立しないと書いた条件は、組の鍵に入れない。片方の行にだけ足されても、同じ組にする
+		conds := slices.DeleteFunc(slices.Clone(r.conds), func(c preCond) bool { return c.infeasible })
+		key := r.cells[0] + "\x00" + refCell(conds, strings.Count(r.cells[0], rowSep)+1)
 		if groups[key] == nil {
 			keys = append(keys, key)
 		}
@@ -606,7 +608,12 @@ func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
 					}
 					text := r.p.subjectOf(a) + "が" + r.p.subjectOf(b) + rel
 					if !slices.ContainsFunc(r.conds, func(c preCond) bool { return c.text == text }) {
-						r.conds = append(r.conds[:len(r.conds):len(r.conds)], preCond{about: "same\x00" + a + "\x00" + b, text: text, row: r.trig})
+						// 値の条件が両立しないと書いた条件があれば、その前に入れる
+						at := slices.IndexFunc(r.conds, func(c preCond) bool { return c.infeasible })
+						if at < 0 {
+							at = len(r.conds)
+						}
+						r.conds = slices.Insert(slices.Clone(r.conds), at, preCond{about: "same\x00" + a + "\x00" + b, text: text, row: r.trig})
 					}
 				}
 			}
@@ -940,6 +947,8 @@ type preCond struct {
 	reads []int32
 	// about が、経路の変数に無いとき（手順が導いた行は、ほかの経路の変数を読む）の、条件の変数。無ければ nil
 	of *fvar
+	// 値の条件が両立しないと書いた条件。同じレコードか別かを書く行の組では、比べない
+	infeasible bool
 }
 
 // 同じレコードの state の説明の行（有効な会員）があれば、「存在する」の行は書かない（2026-12-31）。説明が、レコードが
@@ -1057,7 +1066,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if about == "" {
 					about = line
 				}
-				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads, nil})
+				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads, nil, false})
 			}
 		}
 	}
@@ -2149,7 +2158,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					if l.Issued > 0 && strings.HasPrefix(l.About, "call\x00") {
 						notes = append(notes, timed{len(pre), l.About, l.Issued, l.Recv})
 					}
-					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil})
+					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil, false})
 				}
 				continue
 			}
@@ -2277,7 +2286,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				sort.Ints(rows)
 				for _, row := range rows {
 					for _, t := range vrows[row] {
-						pre = append(pre, preCond{t, t, row, false, true, nil, nil})
+						pre = append(pre, preCond{t, t, row, false, true, nil, nil, false})
 					}
 				}
 			}
@@ -2340,7 +2349,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if firstIn >= 0 {
 			row = 0
 		}
-		pre = append(pre, preCond{"値の条件", t, row, false, false, nil, nil})
+		pre = append(pre, preCond{about: "値の条件", text: t, row: row, infeasible: true})
 	}
 	for i := range pre {
 		if k, ok := opRowIndex(pre[i].row); ok {
@@ -2943,7 +2952,7 @@ func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *
 		}
 		if l.Note {
 			if n := len(*actions); n > 0 {
-				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil})
+				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil, false})
 			}
 			continue
 		}

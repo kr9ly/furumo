@@ -47,3 +47,21 @@ func TestPreconditionSaysIdentity(t *testing.T) {
 		t.Errorf("中身が同じ行に、レコードの文が足されている:\n%s", got)
 	}
 }
+
+// 値の条件が両立しないと書く条件が、同じレコードの行にだけ足されても、同じレコードか別かの文は消えない
+func TestPreconditionSaysIdentityWithInfeasibleRow(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"views", "scenario-tests", "-system", "サーバー", "testdata/same-identity-values"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	got := out.String()
+	for _, want := range []string{
+		"「新しい届け先の住所」が「いまの届け先の住所」とは別のレコード",
+		"「新しい届け先の住所」が「いまの届け先の住所」と同じレコード",
+		"実行不可能",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q が無い:\n%s", want, got)
+		}
+	}
+}
