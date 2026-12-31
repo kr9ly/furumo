@@ -2784,12 +2784,22 @@ func (m *Model) reportGraphs() {
 	// stateは、複数のスライスに入ることがある。どれかのグラフで現れた値は、到達できる。
 	reached := map[*syntax.State]int{}
 	unknown := map[*syntax.State]bool{}
+	// レコードの数の上限で探索しなかった経路のあるスライスの state は、着かない理由が経路が無いことだと言えない
+	limited := map[*syntax.State]map[string]bool{}
 	results := m.results()
 	for i, sl := range m.slices() {
 		g := results[i]
 		for _, st := range sl.ordered {
 			reached[st] |= g.reached[st]
 			unknown[st] = unknown[st] || g.partial
+			for _, c := range g.cuts {
+				for e, n := range c.records {
+					if limited[st] == nil {
+						limited[st] = map[string]bool{}
+					}
+					limited[st][fmt.Sprintf("more than %d record(s) of %q", n, e.Name)] = true
+				}
+			}
 		}
 		// 件が1つも現れないスライス（どのトリガーもstateを変えない）では、トリガーが動かない。警告は書いたものについての事実にならない。
 		appeared := false
@@ -2919,6 +2929,10 @@ func (m *Model) reportGraphs() {
 		}
 		for i, v := range st.Values {
 			if reached[st]&(1<<i) != 0 || !(isExternal(v) || m.flow.entered[st][v.Name]) {
+				continue
+			}
+			if cut := limited[st]; len(cut) > 0 {
+				m.notef(v, "no node has %q become %q. paths with %s were not searched, so whether it happens is not decided", st.Name, v.Name, strings.Join(sortedKeys(cut), ", "))
 				continue
 			}
 			m.notef(v, "no node has %q become %q. there is a transition into it, but no path reaches the branch that moves it there", st.Name, v.Name)
