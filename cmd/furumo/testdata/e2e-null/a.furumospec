@@ -1,0 +1,17 @@
+actor 利用者
+shape ネットワーク越し { }
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity お気に入り { }
+  entry 外す command by 利用者 {
+    describe "お気に入りから外す"
+    given お気に入り: お気に入り [0..1] "この商品のお気に入り"
+    when お気に入り is null { result 外れている }
+    when お気に入り is not null { delete お気に入り; result 外した }
+  }
+}
+usecase 解除 by 利用者 {
+  from サーバー.外す
+  case お気に入り is not null { scenario お気に入りから外す { e2e { case お気に入り is not null } } }
+  case お気に入り is null { scenario 外れている商品を外す }
+}

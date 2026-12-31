@@ -15,6 +15,7 @@ import (
 // 全部の条件が成り立つものだけを残す。経路を選び直したり、まとめたりはしない。
 //   - case entity名.state is 値: テストケースの事前条件の、そのデータの値。setup や、ユースケースのトリガーより前の手順が書いたデータは、書いた値。
 //     事前条件のデータが1つに決まらない（どの値でも通る）テストケースでは、取りうる値の全部が、条件の値に入っているときだけ成り立つ
+//   - case 名前 is null / is not null: テストケースの事前条件で、given の名前のレコードが存在するか。トリガーの when と同じ形
 //   - case system名.operation is 結果: テストケースの中（ユースケースのトリガーの経路、手順、setup で行ったテストケース）で、外部システムの
 //     operation が返した結果。成功の結果（事前条件の欄に書かないもの）も指せる
 //
@@ -28,12 +29,16 @@ type e2eCond struct {
 	values map[int]bool    // 記録の条件の値
 	op     string          // 外の結果の条件。"system\x00operation"
 	names  map[string]bool // 外の結果の条件の、結果の名前
+	record string          // レコードが存在するかの条件の、given の名前
+	exists bool            // その条件が、存在する（is not null）か
 }
 
 // テストケース1つの事実。
 type caseFacts struct {
 	rec map[*syntax.State]map[int]bool
 	ops map[string]map[string]bool
+	// given の名前ごとの、レコードが存在するか
+	records map[string]map[bool]bool
 }
 
 // e2e の条件を、名前を解決して返す。解決できなければ、エラーにして、その条件を返さない。report が false なら、エラーにしない。
@@ -46,8 +51,12 @@ func (m *Model) e2eConds(cases []*syntax.Case, report bool) []e2eCond {
 	}
 	for _, c := range cases {
 		a := c.Cond
+		if a != nil && len(a.Path) == 1 && a.Quant == "" && len(a.Values) == 1 && a.Values[0] == syntax.Null {
+			out = append(out, e2eCond{c: c, record: a.Path[0], exists: a.Not})
+			continue
+		}
 		if a == nil || len(a.Path) != 2 || a.Quant != "" || a.Not {
-			errf(c, "an e2e condition is written as \"case entity.state is value\" or \"case system.operation is result\"")
+			errf(c, "an e2e condition is written as \"case entity.state is value\", \"case system.operation is result\", \"case name is null\" or \"case name is not null\"")
 			continue
 		}
 		name := strings.Join(a.Path, ".")
@@ -147,6 +156,13 @@ func (m *Model) entityState(entity, state string) *syntax.State {
 
 // 条件が、テストケースについて成り立つか。2つ目の戻り値は、テストケースに、その条件についての事実があるか。
 func (c e2eCond) holds(f caseFacts) (holds, about bool) {
+	if c.record != "" {
+		set, ok := f.records[c.record]
+		if !ok {
+			return false, false
+		}
+		return len(set) == 1 && set[c.exists], true
+	}
 	if c.st != nil {
 		set, ok := f.rec[c.st]
 		if !ok || len(set) == 0 {
@@ -193,6 +209,18 @@ func (m *Model) factsOf(sq sequence, p keptPath, sr stepResult) caseFacts {
 	}
 	for st, i := range written {
 		f.rec[st] = map[int]bool{i: true}
+	}
+	f.records = map[string]map[bool]bool{}
+	for key, set := range p.origin {
+		name, ok := strings.CutSuffix(key, "."+syntax.ExistState)
+		v := p.vars[key]
+		if !ok || v == nil {
+			continue
+		}
+		f.records[name] = map[bool]bool{}
+		for i := range set {
+			f.records[name][v.st.Values[i].Name == syntax.ExistYes] = true
+		}
 	}
 	m.addOps(f.ops, p.trace)
 	for _, t := range m.stepTraces(sq, p, sr) {
@@ -323,6 +351,17 @@ func (m *Model) checkE2EBlock(sq sequence, b int, blk *syntax.E2EBlock) {
 		}
 		bad := false
 		for _, c := range conds {
+			about := c.record == ""
+			for _, f := range facts {
+				_, a := c.holds(f)
+				about = about || a
+			}
+			if !about {
+				m.errf(c.c, "e2e condition on %q is not about any end-to-end test case of scenario %q: no test case starts from whether that record exists. name a given of the trigger", c.record, sq.scen.Name)
+				return
+			}
+		}
+		for _, c := range conds {
 			about := false
 			for _, f := range facts {
 				_, a := c.holds(f)
@@ -355,6 +394,19 @@ func (m *Model) checkE2EBlock(sq sequence, b int, blk *syntax.E2EBlock) {
 			var have []string
 			for _, c := range conds {
 				vals := map[string]bool{}
+				if c.record != "" {
+					for _, f := range facts {
+						for yes := range f.records[c.record] {
+							if yes {
+								vals["not null"] = true
+							} else {
+								vals["null"] = true
+							}
+						}
+					}
+					have = append(have, fmt.Sprintf("%s is %s", c.record, strings.Join(sortedKeys(vals), " | ")))
+					continue
+				}
 				for _, f := range facts {
 					if c.st != nil {
 						for i := range f.rec[c.st] {
