@@ -1558,6 +1558,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 						unlinked[ev.key] = label
 					}
 				}
+				if o := ev.rel().others; o != "" {
+					label += "。" + o
+				}
 				if !contains(state, label) {
 					last[ev.key] = len(state)
 					state = append(state, label)

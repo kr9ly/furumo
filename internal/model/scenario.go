@@ -730,6 +730,8 @@ type traceEvent struct {
 type traceRel struct {
 	// "move"が create … [*] なら、その文。テストデータは、この記録がある経路の行にだけ、作るレコードの値を出す
 	each *syntax.Create
+	// "move"が、条件に合うレコードの全部を対象にする操作なら、対象でないレコードについての文。事後条件に続けて書く
+	others string
 	// "given"で、集合を受け取る given についての条件（none 一覧、all 一覧.状態 is 確定）。経路は、この条件が成り立つ側を通る。
 	// 条件の Path の先頭が given の名前
 	set *syntax.Atom
@@ -1374,6 +1376,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					label := w.subject(fc.norm(it.Target[0])) + "の" + it.Target[1] + "が全部削除される"
 					ev := traceEvent{from: fc.sc.sys.Name, label: label, kind: "move"}
 					ev.relw().cleared = fc.norm(it.Target[0]) + "." + it.Target[1]
+					ev.relw().others = othersUnchanged(f.m.deleteAlls[it].target)
 					// どの件が消えるかは決まらないので、その entity の集合は、抜けた件が決まらないとする
 					for _, set := range f.m.starSets {
 						if set.entity == f.m.deleteAlls[it].target {
@@ -4255,7 +4258,16 @@ func (w *walker) setChangeEvent(set setOfRecords, rest string, deletes bool, fc 
 	}
 	ev := traceEvent{from: fc.sc.sys.Name, label: subj + rest, kind: "move"}
 	ev.relw().bulk, ev.relw().bulkDelete = set.given, deletes
+	if set.given.Set != nil {
+		ev.relw().others = othersUnchanged(set.entity)
+	}
 	return ev
+}
+
+// 条件に合うレコードの全部を対象にする操作の、対象でないレコードについての文。テストする人は、条件に合わない
+// レコードが処理されないことを確かめる。
+func othersUnchanged(e *syntax.Entity) string {
+	return "ほかの" + e.Name + "は変わらない"
 }
 
 // 1件の given が集合に入るかの、1つ分。
