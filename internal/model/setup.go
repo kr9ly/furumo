@@ -104,6 +104,8 @@ type setupKey struct {
 	scen  *syntax.Scenario
 	scope string
 	bare  int // bareCandidates なら、e2e のブロックの番号に1を足したもの。setupCandidates なら0
+	// 求めた Model の節（名前を決める操作と、名前を付けない項目）。事前条件の文と、文が読む項目の番号が節ごとに違う
+	section string
 }
 
 // 手順の一部として読むsetup。scenario の直下のものと、b番目（1から）の e2e のブロックの中のもの。bが0なら、直下のものだけ。
@@ -665,7 +667,7 @@ func (m *Model) setupCandidates(pr *syntax.Prior) []setupCase {
 	if ps == nil {
 		return nil
 	}
-	return m.candidatesOf(ps, setupKey{ps.scen, scopeKey(m.scope), 0})
+	return m.candidatesOf(ps, setupKey{scen: ps.scen, scope: scopeKey(m.scope)})
 }
 
 // setup で指したシナリオの、自分の setup を行わない経路のテストケース（入れ子の setup を展開した手順の候補）。
@@ -677,10 +679,13 @@ func (m *Model) bareCandidates(pr *syntax.Prior, block int) []setupCase {
 	}
 	bare := *ps
 	bare.bare, bare.bareBlock = true, block
-	return m.candidatesOf(&bare, setupKey{ps.scen, scopeKey(m.scope), block + 1})
+	return m.candidatesOf(&bare, setupKey{scen: ps.scen, scope: scopeKey(m.scope), bare: block + 1})
 }
 
 func (m *Model) candidatesOf(ps *sequence, ck setupKey) []setupCase {
+	if m.sectionTriggers != nil || m.sectionAlias != nil {
+		ck.section = fmt.Sprint(sortedKeys(m.sectionTriggers), sortedIDs(m.sectionAlias))
+	}
 	setupMu.Lock()
 	if c, ok := m.setupCache[ck]; ok {
 		setupMu.Unlock()
@@ -692,7 +697,7 @@ func (m *Model) candidatesOf(ps *sequence, ck setupKey) []setupCase {
 	m.setupCache[ck] = nil // たどっている途中
 	setupMu.Unlock()
 	var out []setupCase
-	for i, c := range m.casesOf(*ps) {
+	for i, c := range m.namedCases(ps) {
 		p, sr, ok := m.casePath(*ps, c.p)
 		if !ok {
 			continue
@@ -703,6 +708,27 @@ func (m *Model) candidatesOf(ps *sequence, ck setupKey) []setupCase {
 	m.setupCache[ck] = out
 	setupMu.Unlock()
 	return out
+}
+
+// 指したシナリオのテストケース。事前条件の項目の名前は、そのシナリオの操作の given の説明で決める（節の操作の全部で決めると、
+// 同じ名前の given の説明が操作ごとに違うときに、呼び名が1つに決まらず、furumospec の名前になる）。
+// 項目の番号は m と同じ（名前を付けない項目を同じにする）。
+func (m *Model) namedCases(ps *sequence) []caseOf {
+	cases := m.casesOf(*ps)
+	if m.vals == nil {
+		return cases
+	}
+	triggers := map[string]bool{}
+	for i := range cases {
+		for _, tr := range pathTriggers(ps, &cases[i].p) {
+			triggers[triggerName(tr)] = true
+		}
+	}
+	om := m.withSection(sortedIDs(m.sectionAlias), triggers, map[string]*Model{})
+	if om == m {
+		return cases
+	}
+	return om.casesOf(*ps)
 }
 
 // 指したシナリオのテストケース c（i番目）を、経路 p と手順 sr で行ったときの、setup のテストケース。
