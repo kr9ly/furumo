@@ -658,14 +658,22 @@ func (m *Model) chainCell(vl *valueLayer, b *vBlock, r *vValRow, c vCol, reads, 
 	}
 	if at == 0 {
 		if k := r.chain.created[c.item]; c.kind == colInit && k > 0 {
-			v, included := setValue(vl, withoutCreated(vl, r.model, c.item, k), c.item, kids[c.item], nil)
 			// 手順が作ったレコードを受け取る given は、準備する組に出ないので、含まれることを文で言う
+			var made []string
 			for _, x := range members {
 				if r.chain.madeGivens[x.name] {
-					included = append(included, vl.items[c.item].name+"に"+x.subject+"が含まれる")
+					made = append(made, vl.items[c.item].name+"に"+x.subject+"が含まれる")
 				}
 			}
-			return v, included
+			md := withoutCreated(vl, r.model, c.item, k)
+			var v string
+			var included []string
+			if names := r.chain.removed[c.item]; len(names) > 0 {
+				v, included = removedValue(vl, withRemoved(md, c.item, names), c.item, kids[c.item], nil, names)
+			} else {
+				v, included = setValue(vl, md, c.item, kids[c.item], nil)
+			}
+			return v, append(included, made...)
 		}
 		if names := r.chain.removed[c.item]; c.kind == colInit && len(names) > 0 {
 			return removedValue(vl, withRemoved(r.model, c.item, names), c.item, kids[c.item], members, names)

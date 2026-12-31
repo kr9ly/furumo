@@ -619,29 +619,10 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 			st, done := sets[c]
 			if !done {
 				st.num, st.what, st.ok = m.setLink(c, &cs, wrote, multi)
-				// 消すことだけなら、つないで、最初の集合に消すレコードを足す
+				// 消すことと作ることだけなら、つなぐ。最初の集合は、トリガーの時点の集合から、作るレコードを除き、
+				// 消すレコードを足したもの
 				if !st.ok && st.what != "" {
-					if names, ok := m.removedOnly(c, &cs, wrote, priorReads); ok {
-						st.ok = true
-						if ch.removed == nil {
-							ch.removed = map[int32][]includedGiven{}
-						}
-						ch.removed[c] = names
-					} else {
-						if trigHits == nil {
-							trigHits = m.triggerHits(pm, &cs.trigger)
-						}
-						if made, free, k, ok := m.createdOnly(c, &cs, steps, g, tm, priorReads); ok {
-							ch.free = append(ch.free, free...)
-							st.ok = true
-							if ch.created == nil {
-								ch.created = map[int32]int{}
-							}
-							ch.created[c] = k
-							ch.made = append(ch.made, made)
-							m.sumKids(made, c, ch)
-						}
-					}
+					m.linkChangedSet(ch, c, &cs, steps, g, tm, wrote, priorReads, func() { st.ok = true })
 				}
 				sets[c] = st
 			}

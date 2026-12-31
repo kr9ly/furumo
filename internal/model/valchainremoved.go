@@ -72,7 +72,7 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
 			body, _, sc, found := m.trigger(tr)
 			// 消すほかに、集合を変える文があれば、扱わない
-			if !found || m.changeIn(withoutDeletes(body), sc, ents) != "" {
+			if !found || m.changeIn(withoutCreates(withoutDeletes(body)), sc, ents) != "" {
 				return nil, false
 			}
 		}

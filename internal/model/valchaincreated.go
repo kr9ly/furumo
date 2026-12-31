@@ -55,7 +55,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
 			body, _, sc, found := m.trigger(tr)
 			// 作るほかに、集合を変える文があれば、扱わない
-			if !found || m.changeIn(withoutCreates(body), sc, ents) != "" {
+			if !found || m.changeIn(withoutDeletes(withoutCreates(body)), sc, ents) != "" {
 				return nil, nil, 0, false
 			}
 			walkLowerItems(body, func(x syntax.Item) {
@@ -136,23 +136,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 		return nil, nil, 0, false
 	}
 	// 作ったレコードのほかに、前の手順が同じ entity の値を書けば、扱わない
-	written := map[int32]bool{}
-	for _, st := range steps {
-		for _, ar := range st.afters {
-			a := vl.blocks[ar.block].afters[ar.idx]
-			if a.born != nil {
-				continue
-			}
-			for _, t := range a.tos {
-				if !slices.ContainsFunc(slices.Collect(maps.Keys(names)), func(n string) bool { return writesRecord(t, n) }) {
-					written[t.item] = true
-				}
-			}
-			for _, is := range a.iss {
-				written[is.item] = true
-			}
-		}
-	}
+	written := vl.writtenBesides(steps, slices.Collect(maps.Keys(names)))
 	if m.writesEntity(written, entity) {
 		return nil, nil, 0, false
 	}
@@ -414,4 +398,91 @@ func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []
 		}
 	}
 	return out
+}
+
+// 前の手順の after が書く項目のうち、create の { } と、作るレコード names への書き込みを除いたもの。
+func (vl *valueLayer) writtenBesides(steps []chainStep, names []string) map[int32]bool {
+	written := map[int32]bool{}
+	for _, st := range steps {
+		for _, ar := range st.afters {
+			a := vl.blocks[ar.block].afters[ar.idx]
+			if a.born != nil {
+				continue
+			}
+			for _, t := range a.tos {
+				if !slices.ContainsFunc(names, func(n string) bool { return writesRecord(t, n) }) {
+					written[t.item] = true
+				}
+			}
+			for _, is := range a.iss {
+				written[is.item] = true
+			}
+		}
+	}
+	return written
+}
+
+// 前の手順が、entity のレコードを作るか（made）、削除するか（deleted）。
+func (m *Model) priorRecords(cs *caseSteps, entity *syntax.Entity) (made, deleted []string) {
+	for i := range cs.prior {
+		sp := &cs.prior[i]
+		if sp.seq == nil {
+			continue
+		}
+		for j := range sp.trace {
+			for _, x := range []struct {
+				name string
+				to   *[]string
+			}{{madeRecord(&sp.trace[j]), &made}, {deletedRecord(&sp.trace[j]), &deleted}} {
+				if x.name == "" {
+					continue
+				}
+				if e, _ := m.stepRecord(sp, x.name); e == entity || e == nil {
+					*x.to = append(*x.to, x.name)
+				}
+			}
+		}
+	}
+	return made, deleted
+}
+
+// 前の手順が、集合 c のレコードを削除するか、作るだけなら、つなぐ材料を ch に入れて linked を呼ぶ。両方をするときは、
+// 両方がつなげるときだけ。片方だけでは、削除するレコードが最初の集合に無いか、作るレコードが数に入らない。
+func (m *Model) linkChangedSet(ch *vChain, c int32, cs *caseSteps, steps []chainStep, g *vBlock, tm *vTimes, wrote, priorReads map[int32]bool, linked func()) {
+	vl := m.vals
+	var made, deleted []string
+	if vl.items[c].setGiven() {
+		for _, set := range m.starSets {
+			if set.given.Name == vl.items[c].coll {
+				made, deleted = m.priorRecords(cs, set.entity)
+				break
+			}
+		}
+	}
+	// 作るレコードへの書き込みは、削除する側の判定では、書き込みに数えない
+	others := wrote
+	if len(made) > 0 {
+		others = vl.writtenBesides(steps, made)
+	}
+	names, removed := m.removedOnly(c, cs, others, priorReads)
+	f, free, k, created := m.createdOnly(c, cs, steps, g, tm, priorReads)
+	if !removed && !created || len(made) > 0 && !created || len(deleted) > 0 && !removed {
+		return
+	}
+	linked()
+	if removed {
+		if ch.removed == nil {
+			ch.removed = map[int32][]includedGiven{}
+		}
+		ch.removed[c] = names
+	}
+	if created {
+		ch.free = append(ch.free, free...)
+		if ch.created == nil {
+			ch.created = map[int32]int{}
+		}
+		ch.created[c] = k
+		ch.made = append(ch.made, f)
+		m.sumKids(f, c, ch)
+	}
 }
