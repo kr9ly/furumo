@@ -129,6 +129,7 @@ func (f *flow) checkCreateUnique(set envSet, it *syntax.Exists, fc fctx) {
 				givens = append(givens, name)
 			}
 		}
+		f.checkCreateName(set, it, e, unique, givens, fc)
 		rest := set
 		for _, name := range givens {
 			key, v := f.key([]string{name, syntax.ExistState}, fc)
@@ -157,6 +158,36 @@ func (f *flow) checkCreateUnique(set envSet, it *syntax.Exists, fc fctx) {
 				e.Name, strings.Join(unique, ", "), written)
 			break
 		}
+	}
+}
+
+// 存在しないと確かめた given と同じ組のレコードは、その given の名前で作る。別の名前で作ると、同じレコードかが
+// 書いたものから決まらず、仕様書に2件として出る。
+func (f *flow) checkCreateName(set envSet, it *syntax.Exists, e *syntax.Entity, unique, givens []string, fc fctx) {
+	if len(set) == 0 || slices.ContainsFunc(givens, func(name string) bool { return fc.norm(name) == fc.norm(it.Given) }) {
+		return
+	}
+	for _, name := range givens {
+		key, v := f.key([]string{name, syntax.ExistState}, fc)
+		if v == nil {
+			continue
+		}
+		no := valueIndex(v.st, syntax.ExistNo)
+		expanded := f.expand(set, key)
+		missing := true
+		for _, x := range expanded {
+			missing = missing && x.val(key) == no
+		}
+		if !missing {
+			continue
+		}
+		for _, k := range sortedKeys(expanded) {
+			f.badEnv, f.badKey = expanded[k], ""
+			f.bad(it, fc, "create %q makes a record with the same %s as %q, which is null at this point. write \"create %s { … }\" to create the record that given chooses",
+				it.Given, strings.Join(unique, ", "), name, name)
+			break
+		}
+		return
 	}
 }
 

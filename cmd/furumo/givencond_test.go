@@ -22,7 +22,7 @@ func TestGivenCondition(t *testing.T) {
 	)
 	for _, c := range []struct{ name, old, new, want string }{
 		{"確かめて作る", "", "", ""},
-		{"確かめた given と別の名前で作る", create, strings.Replace(create, "create お気に入り", `create 新: お気に入り "新しいお気に入り"`, 1), ""},
+		{"確かめた given と別の名前で作る", create, strings.Replace(create, "create お気に入り", `create 新: お気に入り "新しいお気に入り"`, 1), `write "create お気に入り { … }"`},
 		{"確かめないで作る", checked, create + "    result 登録完了\n", missing},
 		{"同じ組を2回作る", create, create + strings.Replace(create, "create お気に入り", `create 新: お気に入り "もう1件"`, 1), missing},
 		{"待ったあとに作る", create + "      result 登録完了\n", "      call 通知.送る() {\n        when result 送信完了 {\n  " + create + "          result 登録完了\n        }\n      }\n", missing},
