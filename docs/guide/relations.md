@@ -111,12 +111,10 @@
 
 ## 結ぶだけのレコード
 
-### 作ったかを表す `state` を書く
-
-2つのレコードを結ぶだけの `entity`（会員とグループを結ぶ所属）にも、作ったかを表す `state` を書く。作る操作は未作成を、読む操作は作成済みを条件にする。書かないと、まだ結んでいないレコードを読む経路を `check` が報告する。furumoのレコードは、初期値の `state` で最初から在るためである。
+2つのレコードを結ぶだけの `entity`（会員とグループを結ぶ所属）は、`unique` を書き、結ぶ操作で `create`、外す操作で `delete` する。`state` は要らない。
 
 ```furumospec excerpt
-    when 所.状態 is 未作成 {
+      create 所 { 会員 = 会員; グループ = 先 }
 ```
 
 ## `setup` と関係
@@ -283,7 +281,7 @@ usecase 会員がいないグループを消す by 管理者 {
 }
 ```
 
-所属（結ぶだけのレコードと、作ったかの `state`）。
+所属（結ぶだけのレコード）。
 
 ```furumospec
 actor 管理者
@@ -292,58 +290,49 @@ shape ネットワーク越し { fail 届かない not applied }
 system 所属サーバー as ネットワーク越し {
   describe "会員とグループの所属を管理するサーバー"
   entity 会員 {
+    external "会員の登録は、この仕様には書かない"
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
   }
   entity グループ {
+    external "グループの登録は、この仕様には書かない"
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
   }
   entity 所属 {
-    state 状態: 未作成 { describe "未作成の所属" } | 作成済み { describe "作成済みの所属" }
     references 会員: 会員 [1] "所属する会員"
     references グループ: グループ [1] "所属先のグループ"
+    unique 会員, グループ
   }
   entry 所属させる command by 管理者 {
     describe "会員をグループに所属させる"
-    given 所: 所属 "作る所属"
     given 会員: 会員 "所属させる会員"
     given 先: グループ "所属先のグループ"
-    when 所.状態 is 作成済み { fail 作成済み }
-    when 所.状態 is 未作成 {
-      move 所.状態: 未作成 to 作成済み
-      move 所.会員: null to 会員
-      move 所.グループ: null to 先
+    given 所: 所属 [0..1] { 会員 is 会員 and グループ is 先 }
+    when 所 is not null { fail 作成済み }
+    when 所 is null {
+      create 所 { 会員 = 会員; グループ = 先 }
       result 所属させた
     }
   }
-  entry 所属の会員を取得する query by 管理者 {
-    describe "所属の会員とグループを返す"
-    given 所: 所属 "読む所属"
-    given 員: 所.会員
-    given 先: 所.グループ
-    when 所.状態 is 未作成 { fail 無い所属 }
-    when 所.状態 is 作成済み {
-      when 員.状態 is 有効 {
-        when 先.状態 is 有効 { result 取得完了 }
-        when 先.状態 is 削除済み { fail 削除済みのグループ }
-      }
-      when 員.状態 is 退会済み { fail 退会済みの会員 }
+  entry 所属を外す command by 管理者 {
+    describe "会員をグループから外す"
+    given 会員: 会員 "外す会員"
+    given 先: グループ "外すグループ"
+    given 所: 所属 [0..1] { 会員 is 会員 and グループ is 先 }
+    when 所 is null { fail 無い所属 }
+    when 所 is not null {
+      delete 所
+      result 外した
     }
   }
 }
 
 usecase 所属させる by 管理者 { from 所属サーバー.所属させる {
-  case 所.状態 is 作成済み { scenario 作った所属には所属させられない }
-  case 所.状態 is 未作成 { scenario 会員をグループに所属させる }
+  case 所 is not null { scenario 作った所属には所属させられない }
+  case 所 is null { scenario 会員をグループに所属させる }
 } }
 
-usecase 所属の会員を取得する by 管理者 { from 所属サーバー.所属の会員を取得する {
-  case 所.状態 is 未作成 { scenario 無い所属は取得できない }
-  case 所.状態 is 作成済み {
-    case 員.状態 is 有効 {
-      case 先.状態 is 有効 { scenario 所属の会員を取得する { setup 会員をグループに所属させる } }
-      case 先.状態 is 削除済み { scenario 削除済みのグループの所属は取得できない }
-    }
-    case 員.状態 is 退会済み { scenario 退会済みの会員の所属は取得できない }
-  }
+usecase 所属を外す by 管理者 { from 所属サーバー.所属を外す {
+  case 所 is null { scenario 無い所属は外せない }
+  case 所 is not null { scenario 所属を外す { setup 会員をグループに所属させる } }
 } }
 ```
