@@ -2478,6 +2478,10 @@ func originText(key string, v *fvar, set map[int]bool) (string, bool) {
 		return memberText(v, set), true
 	}
 	if v.ref != nil {
+		// どのgivenでもないレコード（"*"）の関連端は、条件にしない。逆方向の関連端の条件の文が、同じことを言う
+		if v.prefix == "*." {
+			return "", true
+		}
 		return refValuesText(v, set), true
 	}
 	text, ok := originTextOf(key, v, set)
