@@ -448,6 +448,7 @@ type flow struct {
 	subject func(name string) string
 	written map[*syntax.State]bool
 	created map[string]createdRecord // このトリガーで作ったレコード（印の名前から）
+	reads   map[*syntax.State]bool   // 変数を持たずに読む state（create [*] の元の集合）
 	deleted map[string]bool          // このトリガーで削除したレコード（印の名前）
 	// 0..1 と書いた given のレコード。存在しないかもしれない
 	optional map[string]bool
@@ -1266,6 +1267,10 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 				f.checkCreateUnique(cur, it, fc)
 			}
 			cur = f.exists(cur, it, fc)
+		case *syntax.Create:
+			if c := f.m.createEach[it]; c != nil {
+				cur = f.createEach(cur, c, fc)
+			}
 		case *syntax.Delete:
 			if set, ok := f.m.setDeletes[it]; ok {
 				cur = f.deleteSet(cur, it, set, fc)
@@ -2104,6 +2109,14 @@ func (f *flow) moved(items []syntax.Item, fc fctx, fn func(key string, v *fvar))
 			}
 		case *syntax.When:
 			f.moved(it.Body, fc, fn)
+		case *syntax.Create:
+			if c := f.m.createEach[it]; c != nil {
+				for _, inst := range f.recordsOf(c.dst.entity, fc) {
+					for _, k := range f.createdKeys(c, inst, fc) {
+						fn(k.key, k.v)
+					}
+				}
+			}
 		case *syntax.Delete:
 			e := f.m.setDeletes[it].entity
 			if r := f.m.deleteAlls[it]; r != nil {

@@ -1306,6 +1306,14 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					w.walk(stmts, i+1, full, over, fr, k, ret)
 				}
 			}
+		case *syntax.Create:
+			if c := f.m.createEach[it]; c != nil {
+				st.env = f.createEach(st.env, c, fc)
+				st.acted = true
+				if w.tracing {
+					st = st.traced(w, w.createEachEvent(c, fc))
+				}
+			}
 		case *syntax.Delete:
 			if set, ok := f.m.setDeletes[it]; ok {
 				st.env = f.deleteSet(st.env, it, set, fc)

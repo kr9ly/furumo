@@ -74,6 +74,9 @@ func (u *unit) absorb(f *flow) {
 			u.count[st] = n
 		}
 	}
+	for st := range f.reads {
+		u.reads[st] = true
+	}
 	for st := range f.written {
 		u.writes[st] = true
 	}

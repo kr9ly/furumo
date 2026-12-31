@@ -1136,7 +1136,7 @@ func (m *Model) multiGivens() map[*syntax.Entity]map[string]bool {
 			sc := scope{sys: sys}
 			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
 				c, ok := it.(*syntax.Create)
-				if !ok || len(c.Type) == 0 {
+				if !ok || len(c.Type) == 0 || c.Mult == "*" {
 					return
 				}
 				if ent, _ := m.entityQuiet(c.Type, sc); ent != nil && len(byEnt[ent]) > 0 && !slices.Contains(byEnt[ent], c.Name) {
@@ -1271,7 +1271,7 @@ func (m *Model) qualNames(triggers map[string]bool) map[int32]string {
 			// create で作るレコードは、書いた説明で呼ぶ
 			walkLowerItems(sys.Entries[ename].Body, func(it syntax.Item) {
 				c, ok := it.(*syntax.Create)
-				if !ok || c.Text == "" {
+				if !ok || c.Text == "" || c.Mult == "*" {
 					return
 				}
 				for k, id := range sh.qualOf {

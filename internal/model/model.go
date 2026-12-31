@@ -53,6 +53,8 @@ type Model struct {
 	setAtoms map[*syntax.Atom]setOfRecords
 	// furumospec の、集合を受け取る given の全部
 	starSets []setOfRecords
+	// 集合のレコードごとの create
+	createEach map[*syntax.Create]*eachCreate
 	// 「delete all」の文から、消す関係の関連端へ
 	deleteAlls map[*syntax.Delete]*refEnd
 	// 状態のグラフが、上限で探索しなかったもの。system ごと（cut.go）

@@ -448,7 +448,7 @@ func (m *Model) triggerGivens(tr []string) triggerGivens {
 	}
 	walkLowerItems(body, func(it syntax.Item) {
 		c, ok := it.(*syntax.Create)
-		if !ok || len(c.Type) == 0 {
+		if !ok || len(c.Type) == 0 || c.Mult == "*" {
 			return
 		}
 		ent, _ := m.entityQuiet(c.Type, sc)

@@ -494,6 +494,10 @@ func (m *Model) resolveItems(items []syntax.Item, sc scope, inCall bool) {
 			if !it.All {
 				m.resolveCancel(it, sc)
 			}
+		case *syntax.Create:
+			if it.Mult == "*" {
+				m.resolveCreateEach(it, sc)
+			}
 		case *syntax.Delete:
 			if !it.All {
 				continue

@@ -261,6 +261,12 @@ type Create struct {
 	Type  []string `json:"type,omitempty"`
 	Text  string   `json:"text,omitempty"`
 	Inits []Init   `json:"inits,omitempty"`
+	// Mult が "*" なら、From の集合のレコードごとに、1件ずつ作る（「create 名前: 種類 [*] from 集合 "説明" { … }」）。
+	// { } の「集合.名前」は、元の1件の値
+	Mult string `json:"mult,omitempty"`
+	From string `json:"from,omitempty"`
+	// Born は、同じ本体で作る、ほかの1件のレコードの名前。model が入れる（unique の組が、もうあるレコードと重ならないことの確認）
+	Born []string `json:"-"`
 	// Lowered は、model がこの文を、隠れた state の move に置き換えたか（Build を2回呼んでも、1回だけ置き換える）
 	Lowered bool `json:"-"`
 }

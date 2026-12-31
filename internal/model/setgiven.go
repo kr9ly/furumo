@@ -131,6 +131,11 @@ func (m *Model) splitSetCond(g *syntax.Given, x syntax.Expr, e *syntax.Entity, s
 // 集合についての条件（any 一覧、none 一覧、all 一覧.状態 is 確定、any 一覧 is 会員）を確かめる。
 func (m *Model) resolveSetAtom(at syntax.Item, a *syntax.Atom, e *syntax.Entity, sc scope) {
 	set, name := a.Path[0], strings.Join(a.Path, ".")
+	// 作った集合についての条件は、元の集合で決まる。仕様書の事前条件に書けないので、まだ扱わない
+	if s := sc.sets[set]; s.given != nil && s.given.Created {
+		m.errf(at, "a condition on \"%s\", a set made by create [*], is not supported. write the condition on the set it is made from", set)
+		return
+	}
 	switch {
 	case a.Quant == "":
 		m.errf(at, "\"%s\" is a set of records. write none, any, or all at the start of the condition", set)
@@ -341,6 +346,14 @@ func (g *graph) widenForSets() {
 	for _, set := range g.m.setMoves {
 		widen(set)
 	}
+	// 元の集合の件の数だけ作れるように、作る側も同じ件数を持つ
+	for _, c := range g.m.createEach {
+		widen(c.src)
+		widen(c.dst)
+		if g.count[c.dst.entity] < g.count[c.src.entity] {
+			g.count[c.dst.entity] = g.count[c.src.entity]
+		}
+	}
 	for _, set := range g.m.setDeletes {
 		widen(set)
 	}
@@ -356,6 +369,10 @@ type setKind struct {
 
 // 1つの分岐の条件が、集合 name について区別する、件の種類。state でないものを言う条件があるか、種類が多すぎれば nil。
 func (m *Model) setKinds(name string, set setOfRecords, all []*syntax.Atom, sc scope) []setKind {
+	// 作った集合についての条件は、resolveSetAtom がエラーにする。抜けは重ねて言わない
+	if set.given.Created {
+		return nil
+	}
 	e := set.entity
 	kinds := []setKind{{states: map[string]string{}}}
 	var givens []string
@@ -556,6 +573,10 @@ func (f *flow) byMembership(envs envSet, name string, fc fctx) []membership {
 // 同じ作り方。givenText は、条件の相手の given の、仕様書の文の名前。条件を主語にできなければ、2つ目が false。
 // 値の層の列の見出しとテスト条件の文も、これを呼ぶ。
 func (m *Model) setSubject(set setOfRecords, givenText func(name string) string) (string, bool) {
+	// create [*] で作った集合は、書いた説明で呼ぶ
+	if set.given.Created {
+		return "「" + set.given.Text + "」", true
+	}
 	// and は「で」、or は「か」でつなぐ。and の中の or は、どこまでが or かが読めないので、主語にしない
 	var parts, fields []string
 	var add func(x syntax.Expr) bool

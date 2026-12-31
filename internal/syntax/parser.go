@@ -1617,6 +1617,23 @@ func (p *parser) create(n Node) (Item, error) {
 		if c.Type, err = p.dotted("the entity's name"); err != nil {
 			return nil, err
 		}
+		if p.at(TokPunct, "[") {
+			p.pos++
+			if !p.at(TokPunct, "*") && !p.atKw("*") {
+				return nil, p.errAt(p.peek(), "create takes [*] only. write it without brackets to create one record")
+			}
+			p.pos++
+			if err := p.punct("]"); err != nil {
+				return nil, err
+			}
+			if err := p.kw("from"); err != nil {
+				return nil, err
+			}
+			c.Mult = "*"
+			if c.From, err = p.name("the name of the given of [*] to create from"); err != nil {
+				return nil, err
+			}
+		}
 		if !p.at(TokString, "") {
 			return nil, p.errAt(p.peek(), "create needs a description, in quotes, of the record it creates")
 		}

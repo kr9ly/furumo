@@ -109,6 +109,9 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			switch it := it.(type) {
 			case *syntax.Create:
 				name = it.Name
+				if it.Mult == "*" {
+					it.Born = bornNames(*b)
+				}
 				if names[i][name] == nil {
 					if len(it.Type) == 0 {
 						m.errf(it, "\"create %s\" needs a given with that name, or \"create %s: <entity>\"", name, name)
@@ -189,6 +192,17 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 	}
 }
 
+// 本体の中の、1件を作る create の名前。
+func bornNames(items []syntax.Item) []string {
+	var out []string
+	walkLowerItems(items, func(it syntax.Item) {
+		if c, ok := it.(*syntax.Create); ok && c.Mult != "*" {
+			out = append(out, c.Name)
+		}
+	})
+	return out
+}
+
 // entity の「external "理由"」。無ければ nil。
 func externalOf(e *syntax.Entity) *syntax.External {
 	for _, it := range e.Items {
@@ -234,7 +248,7 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 		case *syntax.Create:
 			out = append(out, it)
 			e := names[it.Name]
-			if e == nil || m.existStates[e] == nil || it.Lowered {
+			if e == nil || m.existStates[e] == nil || it.Lowered || it.Mult == "*" {
 				continue
 			}
 			it.Lowered = true
