@@ -149,7 +149,7 @@ usecase カートを見て変える / from アプリ.カート.数を変える
 - `decision "…" gives the same expected result and postcondition on every result, so no test can tell its results apart` は、その判断のどの結果でも、期待結果と事後条件が同じになること。人に報告し、違いを結果の名前か `after` に書くか、理由をアノテーションに書くかを決めてもらう
 - `no integer values meet the boundary exactly` は、境界にちょうど当たる整数の組が無く、テストデータがいちばん近い値を使ったこと
 - `the search for values stopped at its limit` が出ると、終了コードが1になる。そのテストケースのテストデータの行が欠けている。1つの条件で比べる項目を減らすか、条件を分ける
-- `e2e test data that cannot be made after the steps before the trigger of the usecase` が出ると、終了コードが1になる。E2Eテストで、`setup` で行ったシナリオが `after` で値を変えたあとでは、その値（`no values make`）か、テストケースのどの値（`no values reach the test case`）も作れない。テストデータには、その行が無い。`setup` で指すシナリオか、`assume` と項目の範囲が、要件どおりかを人に確認する
+- `e2e test data that cannot be made after the steps before the trigger of the usecase` が出ると、終了コードが1になる。E2Eテストで、`setup` で行ったシナリオが `after` で値を変えたあとでは、その値（`no values make`）か、テストケースのどの値（`no values reach the test case`）も作れない。テストデータには、その行が無い。`setup` で指すシナリオか、`assume` と項目の範囲が、要件どおりかを人に確認する。`could not be decided` は、作れるかを調べられていない行で、行は出ない。`is not linked across the steps` が付けば、前の手順が変える集合を、手順のあいだでつなげない形である。通ったことにせず、人に報告する
 - `operations that no scenario performs` が出ると、どの `scenario` の手順にも出てこない `actor` の操作がある。その操作をユースケースのトリガーにした `usecase` を書く
 - 最後の節（「E2Eテストのカバレッジ」）は、E2Eテスト（アプリとサーバーの両方をテスト対象にするテスト）で実行するシナリオについての節。エラーではない
   - `e2e` の指定（`{ e2e }`）を付けたシナリオがカバーしない、`system` の境界をまたぐ呼び出しの文（`call`）と、外から呼ばれる `entry`（`entry`）が、行ごとに並ぶ。下の行に、それをユースケースのトリガーでカバーするシナリオが、3つまで添えられる
