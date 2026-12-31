@@ -1,0 +1,56 @@
+actor 社員
+shape ネットワーク越し { fail 通信エラー not applied }
+
+system グループサーバー as ネットワーク越し {
+  describe "グループのサーバー"
+  entity 会員 {
+    external "社員の登録は、この仕様には書かない"
+    references グループ: グループ [*] "参加しているグループ"
+  }
+  entity グループ { external "別の画面で作る" }
+  decision 参加できるか確かめる() {
+    describe "参加しているグループの人数を確かめる"
+    result 参加できる
+    fail 上限
+  }
+  entry グループを抜ける command by 社員 {
+    describe "グループを抜ける"
+    given 会員: 会員 "社員"
+    given 元: グループ "抜けるグループ"
+    when none 会員.グループ is 元 { fail 参加していない }
+    when any 会員.グループ is 元 {
+      remove 元 from 会員.グループ
+      result 抜けた
+    }
+  }
+  entry 参加できるか調べる query by 社員 {
+    describe "参加できるかを調べる"
+    given 会員: 会員 "調べる社員"
+    call 参加できるか確かめる() {
+      when result 参加できる { result 参加できる }
+      when fail 上限 { fail 上限 }
+    }
+  }
+}
+
+values 人数 {
+  item 抜けた回数: int 0.. of グループサーバー.会員 { describe "抜けた回数"; example 0 }
+  item 人数: int 1..8 of グループサーバー.グループ { describe "グループの人数"; example 1 }
+  グループサーバー.参加できるか確かめる is 参加できる when sum 会員.グループ.人数 < 8
+  グループサーバー.参加できるか確かめる is 上限 when sum 会員.グループ.人数 >= 8
+  after グループサーバー.グループを抜ける is 抜けた { 会員.抜けた回数 to 会員.抜けた回数 + 1 }
+}
+
+usecase 抜ける by 社員 {
+  from グループサーバー.グループを抜ける {
+    case any 会員.グループ is 元 { scenario グループを抜ける }
+    case none 会員.グループ is 元 { untested "この題材では扱わない" }
+  }
+}
+
+usecase 調べる by 社員 {
+  from グループサーバー.参加できるか調べる {
+    case グループサーバー.参加できるか確かめる is 参加できる { scenario 抜けたあとに参加できる { e2e { setup グループを抜ける; given 会員 is 会員 } } }
+    case グループサーバー.参加できるか確かめる is 上限 { scenario 抜けても参加できない { e2e { setup グループを抜ける; given 会員 is 会員 } } }
+  }
+}

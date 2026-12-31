@@ -193,3 +193,15 @@ func TestChainSetDeletedUnknownMember(t *testing.T) {
 		t.Errorf("経路が言わないレコードを足している:\n%s", doc)
 	}
 }
+
+// 多重度 * の関連端から remove するだけの手順も、最初の集合に外すレコードを足す。
+func TestChainSetRemovedRecord(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetremove")
+	want := "| (「抜けるグループ」7) (7) |"
+	if !strings.Contains(doc, want) {
+		t.Errorf("%q が無い:\n%s", want, doc)
+	}
+	if strings.Contains(doc, "つないでいない") {
+		t.Errorf("つないだ集合を、つないでいないと言っている:\n%s", doc)
+	}
+}

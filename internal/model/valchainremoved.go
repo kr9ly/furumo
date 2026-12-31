@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
 )
@@ -14,8 +15,11 @@ import (
 // 前の手順の分岐が集合を読む場合は、扱わない（ok が偽。表の下で、つながないと言う）。
 func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, priorReads map[int32]bool) (names []includedGiven, ok bool) {
 	it := &m.vals.items[coll]
-	if !it.setGiven() || priorReads[coll] {
+	if priorReads[coll] {
 		return nil, false
+	}
+	if !it.setGiven() {
+		return m.removedFromRelation(coll, cs, wrote)
 	}
 	ents, _, _, found := m.setEntities(coll)
 	if !found {
@@ -52,12 +56,8 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 	if entity == nil {
 		return nil, false
 	}
-	for id := range wrote {
-		for _, r := range m.vals.items[id].srcRefs {
-			if sys := m.Systems[r[0]]; sys != nil && sys.Entities[r[1]] == entity {
-				return nil, false
-			}
-		}
+	if m.writesEntity(wrote, entity) {
+		return nil, false
 	}
 	for i := range cs.prior {
 		sp := &cs.prior[i]
@@ -76,18 +76,7 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 			if name == "" {
 				continue
 			}
-			var e *syntax.Entity
-			subject := ""
-			for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
-				if body, _, sc, found := m.trigger(tr); found && e == nil {
-					e = m.namedEntity(body, sc, name)
-					walkLowerItems(body, func(x syntax.Item) {
-						if g, ok := x.(*syntax.Given); ok && g.Name == name && !g.Created && subject == "" {
-							subject = m.givenPhrase(body, g, 0)
-						}
-					})
-				}
-			}
+			e, subject := m.stepRecord(sp, name)
 			if e == nil || e != entity && ents[e] {
 				return nil, false
 			}
@@ -102,9 +91,6 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 					return nil, false
 				}
 			}
-			if subject == "" {
-				subject = "「" + name + "」"
-			}
 			if !slices.ContainsFunc(names, func(x includedGiven) bool { return x.name == name }) {
 				names = append(names, includedGiven{name: name, subject: subject})
 			}
@@ -113,24 +99,121 @@ func (m *Model) removedOnly(coll int32, cs *caseSteps, wrote map[int32]bool, pri
 	return names, len(names) > 0
 }
 
+// 手順の経路の given の名前の、entity と仕様書の呼び方。
+func (m *Model) stepRecord(sp *stepPath, name string) (e *syntax.Entity, subject string) {
+	for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
+		if body, _, sc, found := m.trigger(tr); found && e == nil {
+			e = m.namedEntity(body, sc, name)
+			walkLowerItems(body, func(x syntax.Item) {
+				if g, ok := x.(*syntax.Given); ok && g.Name == name && !g.Created && subject == "" {
+					subject = m.givenPhrase(body, g, 0)
+				}
+			})
+		}
+	}
+	if subject == "" {
+		subject = "「" + name + "」"
+	}
+	return e, subject
+}
+
+// 多重度 * の関連端の集合（会員.グループ）で、前の手順の変化が remove だけなら、外したレコードの given を返す。
+// remove の前は、そのレコードが必ず含まれるので、最初の集合に入っていたと言える。持ち主がトリガーの given と同じレコードかは、
+// setLink が確かめる。
+func (m *Model) removedFromRelation(coll int32, cs *caseSteps, wrote map[int32]bool) (names []includedGiven, ok bool) {
+	path := m.vals.items[coll].coll
+	owner, rel, two := strings.Cut(path, ".")
+	end := m.collEnd(path)
+	if !two || strings.Contains(rel, ".") || end == nil || end.target == nil {
+		return nil, false
+	}
+	ents, _, _, found := m.setEntities(coll)
+	if !found || m.writesEntity(wrote, end.target) {
+		return nil, false
+	}
+	for i := range cs.prior {
+		sp := &cs.prior[i]
+		if sp.seq == nil {
+			return nil, false
+		}
+		for _, tr := range pathTriggers(sp.seq, &keptPath{trace: sp.trace}) {
+			body, _, sc, found := m.trigger(tr)
+			// この関連端の remove のほかに、集合を変える文があれば、扱わない
+			if !found || m.changeIn(dropItems(body, func(x syntax.Item) bool {
+				c, ok := x.(*syntax.SetChange)
+				return ok && !c.Add && len(c.Target) == 2 && c.Target[1] == rel
+			}), sc, ents) != "" {
+				return nil, false
+			}
+		}
+		for j := range sp.trace {
+			c := sp.trace[j].rel().changed
+			if c == nil || c != end && c.inverse != end && c.inverseOf != end {
+				continue
+			}
+			subs, known := changedMembers(sp.trace[j], end)
+			if !known {
+				return nil, false
+			}
+			for _, x := range subs {
+				same, decided := sameGiven(sp.trace[:j], x.owner, owner)
+				switch {
+				case !decided || x.add:
+					return nil, false
+				case same:
+					_, subject := m.stepRecord(sp, x.elem)
+					if !slices.ContainsFunc(names, func(n includedGiven) bool { return n.name == x.elem }) {
+						names = append(names, includedGiven{name: x.elem, subject: subject})
+					}
+				}
+			}
+		}
+	}
+	return names, len(names) > 0
+}
+
+// 前の手順の after が、entity e の項目を書くか。
+func (m *Model) writesEntity(wrote map[int32]bool, e *syntax.Entity) bool {
+	for id := range wrote {
+		for _, r := range m.vals.items[id].srcRefs {
+			if sys := m.Systems[r[0]]; sys != nil && sys.Entities[r[1]] == e {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // 本体から、delete の文と、delete が作る文を除く。
 func withoutDeletes(body []syntax.Item) []syntax.Item {
+	return dropItems(body, func(x syntax.Item) bool {
+		switch x.(type) {
+		case *syntax.Delete, *syntax.Forget:
+			return true
+		}
+		return false
+	})
+}
+
+// 本体から、drop が真の文を除く。
+func dropItems(body []syntax.Item, drop func(syntax.Item) bool) []syntax.Item {
 	var out []syntax.Item
 	for _, it := range body {
-		switch it := it.(type) {
-		case *syntax.Delete, *syntax.Forget:
+		if drop(it) {
 			continue
+		}
+		switch it := it.(type) {
 		case *syntax.When:
 			x := *it
-			x.Body = withoutDeletes(it.Body)
+			x.Body = dropItems(it.Body, drop)
 			out = append(out, &x)
 		case *syntax.Call:
 			x := *it
-			x.Body = withoutDeletes(it.Body)
+			x.Body = dropItems(it.Body, drop)
 			out = append(out, &x)
 		case *syntax.Tx:
 			x := *it
-			x.Body = withoutDeletes(it.Body)
+			x.Body = dropItems(it.Body, drop)
 			out = append(out, &x)
 		default:
 			out = append(out, it)
