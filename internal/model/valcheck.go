@@ -491,7 +491,7 @@ func (k *vChecker) modelText(m *vModel) string {
 			parts = append(parts, fmt.Sprintf("the record of %q %s", strings.Trim(it.name, existMark), state))
 			continue
 		}
-		if it.src == srcState && int(a.v) == len(it.enum)-1 {
+		if it.src == srcState && (int(a.v) == len(it.enum)-1 || strings.HasPrefix(it.name, givenScopeMark)) {
 			// 経路が読んでいない state（valstate.go の隠れた値）。文に出さない
 			continue
 		}

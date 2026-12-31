@@ -129,6 +129,7 @@ func (m *Model) statePins(sq *sequence, p *keptPath) []vPin {
 	}
 	pins := append(m.stateOnlyPins(p), m.sizePins(sq, p)...)
 	pins = append(pins, m.existPins(p)...)
+	pins = append(pins, vl.givenScopePins(p)...)
 	if sq != nil {
 		pins = append(pins, m.givenPins(sq, p)...)
 	}
@@ -295,7 +296,7 @@ func stateValueErr(it *vItem, v string) string {
 // state を含まない assume は出さない（どのテストケースでも同じ関係なので、テストデータの値が満たしていればよい）。読むだけ。
 func (m *Model) assumeCondTexts(p *keptPath, written map[*syntax.State]bool) []condText {
 	vl := m.vals
-	if vl == nil || len(vl.stateOf)+len(vl.relAssumeOf) == 0 {
+	if vl == nil || len(vl.stateOf)+len(vl.relAssumeOf)+len(vl.givenScope) == 0 {
 		return nil
 	}
 	pins := m.statePins(nil, p)

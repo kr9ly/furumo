@@ -77,6 +77,8 @@ type vShared struct {
 	relAssumeOf map[string]int32
 	relConds    map[string]relCond
 	relAt       map[string]syntax.Item // 条件を最初に書いた位置
+	// assume を、ある名前の given がある経路だけに当てるための、given の名前ごとの項目の番号（valgivenscope.go）
+	givenScope map[string]int32
 	// 補助の項目のつながり（valarith.go）。auxFrozen は、補助の項目を足し終えたフラグ。
 	// 足し終えたあと（並行の処理）は、同じつながりを引くだけで、足さない
 	links     []vLink
@@ -1022,6 +1024,7 @@ func (m *Model) aliasQuals() {
 		}
 	}
 	multi := m.multiGivens()
+	m.scopeQualAssumes()
 	defer m.labelQuals()
 	alias := map[int32]int32{}
 	for k, id := range sh.qualOf {

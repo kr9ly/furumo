@@ -1,0 +1,59 @@
+actor 利用者
+shape 内部 { fail 失敗 not applied }
+system サーバー as 内部 {
+  describe "サーバー"
+  entity 枠 { external "外で作る" }
+  entity 注文 {
+    external "外で作る"
+    state 状況: 前 { describe "前の注文" } | 後 { describe "後の注文" }
+    references 利用: 枠 [0..1] "利用している枠"
+  }
+  decision 適用を判定する() { result 可; fail 不可 }
+  decision 解除を判定する() { result 可; fail 不可 }
+  entry 適用する command by 利用者 {
+    describe "適用する"
+    given 注文: 注文 "適用する注文"
+    given 枠: 枠 "入れた枠"
+    when 注文.利用 is not null { fail 適用済み }
+    when 注文.利用 is null {
+      call 適用を判定する() {
+        when result 可 { result 適用した }
+        when fail 不可 { fail 不可 }
+      }
+    }
+  }
+  entry 解除する command by 利用者 {
+    describe "解除する"
+    given 注文: 注文 "解除する注文"
+    given 使った枠: 注文.利用
+    when 注文.利用 is null { fail 無い }
+    when 注文.利用 is not null {
+      call 解除を判定する() {
+        when result 可 { result 解除した }
+        when fail 不可 { fail 不可 }
+      }
+    }
+  }
+}
+item 残り: int 0..100 of サーバー.枠 { describe "残り"; example 10 }
+assume 使った枠.残り < 50
+values 値 {
+  サーバー.適用を判定する is 可 when 枠.残り >= 1
+  サーバー.適用を判定する is 不可 when 枠.残り is 0
+  サーバー.解除を判定する is 可 when 使った枠.残り >= 1
+  サーバー.解除を判定する is 不可 when 使った枠.残り is 0
+}
+usecase 適用する by 利用者 { from サーバー.適用する {
+  case 注文.利用 is not null { scenario 適用済み }
+  case 注文.利用 is null {
+    case サーバー.適用を判定する is 可 { scenario 適用する }
+    case サーバー.適用を判定する is 不可 { scenario 適用できない }
+  }
+} }
+usecase 解除する by 利用者 { from サーバー.解除する {
+  case 注文.利用 is null { scenario 無いので解除できない }
+  case 注文.利用 is not null {
+    case サーバー.解除を判定する is 可 { scenario 解除する }
+    case サーバー.解除を判定する is 不可 { scenario 解除できない }
+  }
+} }
