@@ -162,7 +162,7 @@ case サーバー.問い合わせを送信する is 受付済み { scenario も�
 
 ### E2Eテストに載せる `e2e` の指定を `scenario` に書く
 
-`scenario 名前 { e2e }` は、E2Eテストの仕様書に載せるシナリオの `e2e` の指定。選び方と、実行する経路の絞り方は `furumo guide e2e` にある。
+`scenario 名前 { e2e }` は、E2Eテスト仕様書に載せるシナリオの `e2e` の指定。選び方と、実行する経路の絞り方は `furumo guide e2e` にある。
 
 ```furumospec excerpt
 case サーバー.問い合わせを送信する is 送信完了 | 受付済み { scenario 利用者が送る { e2e } }
