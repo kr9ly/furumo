@@ -144,3 +144,54 @@ func TestChainSetRowsHold(t *testing.T) {
 		})
 	}
 }
+
+// 作るレコードの値を、同じ操作の after が合計で書く（条件を読むブロックと、after を書くブロックが別でもつなぐ）。
+// 行ごとに、手順1が作る注文の合計（明細の数量の和）を足して、テスト条件に合うかを確かめる。
+func TestChainSetAfterSumRowsHold(t *testing.T) {
+	doc := renderChainSetDir(t, "testdata/chainsetaftersum")
+	const head = "| 番号 | ID | テスト条件 | 最初: 会員が「ログインしている会員」で出荷が「未出荷」の注文（合計） | 最初: カートが「注文するカート」の明細（数量） |"
+	_, table, found := strings.Cut(doc, head)
+	if !found {
+		t.Fatalf("つないだ表が無い:\n%s", doc)
+	}
+	seen := 0
+	for _, line := range strings.Split(table, "\n")[2:] {
+		if !strings.HasPrefix(line, "|") {
+			break
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		text := cells[2]
+		// 前の手順の条件だけの行（集合の欄が「-」）は、出さない。件数と合計で結果が変わる
+		if text == "-" {
+			t.Errorf("条件の無い行がある: %s", line)
+			continue
+		}
+		seen++
+		orders := append(cellValues(t, cells[3]), sum(cellValues(t, cells[4])))
+		// この表のテストケースは「個別に発送する」
+		if len(orders) >= 2 && sum(orders) >= 3000 {
+			t.Errorf("分岐の条件に合わない（%v）: %s", orders, line)
+		}
+		holds := false
+		switch {
+		case strings.HasSuffix(text, "の注文が1件"):
+			holds = len(orders) == 1
+		case strings.HasSuffix(text, "の合計の合計が2999"):
+			holds = sum(orders) == 2999
+		}
+		if !holds {
+			t.Errorf("テスト条件に合わない（%v）: %s", orders, line)
+		}
+	}
+	// 合計が0の注文の行は、同じ節の、前の手順の無いテストケースの表にある
+	if seen != 2 {
+		t.Errorf("行が%d件:\n%s", seen, table)
+	}
+	// つながない操作（取り下げる）の表に、ほかのまとまりの after の期待値を出さない
+	if strings.Contains(doc, "期待値: 合計") {
+		t.Errorf("取り込まないまとまりの期待値が出た:\n%s", doc)
+	}
+}

@@ -314,6 +314,10 @@ type vChain struct {
 	// 前の手順が作るレコードの数（集合の項目ごと。valchaincreated.go）。最初の集合の値から除く。made は、作るレコードの式
 	created map[int32]int
 	made    []*fNode
+	// 作るレコードの値が合計で読む、前の手順の集合の中の項目（集合の項目ごと）。列に、その値も出す
+	madeKids map[int32][]int32
+	// このまとまりの前の手順を、ほかのまとまりの表が取り込んだ。前の手順の条件だけの行は、そちらの表の行が持つ
+	absorbed bool
 	// 表の下に書く文（取れなかった手順、つながない項目、つなげない after）
 	notes []string
 	// つなげない after がある（式が等式にできない）。つながずに、いままでどおり導く
@@ -430,6 +434,8 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 	}
 	out := make([]*vChain, len(vl.groups))
+	// 前の手順を、ほかのまとまりが取り込んだまとまり
+	var absorbed []int
 	// トリガーの経路の分岐。要るときに1回だけ求める
 	var trigHits []pathHit
 	// トリガーが読む集合のうち、前の手順が変えるものの文
@@ -451,6 +457,21 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		return notes
 	}
 	for gi := range vl.groups {
+		var sources []int
+		if len(vl.groups) > 1 && len(vl.collOf) > 0 {
+			if trigHits == nil {
+				trigHits = m.triggerHits(pm, &cs.trigger)
+			}
+			var all []chainStep
+			reads := map[int32]bool{}
+			for i, r := range rs {
+				all = append(all, chainStep{num: r.sp.num, afters: r.afters, at: int8(i - len(rs))})
+				for _, x := range vl.stepItemsUsed(groupHits(vl, r.hits, gi), nil) {
+					reads[x] = true
+				}
+			}
+			sources = m.sourceGroups(gi, &cs, all, groupHits(vl, trigHits, gi), reads)
+		}
 		var steps []chainStep
 		writes := false
 		used := map[*stepPath][]int32{}
@@ -468,6 +489,16 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 					st.afters = append(st.afters, ar)
 					a := vl.blocks[ar.block].afters[ar.idx]
 					writes = writes || len(a.tos) > 0 || len(a.iss) > 0
+				}
+			}
+			// このまとまりの集合に作るレコードの値を、ほかのまとまりの after が書くなら、そのまとまりの手順も取り込む
+			for _, h := range sources {
+				st.hits = append(st.hits, groupHits(vl, r.hits, h)...)
+				for _, ar := range r.afters {
+					if vl.groupOf[ar.block] == int32(h) {
+						st.afters = append(st.afters, ar)
+						writes = true
+					}
 				}
 			}
 			if len(st.hits) == 0 && len(st.afters) == 0 {
@@ -581,6 +612,7 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 							}
 							ch.created[c] = k
 							ch.made = append(ch.made, made)
+							m.sumKids(made, c, ch)
 						}
 					}
 				}
@@ -753,6 +785,14 @@ func (m *Model) chainsOf(pm *pathMaps, cs caseSteps) []*vChain {
 		}
 		ch.times = tm
 		out[gi] = ch
+		for _, h := range sources {
+			absorbed = append(absorbed, h)
+		}
+	}
+	for _, h := range absorbed {
+		if out[h] != nil {
+			out[h].absorbed = true
+		}
 	}
 	return out
 }
@@ -820,9 +860,19 @@ func (d *rowDeriver) chainFormula(ch *vChain) *fNode {
 	for _, st := range ch.steps {
 		var parts []*fNode
 		for _, h := range st.hits {
+			// 試作: ほかのまとまりの分岐は、そのまとまりの条件と assume で解く
+			vl := d.k.vl
+			other := vl.groups[vl.groupOf[vl.points[h.point].block]]
+			if other.gid != d.k.b.gid && d.conds[h.point] == nil {
+				d.conds = slices.Clone(d.conds)
+				d.conds[h.point] = (&vChecker{vl: vl, b: other}).conds(vl.points[h.point])
+			}
 			f, _ := d.hitCond(h)
 			if f == nil {
 				continue
+			}
+			if other.gid != d.k.b.gid {
+				f = (&vChecker{vl: vl, b: other}).withAssumes(f)
 			}
 			if d.stepOnlyOpaque(tm, f) {
 				// 前の手順の入れる値だけを読む、中身の分からない条件と一覧の条件は、時点を持てない（鍵が項目の番号だけ）。
@@ -1069,7 +1119,7 @@ func (d *rowDeriver) chainOnlyRows(ci int, c vRowCase) []vValRow {
 	var rows []vValRow
 	for pi := range c.paths {
 		ch := c.chainAt(pi)
-		if ch == nil || ch.broken || !ch.anyHits() {
+		if ch == nil || ch.broken || ch.absorbed || !ch.anyHits() {
 			continue
 		}
 		d.cur = ch

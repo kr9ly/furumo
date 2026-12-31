@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -24,7 +25,7 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 	if !found {
 		return nil, 0, false
 	}
-	entity, rels, ok := m.setRelations(it.coll)
+	entity, rels, states, ok := m.setRelations(it.coll)
 	if !ok || m.triggerHasRecord(&cs.trigger, entity) {
 		return nil, 0, false
 	}
@@ -38,24 +39,8 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 			kids = append(kids, int32(i))
 		}
 	}
-	// create の { } 以外で、前の手順が同じ entity の値を書けば、扱わない
-	written := map[int32]bool{}
-	for _, st := range steps {
-		for _, ar := range st.afters {
-			if a := vl.blocks[ar.block].afters[ar.idx]; a.born == nil {
-				for _, t := range a.tos {
-					written[t.item] = true
-				}
-				for _, is := range a.iss {
-					written[is.item] = true
-				}
-			}
-		}
-	}
-	if m.writesEntity(written, entity) {
-		return nil, 0, false
-	}
 	var records [][]*fNode // 作るレコードごとの、項目の式（要素の番号を付ける前）
+	names := map[string]bool{}
 	for i := range cs.prior {
 		sp := &cs.prior[i]
 		if sp.seq == nil {
@@ -90,6 +75,19 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 			if c == nil || c.Mult != "" {
 				return nil, 0, false
 			}
+			// 作るレコードが state の条件に合うかは、create の { } の値で決まる。書いていなければ、扱わない
+			match := true
+			for _, st := range states {
+				i := slices.IndexFunc(c.Inits, func(in syntax.Init) bool { return in.Name == st[0] })
+				if i < 0 {
+					return nil, 0, false
+				}
+				match = match && c.Inits[i].Value == st[1]
+			}
+			if !match {
+				continue
+			}
+			names[name] = true
 			for _, r := range rels {
 				// 作るレコードの関連端が、条件の相手と同じレコードを指す
 				same := slices.ContainsFunc(c.Inits, func(in syntax.Init) bool { return in.Name == r[0] && in.Value == r[1] })
@@ -116,6 +114,27 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 	if k == 0 {
 		return nil, 0, false
 	}
+	// 作ったレコードのほかに、前の手順が同じ entity の値を書けば、扱わない
+	written := map[int32]bool{}
+	for _, st := range steps {
+		for _, ar := range st.afters {
+			a := vl.blocks[ar.block].afters[ar.idx]
+			if a.born != nil {
+				continue
+			}
+			for _, t := range a.tos {
+				if !slices.ContainsFunc(slices.Collect(maps.Keys(names)), func(n string) bool { return writesRecord(t, n) }) {
+					written[t.item] = true
+				}
+			}
+			for _, is := range a.iss {
+				written[is.item] = true
+			}
+		}
+	}
+	if m.writesEntity(written, entity) {
+		return nil, 0, false
+	}
 	count := vref{item: coll, count: true}
 	var by []*fNode
 	for n := k; n <= maxCopies; n++ {
@@ -130,51 +149,82 @@ func (m *Model) createdOnly(coll int32, cs *caseSteps, steps []chainStep, g *vBl
 	return fOrOf(by...), k, true
 }
 
-// 本体から、create の文と、create が作る文（作ったレコードの関連端の move）を除く。
+// 本体から、create の文と、create が作る文（作ったレコードの関連端と state の move）を除く。
 func withoutCreates(body []syntax.Item) []syntax.Item {
+	born := map[string]bool{}
+	walkLowerItems(body, func(x syntax.Item) {
+		if c, ok := x.(*syntax.Create); ok {
+			born[c.Name] = true
+		}
+	})
 	return dropItems(body, func(x syntax.Item) bool {
 		switch x := x.(type) {
 		case *syntax.Create:
 			return true
 		case *syntax.Move:
-			return x.Created
+			return x.Created || born[x.Target[0]]
 		}
 		return false
 	})
 }
 
-// 手順 num の create name が、集合の中の項目 kid に書く値の式。書かなければ nil。
+// 手順 num で作るレコード name の、集合の中の項目 kid の値の式。create の { } か、同じ手順の after が書く。
+// after が書けば、そちらがあとの値。書かなければ nil。
 func (m *Model) createdValue(steps []chainStep, num int, name string, kid int32, g *vBlock, tm *vTimes) *fNode {
 	vl := m.vals
 	base := vl.unqualified(vl.items[kid].base)
-	for _, st := range steps {
-		if st.num != num {
-			continue
-		}
-		for _, ar := range st.afters {
-			a := vl.blocks[ar.block].afters[ar.idx]
-			if a.born == nil || strings.TrimPrefix(a.decl.Call[1], "create ") != name {
+	var out *fNode
+	for _, born := range []bool{true, false} {
+		for _, st := range steps {
+			if st.num != num {
 				continue
 			}
-			for _, t := range a.tos {
-				if vl.unqualified(t.item) == base {
-					x := t
-					x.item = kid
-					return tm.afterEqNode(g, &x, st.at)
+			for _, ar := range st.afters {
+				a := vl.blocks[ar.block].afters[ar.idx]
+				if (a.born != nil) != born || born && strings.TrimPrefix(a.decl.Call[1], "create ") != name {
+					continue
+				}
+				for _, t := range a.tos {
+					if vl.unqualified(t.item) == base && (born || writesRecord(t, name)) {
+						x := t
+						x.item = kid
+						out = tm.afterEqNode(g, &x, st.at)
+					}
 				}
 			}
 		}
 	}
-	return nil
+	return out
 }
 
-// 条件で選ぶ集合 name の entity と、条件の「関連端 is given」の組。ほかの形の条件があれば ok が偽。
-func (m *Model) setRelations(name string) (entity *syntax.Entity, rels [][2]string, ok bool) {
+// 作るレコードの式が読む、ほかの集合の要素の項目を ch.madeKids に入れる（合計が読む、前の手順の集合の項目）。
+func (m *Model) sumKids(f *fNode, coll int32, ch *vChain) {
+	vl := m.vals
+	for _, k := range nodeItems(f, nil) {
+		it := &vl.items[k]
+		if it.parent < 0 || it.parent == coll || it.aux > 0 || slices.Contains(ch.madeKids[it.parent], k) {
+			continue
+		}
+		if ch.madeKids == nil {
+			ch.madeKids = map[int32][]int32{}
+		}
+		ch.madeKids[it.parent] = append(ch.madeKids[it.parent], k)
+	}
+}
+
+// after の書き先が、レコード name の項目か（「新しい注文.合計」）。
+func writesRecord(t vAfterTo, name string) bool {
+	return t.decl != nil && len(t.decl.Item) == 2 && t.decl.Item[0] == name
+}
+
+// 条件で選ぶ集合 name の entity と、条件の「関連端 is given」の組と、「state is 値」の組。ほかの形の条件があれば
+// ok が偽。
+func (m *Model) setRelations(name string) (entity *syntax.Entity, rels, states [][2]string, ok bool) {
 	for _, set := range m.starSets {
 		if set.given.Name != name {
 			continue
 		}
-		entity, rels = set.entity, nil
+		entity, rels, states = set.entity, nil, nil
 		var walk func(x syntax.Expr) bool
 		walk = func(x syntax.Expr) bool {
 			switch x := x.(type) {
@@ -183,8 +233,12 @@ func (m *Model) setRelations(name string) (entity *syntax.Entity, rels [][2]stri
 			case *syntax.Binary:
 				return x.Kind == "and" && walk(x.Left) && walk(x.Right)
 			case *syntax.Compare:
-				if x.Op != "is" || x.Right == nil || len(x.Right.Path) != 1 || len(x.Left.Path) != 1 || m.refs[set.entity][x.Left.Path[0]] == nil {
+				if x.Op != "is" || x.Right == nil || len(x.Right.Path) != 1 || len(x.Left.Path) != 1 {
 					return false
+				}
+				if m.refs[set.entity][x.Left.Path[0]] == nil {
+					states = append(states, [2]string{x.Left.Path[0], x.Right.Path[0]})
+					return true
 				}
 				rels = append(rels, [2]string{x.Left.Path[0], x.Right.Path[0]})
 				return true
@@ -192,10 +246,10 @@ func (m *Model) setRelations(name string) (entity *syntax.Entity, rels [][2]stri
 			return false
 		}
 		if !walk(set.given.Set) {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 	}
-	return entity, rels, entity != nil
+	return entity, rels, states, entity != nil
 }
 
 // トリガーが、entity の1件のレコードの given を持つか（作るレコードがその given なら、最初の準備が変わる）。
@@ -305,4 +359,43 @@ func withinCount(vl *valueLayer, md *vModel, colls map[int32]int) *vModel {
 	out := *md
 	out.ints, out.enums = filter(md.ints), filter(md.enums)
 	return &out
+}
+
+// まとまり gi の集合にレコードを作る手順で、作るレコードの項目を書く after がある、ほかのまとまり。
+// その集合を手順のあいだでつなげる（createdOnly が通る）ときだけ返す。つながないのに取り込むと、値を書くだけの手順の列と
+// 期待値が、このまとまりの表に出る。all は前の手順ごとの、全部のまとまりの after。
+func (m *Model) sourceGroups(gi int, cs *caseSteps, all []chainStep, trigHits []pathHit, priorReads map[int32]bool) []int {
+	vl := m.vals
+	var out []int
+	for _, c := range vl.stepItemsUsed(trigHits, nil) {
+		if x := &vl.items[c]; x.kind != vMany || x.coll == "" {
+			continue
+		}
+		// このまとまりの after だけで値が決まるなら、ほかは要らない
+		read := map[int32]bool{}
+		for _, i := range vl.groups[gi].use {
+			if vl.items[i].parent == c {
+				read[vl.unqualified(vl.items[i].base)] = true
+			}
+		}
+		if _, _, ok := m.createdOnly(c, cs, all, vl.groups[gi], &vTimes{}, trigHits, priorReads); !ok {
+			continue
+		}
+		for _, st := range all {
+			for _, ar := range st.afters {
+				a := vl.blocks[ar.block].afters[ar.idx]
+				h := int(vl.groupOf[ar.block])
+				if h == gi || a.born != nil || slices.Contains(out, h) {
+					continue
+				}
+				for _, t := range a.tos {
+					if t.decl != nil && len(t.decl.Item) == 2 && read[vl.unqualified(t.item)] {
+						out = append(out, h)
+						break
+					}
+				}
+			}
+		}
+	}
+	return out
 }

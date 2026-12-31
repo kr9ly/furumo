@@ -54,6 +54,18 @@ func (m *Model) chainTables(s vSectionRows, rows []vValRow, rw *rowWriter, calls
 			kids[e.coll] = append(kids[e.coll], e.kid)
 		}
 	}
+	for _, r := range rows {
+		if r.chain == nil {
+			continue
+		}
+		for coll, ids := range r.chain.madeKids {
+			for _, k := range ids {
+				if !slices.Contains(kids[coll], k) {
+					kids[coll] = append(kids[coll], k)
+				}
+			}
+		}
+	}
 	root := func(i int32) int32 {
 		if p := vl.items[i].parent; p >= 0 {
 			return p
