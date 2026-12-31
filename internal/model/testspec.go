@@ -869,6 +869,8 @@ type preCond struct {
 	value bool
 	// 値の層の文が読む項目（condText の reads。一覧の中の項目は、一覧の番号）。setup の行で、時点ごとの文に置き換える項目の条件かを見る
 	reads []int32
+	// about が、経路の変数に無いとき（手順が導いた行は、ほかの経路の変数を読む）の、条件の変数。無ければ nil
+	of *fvar
 }
 
 // 同じレコードの state の説明の行（有効な会員）があれば、「存在する」の行は書かない（2026-12-31）。説明が、レコードが
@@ -876,7 +878,7 @@ type preCond struct {
 func dropSaidExists(p keptPath, pre []preCond) []preCond {
 	described := func(exist preCond, prefix string) bool {
 		for _, c := range pre {
-			v := p.vars[c.about]
+			v := p.condVar(c)
 			if v != nil && c.row <= exist.row && v.prefix == prefix && v.ref == nil && !v.many && v.st.Name != syntax.ExistState {
 				return true
 			}
@@ -885,13 +887,21 @@ func dropSaidExists(p keptPath, pre []preCond) []preCond {
 	}
 	var out []preCond
 	for _, c := range pre {
-		v := p.vars[c.about]
+		v := p.condVar(c)
 		if v != nil && v.st.Name == syntax.ExistState && strings.HasSuffix(c.text, "が存在する") && described(c, v.prefix) {
 			continue
 		}
 		out = append(out, c)
 	}
 	return out
+}
+
+// 事前条件の1つの、条件の変数。
+func (p keptPath) condVar(c preCond) *fvar {
+	if v := p.vars[c.about]; v != nil {
+		return v
+	}
+	return c.of
 }
 
 // 経路1本を、テストケース1つにする。返すのは、前提と、手順、期待結果、事後条件の3つの列。
@@ -978,7 +988,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if about == "" {
 					about = line
 				}
-				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads})
+				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads, nil})
 			}
 		}
 	}
@@ -2067,7 +2077,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					if l.Issued > 0 && strings.HasPrefix(l.About, "call\x00") {
 						notes = append(notes, timed{len(pre), l.About, l.Issued, l.Recv})
 					}
-					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil})
+					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil})
 				}
 				continue
 			}
@@ -2195,7 +2205,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				sort.Ints(rows)
 				for _, row := range rows {
 					for _, t := range vrows[row] {
-						pre = append(pre, preCond{t, t, row, false, true, nil})
+						pre = append(pre, preCond{t, t, row, false, true, nil, nil})
 					}
 				}
 			}
@@ -2258,7 +2268,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		if firstIn >= 0 {
 			row = 0
 		}
-		pre = append(pre, preCond{"値の条件", t, row, false, false, nil})
+		pre = append(pre, preCond{"値の条件", t, row, false, false, nil, nil})
 	}
 	for i := range pre {
 		if k, ok := opRowIndex(pre[i].row); ok {
@@ -2861,7 +2871,7 @@ func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *
 		}
 		if l.Note {
 			if n := len(*actions); n > 0 {
-				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil})
+				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil})
 			}
 			continue
 		}
