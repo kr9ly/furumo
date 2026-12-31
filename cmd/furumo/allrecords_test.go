@@ -257,7 +257,7 @@ func TestRelationSumConditionText(t *testing.T) {
 	if code := run([]string{"views", "test-data", "-system", "サーバー", "testdata/relation-sum-cond"}, &out, &errOut); code != 0 {
 		t.Fatalf("code %d: %s", code, errOut.String())
 	}
-	want := "「会員のカート」の明細が2件以上。有効期限が注文月の後。「会員のカート」の明細ごとの数量に商品の価格を掛けた数の合計が利用可能額と同じ"
+	want := "「会員のカート」の明細が2件以上ある。有効期限が注文月の後。「会員のカート」の明細ごとの数量に商品の価格を掛けた数の合計が利用可能額と同じ"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("%q が無い:\n%s", want, out.String())
 	}

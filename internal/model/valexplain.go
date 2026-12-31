@@ -448,7 +448,7 @@ func (rw *rowWriter) innerConstText(ic innerConst) string {
 		if ic.op == "<" {
 			return fmt.Sprintf("%sが%d件以下", ic.subj, ic.v-1)
 		}
-		return fmt.Sprintf("%sが%d件以上", ic.subj, ic.v+1)
+		return fmt.Sprintf("%sが%d件以上ある", ic.subj, ic.v+1)
 	}
 	if it.kind == vInt || it.kind == vEnum && it.ordered {
 		n, pred := ic.v+1, "以上"

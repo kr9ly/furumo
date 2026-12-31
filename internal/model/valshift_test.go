@@ -82,7 +82,7 @@ func TestRelationCountBetweenChanges(t *testing.T) {
 	doc := collDoc(t, betweenSpec)
 	for _, want := range []string{
 		"「1件目の追加先」の追加後の「追加する会員」のグループが3件。「1件目の追加先」の追加と「2件目の追加先」の追加のあとの「追加する会員」のグループが4件 | 2件 |",
-		"「1件目の追加先」の追加後の「追加する会員」のグループが4件以上 | 3件 |",
+		"「1件目の追加先」の追加後の「追加する会員」のグループが4件以上ある | 3件 |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("行が無い: %s\n%s", want, doc)

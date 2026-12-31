@@ -1001,17 +1001,20 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 		n := r.lit
 		pred := map[string]string{"is": n + "件", "is not": n + "件ではない", "<": n + "件より少ない", "<=": n + "件以下", ">": n + "件より多い", ">=": n + "件以上"}[op]
 		end := map[string]endKind{"is": endNoun, "is not": endNai, "<": endAdj, "<=": endNoun, ">": endAdj, ">=": endNoun}[op]
+		atLeast := op == ">="
 		if v, err := strconv.ParseInt(n, 10, 64); err == nil {
 			if e, ok := w.vl.countAtEnd(l.item, op, v); ok {
-				pred, end = fmt.Sprintf("%d件", e), endNoun
+				pred, end, atLeast = fmt.Sprintf("%d件", e), endNoun, false
 			}
 		}
-		// 0件と1件以上は、有無で言う
-		switch pred {
-		case "0件":
+		// 0件は有無で言う。件数の下限（「1件以上ある」「2件以上ある」）は、どれも「ある」を付ける（2026-12-31）
+		switch {
+		case pred == "0件":
 			pred, end = "1件も無い", endAdj
-		case "1件以上", "0件ではない":
+		case pred == "0件ではない":
 			pred, end = "1件以上ある", endRu
+		case atLeast:
+			pred, end = pred+"ある", endRu
 		}
 		return condPhrase{join(subj, pred, step && w.isBy(l), false), end}
 	}
