@@ -1296,7 +1296,7 @@ guide/value-records.md#1	サーバー.未出荷の注文をまとめる	b7be8e
 guide/value-records.md#1	サーバー.未出荷の注文をまとめる > 金額を判定する	3c1d11
 guide/value-records.md#1	サーバー.未出荷の注文をまとめる.多い	6f9880
 guide/value-records.md#1	サーバー.未出荷の注文をまとめる.少ない	4152ba
-guide/value-records.md#1	サーバー.金額を判定する	4e5b10
+guide/value-records.md#1	サーバー.金額を判定する	ad83aa
 guide/value-records.md#2	会員を統合する.ポイントが上限を超えると統合できない	50e585
 guide/value-records.md#2	会員を統合する.会員を統合する	909f4c
 guide/value-records.md#2	会員を統合する.同じ会員は統合できない	1b4f94

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -142,7 +143,16 @@ func (m *Model) negatedPart(a *syntax.Compare, e *syntax.Entity) (string, bool) 
 	if !ok || a.Right == nil || a.Right.Lit == "" {
 		return "", false
 	}
-	return name + "が" + comparePred(op, a.Right.Lit, false, false), true
+	value := a.Right.Lit
+	// 整数の定数は、端を含む語で言う（「1000より小さい」は「999以下」）
+	if n, err := strconv.ParseInt(value, 10, 64); err == nil && (op == "<" || op == ">") {
+		if op == "<" {
+			op, value = "<=", strconv.FormatInt(n-1, 10)
+		} else {
+			op, value = ">=", strconv.FormatInt(n+1, 10)
+		}
+	}
+	return name + "が" + comparePred(op, value, false, false), true
 }
 
 // 関連端の集合 path の、持ち主の entity の名前。

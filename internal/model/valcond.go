@@ -358,6 +358,14 @@ func (w *condWriter) hasBy(x *vExpr) bool {
 	return found
 }
 
+// 比べ方の端を決める項目。一覧と集合の中の項目は、その項目（一覧でなく）。
+func (w *condWriter) own(o vOperand) *vItem {
+	if o.item >= 0 && int(o.item) < len(w.vl.items) && !o.count {
+		return &w.vl.items[o.item]
+	}
+	return w.item(o)
+}
+
 func (w *condWriter) item(o vOperand) *vItem {
 	if o.item < 0 || int(o.item) >= len(w.vl.items) {
 		return nil
@@ -804,12 +812,16 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 	same := lo.item < 0 && hi.item < 0 && lo.lit == hi.lit
 	// 一覧と集合の all は、範囲の外のレコードが1件も無い、と書く（1件のレコードの否定の「より小さいか…より大きい」）
 	if inList && it.parent >= 0 {
-		out := comparePred("<", w.operand(lo, it, inList), false, false) + "か" + comparePred(">", w.operand(hi, it, inList), false, false)
+		out := w.boundPred(it, l, lo, "<") + "か" + w.boundPred(it, l, hi, ">")
 		if same {
 			out = comparePred("is not", w.operand(lo, it, inList), false, false)
 		}
 		set := &w.vl.items[it.parent]
-		what := condPhrase{join(subj, out, false, false), endAdj}.attr() + set.elementNoun()
+		end := endNoun
+		if same {
+			end = endNai
+		}
+		what := condPhrase{join(subj, out, false, false), end}.attr() + set.elementNoun()
 		return condPhrase{set.name + "に、" + what + "が1件も無い", endAdj}, true
 	}
 	pred := w.operand(lo, it, inList) + unit + "以上" + w.operand(hi, it, inList) + unit + "以下"
@@ -820,6 +832,34 @@ func (w *condWriter) rangeAnd(x *vExpr, step bool) (condPhrase, bool) {
 		pred = comparePred("is", w.operand(lo, it, inList), false, false)
 	}
 	return w.quantify(a, condPhrase{join(subj, pred, step && !inList && w.isBy(l), false), endNoun}), true
+}
+
+// 整数の比べる側（項目、件数、整数の合計）と定数の比べ方を、端を含む形にする。
+func (w *condWriter) closedPred(l, r vOperand, op string) (string, vOperand) {
+	if a := l.arith; a != nil && a.op == 's' && w.intOperand(a.l) && len(l.terms) == 0 {
+		return constPred(&vItem{kind: vInt}, vOperand{item: l.item}, r, op)
+	}
+	return constPred(w.own(l), l, r, op)
+}
+
+// 式が整数の値だけでできているか。
+func (w *condWriter) intOperand(o vOperand) bool {
+	switch {
+	case o.arith != nil:
+		return (o.arith.op == '+' || o.arith.op == '-' || o.arith.op == '*' || o.arith.op == 's') && w.intOperand(o.arith.l) && (o.arith.op == 's' || w.intOperand(o.arith.r))
+	case o.count:
+		return true
+	case o.item >= 0:
+		return w.vl.items[o.item].kind == vInt
+	}
+	_, err := strconv.ParseInt(o.lit, 10, 64)
+	return err == nil
+}
+
+// 整数と定数の比べ方は、端を含む語で言う（「1以下」「6以上」）。
+func (w *condWriter) boundPred(it *vItem, l, r vOperand, op string) string {
+	op, r = constPred(it, l, r, op)
+	return comparePred(op, w.operand(r, it, true), false, false)
 }
 
 // or の両側が、一覧か集合の同じ整数の項目の any で、片方が「より小さい」側、もう片方が「より大きい」側なら、1つの文にする
@@ -853,9 +893,9 @@ func (w *condWriter) rangeOr(x *vExpr) (condPhrase, bool) {
 	if side(a.op) == 1 {
 		a, b = b, a
 	}
-	out := comparePred(a.op, w.operand(a.r, it, true), false, false) + "か" + comparePred(b.op, w.operand(b.r, it, true), false, false)
+	out := w.boundPred(it, l, a.r, a.op) + "か" + w.boundPred(it, l, b.r, b.op)
 	set := &w.vl.items[it.parent]
-	what := condPhrase{join(w.operand(l, it, true), out, false, false), endAdj}.attr() + set.elementNoun()
+	what := condPhrase{join(w.operand(l, it, true), out, false, false), endNoun}.attr() + set.elementNoun()
 	return condPhrase{set.name + "に、" + what + "が1件以上ある", endRu}, true
 }
 
@@ -938,7 +978,7 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 	}
 	inList := x.quant != ""
 	of := w.item(l)
-	op, r = constPred(of, l, r, op)
+	op, r = w.closedPred(l, r, op)
 	// 件数の比べ方は「明細が0件」「明細が1件以上」
 	if l.count && r.item < 0 && len(l.terms) == 0 {
 		subj := w.vl.items[l.item].name
@@ -963,7 +1003,7 @@ func (w *condWriter) compare(x *vExpr, step bool) condPhrase {
 	if op == "is not" && !inList {
 		op = w.notAtEnd(l, r)
 	}
-	op, r = constPred(of, l, r, op)
+	op, r = w.closedPred(l, r, op)
 	subj := w.operand(l, of, inList)
 	// 範囲の端と合わせて1つの値に決まる比べ方は、その値で書く（範囲が0以上の項目の「1より小さい」は「0」）
 	if v, ok := w.pinned(l, r, op); ok && !inList {
