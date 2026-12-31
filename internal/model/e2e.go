@@ -608,6 +608,13 @@ func E2EGuideChecks() int64 { return e2eGuideChecked.Load() }
 
 func (m *Model) checkE2EGuide(sq sequence, e *e2eCtx, got stepResult) {
 	want := m.computeStepsWith(sq, e)
+	// 起動からの探索は、ふだんの上限で打ち切ることがある。操作に沿った探索は、遷移の一部だけをたどるので、同じ上限で
+	// 手順が見つかる。打ち切ったら、上限を大きくして探し直してから比べる
+	if !want.ok && want.capped != 0 {
+		wide := *e
+		wide.limit = maxStepPopsLogged
+		want = m.computeStepsWith(sq, &wide)
+	}
 	e2eGuideChecked.Add(1)
 	if a, b := stepResultText(got), stepResultText(want); a != b {
 		panic(fmt.Sprintf("the steps found along the operations of the steps without data differ from a search from the launch in scenario %q:\n  along: %s\n  fresh: %s", sq.scen.Name, a, b))
