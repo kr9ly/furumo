@@ -106,6 +106,8 @@ type graph struct {
 	freshPrefix []string
 	freshAt     []bool
 	freshTab    *vartab
+	// inSliceAt の結果。名前の番号ごとに、1はスライスの中、2は外、0はまだ求めていない
+	sliceAt []int8
 	// readsOutside の結果
 	outside map[*unit]bool
 	// dropOverflow が使う。名前の番号ごとの、関連端の変数と、指す先のノードに持たないレコードの名前
@@ -995,14 +997,30 @@ func (g *graph) inSlice(e env) env {
 	if !copyByIndex(e, ne) {
 		return g.inSliceByName(e)
 	}
-	ne = keepByIndexAt(e, ne, func(i int, _ int16) bool {
-		v := g.varAt(e, i)
-		return v == nil || g.sl.states[sliceState(v)]
-	})
+	ne = keepByIndexAt(e, ne, func(i int, _ int16) bool { return g.inSliceAt(e, i) })
 	if verifyGraphMemo {
 		mustSameEnv("inSlice", ne, g.inSliceByName(e))
 	}
 	return ne
+}
+
+// 組み合わせの番号 i の state が、スライスの中か。番号ごとに1回だけ求める。名前の変数が、まだ登録されていないときは、覚えない
+func (g *graph) inSliceAt(e env, i int) bool {
+	if i < len(g.sliceAt) && g.sliceAt[i] != 0 {
+		return g.sliceAt[i] == 1
+	}
+	v := g.varAt(e, i)
+	if v == nil {
+		return true
+	}
+	for len(g.sliceAt) <= i {
+		g.sliceAt = append(g.sliceAt, 0)
+	}
+	g.sliceAt[i] = 2
+	if g.sl.states[sliceState(v)] {
+		g.sliceAt[i] = 1
+	}
+	return g.sliceAt[i] == 1
 }
 
 // inSlice と同じ。名前で読んで、名前で入れる。
