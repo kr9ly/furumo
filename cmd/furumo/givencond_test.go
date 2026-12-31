@@ -106,7 +106,7 @@ func TestGivenConditionAfterWait(t *testing.T) {
 	}
 	out.Reset()
 	run([]string{"debug", "graph", "testdata/unique-wait"}, &out, &out)
-	if got := out.String(); !strings.Contains(got, "29 node(s) (23 waiting), 409 edge(s)") {
+	if got := out.String(); !strings.Contains(got, "28 node(s) (23 waiting), 385 edge(s)") {
 		t.Errorf("%s", got)
 	}
 }
@@ -115,7 +115,7 @@ func TestGivenConditionAfterWait(t *testing.T) {
 func TestGivenConditionWithNoFreeRecord(t *testing.T) {
 	var out bytes.Buffer
 	run([]string{"debug", "graph", "testdata/unique-full"}, &out, &out)
-	if got := out.String(); !strings.Contains(got, "graph 2: 5 node(s) (0 waiting), 40 edge(s)") {
+	if got := out.String(); !strings.Contains(got, "graph 2: 3 node(s) (0 waiting), 24 edge(s)") {
 		t.Errorf("%s", got)
 	}
 }

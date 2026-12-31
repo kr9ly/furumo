@@ -132,13 +132,15 @@ var allowedEnvAccess = map[string]string{
 	// 経路を読む前に使うもの
 	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）
-	"graph.intern envData.v":        "ノードの表を、組み合わせの値の並びで引く",
-	"graph.leftAt envData.v":        "グラフを作り終えたあとに、警告に添える経路のために、同じ組み合わせのノードを探す（trailTo）",
-	"graph.normalizeVals envData.v": "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
-	"Model.summarize vartab.ids":    "グラフを作り終えたあとの要約。入っていないstateに、名前の番号がもうあるかを見る（無ければ前と同じくensureで振る）",
-	"Model.summarize envData.v":     "グラフを作り終えたあとの要約。ノードの値を番号で読む（覚え書きの記録は、もう作らない）",
-	"graph.valueAt vartab.ids":      "グラフを作り終えたあとに、transient の値のまま止まるノードを探す（reportTransients）。summarize と同じ求め方",
-	"graph.valueAt envData.v":       "グラフを作り終えたあとに、ノードの値を番号で読む（覚え書きの記録は、もう作らない）。summarize と同じ求め方",
+	"graph.nodeKey envData.v":         "ノードの区別に使う文字列。存在の値を外す。経路を読み終えたあとで使う",
+	"graph.addAlwaysExists envData.v": "ノードに持つ組み合わせに、区別から外した存在の値を足す。internの中で、経路を読み終えたあとに使う",
+	"keepAlwaysExists envData.v":      "ノードに持つ組み合わせに、区別から外した存在の値を戻す。internの中で使う",
+	"graph.leftAt envData.v":          "グラフを作り終えたあとに、警告に添える経路のために、同じ組み合わせのノードを探す（trailTo）",
+	"graph.normalizeVals envData.v":   "初期値と同じstateを除いた並びを作る（normalizeと同じ）",
+	"Model.summarize vartab.ids":      "グラフを作り終えたあとの要約。入っていないstateに、名前の番号がもうあるかを見る（無ければ前と同じくensureで振る）",
+	"Model.summarize envData.v":       "グラフを作り終えたあとの要約。ノードの値を番号で読む（覚え書きの記録は、もう作らない）",
+	"graph.valueAt vartab.ids":        "グラフを作り終えたあとに、transient の値のまま止まるノードを探す（reportTransients）。summarize と同じ求め方",
+	"graph.valueAt envData.v":         "グラフを作り終えたあとに、ノードの値を番号で読む（覚え書きの記録は、もう作らない）。summarize と同じ求め方",
 	// 覚え書きそのもの
 	"rawAt envData.v":               "記録したキーの値を、木の枝と差分に、そのまま使う",
 	"memoNode.value vartab.ids":     "木の枝の、番号の無い名前の値を引く",

@@ -37,6 +37,8 @@ type vartab struct {
 	names []string
 	// 状態のグラフで、トリガーの経路を読むあいだ、読んだキーを記録する（memoRun）。
 	trace *readTrace
+	// 値が「存在する」でも、ノードの区別では入っていないのと同じに扱うキー（alwaysExistsKind）
+	alwaysExists []bool
 }
 
 func (t *vartab) id(key string) int {
@@ -650,6 +652,13 @@ func (f *flow) register(prefix string, st *syntax.State, many bool) (string, *fv
 	}
 	v := &fvar{st: st, many: many, prefix: prefix}
 	f.vars[key] = v
+	if st.Kind == alwaysExistsKind && f.tab != nil {
+		i := f.tab.id(key)
+		for len(f.tab.alwaysExists) <= i {
+			f.tab.alwaysExists = append(f.tab.alwaysExists, false)
+		}
+		f.tab.alwaysExists[i] = true
+	}
 	if strings.HasPrefix(st.Name, memberState) {
 		f.flagKeys = append(f.flagKeys, key)
 	}

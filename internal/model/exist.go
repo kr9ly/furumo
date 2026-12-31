@@ -165,6 +165,17 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			}
 		}
 	}
+	// [0..1] の given で読まれる entity は、レコードが無い場合も読む
+	optionalRead := map[*syntax.Entity]bool{}
+	for i, b := range bodies {
+		walkLowerItems(*b, func(it syntax.Item) {
+			if g, ok := it.(*syntax.Given); ok {
+				if e := names[i][g.Name]; e != nil && (g.Mult == "0..1" || optional[i][g.Name]) {
+					optionalRead[e] = true
+				}
+			}
+		})
+	}
 	if m.existStates == nil {
 		m.existStates, m.existTracked = map[*syntax.Entity]*syntax.State{}, map[*syntax.State]bool{}
 	}
@@ -177,6 +188,9 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 		}
 		m.existStates[e] = st
 		m.existTracked[st] = tracked[e]
+		if externalOf(e) != nil && !tracked[e] && !optionalRead[e] && !countExistInIdentity {
+			st.Kind = alwaysExistsKind
+		}
 		// 外で作られるレコードを削除か作成する entity は、存在するかをノードに持つので、状態のグラフに、外で作られて
 		// 存在するようになるエッジを足す（値の external と同じ）。create も delete も無ければ、ノードに持たず、読むたびに
 		// どちらでもありうる値として読むので、足さない
@@ -191,6 +205,15 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 		*b = m.lowerItems(*b, names[i])
 	}
 }
+
+// 始めから存在し、無くなることが無いレコードの、存在の state の Kind。外で作られ、create も delete も無く、[0..1] の
+// given で読まれない entity のもの。読むと「存在する」の値が組み合わせに入るが、入っていない組み合わせと振る舞いは
+// 同じなので、状態遷移グラフのノードと、手順の探索の状態を区別するときは、入っていないのと同じに扱う。値は残すので、
+// state の例の文は変わらない。
+const alwaysExistsKind = "state always exists"
+
+// テストが立てる。存在の値も区別に数えて、数えないときと、報告と文書が同じになるかを比べる。
+var countExistInIdentity bool
 
 // 本体の中の、1件を作る create の名前。
 func bornNames(items []syntax.Item) []string {

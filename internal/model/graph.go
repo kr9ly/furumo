@@ -2275,7 +2275,52 @@ func (g *graph) nodeKey(n gnode) string {
 	for _, w := range n.waits {
 		buf = strconv.AppendInt(append(buf, 'w'), int64(w), 10)
 	}
-	return string(append(buf, '|')) + n.env.encode()
+	env := n.env
+	if len(env.tab.alwaysExists) > 0 {
+		e := &envData{tab: env.tab, v: append([]int16(nil), env.v...)}
+		for i, on := range env.tab.alwaysExists {
+			if on && i < len(e.v) && e.v[i] == 1 {
+				e.v[i] = unset
+			}
+		}
+		env = e
+	}
+	return string(append(buf, '|')) + env.encode()
+}
+
+// 区別から外した存在の値は、あとから同じノードに着いた組み合わせが持っていれば、ノードに足す。state の例の文が、
+// 存在の値を区別に数えていたときと同じように「存在する」を言う。
+func (g *graph) addAlwaysExists(id int, e env) {
+	at := g.nodes[id].env
+	var v []int16
+	for i, on := range e.tab.alwaysExists {
+		if on && i < len(e.v) && e.v[i] == 1 && (i >= len(at.v) || at.v[i] == unset) {
+			if v == nil {
+				v = append([]int16(nil), at.v...)
+			}
+			for len(v) <= i {
+				v = append(v, unset)
+			}
+			v[i] = 1
+		}
+	}
+	if v != nil {
+		g.nodes[id].env = &envData{tab: at.tab, v: v}
+	}
+}
+
+// ノードに持つ組み合わせ。normalized（区別に使う値）に、区別から外した存在の値を戻す。
+func keepAlwaysExists(e env, normalized []int16) []int16 {
+	out := append([]int16(nil), normalized...)
+	for i, on := range e.tab.alwaysExists {
+		if on && i < len(e.v) && e.v[i] == 1 {
+			for len(out) <= i {
+				out = append(out, unset)
+			}
+			out[i] = 1
+		}
+	}
+	return out
 }
 
 // ノードを登録して、番号を返す。同じentityの件を入れ替えただけのノードは、同じノードにする。
@@ -2289,9 +2334,12 @@ func (g *graph) intern(n gnode) int {
 	v := g.normalizeVals(n.env)
 	g.kbuf = g.nodeVec(g.kbuf, n.active, n.waits, v)
 	if id, ok := g.nodes2.find(g.kbuf); ok {
+		if len(g.perms) == 0 {
+			g.addAlwaysExists(id, n.env)
+		}
 		return id
 	}
-	n.env = &envData{tab: n.env.tab, v: append([]int16(nil), v...)}
+	n.env = &envData{tab: n.env.tab, v: keepAlwaysExists(n.env, v)}
 	own := append([]int32(nil), g.kbuf...)
 	if len(g.perms) == 0 {
 		g.nodes2.add(own, len(g.nodes))
@@ -2311,7 +2359,7 @@ func (g *graph) intern(n gnode) int {
 		g.nodes2.add(own, len(g.nodes))
 		return g.addNode(n, nil)
 	}
-	bv := g.nodeVec(nil, best.active, best.waits, best.env.v)
+	bv := g.nodeVec(nil, best.active, best.waits, g.normalizeVals(best.env))
 	if id, ok := g.nodes2.find(bv); ok {
 		g.nodes2.add(own, id)
 		return id
@@ -2337,7 +2385,7 @@ func (g *graph) normalizeVals(e env) []int16 {
 		if i < len(ps) && (ps[i].parent >= 0 || ps[i].unresolved) {
 			init = g.initialIn(ps, e.v, i)
 		}
-		if val == init {
+		if val == init || val == 1 && i < len(e.tab.alwaysExists) && e.tab.alwaysExists[i] {
 			out = append(out, unset)
 			continue
 		}

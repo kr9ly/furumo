@@ -330,6 +330,9 @@ func (s stepState) keyWith(left bool, ignore, hidden map[string]bool) string {
 	if len(s.srv) > 0 {
 		keys := make([]string, 0, len(s.srv))
 		for st, i := range s.srv {
+			if st.Kind == alwaysExistsKind && i == 1 {
+				continue
+			}
 			keys = append(keys, fmt.Sprintf("%s@%p=%d", st.Name, st, i))
 		}
 		sort.Strings(keys)
@@ -2688,6 +2691,14 @@ func (s stepState) ent(e *syntax.Entity, sd *syntax.State) string {
 	if v, ok := s.ents[entKey(e, sd.Name)]; ok {
 		return v
 	}
+	return initialEnt(sd)
+}
+
+// entityのstateの初期値。始めから存在するレコードの存在は、「存在する」。
+func initialEnt(sd *syntax.State) string {
+	if sd.Kind == alwaysExistsKind {
+		return sd.Values[1].Name
+	}
 	return sd.Values[0].Name
 }
 
@@ -2698,7 +2709,7 @@ func (s *stepState) setEnt(e *syntax.Entity, sd *syntax.State, v string) {
 	for x, y := range s.ents {
 		ents[x] = y
 	}
-	if v == sd.Values[0].Name {
+	if v == initialEnt(sd) {
 		delete(ents, k)
 	} else {
 		ents[k] = v

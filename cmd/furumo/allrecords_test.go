@@ -15,7 +15,7 @@ func TestDeleteAll(t *testing.T) {
 	}
 	out.Reset()
 	run([]string{"debug", "graph", "testdata/delete-all"}, &out, &out)
-	if got := out.String(); !strings.Contains(got, "graph 2: 3 node(s) (0 waiting), 6 edge(s)") {
+	if got := out.String(); !strings.Contains(got, "graph 2: 2 node(s) (0 waiting), 4 edge(s)") {
 		t.Errorf("%s", got)
 	}
 	out.Reset()
@@ -50,7 +50,7 @@ func TestSetBulkStatements(t *testing.T) {
 	}
 	out.Reset()
 	run([]string{"debug", "graph", "testdata/set-bulk"}, &out, &out)
-	if got := out.String(); !strings.Contains(got, "graph 2: 7 node(s) (0 waiting), 26 edge(s)") {
+	if got := out.String(); !strings.Contains(got, "graph 2: 6 node(s) (0 waiting), 22 edge(s)") {
 		t.Errorf("%s", got)
 	}
 }
