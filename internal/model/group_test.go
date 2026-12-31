@@ -59,8 +59,8 @@ group G { describe "一" }`); len(diags) > 0 {
 }
 
 func TestGroupSplit(t *testing.T) {
-	plain := loadSample(t, "meeting-room/spec", nil)
-	m := loadSample(t, "meeting-room/spec", groupedMeetingRoom)
+	plain := loadSample(t, "testdata/meeting-room", nil)
+	m := loadSample(t, "testdata/meeting-room", groupedMeetingRoom)
 	if len(m.Groups) != 2 || m.Groups[0].Name != "予約" || len(m.Groups[0].Usecases) != 2 || m.Groups[1].Describe != "空きを見る" {
 		t.Fatalf("group がまとまらない: %+v", m.Groups)
 	}

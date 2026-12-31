@@ -221,7 +221,7 @@ func TestCaseSplitsWhenValues(t *testing.T) {
 
 // setupとmeanwhileで指したscenarioが、手順の行になり、それが作る条件が、事前条件から消えることを検証する。
 func TestPriorScenarios(t *testing.T) {
-	m := loadSample(t, "meeting-room/change/spec", nil)
+	m := loadSample(t, "testdata/meeting-room-change", nil)
 	var doc string
 	for _, d := range m.Views() {
 		if d.ID == "scenario-tests" {
@@ -257,7 +257,7 @@ func TestPriorScenarios(t *testing.T) {
 		{"usecaseの名前を付けて、無いscenarioを指す", "meanwhile 社員が会議室を予約する by other 社員", "meanwhile 会議室の空きを見る.社員が会議室を予約する by other 社員",
 			`meanwhile "会議室の空きを見る.社員が会議室を予約する": no such scenario`},
 	} {
-		files := loadSampleFiles(t, "meeting-room/change/spec", func(s string) string { return strings.Replace(s, c.from, c.to, 1) })
+		files := loadSampleFiles(t, "testdata/meeting-room-change", func(s string) string { return strings.Replace(s, c.from, c.to, 1) })
 		_, diags := Build(files)
 		found := false
 		for _, d := range diags {

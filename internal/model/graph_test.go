@@ -429,7 +429,7 @@ system 端 as 中 { leave { untested "テストの題材" }
 // 会議室の見本のchangeで、自分の予約の画面のスライスが、枠が予約済みの場合（取り消しの成功の経路）を探索することを検証する。
 // 枠を予約済みにする予約するentryは、予約の確認の画面から呼ばれ、このスライスの外にある。
 func TestGraphChangeSampleExploresCancel(t *testing.T) {
-	m := loadSample(t, "meeting-room/change/spec", nil)
+	m := loadSample(t, "testdata/meeting-room-change", nil)
 	found := false
 	for _, g := range m.Graphs() {
 		if strings.Join(g.States, ",") != "アプリ.自分の予約.取消状態,予約サーバー.枠.状況" && strings.Join(g.States, ",") != "予約サーバー.枠.状況,アプリ.自分の予約.取消状態" {

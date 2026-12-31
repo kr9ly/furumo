@@ -13,7 +13,7 @@ import (
 // 見本のfurumospecを書き換えて、項目のハッシュを返す。
 func driftHashes(t *testing.T, edit func(string) string) map[string]string {
 	t.Helper()
-	return driftHashesIn(t, "meeting-room/spec", edit)
+	return driftHashesIn(t, "testdata/meeting-room", edit)
 }
 
 func driftHashesIn(t *testing.T, dir string, edit func(string) string) map[string]string {
@@ -170,7 +170,7 @@ func TestDriftManualScenario(t *testing.T) {
 // 変更の前と後で、足された文と消えた文が出ることを検証する。
 func TestDriftLines(t *testing.T) {
 	load := func(edit func(string) string) map[string][]string {
-		paths, _ := filepath.Glob("../../samples/meeting-room/spec/*.furumospec")
+		paths, _ := filepath.Glob("testdata/meeting-room/*.furumospec")
 		var files []*syntax.File
 		for _, p := range paths {
 			data, err := os.ReadFile(p)
