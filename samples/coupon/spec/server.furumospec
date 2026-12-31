@@ -12,7 +12,6 @@ system サーバー as ネットワーク越し {
                   external "運営者がクーポンを作る。このfurumospecには書かない"
                   @note "クーポンを消す操作は、このfurumospecでは扱わない。登録済みのまま終わるのは意図どおり"
                 }
-    external "運営者がクーポンを作る。このfurumospecには書かない"
   }
 
   entity 注文 {
@@ -65,7 +64,7 @@ system サーバー as ネットワーク越し {
     describe "注文に使ったクーポンを外す"
     given 注文: 注文 "クーポンを外す注文"
     given 外す利用: 注文.利用
-    given クーポン: 外す利用.クーポン
+    given 使ったクーポン: 外す利用.クーポン
 
     when 注文.利用 is null { fail クーポン未適用 }
     when 注文.利用 is not null {

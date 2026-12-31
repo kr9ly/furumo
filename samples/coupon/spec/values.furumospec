@@ -3,7 +3,7 @@ assume 利用上限回数 >= 1
 bound 配布枚数: int of サーバー.クーポン { describe "クーポンを先着で配る枚数"; example 100 }
 item 残り枚数: int 0..配布枚数 of サーバー.クーポン { describe "まだ使える枚数"; example 10 }
 assume 配布枚数 >= 1
-assume 注文.利用 is not null implies 残り枚数 < 配布枚数
+assume 使ったクーポン.残り枚数 < 配布枚数
 
 values クーポンを適用する {
   describe "クーポンを使うときの日付、金額、回数"
@@ -29,6 +29,6 @@ values クーポンを解除する {
   describe "クーポンを外すときの枚数"
 
   after サーバー.クーポンを解除する is 解除完了 {
-    クーポン.残り枚数 to クーポン.残り枚数 + 1
+    使ったクーポン.残り枚数 to 使ったクーポン.残り枚数 + 1
   }
 }
