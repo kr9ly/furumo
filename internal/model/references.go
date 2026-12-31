@@ -25,6 +25,10 @@ type refEnd struct {
 	canon *syntax.State
 	// もとの方向なら、スライスに入れるときの代わりの state（anchor）
 	slot *syntax.State
+	// 「subsets 名前」の相手。この関連端は、相手が指すレコードしか指さない
+	subsetOf *refEnd
+	// subsets を破ったことを報告する位置
+	subsetInv *syntax.Invariant
 }
 
 // 多重度が * か（いくつものレコードを指す）。
@@ -127,6 +131,7 @@ func (m *Model) resolveRefs() {
 			}
 		}
 	}
+	m.resolveSubsets(ents)
 }
 
 // 名前の並び（given.関連端.….state など）をたどった結果。

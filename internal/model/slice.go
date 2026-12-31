@@ -118,6 +118,7 @@ func (m *Model) slices() []*slice {
 		return m.sliceCache
 	}
 	m.mustNotPrepare(preparedFlows, "slices")
+	m.readSubsets()
 	// スライスの依存の頂点は、state と、関連端の代わりの state。代わりは後ろに置く（起点には、書いた state が先に選ばれる）
 	states := slices.Clone(m.states)
 	for _, r := range m.directRefs() {

@@ -1511,6 +1511,12 @@ func (p *parser) reference(n Node) (Item, error) {
 			return nil, err
 		}
 	}
+	if p.atKw("subsets") {
+		p.pos++
+		if r.Subsets, err = p.name("the name of the reference this one is a subset of"); err != nil {
+			return nil, err
+		}
+	}
 	if !p.at(TokString, "") {
 		return nil, p.errAt(p.peek(), "references needs a description, in quotes, of the record it points at")
 	}

@@ -83,7 +83,9 @@ type Reference struct {
 	Type    []string `json:"type"`
 	Mult    string   `json:"mult"`
 	Inverse string   `json:"inverse,omitempty"`
-	Text    string   `json:"text"`
+	// 「subsets 名前」。この関連端は、同じレコードの関連端 名前 が指すレコードしか指さない
+	Subsets string `json:"subsets,omitempty"`
+	Text    string `json:"text"`
 }
 
 // entity の中の「unique 名前, 名前」。並べた関連端と項目の値の組が、同じレコードは2つ無い。

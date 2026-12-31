@@ -478,7 +478,7 @@ func (d *drifter) write(b *strings.Builder, v reflect.Value, sc scope, expanding
 			if (t.Name() == "Go" && f.Name == "Mode" || t.Name() == "Case" && (f.Name == "Cancel" || f.Name == "By") ||
 				t.Name() == "LeaveTo" && f.Name == "State" || t.Name() == "Move" && f.Name == "FromConds" || t.Name() == "Given" && f.Name == "Set" || t.Name() == "Init" && (f.Name == "Inner" || f.Name == "Str" || f.Name == "Operand") ||
 				t.Name() == "Given" && (f.Name == "Mult" || f.Name == "Where") ||
-				t.Name() == "Create" && (f.Name == "Mult" || f.Name == "From")) && v.Field(i).IsZero() {
+				t.Name() == "Create" && (f.Name == "Mult" || f.Name == "From") || t.Name() == "Reference" && f.Name == "Subsets") && v.Field(i).IsZero() {
 				continue
 			}
 			// model が作ったかを表す欄（create が作った given、隠れた state に置き換えた create と delete）は、furumospec の文ではない

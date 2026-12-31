@@ -92,7 +92,7 @@ func init() {
 		by as while is to and or implies
 		none any all self back exit
 not maybe applied
-describe references inverse null add remove`) {
+describe references inverse subsets null add remove`) {
 		keywords[k] = true
 	}
 	keywords[OpCommand], keywords[OpQuery] = true, true

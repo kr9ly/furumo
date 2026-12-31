@@ -1393,6 +1393,8 @@ units:
 type unitInv struct {
 	inv    *syntax.Invariant
 	screen bool
+	// 「subsets」を破っていないかを調べる。inv は、報告の位置にだけ使う
+	subset *refEnd
 }
 
 // 調べているinvariant1つ。トリガーか、呼び出したentryが始まったときに作り、終わったときに調べる。
@@ -1413,6 +1415,12 @@ func (g *graph) broken1(t invTrack, set envSet) bool {
 		e := set[k]
 		if t.ui.screen && e.val(goKey) != 0 {
 			continue // goでscreenを離れた
+		}
+		if t.ui.subset != nil {
+			if g.outsideSubset(e, t.ui.subset, t.fc) {
+				return true
+			}
+			continue
 		}
 		one := envSet{}
 		one.add(e)
@@ -1513,7 +1521,13 @@ func (g *graph) finish(st pstate, u *unit) {
 			}
 			g.brokenAt[inv][label] = trailAt{node: g.expanding, step: g.stepLabel(), name: st.name, got: st.got}
 			for _, k := range sortedKeys(st.env) {
-				g.quietRead(func() { g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc) })
+				g.quietRead(func() {
+					if t.ui.subset != nil {
+						g.broken[inv][label] = g.f.describe(st.env[k])
+					} else {
+						g.broken[inv][label] = g.describeAtoms(st.env[k], inv.Expr, t.fc)
+					}
+				})
 				break
 			}
 		}
@@ -1525,14 +1539,15 @@ func (g *graph) invsOf(u *unit) []unitInv {
 	if !ok {
 		for _, it := range statements(u.body) {
 			if inv, ok := it.(*syntax.Invariant); ok {
-				list = append(list, unitInv{inv, false})
+				list = append(list, unitInv{inv: inv})
 			}
 		}
 		for _, scr := range u.sc.sys.chain(u.sc.screen) {
 			for _, inv := range scr.Invariants {
-				list = append(list, unitInv{inv, true})
+				list = append(list, unitInv{inv: inv, screen: true})
 			}
 		}
+		list = append(list, g.m.subsetChecks(u)...)
 		g.invs[u] = list
 	}
 	return list
@@ -2693,7 +2708,11 @@ func (m *Model) reportGraphs() {
 			if len(names) > 1 {
 				more = fmt.Sprintf(". it also happens in %d other way(s) of ending", len(names)-1)
 			}
-			m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
+			if r := m.subsetInvs[inv]; r != nil {
+				m.errf(inv, "there is a path where the trigger ends while \"%s.%s\", declared \"subsets %s\", has a record that is not in \"%s.%s\". trigger: %s. state at that point: %s%s", r.from.Name, r.decl.Name, r.subsetOf.decl.Name, r.from.Name, r.subsetOf.decl.Name, names[0], at[names[0]], more)
+			} else {
+				m.errf(inv, "there is a path where the trigger ends while this invariant does not hold. trigger: %s. state at that point: %s%s", names[0], at[names[0]], more)
+			}
 			m.trail(g.trail(g.brokenAt[inv][names[0]]))
 		}
 		for at, msgs := range m.flow.dangling {

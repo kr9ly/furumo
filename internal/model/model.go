@@ -53,6 +53,9 @@ type Model struct {
 	setAtoms map[*syntax.Atom]setOfRecords
 	// furumospec の、集合を受け取る given の全部
 	starSets []setOfRecords
+	// 「subsets」を書いた関連端と、破られたことを報告する位置
+	subsetRefs []*refEnd
+	subsetInvs map[*syntax.Invariant]*refEnd
 	// 集合のレコードごとの create
 	createEach map[*syntax.Create]*eachCreate
 	// 「delete all」の文から、消す関係の関連端へ
