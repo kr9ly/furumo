@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -385,6 +386,10 @@ func (m *Model) checkPriorNames() {
 			// レコードを作る操作と消す操作も、準備するものとして数える。このscenarioが受け取る種類のレコードを、指した手順が
 			// どの経路でも作るか消すとき。集合を合計や件数で読むシナリオは、経路の条件に、存在のstateが出ない
 			read := m.readEntities(sq)
+			// 始めから存在して無くならないレコードの存在の state は、どの操作も作らないので、準備するものに数えない
+			for _, mk := range made {
+				maps.DeleteFunc(mk, func(st *syntax.State, _ string) bool { return st.Kind == alwaysExistsKind })
+			}
 			makesIn := func(p keptPath) bool {
 				for _, es := range remade {
 					for e := range es {
