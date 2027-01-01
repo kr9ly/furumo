@@ -1473,7 +1473,8 @@ units:
 			}, func() string { return fmt.Sprintf("i%p|%d|", u, bi) + e.encode() })
 			out := make([]end, len(res))
 			for i, r := range res {
-				out[i] = end{r.name, r.env}
+				// 集合に入っている件は、実行の中でだけ読む。グラフのエッジと同じように、終わりで目印を消してから比べる
+				out[i] = end{r.name, g.clearSets(r.env)}
 			}
 			return out
 		}
