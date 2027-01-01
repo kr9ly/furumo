@@ -17,7 +17,7 @@ system 決済 as 外 {
   operation 解放する command { describe "代金を解放する"; result 解放した }
 }
 system サーバー as 外 {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 無い { describe "注文が無い" }
       | 待ち { describe "払われるのを待っている注文" }
       | 済み {
@@ -185,7 +185,7 @@ const setupScopeSrc = `
 actor 利用者
 shape 中 { }
 system アプリ as 中 {
-  entity メモ exit keep { state 有無: 無い { describe "メモが無い" } | 有る { describe "メモがある" } }
+  entity メモ exit keep { external "この題材の操作では作らない"; state 有無: 無い { describe "メモが無い" } | 有る { describe "メモがある" } }
   on 起動する by 利用者 { given メモ: メモ "端末のメモ"
     when メモ.有無 is 無い { go replace 主 } when メモ.有無 is 有る { show "前のメモが残っていると表示される"; go replace 主 } }
   screen 主 { given メモ: メモ "端末のメモ"; show "メモの画面"

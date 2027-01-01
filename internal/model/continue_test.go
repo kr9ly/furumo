@@ -13,8 +13,8 @@ const continueSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 会員 { state 状態: 未登録 | 登録済み }
-  entity 商品 { }
+  entity 会員 { external "この題材の操作では作らない"; state 状態: 未登録 | 登録済み }
+  entity 商品 { external "この題材の操作では作らない" }
   entry ログインする query() by アプリ {
     given 自分: 会員 "ログインする会員"
     when 自分.状態 is 登録済み { result ログインした }

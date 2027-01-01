@@ -9,8 +9,8 @@ import (
 const stepRowsSrc = `actor 人
 shape 中 { }
 system サーバー as 中 {
-  entity 会員 { state 状態: 有効 { describe "有効な会員" } | 停止 { describe "止めた会員" } }
-  entity 写真 { state 状況: 無い { describe "写真が無い" } | 保存済み { describe "写真を保存した" } }
+  entity 会員 { external "この題材の操作では作らない"; state 状態: 有効 { describe "有効な会員" } | 停止 { describe "止めた会員" } }
+  entity 写真 { external "この題材の操作では作らない"; state 状況: 無い { describe "写真が無い" } | 保存済み { describe "写真を保存した" } }
   entry 送る command by アプリ {
     given 会員: 会員 "送る会員"
     given 写真: 写真 "送る写真"

@@ -12,7 +12,7 @@ shape 遠く { fail 届かない not applied }
 shape 中 { }
 system サーバー as 遠く { operation 届ける command { result 届いた } }
 system アプリ as 中 {
-  entity 未送信 exit keep {
+  entity 未送信 exit keep { external "この題材の操作では作らない"
     state 一覧: 空 { describe "未送信の一覧が空" } | 有る { describe "未送信の一覧にメッセージがある" }
   }
   on 起動する by 利用者 { given 未送信: 未送信 "未送信の一覧"; go replace 主 }

@@ -12,7 +12,7 @@ import (
 const pushStepsSrc = `actor 利用者
 shape 中 { }
 system アプリ as 中 {
-  entity 実行 exit reset { state 起動: していない { describe "起動していない" } | している { describe "起動している" } }
+  entity 実行 exit reset { external "この題材の操作では作らない"; state 起動: していない { describe "起動していない" } | している { describe "起動している" } }
   on 起動する by 利用者 { given 実行: 実行 "いまの起動"
     when 実行.起動 is している { never "起動している" }
     when 実行.起動 is していない { move 実行.起動: していない to している; go replace 一覧 } }
@@ -30,7 +30,7 @@ usecase 閉じる by 利用者 { from アプリ.一覧.閉じる; scenario 閉�
 const pushOrLaunchSrc = `actor 利用者
 shape 中 { }
 system アプリ as 中 {
-  entity 実行 exit reset { state 起動: していない { describe "起動していない" } | している { describe "起動している" } }
+  entity 実行 exit reset { external "この題材の操作では作らない"; state 起動: していない { describe "起動していない" } | している { describe "起動している" } }
   on 通知を開く by 利用者 { given 実行: 実行 "いまの起動"
     when 実行.起動 is していない { move 実行.起動: していない to している; go replace 一覧 }
     when 実行.起動 is している { go push トーク } }

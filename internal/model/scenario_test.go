@@ -90,7 +90,7 @@ func TestUsecaseJoinedWhen(t *testing.T) {
 	const srv = `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 物 {
+  entity 物 { external "この題材の操作では作らない"
     state 甲: いいえ { describe "甲でない" } | はい { describe "甲である" }
     state 乙: 内 { describe "乙が内" } | 外 { describe "乙が外" }
   }
@@ -136,7 +136,7 @@ system サーバー as 中 {
 		{"andの中の、値を2つ書いた条件を、値ごとにcaseに", `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 物 {
+  entity 物 { external "この題材の操作では作らない"
     state 甲: いいえ { describe "甲でない" } | はい { describe "甲である" }
     state 丙: 一 { describe "丙が一" } | 二 { describe "丙が二" } | 三 { describe "丙が三" }
   }
@@ -200,7 +200,7 @@ func TestUsecaseGivenNamedLikeScreen(t *testing.T) {
 	src := `actor 人
 shape 端末の中 { }
 system アプリ as 端末の中 { leave { untested "題材" }
-  entity 下書き exit keep { state 状態: 空 { describe "空の下書き" } | 書いた { describe "書いた下書き" } }
+  entity 下書き exit keep { external "この題材の操作では作らない"; state 状態: 空 { describe "空の下書き" } | 書いた { describe "書いた下書き" } }
   on 起動する by 人 { go replace 下書き }
   screen 下書き {
     state 表示: 編集中 { show "編集中" } | 保存した { show "保存した" }

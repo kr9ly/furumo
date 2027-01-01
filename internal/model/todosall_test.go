@@ -28,7 +28,7 @@ system 決済 as 通信 {
   }
 }
 system サーバー as 通信 {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     @todo "T10 entity"
     state 状況: 未払い { describe "まだ払っていない注文"; @todo "T11 state の値" } | 支払い済み { describe "払った注文" }
     many 明細 {
@@ -168,7 +168,7 @@ func TestAnnotationsInE2EChangeNothing(t *testing.T) {
 	plain := `actor 会員
 shape 通信 { fail 未到達 not applied }
 system サーバー as 通信 {
-  entity 注文 { state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" } }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" } }
   entry 支払う command by 会員 {
     given 注文: 注文 "払う注文"
     when 注文.状況 is 支払い済み { fail 支払い済み }

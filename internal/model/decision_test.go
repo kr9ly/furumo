@@ -20,7 +20,7 @@ func TestDecisionResolve(t *testing.T) {
 	const head = `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 予約 { state 状況: 仮 | 確定 }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 仮 | 確定 }
   decision 空きを確かめる() {
     describe "部屋数と予約数から、空きがあるかを確かめる"
     result 空いている
@@ -116,7 +116,7 @@ func TestDecisionBranches(t *testing.T) {
 	const srv = `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 予約 { state 状況: 仮 { describe "仮の予約" } | 確定 { describe "確定した予約" } }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 仮 { describe "仮の予約" } | 確定 { describe "確定した予約" } }
   decision 空きを確かめる() {
     result 空いている
     fail 満室
@@ -221,7 +221,7 @@ func TestDecisionDrift(t *testing.T) {
 	src := `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 予約 { state 状況: 仮 | 確定 }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 仮 | 確定 }
   decision 空きを確かめる() {
     describe "部屋数と予約数から、空きがあるかを確かめる"
     result 空いている

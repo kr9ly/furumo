@@ -49,7 +49,7 @@ system アプリ as 端末の中 {
 }
 system サーバー as 端末の中 {
   entry 受け付ける command by アプリ { describe "受け付ける"; result 受け付けた }
-  entity 口座 { state 枠: 有り { describe "枠がある" } | 無し { describe "枠が無い" } }
+  entity 口座 { external "この題材の操作では作らない"; state 枠: 有り { describe "枠がある" } | 無し { describe "枠が無い" } }
   entry チャージする command by アプリ {
     describe "チャージする"
     given 口座: 口座 "会員の口座"

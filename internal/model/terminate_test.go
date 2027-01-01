@@ -16,7 +16,7 @@ system サーバー as ネットワーク越し {
   operation 同期する command { result 同期できた }
 }
 system アプリ as 端末の中 {
-  entity 端末 exit keep {
+  entity 端末 exit keep { external "この題材の操作では作らない"
     state 同期: 未 { describe "同期していない" }
               | 同期中 { describe "同期している途中"; transient }
               | 済 { describe "同期した" }

@@ -54,7 +54,7 @@ shape 遠く { fail 届かない not applied }
 shape 中 { }
 system サーバー as 遠く { operation 届ける command { result 届いた }; operation 読む query { result 読めた } }
 system アプリ as 中 {
-  entity 未送信 exit keep { state 一覧: 空 { describe "未送信が空" } | 有る { describe "未送信がある" } }
+  entity 未送信 exit keep { external "この題材の操作では作らない"; state 一覧: 空 { describe "未送信が空" } | 有る { describe "未送信がある" } }
   on 起動する by 利用者 { go replace 一覧 }
   screen 一覧 { show "一覧"; on 開く by 利用者 { go push 詳細 } }
   screen 詳細 { given 未送信: 未送信 "未送信"

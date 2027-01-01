@@ -14,7 +14,7 @@ shape 中 { }
 shape 遠く { fail 届かない }
 system 外部 as 遠く { operation 確かめる query { result 確かめた; fail 確かめられない } }
 system サーバー as 中 {
-  entity 記録 { state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
+  entity 記録 { external "この題材の操作では作らない"; state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
   entry 読む query by アプリ { result 読めた }
   entry 書く command by アプリ { given 記録: 記録 "書く記録"
     call 外部.確かめる() { when result 確かめた { } when fail 確かめられない { fail 書けない } when fail 届かない { fail 書けない } }
@@ -36,7 +36,7 @@ usecase 書く { from サーバー.書く { case 外部.確かめる is 確か�
 	doc := testsText(t, m)
 	for _, want := range []string{
 		"| 1 | 書けた | 記録が無い | 1. アプリが読む | 「読めた」を返す |  |\n|  |  |  | 2. アプリが書く | 「書いた」を返す | 記録がある |",
-		"| 3-1 | 書けない |  | 1. アプリが読む | 「読めた」を返す |  |\n|  |  | 外部の「確かめる」の呼び出しがエラー「確かめられない」を返す | 2. アプリが書く | エラー「書けない」を返す | 変わらない |",
+		"| 3-1 | 書けない |  | 1. アプリが読む | 「読めた」を返す |  |\n|  |  | - 外部の「確かめる」の呼び出しがエラー「確かめられない」を返す<br>- 「書く記録」が存在する | 2. アプリが書く | エラー「書けない」を返す | 変わらない |",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%q が無い:\n%s", want, doc)

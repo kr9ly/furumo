@@ -10,7 +10,7 @@ const caseTailSrc = `shape 中 { }
 system 窓口 as 中 { }
 system 台帳 as 中 { operation 調べる query { result 無い; result 有る; fail 期限切れ } }
 system サーバー as 中 {
-  entity 注文 { state 状況: 未払い { describe "まだ払っていない" } | 済み { describe "払った" } }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 未払い { describe "まだ払っていない" } | 済み { describe "払った" } }
   entry 払う query by 窓口 {
     given 注文: 注文 "払う注文"
     when 注文.状況 is 済み { fail 払い済み }

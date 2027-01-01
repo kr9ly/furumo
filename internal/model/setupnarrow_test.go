@@ -23,7 +23,7 @@ system サーバー as 中 {
   }
 }
 system レジ as 中 {
-  entity 会計 { state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
+  entity 会計 { external "この題材の操作では作らない"; state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
   on 確定する by 店員 {
     given 会計: 会計 "扱う会計"
     given 売上: サーバー.売上 "その会計の売上"

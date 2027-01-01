@@ -303,7 +303,7 @@ func TestGraphIdempotent(t *testing.T) {
 	const head = `actor 利用者
 shape 中 { }
 system A as 中 {
-  entity 注文 { state 状況: 受付 | 処理中 | 完了 }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 受付 | 処理中 | 完了 }
 `
 	// 呼び出すたびに1つ先へ進む。2回実行すると、1回では到達しないstateになる。
 	step := head + `  entry 進める command by 利用者 idempotent {
@@ -339,7 +339,7 @@ func TestGraphIdempotentEachEntry(t *testing.T) {
 	src := `actor 利用者
 shape 中 { }
 system A as 中 {
-  entity 注文 { state 状況: 受付 | 処理中 | 完了 }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 受付 | 処理中 | 完了 }
 `
 	for _, name := range []string{"進める", "先へ送る"} {
 		src += `  entry ` + name + ` command by 利用者 idempotent {
@@ -372,7 +372,7 @@ func TestGraphEntryCalledFromOutsideSlice(t *testing.T) {
 shape 網 { fail 落ちた not applied }
 shape 中 { }
 system 鯖 as 網 {
-  entity 鍵 { state 状態: 無い | 有る }
+  entity 鍵 { external "この題材の操作では作らない"; state 状態: 無い | 有る }
   entry 作る command(鍵: 鍵) by 端 {
     move 鍵.状態: 無い | 有る to 有る
     result 作った
@@ -457,7 +457,7 @@ system 倉庫 as 中 {
   operation 記録する query { result 記録した }
 }
 system 鯖 as 網 {
-  entity 鍵 { state 状態: 無い | 有る }
+  entity 鍵 { external "この題材の操作では作らない"; state 状態: 無い | 有る }
   entry 作る command(鍵: 鍵) by 端 {
     when 鍵.状態 is 有る { result 作った }
     when 鍵.状態 is 無い {
@@ -1141,7 +1141,7 @@ func TestGraphFreshInstance(t *testing.T) {
 shape 端末の中 { }
 shape 遠い { fail 通信できない not applied }
 system サーバー as 遠い {
-  entity 鍵 { state 有無: 無い { describe "作っていない鍵" } | 有る { describe "作った鍵" } }
+  entity 鍵 { external "この題材の操作では作らない"; state 有無: 無い { describe "作っていない鍵" } | 有る { describe "作った鍵" } }
   entry 作る command() by アプリ {
     given 鍵: 鍵 "作る鍵"
     when 鍵.有無 is 有る { fail 作ってある }

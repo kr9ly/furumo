@@ -11,7 +11,7 @@ const tailPickSrc = `actor 利用者
 shape 中 { }
 system 外 as 中 { operation 数える query { result 多い; result 少ない } }
 system サーバー as 中 {
-  entity 申込 { state 状況: 未 { describe "申し込んでいない" } | 済 { describe "申し込んである" } | 停止 { describe "止めてある" } }
+  entity 申込 { external "この題材の操作では作らない"; state 状況: 未 { describe "申し込んでいない" } | 済 { describe "申し込んである" } | 停止 { describe "止めてある" } }
   entry 読む query by アプリ { given 申込: 申込 "申込"
     when 申込.状況 is 未 { call 外.数える() { when result 多い { result 空きが多かった } when result 少ない { result 空きが少なかった } } }
     when 申込.状況 is 済 { result 済だった } when 申込.状況 is 停止 { result 停止だった } }

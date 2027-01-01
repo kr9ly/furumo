@@ -15,7 +15,7 @@ system 決済 as ネットワーク越し {
 }
 
 system 注文サーバー as ネットワーク越し {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 無い | 受付済み | 支払い済み | 取り消し済み
   }
 

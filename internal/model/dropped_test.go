@@ -28,7 +28,7 @@ func TestDroppedE2EWarning(t *testing.T) {
 const droppedSrc = `actor 利用者
 shape 中 { }
 system サーバー as 中 {
-  entity 印 { state 登録: 無い { describe "入っていない" } | 入っている { describe "入っている" } }
+  entity 印 { external "この題材の操作では作らない"; state 登録: 無い { describe "入っていない" } | 入っている { describe "入っている" } }
   entry 読む query by アプリ { given 印: 印 "印"
     when 印.登録 is 無い { result 無かった } when 印.登録 is 入っている { result 有った } }
   entry 入れる command by アプリ { given 印: 印 "印"

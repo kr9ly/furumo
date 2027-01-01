@@ -68,7 +68,7 @@ func TestDerivedStepPathsEntryState(t *testing.T) {
 	m := buildE2E(t, `actor 利用者
 shape 中 { }
 system サーバー as 中 {
-  entity 記録 { state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
+  entity 記録 { external "この題材の操作では作らない"; state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
   entry 書く command by アプリ { given 記録: 記録 "書く記録"
     when 記録.有無 is 無い { move 記録.有無: 無い to 有る; result 書いた } when 記録.有無 is 有る { result 済みだった } }
 }

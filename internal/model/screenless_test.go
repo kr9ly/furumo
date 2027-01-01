@@ -120,7 +120,7 @@ shape 端末の中 { }
 system 受付端末 as 端末の中 {
   describe "入場口の受付端末"
 
-  entity 端末 {
+  entity 端末 { external "この題材の操作では作らない"
     state 状況: 待機 { describe "読み取りを待っている" }
               | 確認中 { describe "台帳に照会している" }
               | 保留 { describe "結果が分からず、読み直しを待っている" }
@@ -153,7 +153,7 @@ system 受付端末 as 端末の中 {
 system 台帳 as ネットワーク越し {
   describe "入場券の台帳のサーバー"
 
-  entity 入場券 {
+  entity 入場券 { external "この題材の操作では作らない"
     state 使用: 未使用 { describe "未使用の入場券" }
               | 使用済み { describe "使用済みの入場券" }
   }

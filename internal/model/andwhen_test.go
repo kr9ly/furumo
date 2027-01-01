@@ -10,7 +10,7 @@ const andWhenSrc = `actor 利用者
 shape 中 { }
 system サーバー as 中 { operation ログインする command { result ログインした; fail 違う } }
 system アプリ as 中 {
-  entity 端末 exit keep { state ログイン: していない { describe "ログインしていない" } | 済み { describe "ログインしている" } }
+  entity 端末 exit keep { external "この題材の操作では作らない"; state ログイン: していない { describe "ログインしていない" } | 済み { describe "ログインしている" } }
   on 起動する by 利用者 { go replace ログイン }
   screen ログイン {
     given 端末: 端末 "使っている端末"

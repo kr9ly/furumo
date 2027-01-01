@@ -12,7 +12,7 @@ import (
 const neverValuesSpec = `actor 会員
 shape 遠い { fail 通信できない not applied }
 system 店 as 遠い {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 未払い { describe "まだ払っていない注文" } | 支払い済み { describe "払った注文" }
   }
   decision 会員の種類を確かめる() {

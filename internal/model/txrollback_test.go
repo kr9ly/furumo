@@ -12,7 +12,7 @@ const txRollbackSrc = `actor 利用者
 shape 中 { }
 system 保管庫 as 中 { operation 書く command { result 書けた; fail 書けない } }
 system S as 中 {
-  entity 写真 { state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
+  entity 写真 { external "この題材の操作では作らない"; state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
   entry 送る command by 利用者 {
     given 写真: 写真 "送る写真"
     when 写真.状況 is 済み { result 受付済みだった }
@@ -206,7 +206,7 @@ system サーバー as 遠い {
   operation 送る command { result 送れた }
 }
 system アプリ as 端末の中 {
-  entity 下書き exit keep { state 状況: 無い { describe "下書きが無い" } | 送信待ち { describe "下書きを送信待ちにした" } }
+  entity 下書き exit keep { external "この題材の操作では作らない"; state 状況: 無い { describe "下書きが無い" } | 送信待ち { describe "下書きを送信待ちにした" } }
   on 起動する by 人 { describe "起動する"; go replace 画面 }
   screen 画面 {
     describe "画面"

@@ -13,7 +13,7 @@ const contWriteSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない not applied }
 system サーバー as 遠い {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 返品: 無し { describe "返品していない注文" } | 受付済み { describe "返品を受け付けた注文" }
   }
   entry 詳細を読む query() by アプリ {
@@ -68,7 +68,7 @@ func TestE2EContinuationReadsWrites(t *testing.T) {
 	doc := testsText(t, buildE2E(t, contWriteSrc))
 	for _, want := range []string{
 		// ユースケースのトリガーが書いた値
-		"| 1 | 返品を申し込む | 「返品する注文」: 返品していない注文 |",
+		"| 1 | 返品を申し込む | - 「返品する注文」: 返品していない注文<br>- 「見る注文」が存在する |",
 		"| 3. 申し込む | 1. 受け付けたと表示される<br>2. 注文の画面へ戻る<br>3. 読み込み中と表示される<br>4. 返品を受け付けたと表示される | 「返品する注文」: 返品を受け付けた注文 |",
 		// meanwhile で指したシナリオが書いた値
 		"| 4. 申し込む | 1. もう受け付けてあると表示される<br>2. 注文の画面へ戻る<br>3. 読み込み中と表示される<br>4. 返品を受け付けたと表示される | 変わらない |",
@@ -93,7 +93,7 @@ const contUsualSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない not applied }
 system サーバー as 遠い {
-  entity 届け先 { state いつもの: いいえ { describe "いつものではない届け先" } | はい { describe "いつもの届け先" } }
+  entity 届け先 { external "この題材の操作では作らない"; state いつもの: いいえ { describe "いつものではない届け先" } | はい { describe "いつもの届け先" } }
   entry 一覧を読む query() by アプリ {
     given 見る: 届け先 "一覧の届け先"
     when 見る.いつもの is はい { result いつものがあった }
@@ -150,7 +150,7 @@ usecase いつものにする by 人 {
 
 func TestE2EContinuationKeepsStartReads(t *testing.T) {
 	doc := testsText(t, buildE2E(t, contUsualSrc))
-	if want := "| 1-1 | いつもの届け先を変える | 「それまでいつものだった届け先」: いつもの届け先 |"; !strings.Contains(doc, want) {
+	if want := "| 1-1 | いつもの届け先を変える | - 「それまでいつものだった届け先」: いつもの届け先<br>- 「いつものにする届け先」が存在する<br>- 「一覧の届け先」が存在する |"; !strings.Contains(doc, want) {
 		t.Errorf("%q がE2Eテストの仕様書に無い:\n%s", want, doc)
 	}
 }

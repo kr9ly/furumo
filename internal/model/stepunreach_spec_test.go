@@ -8,8 +8,8 @@ import (
 const stepUnreachSrc = `shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
-  entity 予約 { state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
+  entity 会員 { external "この題材の操作では作らない" }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
   decision 期限を確かめる() { describe "期限を過ぎたかを確かめる"; result 期限内; result 期限切れ }
   entry 用意する command by 窓口 {
     describe "本を用意する"
@@ -55,7 +55,7 @@ usecase 期限を調べる { from サーバー.期限を調べる {
 // 前は、テストデータと coverage だけが実行不可能と言い、テスト仕様書には何も書かれなかった。
 func TestStepUnreachablePrecondition(t *testing.T) {
 	doc := renderDoc(buildSrc(t, stepUnreachSrc), "scenario-tests")
-	want := "| 2 | 取り消す | 用意を待っている | 1. 「用意する」を行う |  |  |\n|  |  | - （手順1のあと）今日が期限の日より後<br>- 実行不可能（手順1のあとの値では、「今日が期限の日より後」は成り立たない） | 2. 窓口が期限を過ぎた予約を取り消す |"
+	want := "| 2 | 取り消す | - 用意を待っている<br>- 「予約した会員」が存在する | 1. 「用意する」を行う |  |  |\n|  |  | - （手順1のあと）今日が期限の日より後<br>- 実行不可能（手順1のあとの値では、「今日が期限の日より後」は成り立たない） | 2. 窓口が期限を過ぎた予約を取り消す | 「取り消した」を返す | 取り消した |"
 	if !strings.Contains(doc, want) {
 		t.Errorf("%q が無い:\n%s", want, doc)
 	}

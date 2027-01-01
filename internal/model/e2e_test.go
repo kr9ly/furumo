@@ -13,7 +13,7 @@ const e2eSrc = `actor 利用者
 shape 中 { }
 shape 外 { fail 通信できない not applied }
 system サーバー as 外 {
-  entity 注文 { state 状況: 支払い待ち { describe "支払いを待っている注文" } | 取り消し済み { describe "取り消された注文" } }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 支払い待ち { describe "支払いを待っている注文" } | 取り消し済み { describe "取り消された注文" } }
   entry 読む query by アプリ {
     given 注文: 注文 "開いた注文"
     when 注文.状況 is 支払い待ち { result 待ちだった }
@@ -270,7 +270,7 @@ func TestE2ENumbering(t *testing.T) {
 // E2Eテストでは、テストケースをまとめない（2026-12-24）。利用者に見える違いが無くても、事前条件
 // （カードで払った注文か、コンビニで払った注文か）が違う経路は、別のテストケースとして載る。呼ぶentryにusecaseがあっても無くても同じ。
 func TestE2ENoMerge(t *testing.T) {
-	src := strings.Replace(e2eSrc, "entity 注文 { state 状況:", "entity 注文 { state 方法: カード { describe \"カードで払った注文\" } | コンビニ { describe \"コンビニで払った注文\" }\n    state 状況:", 1)
+	src := strings.Replace(e2eSrc, "entity 注文 { external \"この題材の操作では作らない\"; state 状況:", "entity 注文 { external \"この題材の操作では作らない\"; state 方法: カード { describe \"カードで払った注文\" } | コンビニ { describe \"コンビニで払った注文\" }\n    state 状況:", 1)
 	src = strings.Replace(src, `    when 注文.状況 is 支払い待ち {
       move 注文.状況: 支払い待ち to 取り消し済み
       result 取り消した

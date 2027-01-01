@@ -95,7 +95,7 @@ func TestValueTestsWithoutE2E(t *testing.T) {
 	src := `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 物 { state 乙: 内 | 外 }
+  entity 物 { external "この題材の操作では作らない"; state 乙: 内 | 外 }
   entry 試す command by 呼ぶ側 {
     given 物: 物 "対象"
     when 物.乙 is 外 { fail 外だった }
@@ -136,7 +136,7 @@ func TestScenarioTestsWithoutE2E(t *testing.T) {
 	src := `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 物 { state 乙: 内 | 外 }
+  entity 物 { external "この題材の操作では作らない"; state 乙: 内 | 外 }
   entry 試す command by 呼ぶ側 {
     given 物: 物 "対象"
     when 物.乙 is 外 { fail 外だった }
@@ -176,7 +176,7 @@ func TestCoverageE2EWithoutCaller(t *testing.T) {
 	src := `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 物 { state 乙: 内 | 外 }
+  entity 物 { external "この題材の操作では作らない"; state 乙: 内 | 外 }
   entry 試す command by 呼ぶ側 {
     given 物: 物 "対象"
     when 物.乙 is 外 { fail 外だった }
@@ -205,7 +205,7 @@ func TestPreconditionAndWithValues(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(`shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 待ち { describe "払われるのを待っている注文" } | 済み { describe "支払いが済んだ注文" } | 発送済み { describe "発送した注文" }
     state 取り消し: 無し { describe "取り消しを受けていない注文" } | 取り消し中 { describe "取り消している途中の注文" }
   }
@@ -241,7 +241,7 @@ func TestDecisionNotInSequences(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.furumospec"), []byte(`shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 予約 { state 状況: 仮 { describe "仮の予約" } | 確定 { describe "確定した予約" } }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 仮 { describe "仮の予約" } | 確定 { describe "確定した予約" } }
   decision 空きを確かめる() {
     result 空いている
     fail 満室
@@ -354,7 +354,7 @@ func TestExitKeepIntro(t *testing.T) {
 shape 中 { }
 system サーバー as 中 { entity 記録 { state 有無: 無い | 有る } entry 読む query by アプリ { result 読めた } }
 system アプリ as 中 {
-  entity 端末 exit keep { state ログイン: していない { describe "アプリでログインしていない" } | している { describe "アプリでログインしている" } }
+  entity 端末 exit keep { external "この題材の操作では作らない"; state ログイン: していない { describe "アプリでログインしていない" } | している { describe "アプリでログインしている" } }
   on 起動する by 利用者 { given 端末: 端末 "この端末"
  when 端末.ログイン is していない { go replace 主 } when 端末.ログイン is している { go replace 主 } }
   screen 主 {

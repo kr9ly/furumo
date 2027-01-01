@@ -14,7 +14,7 @@ const e2eCannotSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 注文 { state 状況: 未着 { describe "届いていない注文" } | 届いた { describe "届いた注文" } }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 未着 { describe "届いていない注文" } | 届いた { describe "届いた注文" } }
   entry 詳細を読む query() by アプリ {
     given 品: 注文 "見る注文"
     when 品.状況 is 届いた { result 返品できた }
@@ -191,7 +191,7 @@ func TestE2ECannotNestedGuard(t *testing.T) {
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 注文 { state 状況: 未着 { describe "届いていない注文" } | 届いた { describe "届いた注文" } }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 未着 { describe "届いていない注文" } | 届いた { describe "届いた注文" } }
   entry 詳細を読む query() by アプリ {
     given 品: 注文 "見る注文"
     when 品.状況 is 届いた { result 返品できた }

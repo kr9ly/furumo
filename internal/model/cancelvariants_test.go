@@ -99,7 +99,7 @@ func TestCancelVariants(t *testing.T) {
 const hiddenCallSrc = `actor 人
 shape 中 { }
 system サーバー as 中 {
-  entity 記録 { state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
+  entity 記録 { external "この題材の操作では作らない"; state 有無: 無い { describe "記録が無い" } | 有る { describe "記録がある" } }
   entry 届ける command by アプリ {
     given 記録: 記録 "記録"
     when 記録.有無 is 無い { move 記録.有無: 無い to 有る; result 届いた }

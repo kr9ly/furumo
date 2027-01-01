@@ -14,14 +14,14 @@ actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 読む query() by アプリ {
     given r: 記録 "読む記録"
     result 読めた
   }
 }
 system アプリ as 端末の中 {
-  entity 端末 exit keep { state 印: 無し { describe "印が無い" } | 有り { describe "印が有る" } }
+  entity 端末 exit keep { external "この題材の操作では作らない"; state 印: 無し { describe "印が無い" } | 有り { describe "印が有る" } }
   on 起動する by 人 { describe "アプリを起動する"; go replace 一覧 }
   screen 一覧 {
     describe "一覧の画面"

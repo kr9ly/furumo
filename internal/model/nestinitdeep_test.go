@@ -9,7 +9,7 @@ import (
 const deepInitSrc = `actor 利用者
 shape 中 { }
 system サーバー as 中 {
-  entity カート { state 中身: 空 { describe "空" } | 買える { describe "買える" } | 買えない { describe "買えない商品がある" } }
+  entity カート { external "この題材の操作では作らない"; state 中身: 空 { describe "空" } | 買える { describe "買える" } | 買えない { describe "買えない商品がある" } }
   entry 読む query by アプリ { given カート: カート "カート"
     when カート.中身 is 空 { result 空 } when カート.中身 is 買える { result 購入可 } when カート.中身 is 買えない { result 購入できない商品あり } }
 }

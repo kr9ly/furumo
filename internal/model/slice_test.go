@@ -12,8 +12,8 @@ func TestSlices(t *testing.T) {
 shape 中 { }
 system S as 中 {
   entity 鍵 { state 状態: 無効 | 有効 { external "ログインで変わる" } }
-  entity 注文 { state 状況: 受付 | 発送 | 取り消し }
-  entity 商品 { state 公開: 非公開 | 公開中
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 受付 | 発送 | 取り消し }
+  entity 商品 { external "この題材の操作では作らない"; state 公開: 非公開 | 公開中
     many 画像 { state 状態: 仮 | 確定 } }
   entry 発送する command by 管理者 {
     given 鍵: 鍵 "要求の鍵"
@@ -58,8 +58,8 @@ system S as 中 {
 	// 鍵は全部のentryが読むが、変えるトリガーが無いので、注文と商品のスライスをつながない。
 	// 注文は、入れ替えるが2件を使うので、3の2乗。商品の画像は、値ごとの有無で、2の2乗。
 	want := []string{
-		"S.注文.状況,S.鍵.状態 / S.入れ替える,S.発送する / 18",
-		"S.商品.公開,S.商品.画像.状態,S.鍵.状態 / S.公開する / 16",
+		"S.注文.状況,S.鍵.状態 / S.入れ替える,S.発送する / 72",
+		"S.商品.公開,S.商品.画像.状態,S.鍵.状態 / S.公開する / 32",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("スライスが違う。\n結果:\n%s\n期待:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

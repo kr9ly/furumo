@@ -15,7 +15,7 @@ func appEntitySrc(closeOp, exit string) string {
 shape 端末の中 { }
 system アプリ as 端末の中 {
   leave { untested "テストの題材" }
-  entity 端末` + exit + ` {
+  entity 端末` + exit + ` { external "この題材の操作では作らない"
     state ログイン: していない { describe "ログインしていない" } | している { describe "ログインしている" }
   }
   on 起動する by 利用者 {
@@ -167,7 +167,7 @@ func TestEntityExit(t *testing.T) {
 	if got := msgs(appEntitySrc("", "keep")); len(got) != 0 {
 		t.Errorf("go exit が無いのに書いた: %q", got)
 	}
-	server := "shape 遠い { fail 通信できない }\nsystem サーバー as 遠い {\n  entity 会員 exit keep { state 状態: 無い | 有る }\n}\n"
+	server := "shape 遠い { fail 通信できない }\nsystem サーバー as 遠い {\n  entity 会員 exit keep { external \"この題材の操作では作らない\"; state 状態: 無い | 有る }\n}\n"
 	want = `entity "会員" has exit keep, but system "サーバー" has no screen, so it is never closed. remove exit keep`
 	if got := msgs(server); len(got) != 1 || got[0] != want {
 		t.Errorf("画面の無いsystemに書いた: %q", got)
@@ -202,7 +202,7 @@ system サーバー as 外 {
 }
 system アプリ as 中 {
   leave { untested "テストの題材" }
-  entity 端末 exit keep {
+  entity 端末 exit keep { external "この題材の操作では作らない"
     state ログイン: していない { describe "アプリでログインしていない" } | している { describe "アプリでログインしている" }
   }
   on 起動する by 利用者 {
@@ -337,7 +337,7 @@ system 決済 as 外 {
   operation 返金する command { describe "払われた代金を返金する"; result 返金した }
 }
 system サーバー as 外 {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 支払い: カード { describe "カードで払った注文" } | コンビニ { describe "コンビニで払った注文" }
   }
   entry 取り消す command by アプリ {

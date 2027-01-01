@@ -65,7 +65,7 @@ func TestSplitFiles(t *testing.T) {
 
 func TestChildSeesParent(t *testing.T) {
 	diags := build(t, base+`system アプリ as 端末の中 {
-		entity 設定 { state 表示: 明るい | 暗い }
+		entity 設定 { external "この題材の操作では作らない"; state 表示: 明るい | 暗い }
 		screen トップ {
 			given 設定: 設定 "この端末の設定"
 			state ドロワー: 閉じている | 開いている
@@ -133,11 +133,11 @@ func TestResolveErrors(t *testing.T) {
 		{"無いentity", []string{base + `system A as 端末の中 {
 			entry e query by 利用者 { given 注文: 注文 "x"; result 済んだ } }`}, `entity "注文" does not exist`},
 		{"子の条件の無い子のstate", []string{base + `system A as 端末の中 {
-			entity 注文 { many 明細 { state 状況: p | q } }
+			entity 注文 { external "この題材の操作では作らない"; many 明細 { state 状況: p | q } }
 			entry e query by 利用者 { given 注文: 注文 "x"
 				when 注文.明細.状況 is p { }; result 済んだ } }`}, "write none, any, or all at the start of the condition"},
 		{"allの無い子のmove", []string{base + `system A as 端末の中 {
-			entity 注文 { many 明細 { state 状況: p | q } }
+			entity 注文 { external "この題材の操作では作らない"; many 明細 { state 状況: p | q } }
 			entry e command by 利用者 { given 注文: 注文 "x"
 				move 注文.明細.状況: p to q
 				result 済んだ } }`}, `write "move all"`},

@@ -10,7 +10,7 @@ import (
 const decisionSeqSrc = `shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { state 有無: 有る { describe "予約がある" } | 無い { describe "予約が無い" } }
+  entity 会員 { external "この題材の操作では作らない"; state 有無: 有る { describe "予約がある" } | 無い { describe "予約が無い" } }
   decision 最後か() { describe "最後の1件か"; result まだ残る; result 最後 }
   entry 取り消す command by 窓口 { describe "取り消す"; given 会員: 会員 "会員"
     call 最後か() { when result まだ残る { } when result 最後 { move 会員.有無: 有る | 無い to 無い } }

@@ -14,7 +14,7 @@ system サーバー as 遠い {
   operation 送る command { result 送れた }
 }
 system アプリ as 端末の中 {
-  entity 下書き exit keep { state 状況: 無い { describe "下書きが無い" } | 送信待ち { describe "下書きを送信待ちにした" } }
+  entity 下書き exit keep { external "この題材の操作では作らない"; state 状況: 無い { describe "下書きが無い" } | 送信待ち { describe "下書きを送信待ちにした" } }
   on 起動する by 人 { describe "起動する"; go replace 画面 }
   screen 画面 {
     describe "画面"

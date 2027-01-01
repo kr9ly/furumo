@@ -24,7 +24,7 @@ func TestDriftTextSkipsEmptyNewFields(t *testing.T) {
 // 前は置いていて、サーバーのシナリオの drift のハッシュが変わった。
 func TestNoSiblingsMarkForEntity(t *testing.T) {
 	m := buildSrc(t, world+`system B as 端末の中 {
-  entity 注文 { state 状況: 受付 { describe "受付" } | 確定 { describe "確定"
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 受付 { describe "受付" } | 確定 { describe "確定"
       state 発送: 未発送 { describe "未発送" } | 発送済み { describe "発送済み" }
       state 支払い: 未払い { describe "未払い" } | 支払い済み { describe "支払い済み" } } }
   entry 発送する command by 利用者 { given 注文: 注文 "注文"

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const two = `system A as 端末の中 { entity 品 { state 状況: 無い | ある }
+const two = `system A as 端末の中 { entity 品 { external "この題材の操作では作らない"; state 状況: 無い | ある }
 	on 入れる by 利用者 { given c: 品 "入れる品"; when c.状況 is 無い { move c.状況: 無い to ある }; when c.状況 is ある { ignore } }
 	on x by 利用者 {
 	given a: 品 "1つ目"

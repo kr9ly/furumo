@@ -13,7 +13,7 @@ const leaveInContSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 読む query() by アプリ {
     given r: 記録 "読む記録"
     result 読めた
@@ -55,7 +55,7 @@ const leaveInDoSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 読む query() by アプリ {
     given r: 記録 "読む記録"
     result 読めた
@@ -138,7 +138,7 @@ const leaveAfterRaceSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 読む query() by アプリ {
     given r: 記録 "読む記録"
     result 読めた
@@ -219,7 +219,7 @@ const relaunchSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない not applied }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 保存する command() by アプリ {
     given r: 記録 "保存する記録"
     result 保存した
@@ -371,7 +371,7 @@ const leavePolicySrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない; fail 切れた }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 読む query() by アプリ {
     given r: 記録 "読む記録"
     result 読めた
@@ -432,7 +432,7 @@ const leaveRestSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない; fail 切れた }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 読む query() by アプリ {
     given r: 記録 "読む記録"
     result 読めた

@@ -13,16 +13,16 @@ import (
 const refSys = `actor 管理者
 shape 越し { fail 届かない not applied }
 system S as 越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 確定 | 統合済み
     references 統合先: 会員 [0..1] "統合先の会員"
     references 統合元: 会員 [*] inverse 統合先 "統合元の会員"
   }
-  entity 端末 {
+  entity 端末 { external "この題材の操作では作らない"
     state 状態: 登録済み | 失効済み
     references いまの認証キー: 認証キー [0..1] "端末がいま使っている認証キー"
   }
-  entity 認証キー {
+  entity 認証キー { external "この題材の操作では作らない"
     state 状態: 有効 | 無効
     references 端末: 端末 [1] "この認証キーを使う端末"
   }
@@ -403,13 +403,13 @@ func TestReferencesSetChange(t *testing.T) {
 	sys := `actor 管理者
 shape 越し { fail 届かない not applied }
 system S as 越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 | 退会済み
     references グループ: グループ [*] "会員を追加したグループ"
     references 推薦者: 会員 [0..1] "推薦者の会員"
     many 連絡先 { state 種類: 電話 | メール }
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     state 状態: 有効 | 削除済み
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
@@ -491,7 +491,7 @@ func TestReferencesStatelessMany(t *testing.T) {
 	for _, d := range build(t, `actor 利用者
 shape 越し { fail 届かない not applied }
 system S as 越し {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状態: 仮 | 確定
     many 明細 { }
   }
@@ -908,7 +908,7 @@ system S as 越し {
   entity 届け先 {
     state 登録: 未登録 { describe "登録していない届け先" } | 登録済み { describe "登録した届け先" }
   }
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 未作成 { describe "作っていない注文" } | 確定 { describe "確定した注文" }
     references 届け先: 届け先 [0..1] "注文を届ける届け先"
   }
@@ -1022,7 +1022,7 @@ system 決済サービス as ネットワーク越し {
 
 system 店サーバー as ネットワーク越し {
   describe "注文を受けるサーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 未払い { describe "まだ払っていない注文" }
               | 支払い済み { describe "払った注文"; @note "終わりの値" }
     state 受付: 未受付 { describe "まだ支払いを受け付けていない注文" }
@@ -1065,7 +1065,7 @@ system 決済サービス as ネットワーク越し {
 
 system 店サーバー as ネットワーク越し {
   describe "注文を受けるサーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 未払い { describe "まだ払っていない注文" }
               | 支払い済み { describe "払った注文"; @note "終わりの値" }
               | 取消済み { describe "取り消した注文"; @note "終わりの値" }

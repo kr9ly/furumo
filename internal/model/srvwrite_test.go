@@ -77,7 +77,7 @@ func TestSameEntityGivensNamed(t *testing.T) {
 shape 外 { fail 通信できない not applied }
 system アプリ as 外 { }
 system サーバー as 外 {
-  entity 届け先 { state 登録: 無い { describe "届け先が登録されていない" } | 有る { describe "届け先が登録されている" } }
+  entity 届け先 { external "この題材の操作では作らない"; state 登録: 無い { describe "届け先が登録されていない" } | 有る { describe "届け先が登録されている" } }
   entry いつものにする command by アプリ {
     given 新: 届け先 "いつものにする届け先"
     given 前: 届け先 "それまでいつものだった届け先"

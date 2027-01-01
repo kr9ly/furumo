@@ -10,7 +10,7 @@ import (
 const outerLeaveSrc = `actor 利用者
 shape 中 { }
 system サーバー as 中 {
-  entity 品 { state 在庫: 無い { describe "在庫が無い" } | 有る { describe "在庫がある" } }
+  entity 品 { external "この題材の操作では作らない"; state 在庫: 無い { describe "在庫が無い" } | 有る { describe "在庫がある" } }
   entry 読む query by アプリ { given 品: 品 "品"
     when 品.在庫 is 無い { result 在庫なし } when 品.在庫 is 有る { result 在庫あり } }
 }

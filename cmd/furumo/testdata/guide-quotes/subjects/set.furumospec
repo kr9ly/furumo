@@ -2,7 +2,7 @@ actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }
   decision 金額を判定する() { result 多い; result 少ない }

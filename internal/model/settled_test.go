@@ -11,7 +11,7 @@ actor 利用者
 shape 中 { }
 system サーバー as 中 { operation 届ける command { result 届いた } }
 system アプリ as 中 {
-  entity 未送信 exit keep { state 一覧: 空 { describe "未送信が空" } | 有る { describe "未送信がある" } }
+  entity 未送信 exit keep { external "この題材の操作では作らない"; state 一覧: 空 { describe "未送信が空" } | 有る { describe "未送信がある" } }
   on 起動する by 利用者 { go replace 主 }
   screen 主 { given 未送信: 未送信 "未送信"
     state 送信: していない { describe "送っていない"; show "送信ボタン" } | 送信中 { describe "送っている"; show "送信中" }

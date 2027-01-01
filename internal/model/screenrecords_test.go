@@ -9,7 +9,7 @@ import (
 const screenRecordsSrc = `actor 利用者
 shape 中 { }
 system アプリ as 中 {
-  entity 下書き exit keep { state 状態: まだ { describe "下書きがまだ" } | 済み { describe "下書きを保存した" } }
+  entity 下書き exit keep { external "この題材の操作では作らない"; state 状態: まだ { describe "下書きがまだ" } | 済み { describe "下書きを保存した" } }
   on 起動する by 利用者 { go replace 一覧 }
   screen 一覧 { given 下書き: 下書き "見ている下書き"; given 別: 下書き "別の下書き"
     show "一覧"
@@ -48,7 +48,7 @@ func TestScreenRecordsWarning(t *testing.T) {
 func TestScreenRecordsNoWarning(t *testing.T) {
 	src := strings.Replace(screenRecordsSrc, `given 別: 下書き "別の下書き"`, `given 別2: 下書き2 "別の何か"`, 1)
 	src = strings.Replace(src, `go push 詳細(別)`, `go push 詳細(下書き)`, 1)
-	src = strings.Replace(src, "  on 起動する", "  entity 下書き2 exit keep { state 状態: まだ { describe \"まだ\" } | 済み { describe \"済み\" } }\n  on 起動する", 1)
+	src = strings.Replace(src, "  on 起動する", "  entity 下書き2 exit keep { external \"この題材の操作では作らない\"; state 状態: まだ { describe \"まだ\" } | 済み { describe \"済み\" } }\n  on 起動する", 1)
 	m := buildSrc(t, src)
 	for _, d := range m.diags {
 		if strings.Contains(d.Msg, "records of entity") {

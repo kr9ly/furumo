@@ -12,7 +12,7 @@ const priorGivenSrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない not applied }
 system サーバー as 遠い {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 返品: 無し { describe "返品していない注文" } | 受付済み { describe "返品を受け付けた注文" }
   }
   entry 詳細を読む query() by アプリ {
@@ -77,7 +77,7 @@ func TestSetupPathKeepsState(t *testing.T) {
 	src := `actor 利用者
 shape 中 { }
 system S as 中 {
-  entity 写真 { state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
+  entity 写真 { external "この題材の操作では作らない"; state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
   entry 送る command by 利用者 {
     given 写真: 写真 "送る写真"
     when 写真.状況 is 済み { result 送れた }
@@ -132,7 +132,7 @@ func TestManualScenarioInToc(t *testing.T) {
 	m := buildSrc(t, `actor 利用者
 shape 中 { }
 system S as 中 {
-  entity 写真 { state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
+  entity 写真 { external "この題材の操作では作らない"; state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
   entry 見る query by 利用者 {
     given 写真: 写真 "見る写真"
     when 写真.状況 is 済み { result 見えた }

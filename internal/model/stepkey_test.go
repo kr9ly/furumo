@@ -16,7 +16,7 @@ const stepKeySrc = `actor 人
 shape 端末の中 { }
 shape 遠い { fail 通信できない }
 system サーバー as 遠い {
-  entity 記録 { }
+  entity 記録 { external "この題材の操作では作らない" }
   entry 保存する query() by アプリ {
     given r: 記録 "保存する設定"
     result 保存した

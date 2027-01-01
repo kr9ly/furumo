@@ -11,7 +11,7 @@ import (
 const expandSetupSrc = `actor 利用者
 shape 中 { }
 system サーバー as 中 {
-  entity 会員 { state 有無: 無い { describe "予約が無い" } | 有る { describe "予約がある" } }
+  entity 会員 { external "この題材の操作では作らない"; state 有無: 無い { describe "予約が無い" } | 有る { describe "予約がある" } }
   entry 予約する command by アプリ { describe "予約する"; given 会員: 会員 "会員"
     move 会員.有無: 無い | 有る to 有る; result 予約した
   }
@@ -165,7 +165,7 @@ func TestExpandSetupStepNumbers(t *testing.T) {
 // 行うのかが読めなかった。
 func TestExpandSetupRows(t *testing.T) {
 	doc := renderDoc(buildSrc(t, expandSetupSrc), "scenario-tests")
-	want := "| 1 | 予約がある一覧を見る |  | 1. 「予約する」を行う |  |  |\n" +
+	want := "| 1 | 予約がある一覧を見る | 「会員」が存在する | 1. 「予約する」を行う |  |  |\n" +
 		"|  |  |  | 2. 予約へ | 1. 画面「予約」へ遷移する<br>2. 予約の画面 |  |\n" +
 		"|  |  |  | 3. 予約する | 1. 予約した<br>2. 画面「ホーム」へ戻る | 予約がある |\n" +
 		"|  |  |  | 4. 開く | 一覧 | 変わらない |"
@@ -178,7 +178,7 @@ func TestExpandSetupRows(t *testing.T) {
 func TestExpandSetupAsIs(t *testing.T) {
 	src := strings.Replace(expandSetupSrc, `show "予約した"; go back`, `show "予約した"; go exit`, 1)
 	doc := renderDoc(buildSrc(t, src), "scenario-tests")
-	want := "| 1 | 予約がある一覧を見る |  | 1. 「予約する」を行う |  |  |\n" +
+	want := "| 1 | 予約がある一覧を見る | 「会員」が存在する | 1. 「予約する」を行う |  |  |\n" +
 		"|  |  |  | 2. 「予約する」を行う |  |  |\n" +
 		"|  |  |  | 3. 起動する |"
 	if !strings.Contains(doc, want) {

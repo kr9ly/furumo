@@ -65,7 +65,7 @@ system 通知 as 遠い {
 }
 system アプリ as 中 { }
 system サーバー as 遠い {
-  entity 注文 { state 状況: 受付 | 取り消し済み }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 受付 | 取り消し済み }
   entry 取り消す command() by アプリ {
     given 注: 注文 "取り消す注文"
     when 注.状況 is 取り消し済み { result 取り消してあった }
@@ -134,7 +134,7 @@ system 決済 as 遠い {
 }
 system アプリ as 遠い { }
 system サーバー as 遠い {
-  entity 注文 { state 状況: 受付 | 済み }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 受付 | 済み }
   process 済ませる(注: 注文) { move 注.状況: 受付 to 済み }
 `
 	cases := []struct {

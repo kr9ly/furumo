@@ -10,7 +10,7 @@ const setupValueTimeSrc = `actor 利用者
 shape 中 { }
 system アプリ as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
+  entity 会員 { external "この題材の操作では作らない" }
   decision 確かめる() { describe "予約できるかを確かめる"; result 予約できる; fail 上限に達している }
   entry 予約する command by アプリ {
     describe "本を予約する"
@@ -45,7 +45,7 @@ usecase 予約 {
 // 始める前の件数を2にすると、2つ目の setup で上限に達して、先に進めなかった。
 func TestSetupValueConds(t *testing.T) {
 	doc := renderDoc(buildSrc(t, setupValueTimeSrc), "scenario-tests")
-	want := "| 2 | 上限 | 件数が0 | 1. 「予約する」を行う |  |  |\n" +
+	want := "| 2 | 上限 | - 「会員」が存在する<br>- 件数が0 | 1. 「予約する」を行う |  |  |\n" +
 		"|  |  | （手順1のあと）件数が1 | 2. 「予約する」を行う |  |  |\n" +
 		"|  |  | （手順2のあと）件数が2 | 3. 「予約する」を行う |  |  |\n" +
 		"|  |  | （手順3のあと）件数が3 | 4. アプリが本を予約する |"

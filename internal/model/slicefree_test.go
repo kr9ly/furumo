@@ -15,7 +15,7 @@ shape 網 { fail 切れた }
 shape 端末 { }
 system サーバー as 網 { operation 読む query { result 読めた } }
 system アプリ as 端末 {
-  entity 値 exit keep { state 順: 新 { describe "新" } | 古 { describe "古" } }
+  entity 値 exit keep { external "この題材の操作では作らない"; state 順: 新 { describe "新" } | 古 { describe "古" } }
   on 起動する by 利用者 { go replace ホーム }
   screen ホーム {
     state タブ: 左 { screen 一覧 }

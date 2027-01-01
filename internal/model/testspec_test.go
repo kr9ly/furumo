@@ -471,7 +471,7 @@ func TestDecisionCondOnFirstRow(t *testing.T) {
 	m := buildSrc(t, `shape 中 { }
 system 係 as 中 { }
 system 倉庫 as 中 {
-  entity 棚 { }
+  entity 棚 { external "この題材の操作では作らない" }
   decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
   entry 一つ減らす command by 倉庫窓口 { describe "一つ減らす"; given 棚: 棚 "減らす棚"
     call 出せるかを確かめる() { when result 出せる { result 減らした } when fail 物が無い { fail 物が無い } }
