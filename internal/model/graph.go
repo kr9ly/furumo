@@ -1129,6 +1129,10 @@ func (g *graph) remote(c *syntax.Call, sys *System, st pstate, fc fctx, whens []
 	// 経路ごとに違うことは、キーに入れておく。
 	tracks, mine := g.suspend(st)
 	name := st.path + "@" + strconv.Itoa(line) + ":" + strings.Join(c.Target, ".") + mine
+	// 続きは、キーごとに1つ持つので、呼び出し先の中でstateの条件で決まらない分岐を通った経路は、分ける
+	if st.opaque {
+		name += "?"
+	}
 	if len(g.m.existStates) > 0 {
 		name += g.overflowName(fc)
 	}
@@ -1252,6 +1256,7 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 		}
 	}
 	if op := sys.Operations[c.Target[1]]; op != nil {
+		s = s.unsure()
 		octx, outcomes, results, _ := f.opInfo(sys, op, c, fc)
 		apply := func(o *syntax.Outcome) envSet {
 			ft, _ := f.run(o.Body, s.env, octx)
@@ -1321,6 +1326,7 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 		fresh := g.freshPrefixes(u, b)
 		se := s
 		se.path = g.names[key] + "[" + bindingText(b) + "]"
+		se.callee, se.opaque = s.callee || neverOnResult(whens), false
 		ectx := fctx{sc: u.sc, alias: map[string]string{}, same: b}
 		se.tracks = g.track(s.tracks, u, ectx, s.env)
 		g.w.walk(statements(u.body), 0, se, ectx, nil, func(pstate) {}, func(name string, s2 pstate) {
@@ -1329,6 +1335,8 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 			g.finish(s2, u)
 			s2.name, s2.tracks = "", untrack(s2.tracks, u)
 			s2.path = s.path
+			byState := s2.callee && !s2.opaque
+			s2.callee, s2.opaque = s.callee, s.opaque || s.callee && s2.opaque
 			if len(fresh) > 0 {
 				dropped := envSet{}
 				for _, e := range s2.env {
@@ -1348,6 +1356,7 @@ func (g *graph) deliver(c *syntax.Call, sys *System, s pstate, fc fctx, key int3
 			case len(whens) == 0:
 				next(s2)
 			case received[name]:
+				s2.byState = byState
 				outcome(name, s2)
 			}
 			g.gotNow = recv{}

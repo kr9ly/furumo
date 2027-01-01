@@ -874,7 +874,7 @@ func (m *Model) neverAfterCall(u *unit, byEntry map[*syntax.Entry]*unit) bool {
 		for _, it := range items {
 			switch it := it.(type) {
 			case *syntax.When:
-				if after && it.Cond != nil && isNeverBlock(it.Body) || walk(it.Body, sc, after) {
+				if after && isNeverBlock(it.Body) || walk(it.Body, sc, after) {
 					return true
 				}
 			case *syntax.Tx:

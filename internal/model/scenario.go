@@ -237,17 +237,20 @@ type pstate struct {
 	selfN  int
 	depth  int
 	// 状態遷移グラフを作るときに使うもの。
-	path   string       // いま読んでいる場所。トリガー、givenの関連づけ、通ったprocessの呼び出し
-	name   string       // 到達したresultかfailの名前
-	got    recv         // いまの区切りで受け取った、呼び出し先が返したresultかfailの名前。経路の文に使う
-	pend   []int32      // 呼び出し先が、あとで処理を実行するかもしれない呼び出し。番号で持つ
-	cancel []string     // 通ったcancelの文。トリガーの名前か、allなら"*"
-	acted  bool         // トリガーの中で、stateを変えたか、呼び出しの結果を受け取った
-	pinned []string     // uniqueの関連端を付け替えた given。そのあとは、組が変わっても、付け替えたレコードを指す
-	moved  []string     // 経路の記録を取るとき、経路が変えたstateのキー（画面のstateを含む）。続きで、条件が成り立つようになったdoを選ぶ
-	shown  []string     // トリガーの中で、stateを変えて表示した、入れ子のscreen
-	fin    func(pstate) // トリガーが終わったときに呼ぶ。invariantを調べる
-	tracks []invTrack   // 調べているinvariant
+	path   string   // いま読んでいる場所。トリガー、givenの関連づけ、通ったprocessの呼び出し
+	name   string   // 到達したresultかfailの名前
+	got    recv     // いまの区切りで受け取った、呼び出し先が返したresultかfailの名前。経路の文に使う
+	pend   []int32  // 呼び出し先が、あとで処理を実行するかもしれない呼び出し。番号で持つ
+	cancel []string // 通ったcancelの文。トリガーの名前か、allなら"*"
+	acted  bool     // トリガーの中で、stateを変えたか、呼び出しの結果を受け取った
+	// 呼び出し先（entryかprocess）の中を読んでいる間だけ使う。opaqueは、経路が、stateの条件で決まらない分岐
+	// （decisionかoperationの結果、インラインの処理の結果）を通った。byStateは、いま受ける結果に、stateの条件だけで着いた
+	callee, opaque, byState bool
+	pinned                  []string     // uniqueの関連端を付け替えた given。そのあとは、組が変わっても、付け替えたレコードを指す
+	moved                   []string     // 経路の記録を取るとき、経路が変えたstateのキー（画面のstateを含む）。続きで、条件が成り立つようになったdoを選ぶ
+	shown                   []string     // トリガーの中で、stateを変えて表示した、入れ子のscreen
+	fin                     func(pstate) // トリガーが終わったときに呼ぶ。invariantを調べる
+	tracks                  []invTrack   // 調べているinvariant
 	// シーケンス図を作るときに使うもの。traceは、ここまでに起きたこと。scenは、経路が到達したscenario。
 	trace   []traceEvent
 	trOwn   *traceOwner // traceの並びの、末尾に足してよい持ち主（appendTrace）
@@ -1967,6 +1970,11 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 			return
 		}
 		w.curSys, w.curQuant, w.curAt = fc.sc.sys.Name, "", c
+		// 呼び出し先の中のstateの条件だけで着いた結果に書いたneverは、stateの組み合わせのneverと同じに報告する
+		if w.onNever != nil && s.byState && s.acted && isNeverBlock(wn.Body) {
+			w.onNever(wn, s)
+		}
+		s.byState = false
 		if c.Inline && w.tracing {
 			// インラインの処理の結果は、要求の中身や、その場の事情で決まる。テストでは、準備するものにあたる。
 			// resultが1つだけの処理が、そのresultを返したときは、書かない。
@@ -2019,12 +2027,12 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 	}
 	switch {
 	case c.Inline:
-		w.walk(statements(rest), 0, st, fc, fr, each, ret)
+		w.walk(statements(rest), 0, st, fc, fr, func(s pstate) { each(s.unsure()) }, ret)
 	case dec != nil:
 		// 宣言した結果ごとに分かれる。矢印は置かない。値の層が、どの結果になったかを読む記録を1つ置く。
 		for _, it := range dec.Items {
 			if o, ok := it.(*syntax.Outcome); ok {
-				outcome(o.Name, st.traced(w, traceEvent{from: fc.sc.sys.Name, kind: "decision", callee: c.Target[0], label: o.Name, fail: o.Fail}))
+				outcome(o.Name, st.unsure().traced(w, traceEvent{from: fc.sc.sys.Name, kind: "decision", callee: c.Target[0], label: o.Name, fail: o.Fail}))
 			}
 		}
 	case len(c.Target) == 1:
@@ -2035,7 +2043,18 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 		}
 		_, line := c.Pos()
 		st.path += fmt.Sprintf("/%d", line)
-		nfr := &frame{p: p, fc: f.processCtx(p, def, c.Args, fc), k: next, ret: outcome}
+		callee, opaque := st.callee, st.opaque
+		back := func(s pstate) pstate {
+			s.callee, s.opaque = callee, opaque || callee && s.opaque
+			return s
+		}
+		nfr := &frame{p: p, fc: f.processCtx(p, def, c.Args, fc), k: func(s pstate) { next(back(s)) }, ret: func(name string, s pstate) {
+			byState := s.callee && !s.opaque
+			s = back(s)
+			s.byState = byState
+			outcome(name, s)
+		}}
+		st.callee, st.opaque = callee || neverOnResult(whens), false
 		w.walk(statements(p.Body), 0, st, nfr.fc, nfr, nfr.k, nfr.ret)
 	case len(c.Target) == 2:
 		sys := f.m.Systems[c.Target[0]]
@@ -2130,6 +2149,7 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 			return
 		}
 		plain, branch := f.operation(sys, sys.Operations[c.Target[1]], c, st.env, fc)
+		st = st.unsure()
 		if len(whens) == 0 {
 			st.env = plain
 			// 受け取るブロックが無いcall。resultが1つなら、その名前で返ってくる。
@@ -2154,6 +2174,18 @@ func (w *walker) call(c *syntax.Call, st pstate, fc fctx, fr *frame, next func(p
 	default:
 		each(st)
 	}
+}
+
+// 呼び出しの結果を受けるwhenに、neverがあるか。無ければ、呼び出し先の中の分岐を覚えない（覚えると、
+// 状態遷移グラフの待っているノードが、分岐の通り方で分かれる）
+func neverOnResult(whens []*syntax.When) bool {
+	return slices.ContainsFunc(whens, func(wn *syntax.When) bool { return isNeverBlock(wn.Body) })
+}
+
+// stateの条件で決まらない分岐を通った。呼び出し先の中を読んでいるときだけ覚える。
+func (s pstate) unsure() pstate {
+	s.opaque = s.opaque || s.callee
+	return s
 }
 
 // 呼び出し先のentryの中を読む準備。entryの本体と、文脈と、entryに入ったことを記録した経路を返す。
