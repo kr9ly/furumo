@@ -229,8 +229,33 @@ func (g *graph) runKey(key int32, e env, table map[int32]func(env)) {
 		run(e)
 		return
 	}
-	for _, r := range g.collect(func() { run(p.env(e)) }) {
+	for _, r := range g.collect(func() { p.traced(e, run) }) {
 		*g.sink = append(*g.sink, p.inv.result(r))
+	}
+}
+
+// 入れ替えた組み合わせで続きを読む。覚え書きが読んだキーを記録しているあいだは、読み取りが入れ替えた先の名前で
+// 記録されるので、元の名前に戻して記録に足す。足さないと、元の組み合わせのキーが覚え書きの条件に入らず、
+// そのキーの値が違う組み合わせに、同じ結果を返す。
+func (p *perm) traced(e env, run func(env)) {
+	x := p.env(e)
+	outer := e.tab.trace
+	if outer == nil {
+		run(x)
+		return
+	}
+	inner := &readTrace{pause: outer.pause}
+	e.tab.trace = inner
+	run(x)
+	e.tab.trace = outer
+	for _, i := range inner.order {
+		j := p.inv.v(i)
+		outer.note(e.tab, e.tab.names[j], j, true)
+	}
+	for _, name := range inner.names {
+		name = p.inv.rep.Replace(name)
+		j, ok := e.tab.ids[name]
+		outer.note(e.tab, name, j, ok)
 	}
 }
 

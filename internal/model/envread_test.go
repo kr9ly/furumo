@@ -135,7 +135,8 @@ var allowedEnvAccess = map[string]string{
 	"mustSameEnv envData.v":        "検証のモードで、番号のまま写した組み合わせと、名前で写したものを比べる",
 	"graph.dropOverflow envData.v": "待ちの無くなる遷移で、ノードに持たないレコードの値を外す。経路を読み終えて、覚え書きの結果を当てたあとに呼ぶ",
 	// 経路を読む前に使うもの
-	"perm.env envData.v": "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う",
+	"perm.env envData.v":     "同じentityの件を入れ替える。ノードを登録するときと、続きを入れ替えた件で引くとき（memoKey）に、経路を読む前に使う。経路を読んでいるあいだに使うのは perm.traced で、読んだキーは traced が元の名前で記録する",
+	"perm.traced vartab.ids": "入れ替えた先で読んだ名前を、元の名前の番号で記録に足すために番号を引くだけ。値は読まない",
 	// ノードを登録するもの。経路を読み終えたあとで使う（読んでいるあいだに呼ぶと、internがpanicする）
 	"graph.nodeKey envData.v":         "ノードの区別に使う文字列。存在の値を外す。経路を読み終えたあとで使う",
 	"graph.addAlwaysExists envData.v": "ノードに持つ組み合わせに、区別から外した存在の値を足す。internの中で、経路を読み終えたあとに使う",
