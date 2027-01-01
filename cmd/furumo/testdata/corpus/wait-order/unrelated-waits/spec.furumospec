@@ -1,0 +1,82 @@
+actor 利用者
+shape ネットワーク越し { }
+shape 端末の中 { }
+
+system 外部 as ネットワーク越し {
+  describe "外部のサービス"
+  operation 手配する command { describe "手配する"; result 手配完了 }
+  operation 印刷する command { describe "印刷する"; result 印刷完了 }
+}
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    external "この題材の操作では作らない"
+    state 状況: 受付 { describe "受け付けた注文" }
+              | 発送済み { describe "発送した注文" }
+              | 保留 { describe "保留した注文" }
+  }
+  entity 伝票機 {
+    external "この題材の操作では作らない"
+    state 印刷: 停止中 { describe "印刷していない" } | 印刷中 { describe "印刷している" }
+  }
+
+  entry 発送する command by アプリ {
+    describe "注文を発送する"
+    given 注文: 注文 "この注文"
+    when 注文.状況 is 発送済み | 保留 { fail 発送できない }
+    when 注文.状況 is 受付 {
+      call 外部.手配する() { when result 手配完了 { } }
+      move 注文.状況: 受付 to 発送済み
+      result 発送完了
+    }
+  }
+
+  entry 伝票を印刷する command by アプリ {
+    describe "伝票を印刷する"
+    given 伝票機: 伝票機 "伝票機"
+    when 伝票機.印刷 is 印刷中 { fail 印刷できない }
+    when 伝票機.印刷 is 停止中 {
+      move 伝票機.印刷: 停止中 to 印刷中
+      call 外部.印刷する() { when result 印刷完了 { } }
+      move 伝票機.印刷: 印刷中 to 停止中
+      result 印刷した
+    }
+  }
+
+  entry 保留にする command by アプリ {
+    describe "印刷中に受付の注文を保留にする"
+    given 注文: 注文 "この注文"
+    given 伝票機: 伝票機 "伝票機"
+    when 注文.状況 is 受付 and 伝票機.印刷 is 印刷中 {
+      move 注文.状況: 受付 to 保留
+      result 保留した
+    }
+    when 注文.状況 is 受付 and 伝票機.印刷 is 停止中 { fail 保留できない }
+    when 注文.状況 is 発送済み | 保留 { fail 保留できない }
+  }
+}
+
+system アプリ as 端末の中 {
+  describe "アプリ"
+  on 起動する by 利用者 { describe "アプリを起動する"; go replace 注文 }
+  screen 注文 {
+    describe "注文の画面"
+    state 表示: 未操作 { describe "まだ押していない" } | 操作済み { describe "押した" }
+    on 発送する by 利用者 {
+      describe "発送ボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.発送する() { when result 発送完了 { } when fail 発送できない { } }
+    }
+    on 印刷する by 利用者 {
+      describe "印刷ボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.伝票を印刷する() { when result 印刷した { } when fail 印刷できない { } }
+    }
+    on 保留する by 利用者 {
+      describe "保留ボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.保留にする() { when result 保留した { } when fail 保留できない { } }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+actor 利用者
+shape ネットワーク越し { }
+shape 端末の中 { }
+
+system 外部 as ネットワーク越し {
+  describe "外部のサービス"
+  operation 発送を手配する command {
+    describe "発送を手配する"
+    result 手配完了
+  }
+}
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    external "この題材の操作では作らない"
+    state 状況: 受付 { describe "受け付けた注文" }
+              | 発送済み { describe "発送した注文" }
+              | 取消 { describe "取り消した注文" }
+    state 審査: 審査前 { describe "審査していない注文" } | 審査済み { describe "審査した注文" }
+  }
+
+  entry 発送する command by アプリ {
+    describe "注文を発送する"
+    given 注文: 注文 "この注文"
+    when 注文.状況 is 発送済み | 取消 { fail 発送できない }
+    when 注文.状況 is 受付 {
+      call 外部.発送を手配する() {
+        when result 手配完了 { }
+      }
+      move 注文.状況: 受付 to 発送済み
+      result 発送完了
+    }
+  }
+
+  entry 審査を記録する command by アプリ {
+    describe "発送した注文の審査を記録する"
+    given 注文: 注文 "この注文"
+    when 注文.状況 is 受付 | 取消 { fail 記録できない }
+    when 注文.状況 is 発送済み {
+      move 注文.審査: 審査前 | 審査済み to 審査済み
+      result 記録完了
+    }
+  }
+
+  entry 取り消す command by アプリ {
+    describe "審査した受付の注文を取り消す"
+    given 注文: 注文 "この注文"
+    when 注文.状況 is 受付 and 注文.審査 is 審査済み {
+      move 注文.状況: 受付 to 取消
+      result 取消完了
+    }
+    when 注文.状況 is 受付 and 注文.審査 is 審査前 { fail 取り消せない }
+    when 注文.状況 is 発送済み | 取消 { fail 取り消せない }
+  }
+}
+
+system アプリ as 端末の中 {
+  describe "アプリ"
+  on 起動する by 利用者 {
+    describe "アプリを起動する"
+    go replace 注文
+  }
+  screen 注文 {
+    describe "注文の画面"
+    state 表示: 未操作 { describe "まだ押していない" } | 操作済み { describe "押した" }
+    on 発送する by 利用者 {
+      describe "発送ボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.発送する() {
+        when result 発送完了 { }
+        when fail 発送できない { }
+      }
+    }
+    on 審査を記録する by 利用者 {
+      describe "記録ボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.審査を記録する() {
+        when result 記録完了 { }
+        when fail 記録できない { }
+      }
+    }
+    on 取り消す by 利用者 {
+      describe "取消ボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.取り消す() {
+        when result 取消完了 { }
+        when fail 取り消せない { }
+      }
+    }
+  }
+}

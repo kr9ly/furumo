@@ -1,0 +1,24 @@
+exit 0
+== stdout
+system "サーバー": paths with more than 2 calls in progress at the same time were not searched
+no errors. 8 warning(s). 10 file(s), 7 system(s), 0 screen(s), 0 usecase(s)
+== stderr
+server-only/server-delivery.furumospec:70: warning: fail "発送済み" of entry "注文を取り消す" has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: 注文.取り消し
+  @note: 発送済みは、何も変えずに返る経路と、取り消し中にしたあとで発送の知らせが割り込んで返る経路がある。どちらも、送り直したときの結果は同じ
+server-only/server-delivery.furumospec:164: warning: fail "受付不可" of entry "配達不能の知らせを受ける" has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: 注文.状況
+  @note: 不在で持ち戻りになり、保管期限を過ぎた場合。受け付けられなかったときは、配送のサービスが知らせを送り直す前提
+  @note: 発送したあとは、カードも、押さえた代金ではなく、払われた代金として返金する
+  @note: 受付不可は、返金の途中で何も変えずに返る経路と、返金を頼めずに戻して返る経路がある。どちらも、送り直したときの結果は同じ
+server-only/server-order.furumospec:31: warning: "状況" has no outgoing transition from "配達済み"
+  @note: 届いた注文は、ほかの状況に移らない。返品は、中の返品の状態で表す
+server-only/server-order.furumospec:35: warning: "返品期間" has no outgoing transition from "期間切れ"
+  @note: 期間を過ぎたあとは、期間の中に戻らない
+server-only/server-order.furumospec:45: warning: "返品" has no outgoing transition from "返金済み"
+  @note: 返金したあとは、変わらない
+server-only/server-order.furumospec:50: warning: "状況" has no outgoing transition from "取消済み"
+  @note: 取り消した注文は、もとに戻らない
+server-only/server-products.furumospec:35: warning: "販売" has no outgoing transition from "販売終了"
+  @note: 販売を終えた商品は、もう販売中に戻らない
+server-only/server-return.furumospec:55: warning: fail "受付不可" of entry "返品到着の知らせを受ける" has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: 注文.返品
+  @note: 受け付けられなかったときは、配送のサービスが知らせを送り直す前提。集荷の知らせを受けるより先に届くこともある
+  @note: 受付不可は、返金の途中で何も変えずに返る経路と、返金を頼めずに戻して返る経路がある。どちらも、送り直したときの結果は同じ

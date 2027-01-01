@@ -1,0 +1,27 @@
+exit 1
+== stdout
+== stderr
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:16: warning: "状況" has no outgoing transition from "発送済み"
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:17: warning: "状況" has no outgoing transition from "保留"
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:30: "注文.状況" may be "保留" at this point, which is not written as a source value. it happens when "サーバー.保留にする" doing its processing later changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "注文" becomes active
+    2. "アプリ.注文.印刷する" runs, then waits for "サーバー.伝票を印刷する"
+    3. while waiting for "サーバー.伝票を印刷する", "アプリ.注文.発送する" runs, then waits for "サーバー.発送する"
+    4. the result of "サーバー.伝票を印刷する" arrives at "アプリ.注文.印刷する", then waits for "外部.印刷する"
+    5. the result of "サーバー.発送する" arrives at "アプリ.注文.発送する", then waits for "外部.手配する"
+    6. "サーバー.保留にする" does its processing later, after its response did not arrive, and ends with result "保留した"
+    7. "外部.手配する" returns result "手配完了" to "アプリ.注文.発送する"
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:30: "注文.状況" may be "発送済み" at this point, which is not written as a source value. it happens when "サーバー.発送する" doing its processing later changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "注文" becomes active
+    2. "アプリ.注文.発送する" runs, then waits for "サーバー.発送する"
+    3. the result of "サーバー.発送する" arrives at "アプリ.注文.発送する", then waits for "外部.手配する"
+    4. "サーバー.発送する" does its processing later, after its response did not arrive, and ends with result "発送完了"
+    5. "外部.手配する" returns result "手配完了" to "アプリ.注文.発送する"
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:63: warning: screen "注文" has no go leading out of it. there is no "go back" or "go exit"
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:65: warning: "表示" has no outgoing transition from "操作済み"
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:65: warning: value "操作済み" of "表示" in screen "注文" has no show. what is visible during this value is not decided
+testdata/corpus/wait-order/unrelated-waits/spec.furumospec:65: warning: value "未操作" of "表示" in screen "注文" has no show. what is visible during this value is not decided
+system "アプリ": paths with more than 2 calls in progress at the same time were not searched
+2 error(s), 6 warning(s)

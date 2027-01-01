@@ -55,9 +55,16 @@
 | `records/unique` | `unique` を宣言した `entity` の登録と解除（`external` のレコードを指す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `records/set-bulk` | 集合の `given` のレコードをまとめて変える | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `records/move-all-ref` | 集合の `given` のレコードの関連端を `move all` で外してから消す | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `wait-order/two-waiting` | 2つの `entry` が同時にほかの `system` を待つ順番（片方が書いた途中の値を、もう片方の `move` が読む） | `check`、`coverage` |
+| `wait-order/free-read` | 別の `entry` が決まった順番でしか書かない `state` を読んで分かれる（起きない順番のエラーを出さない） | `check`、`coverage` |
+| `wait-order/unrelated-waits` | 読み書きする `state` が重ならない2つの `entry` の待ちが、3つ目の `entry` を通して結果を変える | `check`、`coverage` |
+| `wait-order/app-reads-state` | 画面がサーバーの `state` を `when` で直接読む | `check`、`coverage` |
+| `wait-order/app-invariant` | 画面の `invariant` が、画面の `state` とサーバーの `state` の両方を読む | `check`、`coverage` |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |
 
 期待値は `expected/` にある。`views` は、範囲を付けない仕様書と、`system` ごとの仕様書の両方を置く。
+
+呼び出し元の画面を書かないサーバーだけの仕様は、`testdata/large-shop` のサーバーの部分と `testdata/server-only` から組み立てる。`serveronly_test.go` の `TestServerOnlyOutput` が、`check` と `coverage` の出力を固定する。出し直しは `TestCorpus` と同じ環境変数を使う。
 
 ## 期待値の出し直し
 

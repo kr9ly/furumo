@@ -1,0 +1,3 @@
+system アプリ as 端末の中 {
+  describe "購入者の端末のアプリ"
+}

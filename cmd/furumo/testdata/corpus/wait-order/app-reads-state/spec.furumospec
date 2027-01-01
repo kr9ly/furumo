@@ -1,0 +1,87 @@
+actor 利用者
+shape ネットワーク越し { }
+shape 端末の中 { }
+
+system 外部 as ネットワーク越し {
+  describe "外部のサービス"
+  operation 発送を手配する command {
+    describe "発送を手配する"
+    result 手配完了
+  }
+  operation 住所を調べる command {
+    describe "住所を調べる"
+    result 調査完了
+  }
+}
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 注文 {
+    external "この題材の操作では作らない"
+    state 状況: 受付 { describe "受け付けた注文" }
+              | 確認中 { describe "住所を確認している注文" }
+              | 発送済み { describe "発送した注文" }
+  }
+
+  entry 発送する command by アプリ {
+    describe "注文を発送する"
+    given 注文: 注文 "発送する注文"
+    when 注文.状況 is 発送済み | 確認中 { fail 発送できない }
+    when 注文.状況 is 受付 {
+      call 外部.発送を手配する() {
+        when result 手配完了 { }
+      }
+      move 注文.状況: 受付 to 発送済み
+      result 発送完了
+    }
+  }
+
+  entry 住所を確認する command by アプリ {
+    describe "届け先の住所を確認する"
+    given 注文: 注文 "確認する注文"
+    when 注文.状況 is 発送済み | 確認中 { fail 確認できない }
+    when 注文.状況 is 受付 {
+      move 注文.状況: 受付 to 確認中
+      call 外部.住所を調べる() {
+        when result 調査完了 { }
+      }
+      move 注文.状況: 確認中 to 受付
+      result 確認完了
+    }
+  }
+}
+
+system アプリ as 端末の中 {
+  describe "アプリ"
+  on 起動する by 利用者 {
+    describe "アプリを起動する"
+    go replace 注文
+  }
+  screen 注文 {
+    describe "注文の画面"
+    given 注文: サーバー.注文 "表示している注文"
+    state 表示: 未操作 { describe "まだ押していない" } | 操作済み { describe "押した" }
+    on 発送する by 利用者 {
+      describe "発送ボタンを押す"
+      when 注文.状況 is 受付 {
+        move 表示: 未操作 | 操作済み to 操作済み
+        call サーバー.発送する() {
+          when result 発送完了 { }
+          when fail 発送できない { }
+        }
+      }
+      when 注文.状況 is 発送済み | 確認中 { }
+    }
+    on 住所を確認する by 利用者 {
+      describe "住所の確認ボタンを押す"
+      when 注文.状況 is 受付 {
+        move 表示: 未操作 | 操作済み to 操作済み
+        call サーバー.住所を確認する() {
+          when result 確認完了 { }
+          when fail 確認できない { }
+        }
+      }
+      when 注文.状況 is 発送済み | 確認中 { }
+    }
+  }
+}

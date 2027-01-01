@@ -1,0 +1,40 @@
+exit 1
+== stdout
+== stderr
+testdata/corpus/wait-order/app-invariant/spec.furumospec:23: warning: "状況" has no outgoing transition from "発送済み"
+testdata/corpus/wait-order/app-invariant/spec.furumospec:34: "注文.状況" may be "発送済み" at this point, which is not written as a source value. it happens when "サーバー.発送する" doing its processing later changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "注文" becomes active
+    2. "アプリ.注文.発送する" runs, then waits for "サーバー.発送する"
+    3. the result of "サーバー.発送する" arrives at "アプリ.注文.発送する", then waits for "外部.発送を手配する"
+    4. "サーバー.発送する" does its processing later, after its response did not arrive, and ends with result "発送完了"
+    5. "外部.発送を手配する" returns result "手配完了" to "アプリ.注文.発送する"
+testdata/corpus/wait-order/app-invariant/spec.furumospec:34: "注文.状況" may be "確認中" at this point, which is not written as a source value. it happens when the result of "サーバー.住所を確認する" arriving at "アプリ.注文.住所を確認する" changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "注文" becomes active
+    2. "アプリ.注文.住所を確認する" runs, then waits for "サーバー.住所を確認する"
+    3. while waiting for "サーバー.住所を確認する", "アプリ.注文.発送する" runs, then waits for "サーバー.発送する"
+    4. the result of "サーバー.発送する" arrives at "アプリ.注文.発送する", then waits for "外部.発送を手配する"
+    5. the result of "サーバー.住所を確認する" arrives at "アプリ.注文.住所を確認する", then waits for "外部.住所を調べる"
+    6. "外部.発送を手配する" returns result "手配完了" to "アプリ.注文.発送する"
+testdata/corpus/wait-order/app-invariant/spec.furumospec:48: "注文.状況" may be "発送済み" at this point, which is not written as a source value. it happens when "外部.発送を手配する" returning result "発送完了" to "アプリ.注文.発送する" changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "注文" becomes active
+    2. "アプリ.注文.住所を確認する" runs, then waits for "サーバー.住所を確認する"
+    3. while waiting for "サーバー.住所を確認する", "アプリ.注文.発送する" runs, then waits for "サーバー.発送する"
+    4. the result of "サーバー.発送する" arrives at "アプリ.注文.発送する", then waits for "外部.発送を手配する"
+    5. the result of "サーバー.住所を確認する" arrives at "アプリ.注文.住所を確認する", then waits for "外部.住所を調べる"
+    6. "外部.発送を手配する" returns result "発送完了" to "アプリ.注文.発送する"
+    7. "外部.住所を調べる" returns result "調査完了" to "アプリ.注文.住所を確認する"
+testdata/corpus/wait-order/app-invariant/spec.furumospec:60: warning: screen "注文" has no go leading out of it. there is no "go back" or "go exit"
+testdata/corpus/wait-order/app-invariant/spec.furumospec:63: warning: "表示" has no outgoing transition from "操作済み"
+testdata/corpus/wait-order/app-invariant/spec.furumospec:63: warning: value "操作済み" of "表示" in screen "注文" has no show. what is visible during this value is not decided
+testdata/corpus/wait-order/app-invariant/spec.furumospec:63: warning: value "未操作" of "表示" in screen "注文" has no show. what is visible during this value is not decided
+testdata/corpus/wait-order/app-invariant/spec.furumospec:64: there is a path where the trigger ends while this invariant does not hold. trigger: アプリ.注文.発送する. state at that point: "表示" is "未操作", "注文.状況" is "発送済み"
+  one path from the initial state (other paths may lead there too):
+    1. screen "注文" becomes active
+    2. "アプリ.注文.発送する" runs, then waits for "サーバー.発送する"
+    3. the result of "サーバー.発送する" arrives at "アプリ.注文.発送する", then waits for "外部.発送を手配する"
+    4. screen "注文" becomes active, so "アプリ.注文.発送する" stops waiting, and "サーバー.発送する" finishes its processing anyway
+system "アプリ": paths with more than 2 calls in progress at the same time were not searched
+4 error(s), 5 warning(s)
