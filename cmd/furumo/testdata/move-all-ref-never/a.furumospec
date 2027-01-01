@@ -2,7 +2,7 @@ actor 利用者
 shape ネットワーク越し { }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 届け先 { }
+  entity 届け先 { external "この題材の操作では作らない" }
   entity 注文 { external "外で作る"; references 届け先: 届け先 [0..1] "届け先"; state 状況: 新規 { describe "新規" } }
   entry 付ける command by 利用者 {
     describe "付ける"

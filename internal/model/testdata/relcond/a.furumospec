@@ -3,7 +3,9 @@ shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
   entity クーポン { external "運営者が作る" }
-  entity 利用 { references クーポン: クーポン [1] "使ったクーポン" }
+  entity 利用 {
+    external "この題材の操作では作らない"
+    references クーポン: クーポン [1] "使ったクーポン" }
   entity 注文 {
     external "注文の仕様で作る"
     references 利用: 利用 [0..1] "注文に使っているクーポンの利用"

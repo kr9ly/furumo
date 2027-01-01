@@ -2,7 +2,9 @@ actor 利用者
 shape ネットワーク越し { }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 届け先 { state 種類: a { describe "a" } | b { describe "b" } }
+  entity 届け先 {
+    external "この題材の操作では作らない"
+    state 種類: a { describe "a" } | b { describe "b" } }
   process 始める(届け先: 届け先) {
     when 届け先 is null { fail 無し }
     when 届け先 is not null {

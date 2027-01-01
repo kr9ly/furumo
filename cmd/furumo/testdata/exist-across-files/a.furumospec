@@ -2,5 +2,5 @@ actor 利用者
 shape ネットワーク越し { }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 届け先 { }
+  entity 届け先 { external "この題材の操作では作らない" }
 }

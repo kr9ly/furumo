@@ -8,6 +8,7 @@ system サーバー as ネットワーク越し {
     references 下書き: 下書き [*] inverse 作成者 "会員の下書き"
   }
   entity 下書き {
+    external "この題材の操作では作らない"
     references 作成者: 会員 [1] "作成した会員"
   }
   decision 追加できるか確かめる() {

@@ -3,8 +3,12 @@ shape ネットワーク越し { }
 system サーバー as ネットワーク越し {
   describe "サーバー"
   entity カート { external "会員と一緒に作る"; state 中身: 空 { describe "空" } | 有 { describe "有" } }
-  entity 会員 { references カート: カート [1] "カート" }
-  entity セッション { references 会員: 会員 [0..1] "会員" }
+  entity 会員 {
+    external "この題材の操作では作らない"
+    references カート: カート [1] "カート" }
+  entity セッション {
+    external "この題材の操作では作らない"
+    references 会員: 会員 [0..1] "会員" }
   entry 取得する query by 利用者 {
     describe "取得する"
     given セッション: セッション "端末"

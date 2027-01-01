@@ -9,9 +9,11 @@ system サーバー as 内部 {
   describe "サーバー"
 
   entity 会員 {
+    external "この題材の操作では作らない"
     references 注文一覧: 注文 [*] inverse 会員 "会員の注文"
   }
   entity カート {
+    external "この題材の操作では作らない"
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
   entity 明細 {

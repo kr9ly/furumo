@@ -10,6 +10,7 @@ system 予約サーバー as ネットワーク越し {
   describe "予約のサーバー"
 
   entity 枠 {
+    external "この題材の操作では作らない"
     @note "会議室1つの、時間帯1つ"
     state 状況: 空き     { describe "枠が空いている" }
               | 予約済み {

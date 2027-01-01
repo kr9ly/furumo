@@ -6,7 +6,9 @@ shape 内部 {
 
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート { state 状態: 有効 { describe "有効なカート" } }
+  entity カート {
+    external "この題材の操作では作らない"
+    state 状態: 有効 { describe "有効なカート" } }
 
   entry まとめる command by 担当者 {
     describe "カートを確定する"

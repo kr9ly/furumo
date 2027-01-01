@@ -14,6 +14,7 @@ system サーバー as ネットワーク越し {
     references いまの認証キー: 認証キー [0..1] "端末がいま使っている認証キー"
   }
   entity 認証キー {
+    external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な認証キー" }
               | 無効 { describe "無効な認証キー" }
     references 端末: 端末 [1] "この認証キーを使う端末"

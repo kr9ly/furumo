@@ -3,6 +3,7 @@ shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
   entity カート {
+    external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
@@ -10,6 +11,7 @@ system サーバー as 内部 {
     state 販売: 販売中 { describe "販売中の商品" }
   }
   entity 明細 {
+    external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
   }

@@ -20,6 +20,7 @@ system サーバー as 内部 {
     external "商品の管理の仕様で作る"
   }
   entity 明細 {
+    external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
     unique カート, 商品

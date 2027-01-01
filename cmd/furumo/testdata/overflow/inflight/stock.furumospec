@@ -5,7 +5,9 @@ shape ネットワーク越し { fail 通信エラー not applied }
 // このエラーは出ない（いまは通ってしまう形）
 system サーバー as ネットワーク越し {
   describe "在庫のサーバー"
-  entity 商品 { state 在庫: 二個 { describe "在庫が2個" } | 一個 { describe "在庫が1個" } | 無し { describe "在庫が無い" } }
+  entity 商品 {
+    external "この題材の操作では作らない"
+    state 在庫: 二個 { describe "在庫が2個" } | 一個 { describe "在庫が1個" } | 無し { describe "在庫が無い" } }
 
   entry 買う command by 利用者 {
     describe "商品を買う"

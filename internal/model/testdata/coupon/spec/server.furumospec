@@ -11,6 +11,7 @@ system サーバー as ネットワーク越し {
   }
 
   entity 注文 {
+    external "この題材の操作では作らない"
     state クーポン: 未適用   { describe "注文にクーポンを使っていない" }
                   | 適用済み { describe "注文にクーポンを1枚使っている" }
   }

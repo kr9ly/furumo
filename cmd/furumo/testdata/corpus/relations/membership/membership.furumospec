@@ -4,14 +4,17 @@ shape ネットワーク越し { fail 届かない not applied }
 system 所属サーバー as ネットワーク越し {
   describe "会員とグループの所属を管理するサーバー"
   entity 会員 {
+    external "この題材の操作では作らない"
     external "別の仕組みで作る"
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
   }
   entity グループ {
+    external "この題材の操作では作らない"
     external "別の仕組みで作る"
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
   }
   entity 所属 {
+    external "この題材の操作では作らない"
     state 状態: 作成済み { describe "作成済みの所属" }
     references 会員: 会員 [1] "所属する会員"
     references グループ: グループ [1] "所属先のグループ"

@@ -5,9 +5,11 @@ system サーバー as ネットワーク越し {
   describe "認証のサーバー"
 
   entity キー {
+    external "この題材の操作では作らない"
     state 状態: 未発行 { describe "発行していないキー" } | 有効 { describe "使えるキー" } | 無効 { describe "使えないキー" }
   }
   entity 端末 {
+    external "この題材の操作では作らない"
     state 登録: 登録済み { describe "登録した端末" }
     references キー: キー [0..1] "端末のキー"
   }

@@ -2,12 +2,15 @@ actor 担当者
 system サーバー as ネットワーク越し {
   describe "サーバー"
   entity カート {
+    external "この題材の操作では作らない"
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
   entity 商品 {
+    external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中" }
   }
   entity 明細 {
+    external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
     unique カート, 商品

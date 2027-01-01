@@ -9,10 +9,12 @@ shape 内部 {
 system サーバー as 内部 {
   describe "サーバー"
   entity 会員 {
+    external "この題材の操作では作らない"
     state 会員資格: 有効 { describe "有効な会員" }
     references 注文一覧: 注文 [*] inverse 会員 "会員の注文"
   }
   entity 注文 {
+    external "この題材の操作では作らない"
     references 会員: 会員 [1] "注文した会員"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }

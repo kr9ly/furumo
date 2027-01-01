@@ -1,6 +1,6 @@
-order.furumospec:7: warning: "状態" has no incoming transition into "取消", and no external either
-order.furumospec:7: warning: "状態" has no outgoing transition from "取消"
-order.furumospec:7: warning: "状態" has no outgoing transition from "受付"
+order.furumospec:9: warning: "状態" has no incoming transition into "取消", and no external either
+order.furumospec:9: warning: "状態" has no outgoing transition from "取消"
+order.furumospec:9: warning: "状態" has no outgoing transition from "受付"
 system "サーバー": paths with more than 1 record of "注文" were not searched
 no errors. 3 warning(s). 1 file(s), 1 system(s), 0 screen(s), 0 usecase(s)
 graph 1: 2 node(s) (0 waiting), 1 edge(s). 1 combination(s) not explored because a reference points to a record beyond the record limit

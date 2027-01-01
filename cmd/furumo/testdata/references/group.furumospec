@@ -1,10 +1,12 @@
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
+    external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
     references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
+    external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }

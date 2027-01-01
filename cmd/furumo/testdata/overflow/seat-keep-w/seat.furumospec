@@ -3,7 +3,9 @@ shape ネットワーク越し { fail 通信エラー not applied }
 
 system サーバー as ネットワーク越し {
   describe "予約のサーバー"
-  entity 席 { state 状態: 空き { describe "空いている席" } | 予約済み { describe "予約された席" } }
+  entity 席 {
+    external "この題材の操作では作らない"
+    state 状態: 空き { describe "空いている席" } | 予約済み { describe "予約された席" } }
   entity 予約 {
     state 支払い: 未払い { describe "未払い" } | 支払い済み { describe "支払い済み" } | 返金済み { describe "返金済み" }
     references 席: 席 [1] "予約した席"

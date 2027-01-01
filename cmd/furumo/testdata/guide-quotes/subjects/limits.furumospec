@@ -6,7 +6,8 @@ system 倉庫 as ネットワーク越し { operation 引き当てる command { 
 
 system サーバー as ネットワーク越し {
   entity 注文 { state 状況: 受付 | 出荷 }
-  entity 在庫 { state 確認: 未確認 | 確認済み }
+  entity 在庫 { external "この題材の操作では作らない"
+    state 確認: 未確認 | 確認済み }
   entry 在庫を確かめる command by 利用者 {
     given 在庫: 在庫 "確かめる在庫"
     move 在庫.確認: 未確認 | 確認済み to 確認済み

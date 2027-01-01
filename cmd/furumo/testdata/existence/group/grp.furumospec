@@ -5,6 +5,7 @@ system サーバー as ネットワーク越し {
   describe "グループのサーバー"
 
   entity 会員 {
+    external "この題材の操作では作らない"
     state 状態: 有効 { describe "登録した会員" }
   }
   entity グループ {

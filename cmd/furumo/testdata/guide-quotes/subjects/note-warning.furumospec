@@ -5,7 +5,7 @@ shape ネットワーク越し { fail 通信エラー not applied }
 system サーバー as ネットワーク越し {
   describe "予約のサーバー"
 
-  entity 予約 {
+  entity 予約 { external "この題材の操作では作らない"
     // 予約のあるなしを、値で持つ
     //
     //

@@ -5,6 +5,7 @@ system 予約サーバー as ネットワーク越し {
   describe "予約のサーバー"
   entity 会員 { external "社員の登録は、この仕様には書かない" }
   entity 予約 {
+    external "この題材の操作では作らない"
     references 会員: 会員 [1] "予約した社員"
   }
   decision 追加できるか確かめる() {

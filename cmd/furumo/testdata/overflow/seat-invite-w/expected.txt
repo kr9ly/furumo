@@ -1,7 +1,7 @@
-seat.furumospec:6: warning: "状態" has no outgoing transition from "予約済み"
-seat.furumospec:7: warning: "予約" is created, but no operation changes or deletes it
-seat.furumospec:22: call データベース.書き込む() does not handle "通信エラー", the fail of shape "ネットワーク越し"
-seat.furumospec:25: "席.状態" may be "予約済み" at this point, which is not written as a source value. it happens when "データベース.書き込む" returning result "書き込み完了" to "サーバー.予約する" changes the state while waiting for the call to another system
+seat.furumospec:8: warning: "状態" has no outgoing transition from "予約済み"
+seat.furumospec:9: warning: "予約" is created, but no operation changes or deletes it
+seat.furumospec:24: call データベース.書き込む() does not handle "通信エラー", the fail of shape "ネットワーク越し"
+seat.furumospec:27: "席.状態" may be "予約済み" at this point, which is not written as a source value. it happens when "データベース.書き込む" returning result "書き込み完了" to "サーバー.予約する" changes the state while waiting for the call to another system
   one path from the initial state (other paths may lead there too):
     1. "サーバー.招待枠を作る [招待元=<サーバー.予約#2>, 控室=<サーバー.席#1>]" runs and ends with "作成完了"
     2. "サーバー.予約する [予約=<サーバー.予約#1>, 席=<サーバー.席#1>, 紹介=<サーバー.予約#2>]" runs, then waits for "データベース.書き込む"

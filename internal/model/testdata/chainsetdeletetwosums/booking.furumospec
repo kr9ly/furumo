@@ -9,6 +9,7 @@ system 予約サーバー as ネットワーク越し {
     external "利用の記録の仕様で作る"
   }
   entity 予約 {
+    external "この題材の操作では作らない"
     references 会員: 会員 [1] "予約した社員"
   }
   decision 追加できるか確かめる() {
