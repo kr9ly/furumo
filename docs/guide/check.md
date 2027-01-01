@@ -65,7 +65,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `… has two givens (…), so the values cannot tell which one … belongs to`、`… is named differently by the givens of the triggers` | 項目の前に `given` の名前を書く（`統合元.ポイント`。`furumo guide value-records`） |
 | `reads the set …`（続けて、`does not say whether …` などの理由） | 集合に入るかを経路が言うように `when` で分ける。読めない形は、書き直し方を確認する（`furumo guide value-records`） |
 | `… reads the records of a reference …`、`reads … after a move changes …`、`… has rows with both "… is null" and "… is not null"` | 読むレコードの `given` の名前で書くか、`when` で経路を分ける（`furumo guide value-records`） |
-| `given … has the same entity as given … of the setups before it`、`given … matches N records by name`、`given … is bound twice` | あとの側に `given 名前 is setup名.名前` か `new 名前` を書く（`furumo guide e2e`） |
+| `given … has the same entity as given … of the setups before it`、`given … matches N records by name`、`given … is bound twice` | あとの側に `given 名前 is setup名.名前` か `new 名前` を書く。どのレコードかは、シナリオの `case` が求める `state` から決める（`furumo guide e2e`） |
 | `given … and given … are records of entity … with the same description`、`… are decided by the same relation` | 説明を別の文にする。同じ関連端で決まる `given` は1つにする（`furumo guide state`） |
 | `"fail …" is declared not applied …, but this path has already changed …` | `fail` を変更の前に書くか、`shape` に宣言していない `fail` の名前にする（`furumo guide system`） |
 
