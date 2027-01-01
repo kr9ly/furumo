@@ -1994,7 +1994,11 @@ func (m *Model) reportFlow() {
 		}
 	}
 	for p, where := range m.flow.cycles {
-		m.notef(p, "repeating call self has a path back to the same state: %s. the condition for it to end cannot be determined from the furumospec", where)
+		// process が state を読まなければ、並べる値が無い
+		if where != "" {
+			where = ": " + where
+		}
+		m.notef(p, "repeating call self has a path back to the same state%s. the condition for it to end cannot be determined from the furumospec", where)
 	}
 	m.reportNeverChanged(m.reportEdges())
 	m.reportNavigation()
