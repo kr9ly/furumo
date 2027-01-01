@@ -17,9 +17,9 @@ import (
 func scaleSource(n int) string {
 	var b strings.Builder
 	b.WriteString("actor 利用者\nshape 中 { }\nshape 端末の中 { }\nsystem S as 中 {\n")
-	b.WriteString("  entity 鍵 { state 状態: 無効 | 有効 { external \"ログインで変わる\" } }\n")
+	b.WriteString("  entity 鍵 { external \"この題材の操作では作らない\"; state 状態: 無効 | 有効 { external \"ログインで変わる\" } }\n")
 	for i := 0; i < n; i++ {
-		fmt.Fprintf(&b, "  entity 物%d { state 状況: 受付 | 処理中 | 発送 | 取り消し\n    many 明細 { state 状態: 仮 | 確定 | 破棄 } }\n", i)
+		fmt.Fprintf(&b, "  entity 物%d { external \"この題材の操作では作らない\"; state 状況: 受付 | 処理中 | 発送 | 取り消し\n    many 明細 { state 状態: 仮 | 確定 | 破棄 } }\n", i)
 	}
 	for i := 0; i < n; i++ {
 		fmt.Fprintf(&b, `  entry 進める%d command by 利用者 {
@@ -63,6 +63,9 @@ func scaleSource(n int) string {
 // （画面が go push の輪でつながっているときの checkBacks の2乗の手間は、並列では5倍から6倍に見え、1にすると8倍を超えた）。
 // このパッケージのテストは、並行に走らない（t.Parallel を使わない）ので、変えても、ほかのテストに影響しない。
 func TestScalesLinearly(t *testing.T) {
+	// 検証のモードは、使い回した結果を全部の entity で作り直して比べるので、entity の数の2乗の割り当てになる。手間を測るテストでは切る
+	VerifyGraphMemo(false)
+	defer VerifyGraphMemo(true)
 	if testing.Short() {
 		t.Skip()
 	}

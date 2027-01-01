@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kr9ly/furumo/internal/syntax"
@@ -61,31 +62,44 @@ func (g *graph) overflowName(fc fctx) string {
 	return name
 }
 
+// dropOverflow が読む索引を作る。グラフは並行に作るので、その前に呼ぶ
+func (m *Model) overflowIndex() {
+	m.existByName, m.refsToExist = map[string]*syntax.Entity{}, false
+	for e := range m.existStates {
+		m.existByName[m.owner[e]+"."+e.Name] = e
+	}
+	for _, ends := range m.refs {
+		for _, r := range ends {
+			m.refsToExist = m.refsToExist || m.existStates[r.target] != nil
+		}
+	}
+}
+
+// name が、ノードに持たないレコード（freshInst）の値の名前か。名前は「<system.entity#番号>.」で始まる
+func (g *graph) isFresh(name string) bool {
+	end := strings.Index(name, ">.")
+	if end < 0 || name[0] != '<' {
+		return false
+	}
+	record := name[1:end]
+	mark := strings.LastIndexByte(record, '#')
+	if mark < 0 {
+		return false
+	}
+	e := g.m.existByName[record[:mark]]
+	return e != nil && record[mark+1:] == strconv.Itoa(g.count[e]+1)
+}
+
 // トリガーが終わる組み合わせから、ノードに持たないレコードの値を外す。そのレコードを指す関連端が残る組み合わせは、
 // ノードにしない（false）。そのことを数える。
 // 名前を調べた結果は、組み合わせの番号ごとに覚える。verifyGraphMemo では、覚えずに外した結果と比べる
 func (g *graph) dropOverflow(x env) (env, bool) {
-	if g.freshPrefix == nil {
-		g.freshPrefix = []string{}
-		for e := range g.m.existStates {
-			g.freshPrefix = append(g.freshPrefix, g.freshInst(e)+".")
-		}
-		for _, ends := range g.m.refs {
-			for _, r := range ends {
-				g.refsToExist = g.refsToExist || g.m.existStates[r.target] != nil
-			}
-		}
-	}
 	if g.freshTab != x.tab {
 		g.freshTab, g.freshAt, g.overAt = x.tab, g.freshAt[:0], g.overAt[:0]
 	}
 	names := x.tab.names
 	for i := len(g.freshAt); i < len(names); i++ {
-		fresh := false
-		for _, p := range g.freshPrefix {
-			fresh = fresh || strings.HasPrefix(names[i], p)
-		}
-		g.freshAt = append(g.freshAt, fresh)
+		g.freshAt = append(g.freshAt, g.isFresh(names[i]))
 	}
 	orig := x
 	var nv []int16
@@ -110,7 +124,7 @@ func (g *graph) dropOverflow(x env) (env, bool) {
 	// 指す先が無くなる関連端のうち、名前の順で最初のものの entity を数える
 	first := ""
 	var target *syntax.Entity
-	if !g.refsToExist {
+	if !g.m.refsToExist {
 		return x, true
 	}
 	for i, val := range x.v {

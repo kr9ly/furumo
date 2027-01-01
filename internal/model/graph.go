@@ -104,9 +104,8 @@ type graph struct {
 	replaying bool
 	// dropOverflow が使う。ノードに持たないレコードの値の名前の先頭と、組み合わせの番号ごとに、その値の名前かどうか。
 	// freshTab は、番号を調べた名前の表。表が違えば、調べ直す
-	freshPrefix []string
-	freshAt     []bool
-	freshTab    *vartab
+	freshAt  []bool
+	freshTab *vartab
 	// inSliceAt の結果。名前の番号ごとに、1はスライスの中、2は外、0はまだ求めていない
 	sliceAt []int8
 	// readsOutside の結果
@@ -119,9 +118,7 @@ type graph struct {
 	dangTab  *vartab
 	// entityごとの、件の名前。inst が、初めて使う番号まで作って覚える
 	instNames map[*syntax.Entity][]string
-	// 存在の state を持つ entity を指す関連端があるか。無ければ、指す先が無くなることは無い
-	refsToExist bool
-	memoFail    string
+	memoFail  string
 	// 覚え書きの実行のあいだの、結果を受け取ったあとの遷移元の食い違い。覚え書きを使うときに、添えるトリガーを求め直す
 	badLog    *[]badCall
 	wholeSeen map[string]bool
@@ -2825,6 +2822,7 @@ func (m *Model) buildGraphs() {
 		}
 		m.fillGivens(u.body, u.sc)
 	}
+	m.overflowIndex()
 	need := m.lookupCache(sls)
 	built := make([]*graph, len(sls))
 	jobs := make(chan int)
