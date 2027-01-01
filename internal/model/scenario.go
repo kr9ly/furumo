@@ -259,9 +259,10 @@ type pstate struct {
 	scen    *syntax.Scenario
 	failed  bool // 最後に到達したのが、failの文
 	failAt  *syntax.Return
-	entered []string   // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別のレコードにする
-	hits    []covRef   // ここまでに通った、usecaseが聞いている分岐先。scenarioに到達したら、カバーしたと数える
-	went    *syntax.Go // トリガーの中で最後に通ったgo。トリガーが終わったあとに、遷移先の画面が自分で始める処理へ続けるのに使う
+	entered []string          // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別のレコードにする
+	named   map[string]string // 経路で先に読んだ given の説明。名前（fc.normで直したもの）から。書き換えるときは複製する
+	hits    []covRef          // ここまでに通った、usecaseが聞いている分岐先。scenarioに到達したら、カバーしたと数える
+	went    *syntax.Go        // トリガーの中で最後に通ったgo。トリガーが終わったあとに、遷移先の画面が自分で始める処理へ続けるのに使う
 	// go back で戻った画面。usecaseが、戻る先の画面の離れたときの値をcaseに書いたときだけ。
 	// トリガーが終わったあとに、戻った画面が自分で始める処理（読み込み直す）へ続けるのに使う
 	back *Screen
@@ -1322,7 +1323,8 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 						if w.givenText == nil {
 							w.givenText = map[string]string{}
 						}
-						w.givenText[fc.norm(g.Name)] = g.Text
+						name := fc.norm(g.Name)
+						w.givenText[name] = orName(st.named[namedKey(name, g)], g.Text)
 					}
 				}
 			}
@@ -1352,7 +1354,18 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				if w.givenText == nil {
 					w.givenText = map[string]string{}
 				}
-				w.givenText[fc.norm(it.Name)] = it.Text
+				// 同じ名前の given は同じレコードなので、経路で先に読んだ entry の説明で呼ぶ。entity が違えば別のレコード
+				name := fc.norm(it.Name)
+				key := namedKey(name, it)
+				if st.named[key] == "" {
+					named := maps.Clone(st.named)
+					if named == nil {
+						named = map[string]string{}
+					}
+					named[key] = it.Text
+					st.named = named
+				}
+				w.givenText[name] = st.named[key]
 			}
 			if e, _ := f.m.givenEntity(it, fc.sc); e != nil && f.m.recordEntities[e] && f.m.relGivens[it] == nil {
 				if w.givenEnts == nil {
@@ -4544,4 +4557,9 @@ func (w *walker) splitMembers(stmts []syntax.Item, i int, st pstate, fc fctx, fr
 		w.walk(stmts, i, s.traced(w, ev), fc, fr, k, ret)
 	}
 	return true
+}
+
+// pstate.named の鍵。given の名前と、entity（関係で決める given は、たどる名前）。
+func namedKey(name string, g *syntax.Given) string {
+	return name + "\x00" + strings.Join(g.Type, ".")
 }
