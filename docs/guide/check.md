@@ -93,6 +93,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `in scenario "…", the reload after the trigger picks "…" for "…" and moves to screen "…" again, where the trigger was` | ユースケースのトリガーのあとの読み込み直しが、手順で読んだときと同じ結果を選んで、トリガーを受けた画面へまた移る。そのテストケースは終わらない。確かめる結果を、ユースケースの `case` に書く（`furumo guide usecase` の「戻った画面が読み込み直す結果を、`case` で決める」） |
 | `scenario … has N test case(s) that no values reach: …` | テスト条件から見て、そのシナリオのテストケースの一部は実行不可能。並んだ条件が両立しない。テスト仕様書の事前条件に「実行不可能（…）」と出る。意図どおりでなければ、条件か `case` を直す |
 | `item … of values … and item … of values … have the same name and the same source` | 2つの値のブロックに、同じ名前とデータソースの別の項目があり、同じ経路で両方を読む。同じ値なら、トップレベルに1つ書く（`furumo guide values`） |
+| `the state transition graph from … has passed … node(s) and may not finish` | グラフが大きく、終わらないかもしれない。下の「グラフが終わらないとき」を読む |
 | `… is declared at the top level, but no values block uses it` | どの値のブロックも使わない、トップレベルの宣言 |
 | `rule … says nothing about …` | 2つの条件の関係が書かれていない。片方を満たせばもう片方も満たすなら、`requires` を書く（`furumo guide value-types`） |
 | `could not decide …` | テスト条件の検査が、上限で解けなかった。通ったことにはしていない。エージェントは、人に報告する |
@@ -113,6 +114,12 @@ furumoは、`state` の組み合わせをたどって見つけた報告（`invar
 ```
 
 経路は、そこへ着く経路の1つ。最後の行で、報告したことが起きる。`while waiting for …, … runs` は、呼び出しを待っているあいだに、別のトリガーが起きたこと。`… returns result … to …` と `… returns fail … to …` は、待っていた呼び出しが、その名前の `result` か `fail` を返して、呼び出したトリガーが続きを読んだこと。エージェントは、この並びをfurumospecと突き合わせて、起きてはいけない並びなら、途中のトリガーの `when` か `move` を直す。
+
+### グラフが終わらないとき
+
+1つの状態遷移グラフが200万ノードを超えると、`check` は1回だけ知らせる。呼ぶ側の画面を書かないサーバーだけの仕様では、`entry` を、呼び先の応答を待つ形で探索するので、`entity` のレコードと `state` が多いと終わらないことがある。途中で止めると、診断は1件も出ない。
+
+呼ぶ側の `system`（画面と、`entry` の `call`）を書くと、終わることがある。ネットショップの見本は、呼ぶ側を書いた全体は約20秒で終わり、サーバーの部分だけを書くと終わらない。
 
 ## 警告を意図どおりとして残す
 

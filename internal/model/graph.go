@@ -504,7 +504,7 @@ func (m *Model) buildGraph(sl *slice) *graph {
 	for _, start := range g.starts(sl) {
 		g.intern(gnode{env: start})
 	}
-	prog := newProgress(m, sl)
+	prog := newProgress(g)
 	for id := 0; !g.partial; {
 		for ; id < len(g.nodes) && !g.partial; id++ {
 			g.expand(id)
