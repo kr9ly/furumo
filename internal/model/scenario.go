@@ -255,7 +255,8 @@ type pstate struct {
 	trace   []traceEvent
 	trOwn   *traceOwner // traceの並びの、末尾に足してよい持ち主（appendTrace）
 	scen    *syntax.Scenario
-	failed  bool       // 最後に到達したのが、failの文
+	failed  bool // 最後に到達したのが、failの文
+	failAt  *syntax.Return
 	entered []string   // ここまでに中を読んだentry。同じentryを2回読むときに、givenを別のレコードにする
 	hits    []covRef   // ここまでに通った、usecaseが聞いている分岐先。scenarioに到達したら、カバーしたと数える
 	went    *syntax.Go // トリガーの中で最後に通ったgo。トリガーが終わったあとに、遷移先の画面が自分で始める処理へ続けるのに使う
@@ -1599,6 +1600,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			st.cancel = append(st.cancel[:len(st.cancel):len(st.cancel)], key)
 		case *syntax.Return:
 			st.failed = it.Fail
+			if it.Fail {
+				st.failAt = it
+			}
 			ret(it.Name, st)
 			return
 		case *syntax.Tx:
@@ -3553,6 +3557,8 @@ func (m *Model) checkFailStates() {
 		fc := fctx{sc: u.sc, alias: map[string]string{}}
 		clean := map[string]bool{}            // stateを変えずに返す経路があるfail
 		dirty := map[string]map[string]bool{} // stateを変えてから返す経路があるfail。変えたstateのキーを持つ
+		notApplied := m.notAppliedFails(u.sc.sys)
+		reported := map[string]bool{} // not appliedの名前で、変更のあとに返すとエラーにしたもの
 		w.walk(statements(u.body), 0, pstate{env: f.start(u.sc, nil, fc)}, fc, nil, func(pstate) {}, func(name string, s pstate) {
 			if w.paths++; w.paths > maxPaths {
 				w.aborted = true
@@ -3561,7 +3567,13 @@ func (m *Model) checkFailStates() {
 				return
 			}
 			changed := false
+			var own []string // このentryが自分で変えたもの
 			for _, ev := range s.trace {
+				if ev.kind == "move" && ev.from == u.sc.sys.Name && !ev.inner {
+					if what := changedName(ev); what != "" {
+						own = append(own, what)
+					}
+				}
 				if ev.kind == "move" && ev.key != "" && !ev.inner {
 					changed = true
 					if dirty[name] == nil {
@@ -3573,16 +3585,53 @@ func (m *Model) checkFailStates() {
 			if !changed {
 				clean[name] = true
 			}
+			if len(own) > 0 && notApplied[name] && s.failAt != nil {
+				reported[name] = true
+				slices.Sort(own)
+				m.errf(s.failAt, "\"fail %s\" is declared not applied in shape %q, but this path has already changed %s before it. write the fail before the change, or use a fail name that the shape does not declare", name, u.sc.sys.Shape, strings.Join(slices.Compact(own), ", "))
+			}
 		})
 		if w.aborted {
 			continue
 		}
 		for _, name := range sortedKeys(dirty) {
-			if clean[name] {
+			if clean[name] && !reported[name] {
 				m.notef(e, "fail %q of entry %q has both a path that returns without changing state and one that returns after changing it. the caller cannot tell from this name alone whether it is safe to retry. states changed: %s", name, e.Name, strings.Join(sortedKeys(dirty[name]), ", "))
 			}
 		}
 	}
+}
+
+// systemのshapeで、not appliedと宣言したfailの名前。
+func (m *Model) notAppliedFails(sys *System) map[string]bool {
+	out := map[string]bool{}
+	if shape := m.Shapes[sys.Shape]; shape != nil {
+		for _, it := range shape.Items {
+			if sf, ok := it.(*syntax.ShapeFail); ok && sf.Applied == "not" {
+				out[sf.Name] = true
+			}
+		}
+	}
+	return out
+}
+
+// 変更の記録を、メッセージで言う名前にする。レコードの有無のキーは、内部の名前を出さない。変更でなければ ""。
+func changedName(ev traceEvent) string {
+	rel := ev.rel()
+	switch {
+	case ev.key != "":
+		if record, ok := strings.CutSuffix(ev.key, "."+syntax.ExistState); ok {
+			return "the record \"" + record + "\""
+		}
+		return "\"" + ev.key + "\""
+	case rel.each != nil:
+		return "the records of \"" + rel.each.Name + "\""
+	case rel.bulk != nil:
+		return "the records of \"" + rel.bulk.Name + "\""
+	case rel.cleared != "":
+		return "the records of \"" + rel.cleared + "\""
+	}
+	return ""
 }
 
 // usecaseの中で、scenarioの名前が重ならないことを検査する。fromとcaseのブロックの中も見る。

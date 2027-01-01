@@ -51,7 +51,7 @@ furumospecの構文を引くためのページ。構文ごとに、書ける場�
 |---|---|---|---|
 | `actor` | トップレベル | `actor 名前` | 操作を起こす人。人でないもの（決済、データベース、端末）は `system` にする |
 | `shape` | トップレベル | `shape 名前 { fail … }` | `system` を呼び出すときに起きうる `fail` の並び。空でもよい |
-| `fail` | `shape` | `fail 名前`、`fail 名前 not applied`、`fail 名前 maybe applied` | その `shape` の `system` のどれかに、`move` を持つ `entry` か `operation`、または `command` の `operation` があれば、全部の `fail` に `not applied` か `maybe applied` を書く。無ければ書かない |
+| `fail` | `shape` | `fail 名前`、`fail 名前 not applied`、`fail 名前 maybe applied` | その `shape` の `system` のどれかに、`move` を持つ `entry` か `operation`、または `command` の `operation` があれば、全部の `fail` に `not applied` か `maybe applied` を書く。無ければ書かない。`entry` が自分で変更したあとに `not applied` の `fail` を返すとエラー |
 | `system` | トップレベル | `system 名前 as shape名 { … }` | 1つのシステム。`as` は省けない。同じ名前のブロックを複数のファイルに書くと1つにまとまり、`as` は全部に同じものを書く |
 | `fail` | `system` | `fail 名前 { never "理由" }` | `shape` の `fail` のうち、この `system` では起きないもの。黙って省けない |
 | `never` | `system`の`fail` | `never "理由"` | 上の `fail` が起きない理由 |
