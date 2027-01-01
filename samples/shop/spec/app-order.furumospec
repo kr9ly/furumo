@@ -1,5 +1,6 @@
 system アプリ as 端末の中 {
   entity 注文の下書き exit reset {
+    external "アプリが持つ記録で、このfurumospecの操作では作らない"
     state 届け先: 未選択 { describe "届け先を選んでいない" }
                 | 選択済み { describe "届け先を選んだ" }
     state 支払い方法: 未選択 { describe "支払い方法を選んでいない" }

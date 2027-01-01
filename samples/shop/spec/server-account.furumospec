@@ -26,6 +26,7 @@ system サーバー as ネットワーク越し {
   describe "ネットショップのサーバー"
 
   entity セッション {
+    external "会員の端末ごとの記録で、このfurumospecの操作では作らない"
     state ログイン状態: 未ログイン { describe "ログインしていない" }
                       | ログイン中 { describe "ログインしている" }
                       | 期限切れ {
@@ -35,6 +36,7 @@ system サーバー as ネットワーク越し {
   }
 
   entity 届け先 {
+    external "届け先を足すときは、登録の状態を変える"
     state 登録: 未登録 { describe "購入者が届け先を登録していない" }
               | 登録済み {
                   describe "購入者が届け先を登録した"

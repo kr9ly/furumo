@@ -20,6 +20,7 @@ system データベース as サーバーの中 {
 
 system サーバー as ネットワーク越し {
   entity 商品 {
+    external "店の人が、店の人の仕組みで作る"
     state 販売: 販売中 {
                 describe "販売中の商品"
                 state 在庫: 在庫あり {

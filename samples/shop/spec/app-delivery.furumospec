@@ -1,5 +1,6 @@
 system アプリ as 端末の中 {
   entity 通知の遷移先の注文 exit reset {
+    external "アプリが持つ記録で、このfurumospecの操作では作らない"
     state 有無: なし { describe "プッシュ通知から開く注文が無い" }
               | あり { describe "ログインしたあとに、プッシュ通知から開く注文がある" }
   }

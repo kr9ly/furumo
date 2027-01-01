@@ -13,6 +13,7 @@ system データベース as サーバーの中 {
 
 system サーバー as ネットワーク越し {
   entity 注文 {
+    external "注文するときは、状況の状態を変える"
     state 状況: 未作成 { describe "注文が無い" }
               | 確定中 { describe "注文を確定している途中"; transient }
               | 支払い待ち { describe "購入者がコンビニで払うのを待っている注文" }

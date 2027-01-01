@@ -2,6 +2,7 @@ system アプリ as 端末の中 {
   describe "購入者のスマートフォンのアプリ"
 
   entity 端末 exit keep {
+    external "アプリを入れた端末は、このfurumospecの操作では作らない"
     state ログイン: 未ログイン { describe "アプリでログインしていない" }
                   | ログイン中 { describe "アプリでログインしている" }
   }
