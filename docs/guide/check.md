@@ -56,6 +56,7 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `data item "…" is inside a list` | 欄には、一覧の外の項目を書く。一覧の要素ごとの値を入れる欄は書けない |
 | `… may be missing at this point, and … reads that record`、`… may be missing … deletes it`、`reads … where … does not exist` | 読む前と消す前に `when 名前 is null` か `is not null` で分ける（`furumo guide records`） |
 | `… may already exist at this point, and this statement creates it` | `create 名前` は、`when 名前 is null` の分岐に書く。ほかの `system` を待ったあとは、確かめ直す（`furumo guide records`） |
+| `repeating call self has a path back to the same state…` | `call self` の繰り返しが終わる条件が、`state` に無い。条件が呼び出し先の中にあるなら、人に確認して、そのままにする（`furumo guide call`） |
 | `reads entity …, but no record of it can exist` | `create` する操作を書くか、`entity` に `external "理由"` を書く（`furumo guide records`） |
 | `… may point at no record at this point`、`… may not point at a record yet` | 読む前に `when 名前.関連端 is null` で分ける。多重度 `1` は、どの経路が読むよりも前に `move` で結ぶ（`furumo guide relations`） |
 | `… still points at a deleted record`、`… has multiplicity 1, but the created record … does not point at a record` | 消すレコードを指す関連端は、付け替えるか `null` にする。作るレコードの `[1]` の関連端は、`create` の `{ }` か `move` で決める（`furumo guide records`） |

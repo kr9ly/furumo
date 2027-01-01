@@ -1766,7 +1766,7 @@ func (f *flow) process(p *syntax.Process, def *Screen, args []string, cur envSet
 		}
 	}
 	if f.quiet == 0 && f.facts.cycles[p] == "" {
-		if k := findCycle(edges); k != "" {
+		if k, ok := findCycle(edges); ok {
 			f.facts.cycles[p] = f.describe(envs[k])
 		}
 	}
@@ -1793,37 +1793,37 @@ func (f *flow) processCtx(p *syntax.Process, def *Screen, args []string, fc fctx
 }
 
 // call selfのつながりの中に、同じ組み合わせへ戻る経路があれば、その組み合わせを返す。
-func findCycle(edges map[string][]string) string {
+func findCycle(edges map[string][]string) (string, bool) {
 	const (
 		white = iota
 		gray
 		black
 	)
 	color := map[string]int{}
-	var visit func(k string) string
-	visit = func(k string) string {
+	var visit func(k string) (string, bool)
+	visit = func(k string) (string, bool) {
 		color[k] = gray
 		for _, n := range edges[k] {
 			if color[n] == gray {
-				return n
+				return n, true
 			}
 			if color[n] == white {
-				if found := visit(n); found != "" {
-					return found
+				if found, ok := visit(n); ok {
+					return found, true
 				}
 			}
 		}
 		color[k] = black
-		return ""
+		return "", false
 	}
 	for _, k := range sortedKeys(edges) {
 		if color[k] == white {
-			if found := visit(k); found != "" {
-				return found
+			if found, ok := visit(k); ok {
+				return found, true
 			}
 		}
 	}
-	return ""
+	return "", false
 }
 
 func (f *flow) describe(e env) string {
