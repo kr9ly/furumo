@@ -732,6 +732,11 @@ func atLeastText(subj string, n int) string {
 	return fmt.Sprintf("%sが%d件以上ある", subj, n)
 }
 
+// 集合のレコードがちょうどn件あるという文。
+func exactCountText(subj string, n int) string {
+	return fmt.Sprintf("%sが%d件だけある", subj, n)
+}
+
 // 集合についての条件の文。文の形は、多重度 * の関連端についての条件と同じ。主語にできなければ ""。
 func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string {
 	subj, ok := w.f.m.setSubject(set, func(name string) string { return w.subject(fc.norm(name)) })

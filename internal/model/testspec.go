@@ -511,40 +511,102 @@ func (m *Model) computeCases(sq sequence) ([]caseOf, [][]keptPath) {
 	var rows []caseOf
 	var merged [][]keptPath
 	dup := map[string]int{}
-	for _, p := range m.casePaths(sq) {
-		// E2Eテストで、待つのをやめた呼び出しがあれば、呼び出し先が処理を終えた結果の組み合わせごとに、テストケースを分ける（2026-12-27）
-		for _, pick := range m.cancelVariants(sq, p) {
-			conds, cells, trig, rowAt := m.testCaseRows(sq, p, pick)
-			if cells == nil {
-				continue
-			}
-			key := strings.Join(cells, "\x00") + "\x00" + refCell(conds, strings.Count(cells[0], rowSep)+1)
-			if p.tailAt > 0 {
-				// scenarioに到達したあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、到達するまでの経路で
-				// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
-				// テスト対象から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
-				// 到達するまでの部分を、テストケースにしたときの中身で比べる。
-				head := p.truncated(p.tailAt)
-				if hc, hcells := m.testCase(sq, head); hcells != nil {
-					key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
+	for _, cp := range m.casePaths(sq) {
+		for _, cv := range m.countVariants(sq, cp) {
+			p := cv.path
+			// E2Eテストで、待つのをやめた呼び出しがあれば、呼び出し先が処理を終えた結果の組み合わせごとに、テストケースを分ける（2026-12-27）
+			for _, pick := range m.cancelVariants(sq, p) {
+				conds, cells, trig, rowAt := m.testCaseRows(sq, p, pick)
+				if cells == nil {
+					continue
 				}
-			}
-			if i, ok := dup[key]; ok {
-				// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
-				// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
-				if betterTrace(p.trace, rows[i].p.trace) {
-					rows[i] = caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum, inputs: rowAt.inputs}
+				key := strings.Join(cells, "\x00") + "\x00" + refCell(conds, strings.Count(cells[0], rowSep)+1)
+				if p.tailAt > 0 {
+					// scenarioに到達したあとの続き（戻った画面の読み込み直し）は、1本にする（案A）。walkerは、到達するまでの経路で
+					// 続きをまとめるが、その経路には、呼んだentryの中の分岐（処理をしたあとで応答が無い、の何通りか）が入る。
+					// テスト対象から区別できない分岐ごとに、続きが1本ずつ残って、読み込み直しの結果だけが違うテストケースになっていた。
+					// 到達するまでの部分を、テストケースにしたときの中身で比べる。
+					head := p.truncated(p.tailAt)
+					if hc, hcells := m.testCase(sq, head); hcells != nil {
+						key = "head\x00" + strings.Join(hcells, "\x00") + "\x00" + refCell(hc, strings.Count(hcells[0], rowSep)+1)
+					}
 				}
-				merged[i] = append(merged[i], p)
-				continue
+				if cv.count != "" {
+					key += "\x00count\x00" + cv.count
+				}
+				if i, ok := dup[key]; ok {
+					// 中身が同じテストケースは1つ。到達したあとの続きを1本にするときは、失敗の少ない経路を残す。
+					// E2Eテストでも、利用者に見える違いごとにまとめることはしない（2026-12-24。docs/views.md）。
+					if betterTrace(p.trace, rows[i].p.trace) {
+						rows[i] = caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum, inputs: rowAt.inputs}
+					}
+					merged[i] = append(merged[i], p)
+					continue
+				}
+				dup[key] = len(rows)
+				rows = append(rows, caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum, inputs: rowAt.inputs})
+				merged = append(merged, []keptPath{p})
 			}
-			dup[key] = len(rows)
-			rows = append(rows, caseOf{p: p, conds: conds, cells: cells, trig: trig, pick: pick, rowAt: rowAt.at, rowTrace: rowAt.trace, dos: rowAt.dos, renum: rowAt.renum, inputs: rowAt.inputs})
-			merged = append(merged, []keptPath{p})
 		}
 	}
 	m.sayIdentity(sq, rows)
 	return rows, merged
+}
+
+// 1本の経路を、集合の件数の事前条件が違う続きの候補ごとに分けたもの。count は、分けたときの件数の組で、分けないときは ""
+type countVariant struct {
+	path  keptPath
+	count string
+}
+
+// scenarioに到達したあとの続き（戻った画面の読み込み直し）の成功の結果で、経路が消したレコードを含めた集合の件数が違えば、
+// 件数ごとにテストケースを分ける。シナリオがどちらの結果かを言っていないので、1つを選ばない。E2Eテストだけ。
+// systemごとの仕様書は、呼び出しの結果が事前条件にあるので、分けない
+func (m *Model) countVariants(sq sequence, p keptPath) []countVariant {
+	whole := []countVariant{{path: p}}
+	if m.scope != nil || p.tailAt == 0 || len(p.alts) < 2 {
+		return whole
+	}
+	count := func(q keptPath) string {
+		var parts []string
+		for i, ev := range q.trace {
+			if t := m.countedText(q, ev, q.trace[:i]); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		return strings.Join(parts, "\x00")
+	}
+	var out []countVariant
+	at := map[string]int{}
+	add := func(q keptPath) {
+		if slices.ContainsFunc(q.trace[q.tailAt:], func(ev traceEvent) bool { return ev.fail }) {
+			return
+		}
+		c := count(q)
+		if c == "" {
+			return
+		}
+		if i, ok := at[c]; ok {
+			if betterTrace(q.trace, out[i].path.trace) {
+				out[i].path = q
+			}
+			return
+		}
+		at[c] = len(out)
+		out = append(out, countVariant{q, c})
+	}
+	// いま選んでいる経路の件数を、先にする
+	add(p)
+	for _, alt := range p.alts {
+		alt.alts, alt.setup = p.alts, p.setup
+		if c := count(alt); c != "" && (len(out) == 0 || c != out[0].count) {
+			add(alt)
+		}
+	}
+	if len(out) < 2 {
+		return whole
+	}
+	return out
 }
 
 // 同じ種類の given が2つ以上あるトリガーで、事前条件と操作が同じになり、期待結果か事後条件が違うテストケースに、
@@ -627,9 +689,29 @@ func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
 	}
 }
 
+// 経路が消したレコードを足した、集合の件数の事前条件の文。件数が変わらなければ ""。before は ev より前の経路。
+// 「1件も無い」は、消したものの全部が、含まれるかどうか分かるときだけ、消した件数だけある、と言える
+func (m *Model) countedText(p keptPath, ev traceEvent, before []traceEvent) string {
+	r := ev.rel()
+	if r.countSubject == "" {
+		return ""
+	}
+	n, all := m.removedMembers(p, m.setAtoms[r.set], before)
+	switch {
+	case n == 0:
+		return ""
+	case r.set.Quant == "any":
+		return atLeastText(r.countSubject, n+1)
+	case all:
+		return exactCountText(r.countSubject, n)
+	}
+	return ""
+}
+
 // trace で消したレコードのうち、setup が作り、集合の条件に合う値を書いたと分かるものの数。消す前の時点では集合に含まれるので、
-// その集合の「1件以上ある」は、その数を足した件数を準備する。条件が、関連端が given を指す比べ方の and でなければ、数えない。
-func (m *Model) removedMembers(p keptPath, set setOfRecords, trace []traceEvent) int {
+// その数を足した件数を準備する。条件が、関連端が given を指す比べ方の and でなければ、数えない。
+// 2つ目の戻り値は、集合の entity のレコードを消した所の全部で、含まれるかどうかが分かったか
+func (m *Model) removedMembers(p keptPath, set setOfRecords, trace []traceEvent) (int, bool) {
 	var conds [][2]string // 関連端の名前と、指す given
 	var add func(x syntax.Expr) bool
 	add = func(x syntax.Expr) bool {
@@ -653,9 +735,9 @@ func (m *Model) removedMembers(p keptPath, set setOfRecords, trace []traceEvent)
 		return false
 	}
 	if set.given == nil || !add(set.given.Set) {
-		return 0
+		return 0, false
 	}
-	n := 0
+	n, all := 0, true
 	seen := map[string]bool{}
 	for _, ev := range trace {
 		name, ok := strings.CutSuffix(ev.key, "."+syntax.ExistState)
@@ -663,25 +745,30 @@ func (m *Model) removedMembers(p keptPath, set setOfRecords, trace []traceEvent)
 			continue
 		}
 		seen[name] = true
+		same := p.givenEnts[name] == set.entity
+		decided := false
 		for _, s := range p.setup {
 			rid, ok := s.rec[name]
 			if !ok {
 				continue
 			}
-			matches := true
+			matches, written := true, true
 			for _, c := range conds {
 				// rec のレコードの番号は、recWrites のキーと指す先では、\x07 が前に付く
 				w, ok := s.recWrites["\x07"+strings.TrimPrefix(rid, "\x07")+"."+c[0]]
 				target, known := s.rec[c[1]]
+				written = written && ok && known
 				matches = matches && ok && known && w.to == "\x07"+strings.TrimPrefix(target, "\x07")
 			}
+			decided = written
 			if matches {
 				n++
 			}
 			break
 		}
+		all = all && (!same || decided)
 	}
-	return n
+	return n, all
 }
 
 // テストケース1つの、番号と事前条件。rowsは、テストケースの行の数。
@@ -956,7 +1043,14 @@ func (m *Model) testRows(seqs []sequence) []testRow {
 	for n, sq := range seqs {
 		var rows []testRow
 		dup := map[string]bool{}
-		for _, p := range m.casePaths(sq) {
+		var paths []keptPath
+		// computeCases と同じに、集合の件数の事前条件が違う続きの候補は、分ける
+		for _, cp := range m.casePaths(sq) {
+			for _, cv := range m.countVariants(sq, cp) {
+				paths = append(paths, cv.path)
+			}
+		}
+		for _, p := range paths {
 			for _, pick := range m.cancelVariants(sq, p) {
 				conds, cells, _, at := m.testCaseRows(sq, p, pick)
 				if cells == nil {
@@ -1645,10 +1739,8 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			}
 			text := ev.label
 			// 経路が消したレコードが、消す前に集合に含まれていたなら、その件数を足す
-			if subj := ev.rel().countSubject; subj != "" {
-				if n := m.removedMembers(p, m.setAtoms[ev.rel().set], trace[:i]); n > 0 {
-					text = atLeastText(subj, n+1)
-				}
+			if t := m.countedText(p, ev, trace[:i]); t != "" {
+				text = t
 			}
 			fromOrigin := false
 			afterChange := false // 経路の途中でstateを変えたあとに見た条件

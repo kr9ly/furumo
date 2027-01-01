@@ -759,7 +759,7 @@ type traceRel struct {
 	// "given"で、集合を受け取る given についての条件（none 一覧、all 一覧.状態 is 確定）。経路は、この条件が成り立つ側を通る。
 	// 条件の Path の先頭が given の名前
 	set *syntax.Atom
-	// set が「1件以上ある」の条件のとき、その文の主語。経路が消したレコードの分を足した件数の文を、仕様書で作る
+	// set が「1件以上ある」か「1件も無い」の条件のとき、その文の主語。経路が消したレコードの分を足した件数の文を、仕様書で作る
 	countSubject string
 	// "move"がレコードの削除なら、消した件が入っていた、集合を受け取る given。関連端の先を全部消すときは、どの件かが
 	// 決まらないので、その entity の集合の given の全部
@@ -3083,7 +3083,7 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 		if _, isSet := w.f.m.setAtoms[a]; isSet {
 			ev.relw().set = a
 			ev.relw().names = w.setNames(w.f.m.setAtoms[a], fc)
-			if a.Quant == "any" && len(a.Path) == 1 && len(a.Values) == 0 {
+			if (a.Quant == "any" || a.Quant == "none") && len(a.Path) == 1 && len(a.Values) == 0 {
 				ev.relw().countSubject, _ = w.f.m.setSubject(w.f.m.setAtoms[a], func(name string) string { return w.subject(fc.norm(name)) })
 			}
 			return ev
