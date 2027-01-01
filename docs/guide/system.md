@@ -204,7 +204,7 @@ usecase 入館する {
 
 ### `shape` の `fail` は、全部の `entry` と `operation` で起きうる
 
-`shape` に並べた `fail` は、その `shape` の `system` の、全部の `entry` と `operation` で起きうる `fail` になる。呼び出し元は全部を受け取る（`furumo guide call`）。
+`shape` に並べた `fail` は、その `shape` の `system` の、全部の `entry` と `operation` で起きうる `fail` になる。呼び出し元は全部を受け取る（`furumo guide call`）。呼ぶ側の `system` に `call` を書いていなければ、`fail` は仕様書にもマーカーにも出ない。書いておくと、呼ぶ側を足したときに、`check` が `when fail` の書き忘れを見つける。
 
 ```furumospec excerpt
 shape ネットワーク越し {
