@@ -1,4 +1,8 @@
 page: value-records.md
 quote: | 番号 | ID | テスト条件 | 行番号が
 from: subjects/unique.furumospec
+replace: values 値 {
+with: values 値 {\n  サーバー.付けられるか is 可 when 明細.行番号 >= 1\n  サーバー.付けられるか is 不可 when 明細.行番号 < 1
+replace: example 4 }
+with: example 4; untested under "0は入力欄が受け付けない"; untested over "1000は入力欄が受け付けない" }
 run: views test-data -system サーバー

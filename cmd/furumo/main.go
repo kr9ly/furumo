@@ -383,34 +383,16 @@ func check(root string) int {
 		return code
 	}
 	m, diags := model.Build(files)
-	notes, skipped := 0, 0
 	for _, d := range diags {
 		fmt.Fprintln(stderr, d)
-		if d.Note {
-			notes++
-		}
-		if model.Skipped(d) {
-			skipped++
-		}
 	}
-	// 省いた検査があれば、最後の行で分かるようにする。警告の1行だけでは、検査が通ったように見える。
-	skips := ""
-	if skipped > 0 {
-		skips = fmt.Sprintf(". %d check(s) skipped", skipped)
-	}
-	errs := failed + len(diags) - notes
+	notes, skips, errs := tally(failed, diags)
 	// 上限で探索しなかったものは、最後の行の直前に書く
 	out := stdout
 	if errs > 0 {
 		out = stderr
 	}
-	if why := m.Stopped(); why != "" {
-		fmt.Fprintln(out, why)
-	} else {
-		for _, line := range m.Cuts() {
-			fmt.Fprintln(out, line)
-		}
-	}
+	writeCuts(out, m)
 	if errs > 0 {
 		fmt.Fprintf(stderr, "%d error(s), %d warning(s)%s\n", errs, notes, skips)
 		return 1
@@ -734,12 +716,18 @@ func loadGit(root, rev string) ([]*syntax.File, int) {
 // kindの文書を1つ出す。outがあれば、そのファイルに書き出す。無ければ、標準出力に出す。
 // scopeは、シナリオテスト仕様書で、見るsystem。空なら、全体で見る。
 func views(root, out, only string, opts view.Options, since, beforeDir string, scope []string) int {
-	files, _, code := load(root)
+	files, failed, code := load(root)
 	if code != 0 {
 		return code
 	}
 	m, diags := model.Build(files)
-	if stopped(m, diags) {
+	// エラーがあれば、何も出さない。誤った文が仕様書に出るため。出す文は check と同じ
+	if notes, skips, errs := tally(failed, diags); errs > 0 {
+		for _, d := range diags {
+			fmt.Fprintln(stderr, d)
+		}
+		writeCuts(stderr, m)
+		fmt.Fprintf(stderr, "%d error(s), %d warning(s)%s\n", errs, notes, skips)
 		return 1
 	}
 	if err := m.SetScope(scope); err != nil {
@@ -1379,4 +1367,33 @@ func groupWraps(added, removed []string) (a, r, out []string) {
 	removed, added, w1 := pair(removed, added, "wrapped in")
 	added, removed, w2 := pair(added, removed, "unwrapped from")
 	return added, removed, append(w1, w2...)
+}
+
+// 警告の数、省いた検査の数（最後の行に足す文）、エラーの数。failed は、構文のエラーで読めなかったものの数。
+func tally(failed int, diags []*syntax.Error) (notes int, skips string, errs int) {
+	skipped := 0
+	for _, d := range diags {
+		if d.Note {
+			notes++
+		}
+		if model.Skipped(d) {
+			skipped++
+		}
+	}
+	// 省いた検査があれば、最後の行で分かるようにする。警告の1行だけでは、検査が通ったように見える。
+	if skipped > 0 {
+		skips = fmt.Sprintf(". %d check(s) skipped", skipped)
+	}
+	return notes, skips, failed + len(diags) - notes
+}
+
+// 打ち切った理由か、上限で探索しなかったもの。
+func writeCuts(out io.Writer, m *model.Model) {
+	if why := m.Stopped(); why != "" {
+		fmt.Fprintln(out, why)
+		return
+	}
+	for _, line := range m.Cuts() {
+		fmt.Fprintln(out, line)
+	}
 }

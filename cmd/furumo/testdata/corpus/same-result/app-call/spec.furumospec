@@ -1,6 +1,6 @@
 actor 利用者
 shape 端末 { }
-shape 遠い { fail 通信エラー not applied }
+shape 遠い { fail 通信エラー }
 system サーバー as 遠い {
   describe "図書館のサーバー"
   entity 本 {

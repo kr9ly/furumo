@@ -355,7 +355,8 @@ shape 中 { }
 system サーバー as 中 { entity 記録 { state 有無: 無い | 有る } entry 読む query by アプリ { result 読めた } }
 system アプリ as 中 {
   entity 端末 exit keep { state ログイン: していない { describe "アプリでログインしていない" } | している { describe "アプリでログインしている" } }
-  on 起動する by 利用者 { when 端末.ログイン is していない { go replace 主 } when 端末.ログイン is している { go replace 主 } }
+  on 起動する by 利用者 { given 端末: 端末 "この端末"
+ when 端末.ログイン is していない { go replace 主 } when 端末.ログイン is している { go replace 主 } }
   screen 主 {
     given 端末: 端末 "この端末"
     state 表示: 初め { show "主" }

@@ -6,12 +6,16 @@ system サーバー as ネットワーク越し {
     external "別の画面で登録する"
     state 進み: 確定 { describe "確定" } | 取消 { describe "取消" }
   }
+  entity 返品 {
+    external "別の画面で登録する"
+    state 進み: 確定 { describe "確定" } | 取消 { describe "取消" }
+  }
   entry 見直す command by 利用者 {
     describe "見直す"
     given 要確認の注文: 注文 [*] { 合計 >= 1000 or 合計 < 10 }
-    given 対象外の注文: 注文 [*] { 進み is 取消 or 進み is 確定 }
+    given 対象外の返品: 返品 [*] { 進み is 取消 or 進み is 確定 }
     delete all 要確認の注文
-    delete all 対象外の注文
+    delete all 対象外の返品
     result 完了
   }
 }

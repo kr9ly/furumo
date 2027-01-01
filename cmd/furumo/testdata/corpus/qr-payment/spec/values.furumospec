@@ -74,7 +74,7 @@ values 店のコード {
     untested over "QRコードに入る文字の数は、500文字より少ない"
     untested empty "カメラは、中身を読み取れたQRコードだけを渡す"
   }
-  rule 登録された店のコード(v: text) { describe "登録されている店のコード" }
+  rule 登録された店のコード(v: text) { describe "登録されている店のコード"; example "SHOP-0001"; example not "SHOP-9999" }
 
   サーバー.店のコードかを判定する is 店のコード when 登録された店のコード(読み取ったコード)
   サーバー.店のコードかを判定する is 店のコードでない when not 登録された店のコード(読み取ったコード)

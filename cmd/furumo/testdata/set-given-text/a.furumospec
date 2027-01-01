@@ -1,5 +1,5 @@
 actor 利用者
-shape ネットワーク越し { }
+shape ネットワーク越し { fail 通信エラー not applied; fail 結果不明 maybe applied }
 system サーバー as ネットワーク越し {
   describe "サーバー"
   entity 会員 { external "別で登録"; state 状態: 有効 { describe "有効な会員" } }

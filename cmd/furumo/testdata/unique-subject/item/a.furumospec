@@ -9,7 +9,7 @@ system サーバー as ネットワーク越し {
     given 会員: 会員 [0..1] { 番号 is 入力した番号 }
     when 会員 is not null { fail 登録済み }
     when 会員 is null {
-      create 会員 { 状態 = 有効; 番号 = 1 }
+      create 会員 { 状態 = 有効; 番号 = 入力した番号 }
       result 登録完了
     }
   }

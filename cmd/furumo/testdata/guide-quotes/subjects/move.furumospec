@@ -13,8 +13,11 @@ system 注文サーバー as 内部 {
     given 新しい住所: 住所 "新しい届け先の住所"
     when 会員.届け先 is 新しい住所 { fail 同じ }
     when 会員.届け先 is not 新しい住所 {
-      move 会員.届け先: 元の住所 to 新しい住所
-      call 送料() { when result 無料 { result 変えた } when result 有料 { result 変えた } }
+      when 会員.届け先 is not 元の住所 { never "届け先は、画面に出した元の住所のまま" }
+      when 会員.届け先 is 元の住所 {
+        move 会員.届け先: 元の住所 to 新しい住所
+        call 送料() { when result 無料 { result 変えた } when result 有料 { result 変えた } }
+      }
     }
   }
   entry 移す command by 利用者 {
@@ -22,7 +25,10 @@ system 注文サーバー as 内部 {
     given 次: 住所 "次の住所"
     given 前: 住所 "前の住所"
     when 会員.届け先 is 次 { fail 同じ }
-    when 会員.届け先 is not 次 { move 会員.届け先: 前 to 次; result 移した }
+    when 会員.届け先 is not 次 {
+      when 会員.届け先 is not 前 { never "届け先は、画面に出した前の住所のまま" }
+      when 会員.届け先 is 前 { move 会員.届け先: 前 to 次; result 移した }
+    }
   }
 }
 values 料金 {
