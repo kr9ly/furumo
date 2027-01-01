@@ -77,6 +77,7 @@ actor 管理者
 shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   entity 会員 {
+    external "このfurumospecの操作では作らない"
     state 状態: 確定 { describe "確定の会員" } | 統合済み { describe "統合済みの会員" }
     references 統合先: 会員 [0..1] "統合先の会員"
   }

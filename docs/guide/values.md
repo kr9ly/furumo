@@ -25,8 +25,8 @@ values 貸出 {
 テスト条件を付けた呼び出しは、テスト仕様書の事前条件が「…の呼び出しが…を返す」から、テスト条件の文に変わる。`decision` の結果も、テスト条件の文で書く。`after` は、事後条件に文を足し、結果に付く値は期待結果に書く。`furumo views test-data` は、テストケースごとに、境界の値と範囲の端の値を並べた一覧を出す。どちらも、`views` に `-system` を付けたときは、その `system` のテストで準備する値だけを書く。値の分岐を通らない経路でも、`after` の式が読む項目は、テストデータに出る。`state` の値と `assume` で事前条件に値の条件が出る経路も、その値の行が出る。`furumo views test-design -system <名前>` は、テスト設計仕様書を出す（`-system` を付けないと出ない）。操作ごとに、テスト条件から導いた同値分割、境界値分析、デシジョンテーブルの表がある。同値分割の表は、判断、呼び出し、状態ごとに分かれる。1行は条件の1つで、結果の列は、その条件が成り立つときの判断の結果である。テストデータIDの例の列が「-」の行は、その条件を確かめるテストデータが無い。境界値分析の行にはテストデータのID、デシジョンテーブルのルールにはテストケースの番号が入る。人に、境界値がどちらの同値パーティションに入るかを、要件と照らして確認してもらう。例では、貸出中の冊数に今回の貸出冊数を足した数が、貸出冊数の上限と同じなら有効、1大きければ無効。`<` と `<=` の取り違えは、漏れも重なりも作らないので、`check` では見つからない。
 
 ```
-| 1 | 本を借りる | 延滞中の冊数が0 | 1. 本を借りる。貸出中の冊数に今回の貸出冊数を足した数が貸出冊数の上限以下 | 「貸出完了」を返す。貸出期間は、会員の種類が学生なら21、一般なら14 | 貸出中の冊数が今回の貸出冊数だけ増える |
-| 2 | 上限を超えて借りられない | 延滞中の冊数が0 | 1. 本を借りる。貸出中の冊数に今回の貸出冊数を足した数が貸出冊数の上限より大きい | エラー「冊数の上限超過」を返す | 変わらない |
+| 1 | 本を借りる | - 延滞中の冊数が0<br>- 「借りる会員」が存在する | 1. 本を借りる。貸出中の冊数に今回の貸出冊数を足した数が貸出冊数の上限以下 | 「貸出完了」を返す。貸出期間は、会員の種類が学生なら21、一般なら14 | 貸出中の冊数が今回の貸出冊数だけ増える |
+| 2 | 上限を超えて借りられない | - 延滞中の冊数が0<br>- 「借りる会員」が存在する | 1. 本を借りる。貸出中の冊数に今回の貸出冊数を足した数が貸出冊数の上限より大きい | エラー「冊数の上限超過」を返す | 変わらない |
 
 | 番号 | ID | テスト条件 | 貸出冊数の上限 | 貸出中の冊数 | 延滞中の冊数 | 会員の種類 | 今回の貸出冊数 | 期待値: 貸出中の冊数 | 期待値: 貸出期間 |
 | 1 | 1-a | 貸出中の冊数に今回の貸出冊数を足した数が貸出冊数の上限と同じ。延滞中の冊数が0。今回の貸出冊数が5 | 10 | 5 | 0 | 学生 | 5 | 10 | 21 |
@@ -101,7 +101,7 @@ example 7
 同じ呼び出しや `state` の分岐先を、2つのブロックに分けて書くと、`check` がエラーにする。分岐先の全部を、1つのブロックに書く。
 
 ```
-library.furumospec:116: "会員.延滞" is also written in values "貸出". a branch is written in one values block only
+library.furumospec:118: "会員.延滞" is also written in values "貸出". a branch is written in one values block only
 ```
 
 ## `check` が言ってくることと、直し方
@@ -111,7 +111,7 @@ library.furumospec:116: "会員.延滞" is also written in values "貸出". a br
 分岐先の条件のどれにも入らない値の組があると、その例が出る。例では、「貸出可」を `<` で書いて、貸出中の冊数と今回の貸出冊数の和が上限と同じときが抜けた。境目を `<=` に直す。起きない組なら、`assume` に書く（下の「項目のあいだに成り立つ関係」）。
 
 ```
-library.furumospec:90: the conditions of "図書館.貸出可否を判定する" do not cover every value, for example when "貸出冊数の上限" is 10 and "貸出中の冊数" is 5 and "延滞中の冊数" is 0 and "今回の貸出冊数" is 5. write a condition that handles it, or an assume that rules it out
+library.furumospec:92: the conditions of "図書館.貸出可否を判定する" do not cover every value, for example when "貸出冊数の上限" is 10 and "貸出中の冊数" is 5 and "延滞中の冊数" is 0 and "今回の貸出冊数" is 5. write a condition that handles it, or an assume that rules it out
 ```
 
 ### 条件が重なれば、重なる値の例を添えてエラーにする
@@ -119,7 +119,7 @@ library.furumospec:90: the conditions of "図書館.貸出可否を判定する"
 2つの分岐先の条件に、同時に入る値の組があると、その例が出る。片方の条件を狭めるか、どちらを先に返すかを `priority` に書く（次の節）。
 
 ```
-library.furumospec:90: the conditions of "冊数の上限超過" and "延滞あり" of "図書館.貸出可否を判定する" overlap, for example when "貸出冊数の上限" is 10 and "貸出中の冊数" is 6 and "延滞中の冊数" is 1 and "今回の貸出冊数" is 5. write priority for "図書館.貸出可否を判定する", or narrow the conditions
+library.furumospec:92: the conditions of "冊数の上限超過" and "延滞あり" of "図書館.貸出可否を判定する" overlap, for example when "貸出冊数の上限" is 10 and "貸出中の冊数" is 6 and "延滞中の冊数" is 1 and "今回の貸出冊数" is 5. write priority for "図書館.貸出可否を判定する", or narrow the conditions
 ```
 
 ### 入れる値が範囲外の値になりうるのに、処理する分岐が無ければ、エラーにする
@@ -127,7 +127,7 @@ library.furumospec:90: the conditions of "冊数の上限超過" and "延滞あ�
 `by` の項目は、範囲の1つ外の値（下の端より1小さい値、上の端より1大きい値）を、ほかの値とは別に処理する分岐が要る。入れる画面が範囲外の値を入れさせないなら、`untested under` か `untested over` に理由を書く（下の「テストしないもの」）。
 
 ```
-library.furumospec:107: item "延長日数" is entered by "利用者" and can be 0, outside 1..14, but no branch handles it. add a branch that handles it, or write untested under / over with a reason
+library.furumospec:109: item "延長日数" is entered by "利用者" and can be 0, outside 1..14, but no branch handles it. add a branch that handles it, or write untested under / over with a reason
 ```
 
 ### どの値でも通れないシナリオは、両立しない条件を添えてエラーにする
@@ -135,7 +135,7 @@ library.furumospec:107: item "延長日数" is entered by "利用者" and can be
 シナリオの経路が通る分岐の条件が、どの値の組でも同時に成り立たなければ、エラーになる。例では、貸出中の冊数の範囲を `0..貸出冊数の上限 - 5` と書いたので、5冊まで借りても上限を超えなくなった。範囲か条件の誤りを直す。シナリオが要らないなら、`case` を見直す。
 
 ```
-library.furumospec:61: scenario "上限を超えて借りられない" has no values that reach it: "図書館.貸出可否を判定する" returns 冊数の上限超過 cannot happen under the ranges and assume of values "貸出", with the state values on the path
+library.furumospec:63: scenario "上限を超えて借りられない" has no values that reach it: "図書館.貸出可否を判定する" returns 冊数の上限超過 cannot happen under the ranges and assume of values "貸出", with the state values on the path
 ```
 
 ### 例の値がどの経路の結果にも到達しなければ、エラーにする
@@ -143,7 +143,7 @@ library.furumospec:61: scenario "上限を超えて借りられない" has no va
 ブロックの例の値の組が、どの成功の経路の条件も満たさなければ、エラーになる。例では、延滞中の冊数の例を1にしたので、「貸出可」に入れなかった。成功の経路に入る値に、`example` を直す。
 
 ```
-library.furumospec:88: the examples of values "貸出" do not reach a result on any path. on the path from "図書館.本を貸し出す", with the examples, "図書館.貸出可否を判定する" returns 貸出可 cannot happen. change an example
+library.furumospec:90: the examples of values "貸出" do not reach a result on any path. on the path from "図書館.本を貸し出す", with the examples, "図書館.貸出可否を判定する" returns 貸出可 cannot happen. change an example
 ```
 
 ## 重なり、事後条件、仮定
@@ -235,10 +235,12 @@ system 記録 as 図書館の中 {
 
 system 図書館 as 図書館の中 {
   entity 会員 {
+    external "このfurumospecの操作では作らない"
     state 延滞: なし { describe "返却の期限を過ぎた本が無い" }
               | あり { describe "返却の期限を過ぎた本がある" }
   }
   entity 本 {
+    external "このfurumospecの操作では作らない"
     state 貸出: 貸出中 { describe "貸し出している本" }
   }
   decision 貸出可否を判定する() {

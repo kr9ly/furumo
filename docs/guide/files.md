@@ -232,6 +232,7 @@ system サーバー as ネットワーク越し {
   describe "荷物を管理するサーバー"
 
   entity 荷物 {
+    external "このfurumospecの操作では作らない"
     state 状況: 発送済み | 配達済み
   }
 

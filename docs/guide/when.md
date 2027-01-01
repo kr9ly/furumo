@@ -134,6 +134,7 @@ shape 同じプロセスの中 { }
 
 system 予約 as 同じプロセスの中 {
   entity 枠 {
+    external "このfurumospecの操作では作らない"
     state 状況: 空き { describe "枠が空いている" }
               | 仮押さえ { describe "枠を仮に押さえている" }
               | 予約済み { describe "枠が予約されている" }

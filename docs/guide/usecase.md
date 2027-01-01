@@ -64,6 +64,7 @@ shape 中 { }
 system フロント as 中 { }
 system サーバー as 中 {
   entity 宿泊 {
+    external "このfurumospecの操作では作らない"
     state 支払い: 未払い { describe "まだ払っていない" } | 支払い済み { describe "払った" }
     state 部屋: 清掃中 { describe "部屋を清掃している" } | 用意済み { describe "部屋の用意ができた" }
   }

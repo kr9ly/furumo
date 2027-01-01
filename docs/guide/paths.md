@@ -312,7 +312,7 @@ actor 利用者
 shape ネットワーク越し { fail 通信エラー not applied }
 
 system サーバー as ネットワーク越し {
-  entity 質問 {
+  entity 質問 { external "このfurumospecの操作では作らない"
     state 回答: 未回答 { describe "まだ回答されていない" }
               | 回答済み { describe "回答された" }
   }

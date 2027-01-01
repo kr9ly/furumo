@@ -114,7 +114,7 @@ actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 {
+  entity 注文 { external "このfurumospecの操作では作らない"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }
   decision 金額を判定する() { result 多い; result 少ない }
@@ -212,7 +212,7 @@ actor 管理者
 shape ネットワーク越し { }
 
 system 会員サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "このfurumospecの操作では作らない"
     state 状態: 確定 { describe "確定の会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合した会員は、あとで使わない" }
   }
@@ -298,12 +298,12 @@ actor 管理者
 shape ネットワーク越し { }
 
 system グループサーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "このfurumospecの操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references グループ: グループ [*] "会員を追加したグループ"
   }
   entity 部屋 { @note "定員のデータソース" }
-  entity グループ {
+  entity グループ { external "このfurumospecの操作では作らない"
     state 状態: 有効 { describe "有効なグループ" }
     references 部屋: 部屋 [1] "グループが使う部屋"
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"

@@ -233,6 +233,7 @@ system 倉庫 as 同じプロセスの中 {
   }
 
   entity 鍵 {
+    external "このfurumospecの操作では作らない"
     state 登録: 未登録 { describe "鍵を登録していない" }
               | 登録済み { describe "鍵を登録した" }
   }

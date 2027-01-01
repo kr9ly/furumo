@@ -147,6 +147,7 @@ actor 管理者
 shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   entity 会員 {
+    external "このfurumospecの操作では作らない"
     state 状態: 確定 { describe "確定の会員" } | 統合済み { describe "統合済みの会員" }
     references 統合先: 会員 [0..1] "統合先の会員"
     references 統合元: 会員 [*] inverse 統合先 "この会員に統合した会員"
@@ -221,10 +222,12 @@ shape ネットワーク越し { fail 届かない not applied }
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
   entity 会員 {
+    external "このfurumospecの操作では作らない"
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
     references グループ: グループ [*] "会員を追加したグループ"
   }
   entity グループ {
+    external "このfurumospecの操作では作らない"
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }

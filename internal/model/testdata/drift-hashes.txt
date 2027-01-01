@@ -987,7 +987,7 @@ shop/spec	配送の知らせを受ける.返金している途中の知らせは
 shop/spec	配送の知らせを受ける.返金を依頼できないと知らせを受け付けない	59cac1
 shop/spec	配送の知らせを受ける.配達不能の注文を取り消して返金する	265f90
 shop/spec	配送の知らせを受ける.配達不能の知らせが2回届いても返金は1回	0800e0
-guide/call.md#1	メモサーバー.メモを保存する	347aca
+guide/call.md#1	メモサーバー.メモを保存する	75144d
 guide/call.md#1	メモサーバー.メモを保存する > 保管庫.メモを書き込む	688f51
 guide/call.md#1	メモサーバー.メモを保存する > 持ち主を確認する	95f348
 guide/call.md#1	メモサーバー.メモを保存する.一時的に利用不可	51751f
@@ -1013,11 +1013,11 @@ guide/call.md#2	アプリ.起動する	3fa5b1
 guide/e2e.md#1	会員を統合する.会員を統合する	773509
 guide/e2e.md#1	会員を統合する.同じ会員は統合できない	1b4f94
 guide/e2e.md#1	会員を統合する.統合済みの会員は統合できない	4351d4
-guide/e2e.md#1	会員サーバー.統合する	cc37c4
+guide/e2e.md#1	会員サーバー.統合する	d34f13
 guide/e2e.md#1	会員サーバー.統合する.同じ会員	3712cb
 guide/e2e.md#1	会員サーバー.統合する.統合完了	060f21
 guide/e2e.md#1	会員サーバー.統合する.統合済み	307e79
-guide/e2e.md#1	会員サーバー.統合先を調べる	3d0bb7
+guide/e2e.md#1	会員サーバー.統合先を調べる	230010
 guide/e2e.md#1	会員サーバー.統合先を調べる.統合していない	e82f64
 guide/e2e.md#1	会員サーバー.統合先を調べる.統合先で終わる	153e87
 guide/e2e.md#1	会員サーバー.統合先を調べる.統合先も統合した	c78ca8
@@ -1045,7 +1045,7 @@ guide/files.md#1	アプリ.一覧.読み込み状態.読み込み中	980817
 guide/files.md#1	アプリ.一覧.読み込み状態.読み込み済み	a947e3
 guide/files.md#1	アプリ.一覧.閉じるボタンを押す	6806a5
 guide/files.md#1	アプリ.起動する	3fa5b1
-guide/files.md#1	サーバー.配送の完了を知らせる	2142b1
+guide/files.md#1	サーバー.配送の完了を知らせる	fefe4e
 guide/files.md#1	サーバー.配送の完了を知らせる > 記録.配送を記録する	1463b2
 guide/files.md#1	サーバー.配送の完了を知らせる.配達完了	25ed91
 guide/files.md#1	サーバー.配送の完了を知らせる.配達済み	d32f31
@@ -1127,10 +1127,10 @@ guide/paths.md#3	アプリ.履歴.読み込み状態.読み込み済み	22f91d
 guide/paths.md#3	アプリ.起動する	3fa5b1
 guide/paths.md#3	再ログインする.ログインし直して前の画面へ戻る	aa1533
 guide/paths.md#3	再ログインする.ログインし直すと一覧を読み込み直す	f9025c
-guide/paths.md#4	サーバー.回答を変更する	4683d7
+guide/paths.md#4	サーバー.回答を変更する	1255e4
 guide/paths.md#4	サーバー.回答を変更する.変更完了	6edbd4
 guide/paths.md#4	サーバー.回答を変更する.未回答	39bda1
-guide/paths.md#4	サーバー.質問に回答する	f5adbf
+guide/paths.md#4	サーバー.質問に回答する	b391a2
 guide/paths.md#4	サーバー.質問に回答する.回答完了	904af1
 guide/paths.md#4	サーバー.質問に回答する.回答済み	dacbde
 guide/paths.md#4	回答を変更する.回答を変更する	14f817
@@ -1147,14 +1147,14 @@ guide/records.md#1	サーバー.退会する.退会完了	449bd6
 guide/relations.md#1	会員を統合する.会員を統合する	773509
 guide/relations.md#1	会員を統合する.同じ会員は統合できない	1b4f94
 guide/relations.md#1	会員を統合する.統合済みの会員は統合できない	4351d4
-guide/relations.md#1	会員サーバー.統合する	cc37c4
+guide/relations.md#1	会員サーバー.統合する	d34f13
 guide/relations.md#1	会員サーバー.統合する.同じ会員	3712cb
 guide/relations.md#1	会員サーバー.統合する.統合完了	060f21
 guide/relations.md#1	会員サーバー.統合する.統合済み	307e79
-guide/relations.md#1	会員サーバー.統合元を数える	420eb4
+guide/relations.md#1	会員サーバー.統合元を数える	55bce1
 guide/relations.md#1	会員サーバー.統合元を数える.いない	cd176a
 guide/relations.md#1	会員サーバー.統合元を数える.いる	4955a2
-guide/relations.md#1	会員サーバー.統合先を調べる	3d0bb7
+guide/relations.md#1	会員サーバー.統合先を調べる	230010
 guide/relations.md#1	会員サーバー.統合先を調べる.統合していない	e82f64
 guide/relations.md#1	会員サーバー.統合先を調べる.統合先で終わる	153e87
 guide/relations.md#1	会員サーバー.統合先を調べる.統合先も統合した	c78ca8
@@ -1168,14 +1168,14 @@ guide/relations.md#2	グループから削除する.追加していないグル�
 guide/relations.md#2	グループに追加する.会員をグループに追加する	b51388
 guide/relations.md#2	グループに追加する.削除済みのグループには追加できない	a22e51
 guide/relations.md#2	グループに追加する.追加済みのグループには追加できない	5691f0
-guide/relations.md#2	グループサーバー.グループから削除する	e5a48b
+guide/relations.md#2	グループサーバー.グループから削除する	9cca85
 guide/relations.md#2	グループサーバー.グループから削除する.削除した	e2ed05
 guide/relations.md#2	グループサーバー.グループから削除する.追加されていない	d2b482
-guide/relations.md#2	グループサーバー.グループに追加する	cedc4b
+guide/relations.md#2	グループサーバー.グループに追加する	759a16
 guide/relations.md#2	グループサーバー.グループに追加する.削除済みのグループ	318f29
 guide/relations.md#2	グループサーバー.グループに追加する.追加した	cb4f31
 guide/relations.md#2	グループサーバー.グループに追加する.追加済み	81b207
-guide/relations.md#2	グループサーバー.会員がいないグループを消す	94d7b9
+guide/relations.md#2	グループサーバー.会員がいないグループを消す	2368c0
 guide/relations.md#2	グループサーバー.会員がいないグループを消す.会員がいる	141bcc
 guide/relations.md#2	グループサーバー.会員がいないグループを消す.削除済みのグループ	318f29
 guide/relations.md#2	グループサーバー.会員がいないグループを消す.消した	640109
@@ -1244,9 +1244,9 @@ guide/state.md#1	倉庫.注文を確定する	03406a
 guide/state.md#1	倉庫.注文を確定する.未確定の明細なし	cb1ecb
 guide/state.md#1	倉庫.注文を確定する.確定不可	25c294
 guide/state.md#1	倉庫.注文を確定する.確定完了	90ba20
-guide/state.md#1	倉庫.鍵を引き継ぐ	e4c3bd
+guide/state.md#1	倉庫.鍵を引き継ぐ	428834
 guide/state.md#1	倉庫.鍵を引き継ぐ.引き継ぎ完了	3ea37c
-guide/state.md#1	倉庫.鍵を登録する	e5fb2e
+guide/state.md#1	倉庫.鍵を登録する	0e3145
 guide/state.md#1	倉庫.鍵を登録する.登録完了	99b30d
 guide/state.md#1	倉庫.鍵を登録する.登録済み	d8e7c0
 guide/state.md#2	アプリ.ホーム.ホームを読み込む	fdb6db
@@ -1254,7 +1254,7 @@ guide/state.md#2	アプリ.ホーム.読み込み状態.読み込み中	d04bfc
 guide/state.md#2	アプリ.ホーム.読み込み状態.読み込み済み	44c175
 guide/state.md#2	アプリ.ホーム.閉じるボタンを押す	6806a5
 guide/state.md#2	アプリ.起動する	7dfd32
-guide/system.md#1	ジムサーバー.入館する	4bd62e
+guide/system.md#1	ジムサーバー.入館する	91d97d
 guide/system.md#1	ジムサーバー.入館する > 入館可否を判定する	535a75
 guide/system.md#1	ジムサーバー.入館する.会員の期限切れ	d6b514
 guide/system.md#1	ジムサーバー.入館する.入館完了	bbcb2e
@@ -1268,7 +1268,7 @@ guide/system.md#1	入館する.期限が切れていて入館できない	ed6e5f
 guide/system.md#2	会員証.有効性を確認する	d8a14d
 guide/system.md#2	会員証.有効性を確認する.有効	60ea65
 guide/system.md#2	会員証.有効性を確認する.無効	dac476
-guide/system.md#2	図書館サーバー.延滞金を払う	c69e5d
+guide/system.md#2	図書館サーバー.延滞金を払う	aea643
 guide/system.md#2	図書館サーバー.延滞金を払う > 決済.延滞金を請求する	fc2633
 guide/system.md#2	図書館サーバー.延滞金を払う.カードが利用不可	061844
 guide/system.md#2	図書館サーバー.延滞金を払う.一時的に利用不可	51751f
@@ -1277,7 +1277,7 @@ guide/system.md#2	図書館サーバー.延滞金を払う.精算完了	ea06bc
 guide/system.md#2	図書館サーバー.延滞金を払う.精算済み	faef1d
 guide/system.md#2	図書館サーバー.連絡先を変更する	a15c71
 guide/system.md#2	図書館サーバー.連絡先を変更する.変更完了	6edbd4
-guide/usecase.md#1	サーバー.チェックインする	371722
+guide/usecase.md#1	サーバー.チェックインする	e34800
 guide/usecase.md#1	サーバー.チェックインする.チェックイン完了	4af203
 guide/usecase.md#1	サーバー.チェックインする.未払い	838306
 guide/usecase.md#1	サーバー.チェックインする.部屋が清掃中	0c94d8
@@ -1318,11 +1318,11 @@ guide/value-records.md#2	会員を統合する.会員を統合する	909f4c
 guide/value-records.md#2	会員を統合する.同じ会員は統合できない	1b4f94
 guide/value-records.md#2	会員を統合する.統合元が確定でないと統合できない	b02921
 guide/value-records.md#2	会員を統合する.統合先が確定でないと統合できない	447368
-guide/value-records.md#2	会員サーバー.入会特典を付ける	f06f84
+guide/value-records.md#2	会員サーバー.入会特典を付ける	996df9
 guide/value-records.md#2	会員サーバー.入会特典を付ける.付与完了	91bfc5
 guide/value-records.md#2	会員サーバー.入会特典を付ける.確定でない	fc8e41
 guide/value-records.md#2	会員サーバー.合算の可否を判定する	815c00
-guide/value-records.md#2	会員サーバー.統合する	fcdecc
+guide/value-records.md#2	会員サーバー.統合する	1416d5
 guide/value-records.md#2	会員サーバー.統合する > 合算の可否を判定する	7b2c64
 guide/value-records.md#2	会員サーバー.統合する.上限超え	fdd408
 guide/value-records.md#2	会員サーバー.統合する.同じ会員	3712cb
@@ -1333,7 +1333,7 @@ guide/value-records.md#2	入会特典を付ける.統合済みの会員には付
 guide/value-records.md#3	グループに追加する.会員をグループに追加する	69f1f5
 guide/value-records.md#3	グループに追加する.定員のグループには追加できない	43a709
 guide/value-records.md#3	グループに追加する.追加済みのグループには追加できない	da0671
-guide/value-records.md#3	グループサーバー.グループに追加する	727cda
+guide/value-records.md#3	グループサーバー.グループに追加する	497dfe
 guide/value-records.md#3	グループサーバー.グループに追加する > 定員を判定する	654824
 guide/value-records.md#3	グループサーバー.グループに追加する.定員超過	597dcb
 guide/value-records.md#3	グループサーバー.グループに追加する.追加した	cb4f31
@@ -1341,10 +1341,10 @@ guide/value-records.md#3	グループサーバー.グループに追加する.�
 guide/value-records.md#3	グループサーバー.定員を判定する	18bce0
 guide/value-types.md#1	出口を通る.出口を通る	842119
 guide/value-types.md#1	出口を通る.夜間は出られない	82d08a
-guide/value-types.md#1	駐車場.出庫する	fae611
+guide/value-types.md#1	駐車場.出庫する	e27e37
 guide/value-types.md#1	駐車場.出庫する.ゲートが閉鎖中	d701b3
 guide/value-types.md#1	駐車場.出庫する.出庫可	6fc11d
-guide/value-types.md#1	駐車場.駐車料金を精算する	0de19d
+guide/value-types.md#1	駐車場.駐車料金を精算する	e23fa0
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.割引券を確認する	8f425c
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.料金を確認する	fe7530
 guide/value-types.md#1	駐車場.駐車料金を精算する > 記録.車を検索する	6a15cb
@@ -1358,13 +1358,13 @@ guide/value-types.md#1	駐車料金を精算する.割引券が使えない	9270
 guide/value-types.md#1	駐車料金を精算する.料金を払う	ba6976
 guide/value-types.md#1	駐車料金を精算する.無料で出る	3a6b8c
 guide/value-types.md#1	駐車料金を精算する.車が見つからない	574b33
-guide/values.md#1	図書館.本を貸し出す	d94d6d
+guide/values.md#1	図書館.本を貸し出す	33073a
 guide/values.md#1	図書館.本を貸し出す > 貸出可否を判定する	423d93
 guide/values.md#1	図書館.本を貸し出す.冊数の上限超過	f15d09
 guide/values.md#1	図書館.本を貸し出す.延滞あり	fbab7e
 guide/values.md#1	図書館.本を貸し出す.貸出完了	aa97fa
 guide/values.md#1	図書館.貸出可否を判定する	7a8304
-guide/values.md#1	図書館.返却期限を延長する	52f58d
+guide/values.md#1	図書館.返却期限を延長する	e892cf
 guide/values.md#1	図書館.返却期限を延長する > 記録.延長可否を判定する	4c79da
 guide/values.md#1	図書館.返却期限を延長する.予約あり	bd73de
 guide/values.md#1	図書館.返却期限を延長する.延滞あり	fbab7e
@@ -1381,14 +1381,14 @@ guide/values.md#1	返却期限を延長する.回数を超えると延ばせな�
 guide/values.md#1	返却期限を延長する.延滞があると延ばせない	074da7
 guide/values.md#1	返却期限を延長する.期限を延ばす	711a8c
 guide/values.md#1	返却期限を延長する.長すぎる日数には延ばせない	acbfee
-guide/when.md#1	予約.予約を確定する	2d9bf0
+guide/when.md#1	予約.予約を確定する	da454c
 guide/when.md#1	予約.予約を確定する.仮押さえされていない	924ea4
 guide/when.md#1	予約.予約を確定する.確定完了	90ba20
 guide/when.md#1	予約.予約を確定する.確定済み	15735f
-guide/when.md#1	予約.枠を仮押さえする	8e6c06
+guide/when.md#1	予約.枠を仮押さえする	0ed510
 guide/when.md#1	予約.枠を仮押さえする.仮押さえ不可	ebaf5a
 guide/when.md#1	予約.枠を仮押さえする.仮押さえ完了	69910d
-guide/when.md#1	予約.枠を解放する	91aed1
+guide/when.md#1	予約.枠を解放する	511b78
 guide/when.md#1	予約.枠を解放する.解放完了	db8564
 guide/when.md#1	予約.枠を解放する.解放済み	0134aa
 guide/when.md#2	倉庫.注文を発送する	165a08

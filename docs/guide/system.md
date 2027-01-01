@@ -156,7 +156,7 @@ shape 館の中 { }
 system 受付 as 館の中 { }
 
 system ジムサーバー as 館の中 {
-  entity 会員 {
+  entity 会員 { external "このfurumospecの操作では作らない"
     state 所在: 館外 { describe "館の外にいる会員" } | 館内 { describe "館の中にいる会員" }
   }
 
@@ -287,7 +287,7 @@ system アプリ as 端末の中 { }
 system 図書館サーバー as ネットワーク越し {
   describe "図書館のサーバー"
 
-  entity 貸出 {
+  entity 貸出 { external "このfurumospecの操作では作らない"
     state 状況: 延滞 | 請求中 | 精算済み
   }
 

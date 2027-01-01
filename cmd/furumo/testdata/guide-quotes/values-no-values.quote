@@ -1,5 +1,5 @@
 page: values.md
-quote: library.furumospec:61:
+quote: library.furumospec:63:
 from: values.md#1
 file: library.furumospec
 replace: item 貸出中の冊数: int 0..貸出冊数の上限

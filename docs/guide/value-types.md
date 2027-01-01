@@ -36,7 +36,7 @@ example count 1
 ```
 
 ```
-parking.furumospec:89: many "割引券" has no upper bound, so it needs an example of its count. write example count <number> in its { }
+parking.furumospec:91: many "割引券" has no upper bound, so it needs an example of its count. write example count <number> in its { }
 ```
 
 ## 文字列と、名前を付けた条件
@@ -62,7 +62,7 @@ rule ナンバーの形(v: text) { describe "1桁から4桁の数字"; v matches
 `rule 名前(引数: 型) { 式 }` は、名前を付けた条件。`describe` は、テスト仕様書の条件の文になる（ナンバーが「1桁から4桁の数字」を満たす）。`describe` を書かないと、`rule` の名前がそのまま文に出る。正規表現をそのまま条件に書くと、文とテストデータに正規表現が出るので、人が読む条件は `rule` に包む。`example` は満たす値、`example not` は満たさない値で、`check` が、式と合うかを検査する。
 
 ```
-parking.furumospec:98: example "12a" of rule "ナンバーの形" does not satisfy the rule
+parking.furumospec:100: example "12a" of rule "ナンバーの形" does not satisfy the rule
 ```
 
 ### 中身を書けない条件は、式の無い `rule` にし、`requires` で前提を書く
@@ -74,7 +74,7 @@ rule 入庫した車にある(v: text) { describe "入庫した車のナンバ�
 ```
 
 ```
-parking.furumospec:99: warning: rule "入庫した車にある" says nothing about "ナンバーの形", so a value can satisfy "入庫した車にある" without matching "[0-9]{1,4}". if one implies the other, write requires
+parking.furumospec:101: warning: rule "入庫した車にある" says nothing about "ナンバーの形", so a value can satisfy "入庫した車にある" without matching "[0-9]{1,4}". if one implies the other, write requires
 ```
 
 ## 日付と時刻
@@ -105,7 +105,7 @@ range 夜間: 00:00 ..< 06:00
 ```
 
 ```
-parking.furumospec:114: range "夜間" has its lower end 22:00 after its upper end 06:00. a range of time does not cross midnight. write it as two comparisons joined by or, or with datetime
+parking.furumospec:116: range "夜間" has its lower end 22:00 after its upper end 06:00. a range of time does not cross midnight. write it as two comparisons joined by or, or with datetime
 ```
 
 ### 足し引きして比べる日付と時刻には、切り替わりをまたぐ行が出る
@@ -204,9 +204,11 @@ system 記録 as 駐車場の中 {
 
 system 駐車場 as 駐車場の中 {
   entity 駐車 {
+    external "このfurumospecの操作では作らない"
     state 精算: 未精算 { describe "精算していない" }
   }
   entity 出口 {
+    external "このfurumospecの操作では作らない"
     state ゲート: 開放中 { describe "出口のゲートが開く" }
                 | 閉鎖中 { describe "夜間で、出口のゲートが閉じている" }
   }

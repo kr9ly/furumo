@@ -1,5 +1,5 @@
 page: values.md
-quote: library.furumospec:90: the conditions of "図書館.
+quote: library.furumospec:92: the conditions of "図書館.
 from: values.md#1
 file: library.furumospec
 replace: 今回の貸出冊数 <= 貸出冊数の上限 and

@@ -241,6 +241,7 @@ system 通知 as ネットワーク越し {
 
 system メモサーバー as ネットワーク越し {
   entity 下書き {
+    external "このfurumospecの操作では作らない"
     state 有無: あり { describe "下書きがある" }
               | なし { describe "下書きが無い" }
   }

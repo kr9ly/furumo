@@ -1,5 +1,5 @@
 page: value-types.md
-quote: parking.furumospec:89:
+quote: parking.furumospec:91:
 from: value-types.md#1
 file: parking.furumospec
 replace: many 0..5 by 利用者

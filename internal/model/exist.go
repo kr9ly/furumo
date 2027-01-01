@@ -146,6 +146,7 @@ func (m *Model) lowerSystem(sys *syntax.System) {
 			}
 		})
 	}
+	m.checkRecordsCanExist(bodies, names, ents)
 	if len(need) == 0 {
 		return
 	}
@@ -492,4 +493,57 @@ func walkLowerItems(items []syntax.Item, fn func(syntax.Item)) {
 			walkLowerItems(it.Body, fn)
 		}
 	}
+}
+
+// given で受け取る entity のレコードは、furumospecの create で作るか、external で furumospec の外で作られると書く。
+// どちらも無ければ、そのレコードはいつまでも存在しないので、エラーにする。external は、entity の中か、state の値の中に書く。
+// entity ごとに、書いた順で最初の given に1回だけ知らせる
+func (m *Model) checkRecordsCanExist(bodies []*[]syntax.Item, names []map[string]*syntax.Entity, ents map[string]*syntax.Entity) {
+	created := map[*syntax.Entity]bool{}
+	for i, b := range bodies {
+		walkLowerItems(*b, func(it syntax.Item) {
+			if c, ok := it.(*syntax.Create); ok && names[i][c.Name] != nil {
+				created[names[i][c.Name]] = true
+			}
+		})
+	}
+	told := map[*syntax.Entity]bool{}
+	for i, b := range bodies {
+		walkLowerItems(*b, func(it syntax.Item) {
+			g, ok := it.(*syntax.Given)
+			if !ok {
+				return
+			}
+			e := names[i][g.Name]
+			if e == nil || created[e] || told[e] || externalOf(e) != nil || hasExternalValue(e.Items) {
+				return
+			}
+			told[e] = true
+			m.errf(g, "given %q reads entity %q, but no record of it can exist. write create for it in a trigger, or external \"reason\" in the entity", g.Name, e.Name)
+		})
+	}
+}
+
+// state の値の中に external があるか。
+func hasExternalValue(items []syntax.Item) bool {
+	for _, it := range items {
+		switch it := it.(type) {
+		case *syntax.State:
+			for _, v := range it.Values {
+				for _, x := range v.Items {
+					if _, ok := x.(*syntax.External); ok {
+						return true
+					}
+				}
+				if hasExternalValue(v.Items) {
+					return true
+				}
+			}
+		case *syntax.Many:
+			if hasExternalValue(it.Items) {
+				return true
+			}
+		}
+	}
+	return false
 }

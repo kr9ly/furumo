@@ -138,7 +138,7 @@ g.furumospec:69: "サーバー.紹介を判定する" reads "会員.ポイント
 
 ## furumospecの外で作られるレコード
 
-管理画面のように、このfurumospecに書かない操作で作られるレコードは、`entity` に `external "理由"` を書く。
+管理画面のように、このfurumospecに書かない操作で作られるレコードは、`entity` に `external "理由"` を書く。`given` で受け取るレコードは、furumospecの `create` で作るか、この `external`（`state` の値に書いた `external` でもよい）で、外で作られると書く。どちらも無ければ、そのレコードはいつまでも存在しないので、`check` がエラーにする。
 
 ```
 entity 商品 {
