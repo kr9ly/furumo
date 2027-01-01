@@ -673,8 +673,10 @@ func (vl *valueLayer) solvePaths(paths []valuePath) *pathSolved {
 }
 
 // 判断の結果の when の本体に never と書いた経路のうち、never と書いた結果そのものが値のブロックに条件を持つもの（2026-12-29）。
-// 経路の最後の分岐が、その判断のその結果のものだけを返す。値の条件を持たない結果（ほかの system の operation の結果など）は、
-// 値の層では決まらないので、読まない。返す2つは同じ長さで、i 番目の経路は i 番目の never のもの
+// 経路の最後の分岐が、その判断のその結果のものを返す。ほかの system の entry の結果の never は、entry の中の呼び出しが判断だけで、
+// 値の条件を持つ判断を通る経路を返す（2027-01-01）。entry の中に判断でない呼び出しがあれば、調べていないと警告する。値の条件を
+// 持たない結果（ほかの system の operation の結果など）は、値の層では決まらないので、読まない。返す2つは同じ長さで、i 番目の
+// 経路は i 番目の never のもの
 func (m *Model) neverValuePaths() ([]neverEnd, []valuePath) {
 	if len(m.neverEnds) == 0 {
 		return nil, nil
@@ -683,24 +685,39 @@ func (m *Model) neverValuePaths() ([]neverEnd, []valuePath) {
 	pm := m.newPathMaps()
 	var nevers []neverEnd
 	var out []valuePath
+	unchecked := map[*syntax.Never]bool{}
 	for i := range m.neverEnds {
 		ne := &m.neverEnds[i]
 		sq := &sequence{usecase: ne.u, from: ne.from}
-		hits, _, _ := m.pathHitsOf(pm, sq, &ne.p)
+		var at []int
+		hits, _, _, _ := m.pathHitsPos(pm, sq, &ne.p, &at)
 		if len(hits) == 0 {
 			continue
 		}
-		last := hits[len(hits)-1]
-		lp := vl.points[last.point]
-		if lp.label != ne.target {
-			continue
-		}
-		own := false
-		for d, name := range lp.dests {
-			own = own || name == ne.result && last.dests&(1<<uint(d)) != 0
-		}
-		if !own {
-			continue
+		if sys, entry, callAt := m.returnedEntry(ne.p.trace); entry != nil {
+			if !valueDecided(vl, hits, at, callAt) {
+				continue
+			}
+			if m.callsBesidesDecisions(sys, entry) {
+				if !unchecked[ne.nv] {
+					unchecked[ne.nv] = true
+					m.notef(ne.nv, "the never on the result %q of %q is not checked against values. the result is decided inside the entry, which calls something other than a decision", ne.result, ne.target)
+				}
+				continue
+			}
+		} else {
+			last := hits[len(hits)-1]
+			lp := vl.points[last.point]
+			if lp.label != ne.target {
+				continue
+			}
+			own := false
+			for d, name := range lp.dests {
+				own = own || name == ne.result && last.dests&(1<<uint(d)) != 0
+			}
+			if !own {
+				continue
+			}
 		}
 		nevers = append(nevers, *ne)
 		out = append(out, valuePath{hits: hits, pins: m.statePins(sq, &ne.p), seq: -1})
@@ -1533,4 +1550,55 @@ func pickedTails(paths []keptPath, rowTrace []traceEvent) []keptPath {
 		}
 	}
 	return out
+}
+
+// 経路の最後が、ほかの system の entry の中を読んで返った結果なら、その system と entry と、呼び出しを記録した位置。そうでなければ nil。
+func (m *Model) returnedEntry(trace []traceEvent) (*System, *syntax.Entry, int) {
+	last := len(trace) - 1
+	if last < 0 || trace[last].kind != "return" || trace[last].direct {
+		return nil, nil, 0
+	}
+	depth := 0
+	for i := last - 1; i >= 0; i-- {
+		switch ev := trace[i]; {
+		case ev.kind == "return" && !ev.direct:
+			depth++
+		case ev.kind == "call":
+			if depth > 0 {
+				depth--
+				continue
+			}
+			if !ev.entry {
+				return nil, nil, 0
+			}
+			if sys := m.Systems[ev.to]; sys != nil {
+				return sys, sys.Entries[ev.callee], i
+			}
+			return nil, nil, 0
+		}
+	}
+	return nil, nil, 0
+}
+
+// 位置 after より後の分岐に、値の条件を持つ判断があるか（state の分岐は数えない）。
+func valueDecided(vl *valueLayer, hits []pathHit, at []int, after int) bool {
+	for i, h := range hits {
+		if at[i] > after && vl.points[h.point].state == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// entry の中に、判断でない呼び出しがあるか。あれば、結果は値の条件だけでは決まらない。
+func (m *Model) callsBesidesDecisions(sys *System, e *syntax.Entry) bool {
+	other := false
+	walkLowerItems(m.entryBody(e), func(it syntax.Item) {
+		c, ok := it.(*syntax.Call)
+		if !ok {
+			return
+		}
+		other = other || len(c.Target) != 1 || sys.Decisions[c.Target[0]] == nil
+	})
+	return other
 }

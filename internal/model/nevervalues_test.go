@@ -445,7 +445,7 @@ func TestNeverOnFailResult(t *testing.T) {
 	}
 }
 
-// ほかの system の entry の結果に書いた never は、entry の中の decision が値の条件で結果を決めていても読まない（範囲の外）
+// ほかの system の entry の結果に書いた never は、entry の中の呼び出しが判断だけなら、値の条件で解く
 const neverEntryResultSpec = `actor 会員
 shape 端末 { }
 shape 遠い { }
@@ -512,15 +512,30 @@ usecase 確かめる by 会員 {
 }
 `
 
-func TestNeverOnEntryResultNotRead(t *testing.T) {
-	got := diagLines(t, neverEntryResultSpec)
-	for _, line := range strings.Split(got, "\n") {
-		if strings.HasPrefix(line, "a.furumospec:") && !strings.Contains(line, ": warning: ") {
-			t.Fatalf("題材にエラーがある:\n%s", got)
-		}
+func TestNeverOnEntryResult(t *testing.T) {
+	want := `a combination written as never has values that reach it: "店.会員の種類を確かめる" returns 優待会員 and "店.送料を確かめる" returns 送料あり, under values "会員"`
+	if got := diagLines(t, neverEntryResultSpec); !strings.Contains(got, want) || strings.Count(got, "written as never") != 1 {
+		t.Errorf("%q だけが出るはず:\n%s", want, got)
 	}
-	if strings.Contains(got, "written as never") {
-		t.Errorf("entry の結果の never を読んだ:\n%s", got)
+	// 値の条件で起きない組み合わせは、報告しない
+	unreachable := strings.NewReplacer("注文の合計 < 5000", "購入の回数 < 10", "注文の合計 >= 5000", "購入の回数 >= 10").Replace(neverEntryResultSpec)
+	if got := diagLines(t, unreachable); strings.Contains(got, "never") {
+		t.Errorf("起きない組み合わせを報告した:\n%s", got)
+	}
+}
+
+// entry の中に判断でない呼び出しがあると、結果は値の条件だけでは決まらないので、調べていないと警告する
+func TestNeverOnEntryResultWithOperation(t *testing.T) {
+	spec := strings.Replace(neverEntryResultSpec, "system 店 as 遠い {", `shape 中 { }
+system 決済 as 中 {
+  operation 請求する query { result 請求完了 }
+}
+system 店 as 遠い {`, 1)
+	spec = strings.Replace(spec, "when result 送料あり { result 要る }", "when result 送料あり { call 決済.請求する() { when result 請求完了 { result 要る } } }", 1)
+	got := diagLines(t, spec)
+	want := `warning: the never on the result "要る" of "店.送料を返す" is not checked against values. the result is decided inside the entry, which calls something other than a decision`
+	if !strings.Contains(got, want) || strings.Contains(got, "written as never") {
+		t.Errorf("%q だけが出るはず:\n%s", want, got)
 	}
 }
 
