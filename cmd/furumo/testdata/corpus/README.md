@@ -58,6 +58,7 @@
 | `wait-order/two-waiting` | 2つの `entry` が同時にほかの `system` を待つ順番（片方が書いた途中の値を、もう片方の `move` が読む） | `check`、`coverage` |
 | `wait-order/free-read` | 別の `entry` が決まった順番でしか書かない `state` を読んで分かれる（起きない順番のエラーを出さない） | `check`、`coverage` |
 | `wait-order/unrelated-waits` | 読み書きする `state` が重ならない2つの `entry` の待ちが、3つ目の `entry` を通して結果を変える | `check`、`coverage` |
+| `wait-order/chained-waits` | 3つの `entry` の待ちが順に重なる（同時に待つのは2つまで） | `check`、`coverage` |
 | `wait-order/app-reads-state` | 画面がサーバーの `state` を `when` で直接読む | `check`、`coverage` |
 | `wait-order/app-invariant` | 画面の `invariant` が、画面の `state` とサーバーの `state` の両方を読む | `check`、`coverage` |
 | `never-values/*` | 判断の結果の `when` に書いた `never` を値の条件で解く検査の再現（`assume`、`after`、列挙、`priority`、`rule`、ほかの `system` の `entry` の結果） | `check`、`coverage` |

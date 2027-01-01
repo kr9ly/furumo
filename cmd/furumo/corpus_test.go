@@ -70,6 +70,7 @@ func TestCorpus(t *testing.T) {
 		{"wait-order/two-waiting", false, nil, nil},
 		{"wait-order/free-read", false, nil, nil},
 		{"wait-order/unrelated-waits", false, nil, nil},
+		{"wait-order/chained-waits", false, nil, nil},
 		{"wait-order/app-reads-state", false, nil, nil},
 		{"wait-order/app-invariant", false, nil, nil},
 	}

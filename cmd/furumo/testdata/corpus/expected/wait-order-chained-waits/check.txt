@@ -1,0 +1,31 @@
+exit 1
+== stdout
+== stderr
+testdata/corpus/wait-order/chained-waits/spec.furumospec:40: "帳票.印刷" may be "印刷中" at this point, which is not written as a source value. it happens when the result of "サーバー.印刷する" arriving at "アプリ.帳票.印刷する" changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "帳票" becomes active
+    2. "アプリ.帳票.下調べする" runs, then waits for "サーバー.下調べする"
+    3. while waiting for "サーバー.下調べする", "アプリ.帳票.集計する" runs, then waits for "サーバー.集計する"
+    4. the result of "サーバー.下調べする" arrives at "アプリ.帳票.下調べする", then waits for "外部.調べる"
+    5. the result of "サーバー.集計する" arrives at "アプリ.帳票.集計する", then waits for "外部.集計する"
+    6. "外部.調べる" returns result "下調べした" to "アプリ.帳票.下調べする"
+    7. while waiting for "外部.集計する", "アプリ.帳票.印刷する" runs, then waits for "サーバー.印刷する"
+    8. the result of "サーバー.印刷する" arrives at "アプリ.帳票.印刷する", then waits for "外部.印刷する"
+    9. "外部.集計する" returns result "集計完了" to "アプリ.帳票.集計する"
+testdata/corpus/wait-order/chained-waits/spec.furumospec:53: "帳票.印刷" may be "未" at this point, which is not written as a source value. it happens when the result of "サーバー.印刷する" arriving at "アプリ.帳票.印刷する" changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "帳票" becomes active
+    2. "アプリ.帳票.下調べする" runs, then waits for "サーバー.下調べする"
+    3. while waiting for "サーバー.下調べする", "アプリ.帳票.集計する" runs, then waits for "サーバー.集計する"
+    4. the result of "サーバー.下調べする" arrives at "アプリ.帳票.下調べする", then waits for "外部.調べる"
+    5. the result of "サーバー.集計する" arrives at "アプリ.帳票.集計する", then waits for "外部.集計する"
+    6. "外部.調べる" returns result "下調べした" to "アプリ.帳票.下調べする"
+    7. while waiting for "外部.集計する", "アプリ.帳票.印刷する" runs, then waits for "サーバー.印刷する"
+    8. the result of "サーバー.印刷する" arrives at "アプリ.帳票.印刷する", then waits for "外部.印刷する"
+    9. screen "帳票" becomes active, so "アプリ.帳票.集計する" stops waiting, and "サーバー.集計する" finishes its processing anyway and ends with result "集計した", so "アプリ.帳票.印刷する" stops waiting, and "サーバー.印刷する" finishes its processing anyway
+testdata/corpus/wait-order/chained-waits/spec.furumospec:62: warning: screen "帳票" has no go leading out of it. there is no "go back" or "go exit"
+testdata/corpus/wait-order/chained-waits/spec.furumospec:64: warning: "表示" has no outgoing transition from "操作済み"
+testdata/corpus/wait-order/chained-waits/spec.furumospec:64: warning: value "操作済み" of "表示" in screen "帳票" has no show. what is visible during this value is not decided
+testdata/corpus/wait-order/chained-waits/spec.furumospec:64: warning: value "未操作" of "表示" in screen "帳票" has no show. what is visible during this value is not decided
+system "アプリ": paths with more than 2 calls in progress at the same time were not searched
+2 error(s), 4 warning(s)
