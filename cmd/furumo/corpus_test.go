@@ -67,6 +67,7 @@ func TestCorpus(t *testing.T) {
 		{"records/unique", true, []string{"サーバー"}, nil},
 		{"records/set-bulk", true, []string{"サーバー"}, nil},
 		{"records/move-all-ref", true, []string{"サーバー"}, nil},
+		{"wait-order/third-while-two", false, nil, nil},
 		{"wait-order/two-waiting", false, nil, nil},
 		{"wait-order/free-read", false, nil, nil},
 		{"wait-order/unrelated-waits", false, nil, nil},

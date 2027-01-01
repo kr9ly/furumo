@@ -1,0 +1,18 @@
+exit 1
+== stdout
+== stderr
+testdata/corpus/wait-order/third-while-two/spec.furumospec:28: "帳票.印刷" may be "印刷中" at this point, which is not written as a source value. it happens when "サーバー.印刷する" doing its processing later changes the state while waiting for the call to another system
+  one path from the initial state (other paths may lead there too):
+    1. screen "帳票" becomes active
+    2. "アプリ.帳票.下調べする" runs, then waits for "サーバー.下調べする"
+    3. while waiting for "サーバー.下調べする", "アプリ.帳票.集計する" runs, then waits for "サーバー.集計する"
+    4. the result of "サーバー.下調べする" arrives at "アプリ.帳票.下調べする", then waits for "外部.調べる"
+    5. the result of "サーバー.集計する" arrives at "アプリ.帳票.集計する", then waits for "外部.集計する"
+    6. "サーバー.印刷する" does its processing later, after its response did not arrive, and ends with result "印刷した"
+    7. "外部.調べる" returns result "調査完了" to "アプリ.帳票.下調べする"
+testdata/corpus/wait-order/third-while-two/spec.furumospec:61: warning: screen "帳票" has no go leading out of it. there is no "go back" or "go exit"
+testdata/corpus/wait-order/third-while-two/spec.furumospec:63: warning: "表示" has no outgoing transition from "操作済み"
+testdata/corpus/wait-order/third-while-two/spec.furumospec:63: warning: value "操作済み" of "表示" in screen "帳票" has no show. what is visible during this value is not decided
+testdata/corpus/wait-order/third-while-two/spec.furumospec:63: warning: value "未操作" of "表示" in screen "帳票" has no show. what is visible during this value is not decided
+system "アプリ": paths with more than 2 calls in progress at the same time were not searched
+1 error(s), 4 warning(s)

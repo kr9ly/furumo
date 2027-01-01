@@ -1,0 +1,80 @@
+actor 利用者
+shape ネットワーク越し { }
+shape 端末の中 { }
+
+system 外部 as ネットワーク越し {
+  describe "外部のサービス"
+  operation 調べる command { describe "調べる"; result 調査完了 }
+  operation 集計する command { describe "集計する"; result 集計完了 }
+  operation 印刷する command { describe "印刷する"; result 印刷完了 }
+}
+
+system サーバー as ネットワーク越し {
+  describe "サーバー"
+  entity 帳票 {
+    external "この題材の操作では作らない"
+    state 下調べ: 停止中 { describe "下調べしていない" } | 調査中 { describe "下調べしている" }
+    state 集計: 停止 { describe "集計していない" } | 集計中 { describe "集計している" }
+    state 印刷: 未 { describe "印刷していない" } | 印刷中 { describe "印刷している" }
+  }
+
+  entry 下調べする command by アプリ {
+    describe "下調べをする"
+    given 帳票: 帳票 "この帳票"
+    when 帳票.下調べ is 調査中 { fail 実行できない }
+    when 帳票.下調べ is 停止中 {
+      move 帳票.下調べ: 停止中 to 調査中
+      call 外部.調べる() { when result 調査完了 { } }
+      move 帳票.印刷: 未 to 未
+      move 帳票.下調べ: 調査中 to 停止中
+      result 下調べした
+    }
+  }
+
+  entry 集計する command by アプリ {
+    describe "下調べの途中で集計をする"
+    given 帳票: 帳票 "この帳票"
+    when 帳票.下調べ is 停止中 or 帳票.集計 is 集計中 { fail 実行できない }
+    when 帳票.下調べ is 調査中 and 帳票.集計 is 停止 {
+      move 帳票.集計: 停止 to 集計中
+      call 外部.集計する() { when result 集計完了 { } }
+      move 帳票.集計: 集計中 to 停止
+      result 集計した
+    }
+  }
+
+  entry 印刷する command by アプリ {
+    describe "下調べと集計の途中で印刷する"
+    given 帳票: 帳票 "この帳票"
+    when 帳票.下調べ is 停止中 or 帳票.集計 is 停止 or 帳票.印刷 is 印刷中 { fail 実行できない }
+    when 帳票.下調べ is 調査中 and 帳票.集計 is 集計中 and 帳票.印刷 is 未 {
+      call 外部.印刷する() { when result 印刷完了 { } }
+      move 帳票.印刷: 未 | 印刷中 to 印刷中
+      result 印刷した
+    }
+  }
+}
+
+system アプリ as 端末の中 {
+  describe "アプリ"
+  on 起動する by 利用者 { describe "アプリを起動する"; go replace 帳票 }
+  screen 帳票 {
+    describe "帳票の画面"
+    state 表示: 未操作 { describe "まだ押していない" } | 操作済み { describe "押した" }
+    on 下調べする by 利用者 {
+      describe "下調べのボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.下調べする() { when result 下調べした { } when fail 実行できない { } }
+    }
+    on 集計する by 利用者 {
+      describe "集計のボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.集計する() { when result 集計した { } when fail 実行できない { } }
+    }
+    on 印刷する by 利用者 {
+      describe "印刷のボタンを押す"
+      move 表示: 未操作 | 操作済み to 操作済み
+      call サーバー.印刷する() { when result 印刷した { } when fail 実行できない { } }
+    }
+  }
+}

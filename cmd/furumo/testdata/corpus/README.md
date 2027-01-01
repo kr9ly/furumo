@@ -55,6 +55,7 @@
 | `records/unique` | `unique` を宣言した `entity` の登録と解除（`external` のレコードを指す） | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `records/set-bulk` | 集合の `given` のレコードをまとめて変える | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
 | `records/move-all-ref` | 集合の `given` のレコードの関連端を `move all` で外してから消す | `check`、`coverage`、`views` の全部の種類、`drift` のハッシュ |
+| `wait-order/third-while-two` | 2つの `entry` が待つあいだに、呼び出し元が待つのをやめた3つ目の `entry` の処理が終わる | `check`、`coverage` |
 | `wait-order/two-waiting` | 2つの `entry` が同時にほかの `system` を待つ順番（片方が書いた途中の値を、もう片方の `move` が読む） | `check`、`coverage` |
 | `wait-order/free-read` | 別の `entry` が決まった順番でしか書かない `state` を読んで分かれる（起きない順番のエラーを出さない） | `check`、`coverage` |
 | `wait-order/unrelated-waits` | 読み書きする `state` が重ならない2つの `entry` の待ちが、3つ目の `entry` を通して結果を変える | `check`、`coverage` |
