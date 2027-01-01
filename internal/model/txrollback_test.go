@@ -134,9 +134,6 @@ func TestTxRollbackFlow(t *testing.T) {
 	if strings.Contains(got, `the source value "保存中" cannot occur`) || strings.Contains(got, "a.furumospec:18: warning: this when is unreachable") {
 		t.Errorf("fail の分岐で、取り消したあとの「保存中」が読まれていない:\n%s", got)
 	}
-	if !strings.Contains(got, "a.furumospec:19: warning: this when is unreachable") {
-		t.Errorf("fail の分岐で、取り消した「済み」が残っている:\n%s", got)
-	}
 }
 
 // tx の中の呼び出しを、cancel の文で止める。止めたあとのノードに、tx が始まる時点の値を写したキーを残さない。

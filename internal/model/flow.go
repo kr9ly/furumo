@@ -288,7 +288,6 @@ type flowFacts struct {
 	// ほかのsystemの呼び出しを待ったあとのwhenとmove。読むstateと、そこを読んだトリガー。
 	// 待っている間に、ほかのトリガーがそのstateを変えうるなら、到達しないwhenと、なりえない遷移元を報告しない。
 	afterWait map[syntax.Item]map[*syntax.State]bool
-	waitedBy  map[syntax.Item]map[string]bool
 	// 1つのトリガーの解析で報告した、削除したレコードを指す関連端。状態のグラフが、同じものを重ねて出さない（dangling.go）
 	dangling map[syntax.Item]map[string]bool
 }
@@ -319,14 +318,6 @@ func (a *flowFacts) merge(b *flowFacts) {
 		}
 		for st := range sts {
 			a.afterWait[site][st] = true
-		}
-	}
-	for site, labels := range b.waitedBy {
-		if a.waitedBy[site] == nil {
-			a.waitedBy[site] = map[string]bool{}
-		}
-		for l := range labels {
-			a.waitedBy[site][l] = true
 		}
 	}
 	for k := range b.whenVisited {
@@ -431,7 +422,6 @@ func newFlowFacts() flowFacts {
 		trans:       map[*syntax.State]map[[2]string]map[string]bool{},
 		afterWait:   map[syntax.Item]map[*syntax.State]bool{},
 		startBad:    map[syntax.Item]map[string]map[string]bool{},
-		waitedBy:    map[syntax.Item]map[string]bool{},
 	}
 }
 
@@ -2238,14 +2228,14 @@ func (f *flow) noteAfterWait(site syntax.Item, path []string, fc fctx) {
 	}
 	if f.facts.afterWait[site] == nil {
 		f.facts.afterWait[site] = map[*syntax.State]bool{}
-		f.facts.waitedBy[site] = map[string]bool{}
 	}
-	f.facts.afterWait[site][v.st] = true
-	f.facts.waitedBy[site][f.label] = true
+	// 関連端は、トリガーの書き込みを代わりの state（slot）で記録しているので、同じもので記録する
+	f.facts.afterWait[site][sliceState(v)] = true
 }
 
-// 呼び出しを待ったあとの箇所で、待っている間にほかのトリガーが、そこで読むstateを変えうるか。
+// 呼び出しを待ったあとの箇所で、待っている間にどれかのトリガーが、そこで読むstateを変えうるか。
 // そうなら、1つのトリガーの中だけで見て「到達しない」「なりえない」とは言えない（状態遷移グラフが調べる）。
+// 待っているトリガー自身も数える。同じトリガーは、待っている間にもう一度起きうる。
 func (m *Model) changedWhileWaiting(site syntax.Item) bool {
 	sts := m.flow.afterWait[site]
 	if len(sts) == 0 {
@@ -2253,11 +2243,7 @@ func (m *Model) changedWhileWaiting(site syntax.Item) bool {
 	}
 	for _, u := range m.units {
 		for st := range sts {
-			if !u.writes[st] {
-				continue
-			}
-			// 待っているトリガー自身しか変えないなら、待っている間には変わらない。
-			if len(m.flow.waitedBy[site]) != 1 || !m.flow.waitedBy[site][u.label] {
+			if u.writes[st] {
 				return true
 			}
 		}
