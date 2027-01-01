@@ -627,6 +627,63 @@ func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
 	}
 }
 
+// trace で消したレコードのうち、setup が作り、集合の条件に合う値を書いたと分かるものの数。消す前の時点では集合に含まれるので、
+// その集合の「1件以上ある」は、その数を足した件数を準備する。条件が、関連端が given を指す比べ方の and でなければ、数えない。
+func (m *Model) removedMembers(p keptPath, set setOfRecords, trace []traceEvent) int {
+	var conds [][2]string // 関連端の名前と、指す given
+	var add func(x syntax.Expr) bool
+	add = func(x syntax.Expr) bool {
+		switch x := x.(type) {
+		case *syntax.Binary:
+			return x.Kind == "and" && add(x.Left) && add(x.Right)
+		case *syntax.Compare:
+			if x.Op != "is" || x.Left == nil || len(x.Left.Path) != 1 || m.refs[set.entity][x.Left.Path[0]] == nil {
+				return false
+			}
+			name := ""
+			switch {
+			case x.Right != nil:
+				name = strings.Join(x.Right.Path, ".")
+			case len(x.Values) == 1:
+				name = x.Values[0]
+			}
+			conds = append(conds, [2]string{x.Left.Path[0], name})
+			return name != ""
+		}
+		return false
+	}
+	if set.given == nil || !add(set.given.Set) {
+		return 0
+	}
+	n := 0
+	seen := map[string]bool{}
+	for _, ev := range trace {
+		name, ok := strings.CutSuffix(ev.key, "."+syntax.ExistState)
+		if !ok || ev.kind != "move" || ev.moved != syntax.ExistNo || seen[name] {
+			continue
+		}
+		seen[name] = true
+		for _, s := range p.setup {
+			rid, ok := s.rec[name]
+			if !ok {
+				continue
+			}
+			matches := true
+			for _, c := range conds {
+				// rec のレコードの番号は、recWrites のキーと指す先では、\x07 が前に付く
+				w, ok := s.recWrites["\x07"+strings.TrimPrefix(rid, "\x07")+"."+c[0]]
+				target, known := s.rec[c[1]]
+				matches = matches && ok && known && w.to == "\x07"+strings.TrimPrefix(target, "\x07")
+			}
+			if matches {
+				n++
+			}
+			break
+		}
+	}
+	return n
+}
+
 // テストケース1つの、番号と事前条件。rowsは、テストケースの行の数。
 type numConds struct {
 	num   string
@@ -1587,6 +1644,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				continue
 			}
 			text := ev.label
+			// 経路が消したレコードが、消す前に集合に含まれていたなら、その件数を足す
+			if subj := ev.rel().countSubject; subj != "" {
+				if n := m.removedMembers(p, m.setAtoms[ev.rel().set], trace[:i]); n > 0 {
+					text = atLeastText(subj, n+1)
+				}
+			}
 			fromOrigin := false
 			afterChange := false // 経路の途中でstateを変えたあとに見た条件
 			if ev.key != "" {

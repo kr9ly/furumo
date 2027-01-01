@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -693,6 +694,11 @@ func (m *Model) setSubjectPart(x *syntax.Compare, e *syntax.Entity, givenText fu
 
 func firstItem(i int32, _ []int32) int32 { return i }
 
+// 集合のレコードがn件以上あるという文。
+func atLeastText(subj string, n int) string {
+	return fmt.Sprintf("%sが%d件以上ある", subj, n)
+}
+
 // 集合についての条件の文。文の形は、多重度 * の関連端についての条件と同じ。主語にできなければ ""。
 func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string {
 	subj, ok := w.f.m.setSubject(set, func(name string) string { return w.subject(fc.norm(name)) })
@@ -744,7 +750,7 @@ func (w *walker) givenSetText(a *syntax.Atom, set setOfRecords, fc fctx) string 
 		if a.Quant == "none" {
 			return subj + "が1件も無い"
 		}
-		return subj + "が1件以上ある"
+		return atLeastText(subj, 1)
 	}
 	var names []string
 	for _, v := range a.Values {
