@@ -60,16 +60,17 @@ func stepCondsOf(t *testing.T, m *Model, name string) []string {
 			c := c
 			conds, many, written := m.stepValueConds(&sq, &c.p, c.trig+1, c.pick)
 			// 文の中の手順の番号は目印で書く（testCaseRows が差し替える）。差し込みの無いときの番号で比べる
+			texts := map[int][]string{}
 			for k, ts := range conds {
-				for j := range ts {
-					conds[k][j] = resolveStepRefs(ts[j], nil)
+				for _, t := range ts {
+					texts[k] = append(texts[k], resolveStepRefs(t.text, nil))
 				}
 			}
 			var names []string
 			for _, i := range sortedKeys32(written) {
 				names = append(names, m.vals.items[i].name)
 			}
-			out = append(out, fmt.Sprintf("%v %v %v", conds, many, names))
+			out = append(out, fmt.Sprintf("%v %v %v", texts, many, names))
 		}
 	}
 	return out

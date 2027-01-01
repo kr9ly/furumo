@@ -13,7 +13,7 @@ func TestReferencesInScenarioTests(t *testing.T) {
 		t.Fatalf("終了コード %d: %s", code, e.String())
 	}
 	for _, want := range []string{
-		"| D1 | 「統合元の会員」の統合先が無い |",
+		"| F1 | 「統合元の会員」の統合先が無い |",
 		"「統合元の会員」の統合先が「統合先の会員」になる",
 		"| 統合していない会員を取得する | 「会員証の会員」の統合先が無い |",
 		"- 「会員証の会員」の統合先がある<br>- 「会員証の会員」の統合先: 確定の会員",

@@ -568,7 +568,8 @@ func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
 	groups := map[string][]int{}
 	for i, r := range rows {
 		// 値の条件が両立しないと書いた条件は、組の鍵に入れない。片方の行にだけ足されても、同じ組にする
-		conds := slices.DeleteFunc(slices.Clone(r.conds), func(c preCond) bool { return c.infeasible })
+		// 「存在する」の行も入れない。同じレコードか別かの文が呼び名で言うので、その文を足す行では消える
+		conds := slices.DeleteFunc(slices.Clone(r.conds), func(c preCond) bool { return c.infeasible || c.exists != "" })
 		key := r.cells[0] + "\x00" + refCell(conds, strings.Count(r.cells[0], rowSep)+1)
 		if groups[key] == nil {
 			keys = append(keys, key)
@@ -615,6 +616,10 @@ func (m *Model) sayIdentity(sq sequence, rows []caseOf) {
 							at = len(r.conds)
 						}
 						r.conds = slices.Insert(slices.Clone(r.conds), at, preCond{about: "same\x00" + a + "\x00" + b, text: text, row: r.trig})
+						// この文が2つのレコードを呼び名で言うので、「存在する」の行は書かない
+						r.conds = slices.DeleteFunc(r.conds, func(c preCond) bool {
+							return c.row >= r.trig && (c.exists == a || c.exists == b)
+						})
 					}
 				}
 			}
@@ -950,10 +955,16 @@ type preCond struct {
 	of *fvar
 	// 値の条件が両立しないと書いた条件。同じレコードか別かを書く行の組では、比べない
 	infeasible bool
+	// この文が呼び名で言うレコード（given の名前）。「存在する」の行を出すかを決める（dropSaidExists）
+	names []string
+	// この行が、1件のレコードが存在するという行なら、そのレコードの given の名前。ほかは ""
+	exists string
 }
 
-// 同じレコードの state の説明の行（有効な会員）があれば、「存在する」の行は書かない（2026-12-31）。説明が、レコードが
-// あることも言う。state の説明の行が無いレコードは「存在する」と書く。
+// 「存在する」の行は、ほかの行がそのレコードを言わないときだけ書く。テストする人が準備するレコードは全部どこかの行が言い、
+// 同じレコードを2つの行で言わない。言う行は、同じ手順の行か、前の手順の行の事前条件で、次のどれか。
+//   - 同じレコードの state の説明の行（有効な会員。2026-12-31）
+//   - 呼び名でそのレコードを言う行（「クーポンを外す注文」の利用がある。2027-01-01）
 func dropSaidExists(p keptPath, pre []preCond) []preCond {
 	described := func(exist preCond, prefix string) bool {
 		for _, c := range pre {
@@ -964,13 +975,130 @@ func dropSaidExists(p keptPath, pre []preCond) []preCond {
 		}
 		return false
 	}
+	said := func(at int, name string) bool {
+		for i, c := range pre {
+			if i != at && c.row <= pre[at].row && slices.Contains(c.names, name) {
+				return true
+			}
+		}
+		return false
+	}
 	var out []preCond
-	for _, c := range pre {
+	for i, c := range pre {
 		v := p.condVar(c)
 		if v != nil && v.st.Name == syntax.ExistState && strings.HasSuffix(c.text, "が存在する") && described(c, v.prefix) {
 			continue
 		}
+		if c.exists != "" && said(i, c.exists) {
+			continue
+		}
 		out = append(out, c)
+	}
+	return out
+}
+
+// 事前条件の行に、呼び名で言うレコードを付ける。条件の変数がある行は、変数から読む。指したシナリオの行は、
+// 指したシナリオのテストケースで付けたものを持っているので、そのままにする。
+func (m *Model) fillNames(p keptPath, pre []preCond) []preCond {
+	for i := range pre {
+		c := &pre[i]
+		v := p.condVar(*c)
+		if c.value || c.names != nil || c.exists != "" || v == nil || v.prefix == "" || v.prefix == "*." {
+			continue
+		}
+		owner, _, _ := strings.Cut(v.prefix, ".")
+		// 呼び名が自分の名前でない given は、存在の行を落とさない（条件で選ぶレコードの有無は、条件そのもの）
+		if v.st.Name == syntax.ExistState && strings.HasSuffix(c.text, "が存在する") && p.relSubj[owner] == "" && v.prefix == owner+"." {
+			c.exists = owner
+			continue
+		}
+		c.names = p.namesOf(owner)
+		set := p.origin[c.about]
+		switch {
+		case v.member != "":
+			c.names = append(c.names, p.namesOf(v.member)...)
+		case v.ref != nil && set != nil:
+			if t, ok := onlyTarget(v, set); ok {
+				c.names = append(c.names, p.namesOf(v.st.Values[t].Name)...)
+			}
+		}
+	}
+	return pre
+}
+
+// 呼び名が言うレコード。
+func (p keptPath) namesOf(name string) []string {
+	if names, ok := p.relNames[name]; ok {
+		return slices.Clone(names)
+	}
+	return []string{name}
+}
+
+// 関連端の値の条件の文が、指す先を1つだけ言うなら、その値の番号。「無いか、Aである」「AかBである」の文は、
+// どの指す先も、必ず言うことにはならない。
+func onlyTarget(v *fvar, set map[int]bool) (int, bool) {
+	if set[0] && v.ref.decl.Mult != "1" {
+		return 0, false
+	}
+	found := 0
+	for i := 1; i < len(v.st.Values); i++ {
+		if !set[i] {
+			continue
+		}
+		if found != 0 {
+			return 0, false
+		}
+		found = i
+	}
+	return found, found != 0
+}
+
+// 値の条件の文が、呼び名で必ず言うレコード。「AかB」の式は、両方が言うレコードだけ。
+func (m *Model) exprNames(p *keptPath, x *vExpr, reads []int32) []string {
+	vl := m.vals
+	if vl == nil {
+		return nil
+	}
+	if x != nil && (x.kind == exOr || x.kind == exImplies) {
+		a, b := m.exprNames(p, x.a, nil), m.exprNames(p, x.b, nil)
+		var out []string
+		for _, n := range a {
+			if slices.Contains(b, n) {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	if x != nil && x.kind == exAnd {
+		return append(m.exprNames(p, x.a, nil), m.exprNames(p, x.b, nil)...)
+	}
+	if x != nil {
+		reads = vl.readsOf(x)
+	}
+	var out []string
+	for _, i := range reads {
+		it := &vl.items[i]
+		// 関連端の条件の項目は、名前が「持ち主.関連端」か「持ち主.関連端=指す先」（relSubject）
+		if key, ok := strings.CutPrefix(it.name, "\x01"); ok {
+			key, target, _ := strings.Cut(strings.TrimSuffix(key, "\x01"), "=")
+			owner, _, _ := strings.Cut(key, ".")
+			out = append(out, p.namesOf(owner)...)
+			if target != "" {
+				out = append(out, p.namesOf(target)...)
+			}
+			continue
+		}
+		if it.qual != "" {
+			owner, _, _ := strings.Cut(it.qual, ".")
+			out = append(out, p.namesOf(owner)...)
+		}
+		switch {
+		case it.setGiven():
+			out = append(out, p.setKeys[it.coll]...)
+		case it.coll != "":
+			owner, _, _ := strings.Cut(it.coll, ".")
+			out = append(out, p.namesOf(owner)...)
+		}
 	}
 	return out
 }
@@ -1055,6 +1183,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	originRow := -1
 	valueText := false     // 値の層の文を足しているあいだ真
 	var valueReads []int32 // そのときの文が読む項目
+	var condNames []string // そのときの文が呼び名で言うレコード（条件の変数からは分からないもの）
 	addPre := func(about, text string) {
 		// manyのstateの前提は、複数の文になる。文ごとに、別の前提にする。
 		for _, line := range strings.Split(text, "\n") {
@@ -1067,7 +1196,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				if about == "" {
 					about = line
 				}
-				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads, nil, false})
+				pre = append(pre, preCond{about, line, originRow, false, valueText, valueReads, nil, false, condNames, ""})
 			}
 		}
 	}
@@ -1496,7 +1625,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					originRow = len(ops)
 				}
 			}
+			if ev.rel().names != nil {
+				condNames = ev.rel().names
+			}
 			addPre(about, text)
+			condNames = nil
 			originRow = -1
 		case "call":
 			// 見ているsystemがトリガーのsystemでないとき、外から2つ目からの呼び出し（アプリの1つの操作が、読んでから書く）は、
@@ -1805,7 +1938,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					valueSteps = uniq(valueSteps, afterStep(t))
 				} else {
 					valueText, valueReads = true, t.reads
+					condNames = m.exprNames(&p, t.expr, t.reads)
 					addPre(about, afterStep(t))
+					condNames = nil
 					valueText, valueReads = false, nil
 				}
 			}
@@ -1832,8 +1967,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 	for _, tp := range tailPicks {
 		for _, c := range m.tailPreconds(tp) {
 			valueText, valueReads = c.value, c.reads
+			if c.value {
+				condNames = m.exprNames(&p, nil, c.reads)
+			}
 			addPre(c.about, c.text)
-			valueText, valueReads = false, nil
+			valueText, valueReads, condNames = false, nil, nil
 		}
 	}
 	originRow = -1
@@ -1870,7 +2008,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				valueSteps = uniq(valueSteps, afterStep(t))
 			} else {
 				valueText, valueReads = true, t.reads
+				condNames = m.exprNames(&p, t.expr, t.reads)
 				addPre("decision\x00"+ev.from+"."+ev.callee, afterStep(t))
+				condNames = nil
 				valueText, valueReads = false, nil
 			}
 		}
@@ -1892,7 +2032,9 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			valueSteps = uniq(valueSteps, afterStep(t))
 		} else {
 			valueText, valueReads = true, t.reads
+			condNames = m.exprNames(&p, t.expr, t.reads)
 			addPre(t.text, afterStep(t))
+			condNames = nil
 			valueText, valueReads = false, nil
 		}
 	}
@@ -1928,9 +2070,12 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				originRow = setupLast[k]
 			}
 			n := len(pre)
-			valueText, valueReads = c.value, c.reads
+			valueText, valueReads, condNames = c.value, c.reads, c.names
 			addPre(c.about, c.text)
-			valueText, valueReads = false, nil
+			if len(pre) == n+1 {
+				pre[n].exists = c.exists
+			}
+			valueText, valueReads, condNames = false, nil, nil
 			if v != nil && len(pre) == n+1 && !v.many && v.prefix != "" && s.c.p.origin[c.about] != nil {
 				startConds[n] = startCond{v, s.c.p.origin[c.about], about}
 			}
@@ -2014,8 +2159,11 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 		}
 	}
 	// 条件としては見ていないが、事前条件のデータが決まっているstate。呼び出し先が、遷移元を決めて変えたものなど。
+	// 範囲を渡した仕様書でも、準備するレコードの存在は書く（全体の仕様書と揃える。テストする人が準備する）。
+	// 存在のほかの、条件として見ていないデータは、書かない
 	for _, key := range sortedKeys(p.origin) {
-		if !written[key] && m.scope == nil {
+		v := p.vars[key]
+		if !written[key] && (m.scope == nil || v != nil && v.st.Name == syntax.ExistState && m.ownsInScope(v.st)) {
 			if o, ok := origin(key); ok {
 				if e2eFirst {
 					originRow = 0
@@ -2159,7 +2307,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 					if l.Issued > 0 && strings.HasPrefix(l.About, "call\x00") {
 						notes = append(notes, timed{len(pre), l.About, l.Issued, l.Recv})
 					}
-					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil, false})
+					pre = append(pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil, false, nil, ""})
 				}
 				continue
 			}
@@ -2287,7 +2435,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 				sort.Ints(rows)
 				for _, row := range rows {
 					for _, t := range vrows[row] {
-						pre = append(pre, preCond{t, t, row, false, true, nil, nil, false})
+						pre = append(pre, preCond{t.text, t.text, row, false, true, nil, nil, false, m.exprNames(&p, nil, []int32{t.item}), ""})
 					}
 				}
 			}
@@ -2371,7 +2519,7 @@ func (m *Model) testCaseRows(sq sequence, p keptPath, pick []string) ([]preCond,
 			kept = append(kept, c)
 		}
 	}
-	pre = dropSaidExists(p, kept)
+	pre = dropSaidExists(p, m.fillNames(p, kept))
 	stateCell := bullets(state)
 	// 展開した setup の行の事後条件を、行ごとの事後条件に入れる
 	if setupState != nil {
@@ -2760,6 +2908,16 @@ func (m *Model) ownEntityState(system string, st *syntax.State) bool {
 	return false
 }
 
+// st が、テスト対象の system の entity の state かどうかを返す。
+func (m *Model) ownsInScope(st *syntax.State) bool {
+	for name := range m.scope {
+		if m.ownEntityState(name, st) {
+			return true
+		}
+	}
+	return false
+}
+
 // 経路の事前条件のデータのうち、2つ以上のgivenについての条件があるstate。
 func sameStateGivens(p keptPath) map[*syntax.State]bool {
 	prefixes := map[*syntax.State]map[string]bool{}
@@ -2953,7 +3111,7 @@ func (m *Model) expandedSetupRows(s setupCase, actions, expects *[]string, pre *
 		}
 		if l.Note {
 			if n := len(*actions); n > 0 {
-				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil, false})
+				*pre = append(*pre, preCond{orName(l.About, l.Text), l.Text, n - 1, true, false, nil, nil, false, nil, ""})
 			}
 			continue
 		}

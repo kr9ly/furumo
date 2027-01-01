@@ -22,7 +22,7 @@ import (
 //
 // テスト仕様書のテストケースを作る処理（testCaseRows）から呼べるように、節のテストデータ（valueRows）を使わず、
 // このテストケースだけで行を導く。setup の無いテストケースには、呼ばなくてよい。
-func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []string) (rows map[int][]string, many bool, written map[int32]bool) {
+func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []string) (rows map[int][]stepCond, many bool, written map[int32]bool) {
 	vl := m.vals
 	if vl == nil || len(vl.groups) == 0 || len(p.setup) == 0 {
 		return nil, false, nil
@@ -45,7 +45,7 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 	for _, n := range setupRows(p.setup) {
 		setupLines += n
 	}
-	rows = map[int][]string{}
+	rows = map[int][]stepCond{}
 	written = map[int32]bool{}
 	for _, out := range outs {
 		if out == nil {
@@ -133,7 +133,7 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 		order := orderOf(r)
 		for _, i := range order {
 			if t, found := text(r, i, tm.first); found {
-				rows[0] = append(rows[0], t)
+				rows[0] = append(rows[0], stepCond{t, i})
 				written[i] = true
 			}
 		}
@@ -167,7 +167,7 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 					continue
 				}
 				if t, found := text(r, i, at); found {
-					rows[n] = append(rows[n], fmt.Sprintf("（手順%sのあと）%s", stepRefText(n), t))
+					rows[n] = append(rows[n], stepCond{fmt.Sprintf("（手順%sのあと）%s", stepRefText(n), t), i})
 					written[i] = true
 				}
 			}
@@ -180,6 +180,12 @@ func (m *Model) stepValueConds(sq *sequence, p *keptPath, trig int, pick []strin
 		return nil, false, nil
 	}
 	return rows, false, written
+}
+
+// 前の手順の値で書く事前条件の文と、その文が言う項目。
+type stepCond struct {
+	text string
+	item int32
 }
 
 // テストケース1つの、まとまりごとのテストデータの行（前の手順の値をつないで導いたもの）。前の手順の値をつながないまとまりは nil。

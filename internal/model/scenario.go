@@ -360,6 +360,7 @@ type walker struct {
 	givenText map[string]string
 	// 条件で選ぶ given の名前から、entity と、条件の関連端や項目と右辺の名前。仕様書の文の主語を作る
 	condSubj     map[string]condSubject
+	setKeys      map[string][]string
 	givenEnts    map[string]*syntax.Entity // 経路が通った、画面を持たない system の entity の given（関係で決まるものを除く）
 	createdNames map[string]bool           // create の { } で新しく作るレコードの名前
 	// 読んだ、関係で決めた given（given 端末: キー.端末）。名前（fc.normで直したもの）から
@@ -728,6 +729,8 @@ type traceEvent struct {
 
 // 経路の記録の、関係の欄。
 type traceRel struct {
+	// 条件の変数が無い条件（集合の条件、含むかの条件）の文が呼び名で言うレコード（given の名前）
+	names []string
 	// "move"が create … [*] なら、その文。テストデータは、この記録がある経路の行にだけ、作るレコードの値を出す
 	each *syntax.Create
 	// "move"が、条件に合うレコードの全部を対象にする操作なら、対象でないレコードについての文。事後条件に続けて書く
@@ -943,9 +946,13 @@ func (c pathCond) sentence() string {
 // originは、stateのキーごとの、事前条件のデータの集合。この経路を通るのは、事前条件のデータが、この中にあるとき。
 // 経路が見ていないstateは、入っていない。
 type keptPath struct {
-	trace  []traceEvent
-	origin map[string]map[int]bool
-	vars   map[string]*fvar
+	// 集合を受け取る given の呼び名が言うレコード
+	setKeys map[string][]string
+	// 呼び名が自分の名前でない given（関係で決めた、条件で選ぶ）の、呼び名が言うレコード
+	relNames map[string][]string
+	trace    []traceEvent
+	origin   map[string]map[int]bool
+	vars     map[string]*fvar
 	// scenarioに到達したあとの続き（戻った画面の読み込み直し、キャンセルする操作）の分岐を1本にしたとき、
 	// tailAtより前が同じ経路の候補の全部。仕様書を作るときに、手順の前の行と合うものを選ぶ（pickTail）
 	tailAt int
@@ -1052,6 +1059,48 @@ func (w *walker) subject(name string) string {
 	return "「" + orName(w.givenText[name], name) + "」"
 }
 
+// 集合の条件の文が呼び名で言うレコード（given の名前）。集合に説明があれば、文は説明で呼ぶので、無い。
+func (w *walker) setNames(set setOfRecords, fc fctx) []string {
+	var out []string
+	w.f.m.setSubject(set, func(name string) string {
+		out = append(out, w.namesOf(fc.norm(name), nil)...)
+		return ""
+	})
+	return out
+}
+
+// given の呼び名（subject）が言うレコード。関係で決めた given はもとの given、条件で選ぶ given は条件の相手の given、
+// ほかは自分。
+func (w *walker) namesOf(name string, out []string) []string {
+	if rel := w.relText[name]; rel != nil {
+		return w.namesOf(rel.base, out)
+	}
+	if c, ok := w.condSubj[name]; ok {
+		for i := range c.fields {
+			if c.texts[i] == "" {
+				out = w.namesOf(c.names[i], out)
+			}
+		}
+		return out
+	}
+	return append(out, name)
+}
+
+// 呼び名が自分の名前でない given の、呼び名が言うレコード。
+func (w *walker) relNames() map[string][]string {
+	if len(w.relText) == 0 && len(w.condSubj) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(w.relText)+len(w.condSubj))
+	for name := range w.relText {
+		out[name] = w.namesOf(name, nil)
+	}
+	for name := range w.condSubj {
+		out[name] = w.namesOf(name, nil)
+	}
+	return out
+}
+
 func (w *walker) relSubjects() map[string]string {
 	if len(w.relText) == 0 && len(w.condSubj) == 0 {
 		return nil
@@ -1117,7 +1166,7 @@ func (w *walker) keepTrace(s *syntax.Scenario, st pstate) {
 		if w.scenSeen[s] == nil {
 			w.scenSeen[s] = map[string]bool{}
 		}
-		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), condSubj: maps.Clone(w.condSubj), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same, givenEnts: w.givenEnts}
+		kept := keptPath{trace: w.keptTrace(st.trace), origin: w.origins(st), vars: w.f.vars, contAt: st.contAt, givens: copyStrings(w.givenText), relSubj: w.relSubjects(), relNames: w.relNames(), setKeys: maps.Clone(w.setKeys), condSubj: maps.Clone(w.condSubj), relWas: w.relWas(), relKeys: copyStrings(w.relKeys), same: w.same, givenEnts: w.givenEnts}
 		switch sig := b.String(); {
 		case st.tailAt > 0 && st.scen != nil:
 			// scenarioに到達したあとの続き（戻った画面の読み込み直し）の分岐は、1本にする。失敗の少ないほうを残す。
@@ -1229,6 +1278,13 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 		case *syntax.Given:
 			if it.Mult == "*" {
 				f.m.putSet(fc.sc, it)
+				// 集合の一覧を読む値の条件の文は、集合の呼び名で言う。呼び名が言うレコードを持つ
+				if i := slices.IndexFunc(f.m.starSets, func(s setOfRecords) bool { return s.given == it }); i >= 0 && it.Set != nil {
+					if w.setKeys == nil {
+						w.setKeys = map[string][]string{}
+					}
+					w.setKeys[it.Name] = w.setNames(f.m.starSets[i], fc)
+				}
 				st.env = f.bindSet(st.env, it.Name, fc)
 				if w.tracing && w.splitMembers(stmts, i, st, fc, fr, k, ret) {
 					return
@@ -1257,6 +1313,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			delete(w.relText, fc.norm(it.Name))
 			delete(w.relKeys, fc.norm(it.Name))
 			delete(w.condSubj, fc.norm(it.Name))
+			delete(w.setKeys, it.Name)
 			delete(w.createdNames, fc.norm(it.Name))
 			if it.Created {
 				if w.createdNames == nil {
@@ -2961,7 +3018,15 @@ func (w *walker) givenEvent(e syntax.Expr, fc fctx) traceEvent {
 	if a, ok := e.(*syntax.Atom); ok {
 		if _, isSet := w.f.m.setAtoms[a]; isSet {
 			ev.relw().set = a
+			ev.relw().names = w.setNames(w.f.m.setAtoms[a], fc)
 			return ev
+		}
+	}
+	if a, ok := e.(*syntax.Atom); ok && len(a.Path) == 2 && a.Quant != "" && fc.sc.givens[a.Path[0]] != nil && w.setCondText(a, fc) != "" {
+		ev.relw().names = w.namesOf(fc.norm(a.Path[0]), nil)
+		// 含むかの条件は、含むレコードも呼び名で言う。「AかB」の文は、どちらも必ず言うことにはならない
+		if len(a.Values) == 1 {
+			ev.relw().names = w.namesOf(fc.norm(a.Values[0]), ev.relw().names)
 		}
 	}
 	if a, ok := e.(*syntax.Atom); ok && identity(a, fc.sc) {

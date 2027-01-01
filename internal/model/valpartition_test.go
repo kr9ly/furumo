@@ -188,7 +188,7 @@ func TestAfterRowsNarrowedByState(t *testing.T) {
 	}
 	doc := renderScoped(t, string(src), "サーバー", (*Model).testsDoc)
 	for _, want := range []string{
-		"| 1 | 休館中は空の一覧を取得する | 休館している図書館 | 1. 図書館の検索用の端末が貸出できる本の一覧を求める。端末の版はなしか前の版 | 「取得完了」を返す。一覧の本は「載っていない」 |",
+		"| 1 | 休館中は空の一覧を取得する | A1・B1 | 1. 図書館の検索用の端末が貸出できる本の一覧を求める。端末の版はなしか前の版 | 「取得完了」を返す。一覧の本は「載っていない」 |",
 		"「取得完了」を返す。一覧の本は「載っている」",
 	} {
 		if !strings.Contains(doc, want) {
@@ -216,7 +216,7 @@ func TestAfterStateCond(t *testing.T) {
 	}
 	doc := renderScoped(t, string(src), "サーバー", (*Model).testsDoc)
 	for _, want := range []string{
-		"| 1 | 休館中は空の一覧を取得する | 休館している図書館 | 1. 図書館の検索用の端末が貸出できる本の一覧を求める。端末の版はなしか前の版 | 「取得完了」を返す。一覧の本は「載っていない」 |",
+		"| 1 | 休館中は空の一覧を取得する | A1・B1 | 1. 図書館の検索用の端末が貸出できる本の一覧を求める。端末の版はなしか前の版 | 「取得完了」を返す。一覧の本は「載っていない」 |",
 		"「取得完了」を返す。一覧の本は「載っている」",
 	} {
 		if !strings.Contains(doc, want) {
