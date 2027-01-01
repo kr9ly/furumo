@@ -13,7 +13,7 @@ const setGivenSpec = `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 { state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" } }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" } }
   decision 金額を判定する() { result 多い; result 少ない }
   entry 未出荷の注文をまとめる command by 担当者 {
     describe "未出荷の注文をまとめる"
@@ -47,7 +47,7 @@ func TestValuesReadSetGiven(t *testing.T) {
 
 // 同じ名前の集合が、違う entity を指す操作があるときは、どの集合か決まらない。
 func TestValuesSetGivenAmbiguous(t *testing.T) {
-	src := strings.Replace(setGivenSpec, "  decision 金額を判定する", `  entity 返品 { state 受付: 受付中 { describe "受け付け中の返品" } }
+	src := strings.Replace(setGivenSpec, "  decision 金額を判定する", `  entity 返品 { external "この題材の操作では作らない"; state 受付: 受付中 { describe "受け付け中の返品" } }
   entry 返品をまとめる command by 担当者 {
     describe "返品をまとめる"
     given 対象: 返品 [*]
@@ -223,7 +223,7 @@ system サーバー as 内部 {
     state 状態: 有効 { describe "使っているグループ" }
     references 会員: 会員 [*] inverse グループ "グループの会員"
   }
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "登録した会員" }
     references グループ: グループ [1] "会員が入っているグループ"
   }
@@ -302,7 +302,7 @@ func TestReadRelationAfterDeleteAll(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     state 状態: 有効
     references 会員: 会員 [*] inverse グループ "グループの会員"
   }
@@ -358,7 +358,7 @@ func TestSetGivenCountsMembers(t *testing.T) {
 	const spec = `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
   decision 件数を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 }
@@ -414,7 +414,7 @@ func TestSetGivenCountsAfterDelete(t *testing.T) {
 	spec := `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
   decision 件数を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 }
@@ -464,7 +464,7 @@ func TestSetGivenTwoMembers(t *testing.T) {
 	spec := `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
   decision 合計を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 }
@@ -534,8 +534,8 @@ func TestSetSumComboText(t *testing.T) {
 	src := `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
-  entity 見積 { state 状況: 作成中 }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
+  entity 見積 { external "この題材の操作では作らない"; state 状況: 作成中 }
   decision 合計を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 }
@@ -578,7 +578,7 @@ func TestSetGivenValueCondMember(t *testing.T) {
 	spec := `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
   decision 件数を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
@@ -638,7 +638,7 @@ func TestSetGivenValueCondColumn(t *testing.T) {
 	src := `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
   decision 件数を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
@@ -682,7 +682,7 @@ func TestSetElementsMeetValueCondition(t *testing.T) {
 	src := `actor 担当者
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
-  entity 注文 { state 出荷: 未出荷 | 出荷済み }
+  entity 注文 { external "この題材の操作では作らない"; state 出荷: 未出荷 | 出荷済み }
   decision 件数を判定する() { result 多い; result 少ない }
   entry 調べる command by 担当者 {
     given 対象: 注文 [*] { 出荷 is 未出荷 and 合計 >= 1000 }
@@ -744,7 +744,7 @@ func TestSetGivenValueCondTwoMembers(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }
   decision 金額を判定する() { result 多い; result 少ない }
@@ -804,7 +804,7 @@ func TestReadReferenceFromEachRecord(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
@@ -842,14 +842,14 @@ usecase 在庫を確かめる by 購入者 {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
   entity 商品 {
     state 販売: 販売中 { describe "販売中の商品" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     state 注文: 未注文 { describe "未注文の明細" }
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
@@ -909,14 +909,14 @@ func TestCreatedRecordBesideGiven(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中の商品" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     state 注文: 未注文 { describe "未注文の明細" }
     unique カート, 商品
     references カート: カート [1] "明細が入っているカート"
@@ -997,7 +997,7 @@ func TestReadReferenceFromEachRecordSameRecord(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
@@ -1040,14 +1040,14 @@ usecase 在庫を確かめる by 購入者 {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中の商品" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     state 注文: 未注文 { describe "未注文の明細" }
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
@@ -1085,14 +1085,14 @@ usecase 在庫を確かめる by 購入者 {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
   entity 商品 {
     state 販売: 販売中 { describe "販売中の商品" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     state 注文: 未注文 { describe "未注文の明細" }
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
@@ -1133,7 +1133,7 @@ func TestImpliedAnyShares(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
@@ -1192,14 +1192,14 @@ func TestReadReferenceOfDeletedRecord(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
     unique カート, 商品
@@ -1320,11 +1320,11 @@ func TestRelationCollectionAndGiven(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
   }
   decision 合計を確かめる() { result 超える; result 超えない }
@@ -1355,11 +1355,11 @@ usecase 変える by 購入者 {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
   }
   decision 合計を確かめる() { result 超える; result 超えない }
@@ -1406,11 +1406,11 @@ func TestRelationCollectionAfterDelete(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
   }
   decision 件数を確かめる() { result 空; result 残る }
@@ -1461,11 +1461,11 @@ func TestRelationCollectionTwoGivens(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
   }
   decision 合計を確かめる() { result 超える; result 超えない }
@@ -1515,11 +1515,11 @@ usecase 変える by 購入者 {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
   }
   decision 合計を確かめる() { result 超える; result 超えない }
@@ -1568,10 +1568,10 @@ func TestRelationCollectionUnlinkedGiven(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system S as 内部 {
   describe "サーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     references 所属: グループ [0..1] "所属するグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     references 会員: 会員 [*] inverse 所属 "所属する会員"
   }
   decision 上限() { result 内; result 超え }
@@ -1619,11 +1619,11 @@ func TestManyRelationCollectionUnstatedGiven(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [*] "明細が入っているカート"
   }
   decision 合計を確かめる() { result 超える; result 超えない }
@@ -1665,14 +1665,14 @@ func TestAssumeWithUnknownName(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 利用: 利用中 { describe "利用中のカート" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
   entity 商品 {
     state 販売: 販売中 { describe "販売中の商品" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
   }
@@ -1726,10 +1726,10 @@ func TestSetNameOfTwoEntities(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }
-  entity 返品 {
+  entity 返品 { external "この題材の操作では作らない"
     state 受付: 受付済み { describe "受け付けた返品" }
   }
   decision 金額を判定する() { result 多い; result 少ない }
@@ -1800,7 +1800,7 @@ func TestSameSetNameInTwoOperations(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }
   decision 金額を判定する() { result 多い; result 少ない }
@@ -1848,7 +1848,7 @@ usecase 件数 by 担当者 {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 出荷: 未出荷 { describe "未出荷の注文" } | 出荷済み { describe "出荷した注文" }
   }
   decision 金額を判定する() { result 多い; result 少ない }
@@ -1919,22 +1919,22 @@ func TestSetSumCoverage(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     references お気に入り: お気に入り [*] inverse 会員 "会員のお気に入り"
   }
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中の商品" } | 販売終了 { describe "販売を終えた商品" }
   }
-  entity お気に入り {
+  entity お気に入り { external "この題材の操作では作らない"
     references 会員: 会員 [1] "お気に入りの持ち主"
     references 商品: 商品 [1] "お気に入りの商品"
     unique 会員, 商品
   }
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 返品: なし { describe "返品を申し込んでいない注文" } | 集荷待ち { describe "返品の集荷を待っている注文" }
     references 明細: 注文明細 [*] inverse 注文 "注文の明細"
   }
-  entity 注文明細 {
+  entity 注文明細 { external "この題材の操作では作らない"
     references 注文: 注文 [1] "この明細の注文"
   }
   decision 残りを確かめる() { result ある; result 無い }
@@ -2030,11 +2030,11 @@ func TestDeleteAllAfterStatePrecondition(t *testing.T) {
 shape 内部 { fail 失敗 not applied }
 system サーバー as 内部 {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 中身: 空 { describe "カートが空" } | 商品あり { describe "商品がある" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
   }
   entry 追加する command by 担当者 {
@@ -2101,14 +2101,14 @@ system データベース as サーバーの中 {
 }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     state 中身: 空 { describe "空" } | 商品あり { describe "商品あり" }
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
   }
@@ -2191,13 +2191,13 @@ func TestSetMemberHopReadTwoWays(t *testing.T) {
 	src := `actor 担当者
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity カート {
+  entity カート { external "この題材の操作では作らない"
     references 明細: 明細 [*] inverse カート "カートの明細"
   }
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { describe "販売中" }
   }
-  entity 明細 {
+  entity 明細 { external "この題材の操作では作らない"
     references カート: カート [1] "明細が入っているカート"
     references 商品: 商品 [1] "明細の商品"
     unique カート, 商品

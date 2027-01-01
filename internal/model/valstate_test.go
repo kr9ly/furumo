@@ -13,7 +13,7 @@ import (
 const stateAssumeSpec = `actor 利用者
 shape 中 { }
 system サーバー as 中 {
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state クーポン: 使っていない { describe "注文にクーポンを使っていない" }
                   | 使っている { describe "注文にクーポンを使っている"; external "使う操作は、ここには書かない" }
   }

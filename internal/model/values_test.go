@@ -13,10 +13,10 @@ system データベース as 中 {
   operation 確かめる query { result 変えられる; fail 在庫が足りない; fail カートに無い }
 }
 system サーバー as 中 {
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { state 在庫: 有る { external "増える" } | 無い { external "減る" } } | 終了 { external "終える" }
   }
-  entity カート { state 中身: 空 | 有る }
+  entity カート { external "この題材の操作では作らない"; state 中身: 空 | 有る }
   entry 入れる command by 購入者 {
     given 商品: 商品 "入れる商品"
     given カート: カート "会員のカート"
@@ -124,7 +124,7 @@ func TestValueKeywordsAsNames(t *testing.T) {
 	diags := build(t, `actor 人
 shape 中 { }
 system item as 中 {
-  entity count { state in: values | range | rule | owner { describe "持ち主" } | after | example | matches }
+  entity count { external "この題材の操作では作らない"; state in: values | range | rule | owner { describe "持ち主" } | after | example | matches }
   entry priority query by 人 {
     given count: count "件"
     when count.in is values | range | rule | owner | after | example | matches { result requires }

@@ -11,7 +11,7 @@ import (
 const chargeLimitSpec = `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
+  entity 会員 { external "この題材の操作では作らない" }
   decision チャージ可否を判定する() {
     describe "チャージしたあとの残高が上限を超えないかを確かめる"
     result チャージ可
@@ -80,7 +80,7 @@ const outsideSumSpec = `
 shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
+  entity 会員 { external "この題材の操作では作らない" }
   decision 判定する() {
     describe "チャージできるかを確かめる"
     result 可
@@ -153,7 +153,7 @@ func TestOutsideWithSum(t *testing.T) {
 const payLimitSpec = `shape 中 { }
 system 呼ぶ側 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
+  entity 会員 { external "この題材の操作では作らない" }
   decision 支払い可否を判定する() {
     describe "支払えるかを確かめる"
     result 支払い可

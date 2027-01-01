@@ -15,7 +15,7 @@ actor 利用者
 shape 中 { }
 system アプリ as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
+  entity 会員 { external "この題材の操作では作らない" }
   decision 確かめる() { describe "予約できるかを確かめる"; result 予約できる; fail 上限に達している }
   entry 予約する command by アプリ {
     describe "本を予約する"

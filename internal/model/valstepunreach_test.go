@@ -10,8 +10,8 @@ const stepUnreachableSrc = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
-  entity 予約 { state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
+  entity 会員 { external "この題材の操作では作らない" }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
   decision 期限を確かめる() { describe "期限を過ぎたかを確かめる"; result 期限内; result 期限切れ }
   entry 用意する command by 窓口 {
     describe "本を用意する"

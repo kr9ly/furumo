@@ -11,8 +11,8 @@ const condItemSpec = `actor 利用者
 shape ネットワーク越し { fail 通信エラー not applied }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
-  entity 明細 {
+  entity 注文 { external "この題材の操作では作らない"; state 状態: 受付 { describe "受け付けた注文" } }
+  entity 明細 { external "この題材の操作では作らない"
     unique 注文, 行番号
     state 出荷: 未出荷 { describe "未出荷の明細" }
     references 注文: 注文 [1] "明細の注文"

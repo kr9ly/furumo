@@ -24,7 +24,7 @@ const listDateSpec = `
 shape 中 { }
 system 外 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
+  entity 会員 { external "この題材の操作では作らない" }
   decision 探す() { result 無かった; result 有った }
   entry 取り消す command by 外 { given 会員: 会員 "会員"
     call 探す() { when result 無かった { result 期限切れは無かった } when result 有った { result 期限切れを取り消した } } }

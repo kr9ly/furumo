@@ -12,11 +12,11 @@ shape ネットワーク越し { fail 届かない not applied }
 
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
     references グループ: グループ [*] "会員が入っているグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
     references 会員: 会員 [*] inverse グループ "グループに入っている会員"
   }
@@ -387,10 +387,10 @@ const moveSpec = `actor 管理者
 shape ネットワーク越し { fail 届かない not applied }
 system S as ネットワーク越し {
   describe "サーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     references 所属: グループ [0..1] "所属するグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     references 会員: 会員 [*] inverse 所属 "所属する会員"
   }
   decision 上限() {
@@ -449,14 +449,14 @@ shape ネットワーク越し { fail 届かない not applied }
 
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
-  entity 社員 {
+  entity 社員 { external "この題材の操作では作らない"
     references 本人: 会員 [1] "本人の会員"
   }
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" } | 退会済み { describe "退会済みの会員" }
     references グループ: グループ [*] "会員が入っているグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効なグループ" } | 削除済み { describe "削除済みのグループ" }
     references 会員: 会員 [*] inverse グループ "グループに入っている会員"
   }

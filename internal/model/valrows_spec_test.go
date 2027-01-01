@@ -17,10 +17,10 @@ system データベース as 中 {
   operation カートの数を確かめる query { result 変えられる; fail 在庫が足りない; fail カートに無い }
 }
 system サーバー as 中 {
-  entity 商品 {
+  entity 商品 { external "この題材の操作では作らない"
     state 販売: 販売中 { state 在庫: 有る { external "増える" } | 無い { external "減る" } } | 終了 { external "終える" }
   }
-  entity カート { state 中身: 空 { external "外される" } | 有る { external "入る" } }
+  entity カート { external "この題材の操作では作らない"; state 中身: 空 { external "外される" } | 有る { external "入る" } }
   entry 入れる command by 購入者 {
     given 商品: 商品 "入れる商品"
     given カート: カート "会員のカート"

@@ -13,10 +13,10 @@ actor 管理者
 shape ネットワーク越し { }
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     references グループ: グループ [*] "会員を追加したグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   decision 途中() {
@@ -123,10 +123,10 @@ actor 管理者
 shape ネットワーク越し { }
 system グループサーバー as ネットワーク越し {
   describe "会員とグループを管理するサーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     references グループ: グループ [*] "会員を追加したグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"
   }
   decision 削除前() {

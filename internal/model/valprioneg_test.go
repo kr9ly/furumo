@@ -12,7 +12,8 @@ func TestPriorityNegationDropsConflicting(t *testing.T) {
 	if strings.Contains(doc, "クーポンが無し。または") {
 		t.Errorf("行の式と両立しない部分が事前条件に残っている:\n%s", doc)
 	}
-	if !strings.Contains(doc, "- 経過が残り日数以下 |") {
+	// 足りないの行（4）は、否定の残りの部分（経過が残り日数以下。A3）を事前条件に持つ
+	if !strings.Contains(doc, "| A3 | 経過が残り日数以下 |") || !strings.Contains(doc, "| 4 | 足りない | A2・A6・A3・B1 |") {
 		t.Errorf("否定の残りの部分が事前条件に無い:\n%s", doc)
 	}
 }
@@ -21,7 +22,7 @@ const prioNegSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 注文 { state 状況: 未払い { describe "まだ払っていない" } | 済み { describe "払った" } }
+  entity 注文 { external "この題材の操作では作らない"; state 状況: 未払い { describe "まだ払っていない" } | 済み { describe "払った" } }
   decision 確かめる() { result 無い; result 使える; fail 期限切れ; fail 足りない }
   entry 払う command by 窓口 {
     given 注文: 注文 "払う注文"

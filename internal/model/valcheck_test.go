@@ -599,7 +599,7 @@ func TestValuesSharedState(t *testing.T) {
 	spec := `actor 購入者
 shape 中 { }
 system サーバー as 中 {
-  entity 商品 { state 在庫: 有る { external "増える" } | 無い { external "減る" } }
+  entity 商品 { external "この題材の操作では作らない"; state 在庫: 有る { external "増える" } | 無い { external "減る" } }
   entry 比べる query by 購入者 {
     given 商品: 商品 "入れる商品"
     given 前の商品: 商品 "前の商品"

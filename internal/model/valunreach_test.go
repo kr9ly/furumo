@@ -18,7 +18,7 @@ const unreachStateSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { state 有無: 無い { describe "予約が無い" } | 有る { describe "予約がある"; external "予約する" } }
+  entity 会員 { external "この題材の操作では作らない"; state 有無: 無い { describe "予約が無い" } | 有る { describe "予約がある"; external "予約する" } }
   decision 確かめる() { describe "上限を確かめる"; result よい; fail 上限 }
   entry 予約する command by 窓口 { describe "予約する"; given 会員: 会員 "会員"
     call 確かめる() { when result よい { } when fail 上限 { fail 上限 } }

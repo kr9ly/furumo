@@ -26,7 +26,7 @@ system サーバー as ネットワーク越し {
     @note "ポイントの残高を持つ（値の層の項目）"
   }
 
-  entity 注文 {
+  entity 注文 { external "この題材の操作では作らない"
     state 状況: 支払い前 { describe "注文の代金を払っていない" }
               | 支払い済み { describe "注文の代金を払ってある" }
     state 返金: 無い { describe "まだ返金していない" }
@@ -502,7 +502,7 @@ func TestValueTablesDerivedSameOperation(t *testing.T) {
 const posDecisionSpec = `actor 店員
 shape 中 { }
 system レジ as 中 {
-  entity 会計 { state 状況: 未確定 { describe "会計が確定していない" } | 済み { describe "会計が確定している" } | 取消済み { describe "会計を取り消してある" } }
+  entity 会計 { external "この題材の操作では作らない"; state 状況: 未確定 { describe "会計が確定していない" } | 済み { describe "会計が確定している" } | 取消済み { describe "会計を取り消してある" } }
   decision 確かめる() { result 足りる; fail 足りない }
   on 確定する by 店員 {
     given 会計: 会計 "扱う会計"
@@ -621,7 +621,7 @@ system サーバー as 中 {
   }
 }
 system レジ as 中 {
-  entity 会計 exit keep { state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
+  entity 会計 exit keep { external "この題材の操作では作らない"; state 状況: 未確定 { describe "会計が確定していない" } | 記録中 { describe "記録の応答を待っている" } | 済み { describe "会計が確定している" } | 取消中 { describe "取り消しの応答を待っている" } | 取消済み { describe "会計を取り消してある" } }
   on 起動する by 店員 { go replace 主画面 }
   screen 主画面 {
   show "主画面が表示される"

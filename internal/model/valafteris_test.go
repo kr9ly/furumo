@@ -41,8 +41,8 @@ const afterIsDateSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
-  entity 予約 { state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
+  entity 会員 { external "この題材の操作では作らない" }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 取り消し済み { describe "取り消した" } }
   decision 期限を確かめる() { describe "期限を過ぎたかを確かめる"; result 期限内; result 期限切れ }
   entry 用意する command by 窓口 {
     describe "本を用意する"
@@ -88,8 +88,8 @@ const afterIsSetupSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
-  entity 予約 { state 状況: 無い { describe "予約していない" } | 待ち { describe "待っている" } | 用意済み { describe "用意できている" } }
+  entity 会員 { external "この題材の操作では作らない" }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 無い { describe "予約していない" } | 待ち { describe "待っている" } | 用意済み { describe "用意できている" } }
   decision 確かめる() { describe "上限を確かめる"; result よい; fail 上限 }
   entry 予約する command by 窓口 { describe "予約する"; given 会員: 会員 "会員"; given 予約: 予約 "予約"
     when 予約.状況 is 無い { call 確かめる() { when result よい { move 予約.状況: 無い to 待ち; result 予約した } when fail 上限 { fail 上限 } } }
@@ -146,8 +146,8 @@ const afterIsChainSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { }
-  entity 予約 { state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 渡した { describe "渡した" } }
+  entity 会員 { external "この題材の操作では作らない" }
+  entity 予約 { external "この題材の操作では作らない"; state 状況: 待ち { describe "用意を待っている" } | 用意済み { describe "用意できている" } | 渡した { describe "渡した" } }
   decision 確かめる() { describe "日数を確かめる"; result 短い; result 長い }
   entry 用意する command by 窓口 {
     describe "本を用意する"
@@ -243,7 +243,7 @@ actor 会員
 shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
-  entity 会員 { @note "値のデータソース" }
+  entity 会員 { external "この題材の操作では作らない"; @note "値のデータソース" }
   entry ポイントを消す command by 会員 {
     describe "会員のポイントを0にする"
     given 会員: 会員 "ポイントを消す会員"
@@ -309,10 +309,10 @@ system 検索 as ネットワーク越し {
 
 system サーバー as ネットワーク越し {
   describe "図書館のサーバー"
-  entity 図書館 {
+  entity 図書館 { external "この題材の操作では作らない"
     state 休館: 開館中 { describe "開館している図書館" } | 休館中 { describe "休館している図書館"; external "休館日になる" }
   }
-  entity 本 { @note "値のデータソース" }
+  entity 本 { external "この題材の操作では作らない"; @note "値のデータソース" }
   entry 臨時休館にする command by 司書 {
     describe "図書館を臨時休館にして、貸出できる本の一覧を返す"
     given 図書館: 図書館 "休館にする図書館"

@@ -11,11 +11,11 @@ const movedRefSpec = `shape ネットワーク越し {
   fail 通信エラー not applied
 }
 system 注文サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references 届け先: 住所 [0..1] "既定の届け先"
   }
-  entity 住所 {
+  entity 住所 { external "この題材の操作では作らない"
     state 状態: 登録済み { describe "登録した住所" }
   }
   entry 届け先を登録する command by 会員本人 {
@@ -97,7 +97,7 @@ func TestReadAfterReferenceMoveForms(t *testing.T) {
 		"process の中の move":      {movedRefProcSpec, false},
 		"入れ子の process の中の move": {movedRefNestedSpec, false},
 		"途中の関連端を付け替えたあとに読む": {strings.NewReplacer(
-			"  entity 住所 {\n", "  entity 地域 {\n    state 状態: 登録済み { describe \"登録した地域\" }\n  }\n  entity 住所 {\n    references 地域: 地域 [1] \"住所の地域\"\n",
+			"  entity 住所 { external \"この題材の操作では作らない\"\n", "  entity 地域 {\n    state 状態: 登録済み { describe \"登録した地域\" }\n  }\n  entity 住所 { external \"この題材の操作では作らない\"\n    references 地域: 地域 [1] \"住所の地域\"\n",
 			"of 注文サーバー.住所 {", "of 注文サーバー.地域 {",
 			"会員.届け先.距離", "会員.届け先.地域.距離").Replace(movedRefSpec), true},
 		"付け替えの無い呼び出し":               {remote, false},
@@ -124,14 +124,14 @@ const movedRefMidSpec = `shape ネットワーク越し {
   fail 通信エラー not applied
 }
 system 注文サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references 届け先: 住所 [0..1] "既定の届け先"
   }
-  entity 地域 {
+  entity 地域 { external "この題材の操作では作らない"
     state 状態: 登録済み { describe "登録した地域" }
   }
-  entity 住所 {
+  entity 住所 { external "この題材の操作では作らない"
     references 地域: 地域 [1] "住所の地域"
     state 状態: 登録済み { describe "登録した住所" }
   }
@@ -184,11 +184,11 @@ const movedRefProcSpec = `shape ネットワーク越し {
   fail 通信エラー not applied
 }
 system 注文サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references 届け先: 住所 [0..1] "既定の届け先"
   }
-  entity 住所 {
+  entity 住所 { external "この題材の操作では作らない"
     state 状態: 登録済み { describe "登録した住所" }
   }
   entry 届け先を登録する command by 会員本人 {
@@ -243,11 +243,11 @@ const movedRefNestedSpec = `shape ネットワーク越し {
   fail 通信エラー not applied
 }
 system 注文サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references 届け先: 住所 [0..1] "既定の届け先"
   }
-  entity 住所 {
+  entity 住所 { external "この題材の操作では作らない"
     state 状態: 登録済み { describe "登録した住所" }
   }
   entry 届け先を登録する command by 会員本人 {
@@ -341,11 +341,11 @@ const movedRefSetupSpec = `shape ネットワーク越し {
   fail 通信エラー not applied
 }
 system 注文サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references 届け先: 住所 [0..1] "既定の届け先"
   }
-  entity 住所 {
+  entity 住所 { external "この題材の操作では作らない"
     state 状態: 登録済み { describe "登録した住所" }
   }
   entry 届け先を登録する command by 会員本人 {
@@ -428,11 +428,11 @@ const movedRefRemoteAfterSpec = `shape ネットワーク越し {
   fail 通信エラー not applied
 }
 system 注文サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references 届け先: 住所 [0..1] "既定の届け先"
   }
-  entity 住所 {
+  entity 住所 { external "この題材の操作では作らない"
     state 状態: 登録済み { describe "登録した住所" }
   }
   entry 届け先を登録する command by 会員本人 {

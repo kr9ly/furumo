@@ -13,7 +13,7 @@ import (
 const minlastSpec = `shape 中 { }
 system 係 as 中 { }
 system 倉庫 as 中 {
-  entity 棚 { }
+  entity 棚 { external "この題材の操作では作らない" }
   decision 残りを確かめる() { describe "残りがあるかを確かめる"; result 残りがある; result 空になった }
   decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
   entry 一つ減らす command by 倉庫窓口 { describe "一つ減らす"; given 棚: 棚 "減らす棚"
@@ -257,7 +257,7 @@ func TestSubstConditionText(t *testing.T) {
 const twoDecisionsSpec = `shape 中 { }
 system 係 as 中 { }
 system 倉庫 as 中 {
-  entity 棚 { }
+  entity 棚 { external "この題材の操作では作らない" }
   decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
   decision 残りを確かめる() { describe "残りがあるかを確かめる"; result 残りがある; result 空になった }
   entry 出す command by 係 { describe "一つ出す"; given 棚: 棚 "出す棚"
@@ -311,7 +311,7 @@ const pathDecisionsSpec = `shape 中 { }
 system 係 as 中 { }
 system 決済 as 中 { operation 払う command { result 払えた; fail 断られた } }
 system 倉庫 as 中 {
-  entity 棚 { }
+  entity 棚 { external "この題材の操作では作らない" }
   decision 出せるかを確かめる() { describe "出せるかを確かめる"; result 出せる; fail 物が無い }
   decision 残りを確かめる() { describe "残りがあるかを確かめる"; result 残りがある; result 空になった }
   entry 出す command by 係 { describe "一つ出す"; given 棚: 棚 "出す棚"

@@ -11,8 +11,8 @@ const uniqueAfterSpec = `actor 利用者
 shape ネットワーク越し { fail 通信エラー not applied }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
-  entity 明細 {
+  entity 注文 { external "この題材の操作では作らない"; state 状態: 受付 { describe "受け付けた注文" } }
+  entity 明細 { external "この題材の操作では作らない"
     unique 注文, 行番号
     state 出荷: 未出荷 { describe "未出荷の明細" }
     references 注文: 注文 [1] "明細の注文"
@@ -79,8 +79,8 @@ const uniqueCreateSpec = `actor 利用者
 shape ネットワーク越し { fail 通信エラー not applied }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
-  entity 明細 {
+  entity 注文 { external "この題材の操作では作らない"; state 状態: 受付 { describe "受け付けた注文" } }
+  entity 明細 { external "この題材の操作では作らない"
     unique 注文, 行番号
     state 出荷: 未出荷 { describe "未出荷の明細" }
     references 注文: 注文 [1] "明細の注文"
@@ -167,8 +167,8 @@ const uniqueCompositeSpec = `actor 利用者
 shape ネットワーク越し { fail 通信エラー not applied }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 注文 { state 状態: 受付 { describe "受け付けた注文" } }
-  entity 明細 {
+  entity 注文 { external "この題材の操作では作らない"; state 状態: 受付 { describe "受け付けた注文" } }
+  entity 明細 { external "この題材の操作では作らない"
     unique 行番号, 枝番
     state 出荷: 未出荷 { describe "未出荷の明細" }
     references 注文: 注文 [1] "明細の注文"
@@ -257,7 +257,7 @@ system 採番 as ネットワーク越し {
 }
 system サーバー as ネットワーク越し {
   describe "サーバー"
-  entity 明細 { state 出荷: 未出荷 { describe "未出荷の明細" } }
+  entity 明細 { external "この題材の操作では作らない"; state 出荷: 未出荷 { describe "未出荷の明細" } }
   entry 番号を付け直す command by 利用者 {
     describe "番号を付け直す"
     given 明細: 明細 "開いている明細"

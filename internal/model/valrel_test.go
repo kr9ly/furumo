@@ -13,8 +13,8 @@ shape ネットワーク越し { fail 届かない not applied }
 
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
-  entity 端末 { @note "値のデータソース" }
-  entity 認証キー { references 端末: 端末 [1] "キーの端末" }
+  entity 端末 { external "この題材の操作では作らない"; @note "値のデータソース" }
+  entity 認証キー { external "この題材の操作では作らない"; references 端末: 端末 [1] "キーの端末" }
   decision 確かめる() {
     describe "番号を確かめる"
     result 通る
@@ -131,7 +131,7 @@ shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
 
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 確定 { describe "使える会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }

@@ -67,7 +67,7 @@ shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
 
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 確定 { describe "確定した会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会済みの会員"; @note "退会したあとは使わない" }
@@ -155,7 +155,7 @@ shape ネットワーク越し { fail 届かない not applied }
 
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
-  entity 会員 { @note "値のデータソース" }
+  entity 会員 { external "この題材の操作では作らない"; @note "値のデータソース" }
   decision 番号を確かめる() {
     describe "番号が新しい形かを確かめる"
     result 新しい
@@ -210,7 +210,7 @@ shape ネットワーク越し { fail 届かない not applied }
 
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
-  entity 会員 { @note "値のデータソース" }
+  entity 会員 { external "この題材の操作では作らない"; @note "値のデータソース" }
   decision ポイントが足りるかを確かめる() {
     describe "使うポイントが残りより多くないかを確かめる"
     result 足りる
@@ -283,7 +283,7 @@ shape ネットワーク越し { fail 届かない not applied }
 
 system 注文サーバー as ネットワーク越し {
   describe "注文を管理するサーバー"
-  entity 注文 { @note "値のデータソース" }
+  entity 注文 { external "この題材の操作では作らない"; @note "値のデータソース" }
   decision 統合できるかを確かめる() {
     describe "2つの注文を統合できるかを確かめる"
     result 統合できる
@@ -399,7 +399,7 @@ system 会員アプリ as ネットワーク越し {
 
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
-  entity 会員 { @note "値のデータソース" }
+  entity 会員 { external "この題材の操作では作らない"; @note "値のデータソース" }
   entry 統合する command by 会員アプリ {
     describe "2つの会員を統合する"
     given 統合元: 会員 "元の会員"
@@ -503,7 +503,7 @@ const newRecordSpec = `actor 管理者
 shape ネットワーク越し { fail 届かない not applied }
 system S as ネットワーク越し {
   describe "サーバー"
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 確定 { describe "確定の会員" } | 退会済み { describe "退会した会員"; @note "使わない" }
   }
   decision 上限() {
@@ -572,7 +572,7 @@ shape ネットワーク越し { fail 届かない not applied }
 system 会員サーバー as ネットワーク越し {
   describe "会員を管理するサーバー"
 
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 確定 { describe "使える会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合元は、統合したあとは使わない" }
               | 退会済み { describe "退会した会員"; @note "退会したあとは使わない" }
@@ -851,11 +851,11 @@ const namedRelGivenSpec = `actor 管理者
 shape ネットワーク越し { }
 
 system グループサーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
     references グループ: グループ [*] "会員を追加したグループ"
   }
-  entity グループ {
+  entity グループ { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効なグループ" }
     references 会員: 会員 [*] inverse グループ "グループに追加した会員"
     references 責任者: 会員 [1] "グループの責任者"
@@ -921,7 +921,7 @@ actor 管理者
 shape ネットワーク越し { }
 
 system 会員サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 確定 { describe "使える会員" }
               | 統合済み { describe "統合済みの会員"; @note "統合した会員は、あとで使わない" }
   }
@@ -1056,7 +1056,7 @@ const resultTextSpec = `
 actor 利用者
 shape ネットワーク越し { }
 system サーバー as ネットワーク越し {
-  entity 会員 {
+  entity 会員 { external "この題材の操作では作らない"
     state 状態: 有効 { describe "有効な会員" }
   }
   entry 確かめる command by 利用者 {

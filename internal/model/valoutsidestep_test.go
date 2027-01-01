@@ -100,7 +100,7 @@ system 定期実行 as 端末の中 { describe "サーバーの定期実行" }
 system サーバー as ネットワーク越し {
   describe "写真を保存するサーバー"
 
-  entity 写真 {
+  entity 写真 { external "この題材の操作では作らない"
     state 状況: 未受付 { describe "写真をまだ受け付けていない" }
               | 検査中 { describe "写真を検査している"; transient }
               | 確認待ち { describe "検査の結果が分からず、写真が確認待ちになっている" }

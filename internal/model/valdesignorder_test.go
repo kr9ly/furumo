@@ -19,7 +19,7 @@ const savedFirstSpec = `
 shape 中 { }
 system 呼ぶ側 as 中 { }
 system S as 中 {
-  entity 写真 { state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
+  entity 写真 { external "この題材の操作では作らない"; state 状況: 無い { describe "写真が無い" } | 済み { describe "写真を保存した" } }
   decision 判断() { result 入る; fail 大きすぎる }
   entry 送る command by 呼ぶ側 {
     given 写真: 写真 "送る写真"
@@ -72,7 +72,7 @@ const firstReserveSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 会員 { state 有無: 無い { describe "予約が無い" } | 有る { describe "予約がある" } }
+  entity 会員 { external "この題材の操作では作らない"; state 有無: 無い { describe "予約が無い" } | 有る { describe "予約がある" } }
   decision 確かめる() { describe "上限を確かめる"; result よい; fail 上限 }
   entry 予約する command by 窓口 { describe "予約する"; given 会員: 会員 "会員"
     when 会員.有無 is 無い { move 会員.有無: 無い to 有る; result 予約した }

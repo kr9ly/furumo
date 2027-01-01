@@ -40,7 +40,7 @@ const endFormsSpec = `
 shape 中 { }
 system 窓口 as 中 { }
 system サーバー as 中 {
-  entity 注文 { }
+  entity 注文 { external "この題材の操作では作らない" }
   decision 確かめる() { describe "確かめる"; result よい; fail だめ }
   entry 払う command by 窓口 {
     describe "払う"
