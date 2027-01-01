@@ -131,7 +131,7 @@ state 確定: 未確定 {
 
 ### トリガーに登場する `entity` の1件に、名前を付ける
 
-`given 名前: entity "説明"` と書く。説明は省けない。登場するのが1件だけのときも書く。`entry`、`process`、`on` の先頭に書く。`screen` の直下に書くと、その `screen` の全部のトリガーで使える。
+`given 名前: entity "説明"` と書く。登場するのが1件だけのときも書く。説明を省けるのは、条件で選ぶ `given`、関係で決める `given`、集合の `given` だけである（`furumo guide records`、`relations`）。`entry`、`process`、`on` の先頭に書く。`screen` の直下に書くと、その `screen` の全部のトリガーで使える。
 
 ```furumospec excerpt
 given 注文: 注文 "確定する注文"
@@ -145,6 +145,10 @@ given 注文: 注文 "確定する注文"
 when 前の鍵 is 送られた鍵 { never "同じ鍵を引き継ぐことは無い" }
 when 前の鍵 is not 送られた鍵 {
 ```
+
+### 説明は、`given` ごとに別の文にする
+
+同じ操作の同じ `entity` の `given` に、同じ説明を書くと、仕様書が2件を区別できないので、`check` がエラーにする。同じ関連端で決める `given` を2つ書くのもエラーで、1つにする。別の `entry` の `given` が同じレコードで、説明が違うときは、仕様書は、経路で先に読んだ `entry` の説明で呼ぶ。
 
 ## `external`
 

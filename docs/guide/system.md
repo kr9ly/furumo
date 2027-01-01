@@ -215,7 +215,7 @@ shape ネットワーク越し {
 
 ### `not applied` と `maybe applied` の意味
 
-`not applied` は「呼び出し先は処理を実行していない」。`maybe applied` は「呼び出し先は、いつか1回処理を実行するかもしれない」。書くのは、その `shape` の `system` のどれかに、`state` を変える `entry` か `operation`（`move` を持つものと、`command` と書いた `operation`）があるときだけ。そのときは、全部の `fail` に書く。書くべきときに書かなくても、書かないときに書いても、furumoがエラーにする。
+`not applied` は「呼び出し先は処理を実行していない」。`maybe applied` は「呼び出し先は、いつか1回処理を実行するかもしれない」。書くのは、その `shape` の `system` のどれかに、`state` を変える `entry` か `operation`（`move` を持つものと、`command` と書いた `operation`）があるときだけ。そのときは、全部の `fail` に書く。書くべきときに書かなくても、書かないときに書いても、furumoがエラーにする。`entry` が、自分で `state` やレコードを変えたあとで、`shape` に `not applied` と書いた名前の `fail` を返すと、エラーになる。`fail` を変更の前に書くか、`shape` に無い名前の `fail` にする。
 
 ```furumospec excerpt
 fail 結果不明 maybe applied

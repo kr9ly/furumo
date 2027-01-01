@@ -54,6 +54,20 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `data item "…" is not in any values block`、`… is in more than one values block` | `input` のデータ項目を、`values` の `item` の名前で書く。2つのブロックにあれば `ブロック.項目` と書く（`furumo guide screen`） |
 | `data item "…" is not entered by anyone`、`… is entered by "…", but screen "…" belongs to system "…"` | 欄のデータ項目は、画面の `system` か画面の操作の `by` が入れる値。項目の `by` を直すか、別の項目を欄にする |
 | `data item "…" is inside a list` | 欄には、一覧の外の項目を書く。一覧の要素ごとの値を入れる欄は書けない |
+| `… may be missing at this point, and … reads that record`、`… may be missing … deletes it`、`reads … where … does not exist` | 読む前と消す前に `when 名前 is null` か `is not null` で分ける（`furumo guide records`） |
+| `reads entity …, but no record of it can exist` | `create` する操作を書くか、`entity` に `external "理由"` を書く（`furumo guide records`） |
+| `… may point at no record at this point`、`… may not point at a record yet` | 読む前に `when 名前.関連端 is null` で分ける。多重度 `1` は、どの経路が読むよりも前に `move` で結ぶ（`furumo guide relations`） |
+| `… still points at a deleted record`、`… has multiplicity 1, but the created record … does not point at a record` | 消すレコードを指す関連端は、付け替えるか `null` にする。作るレコードの `[1]` の関連端は、`create` の `{ }` か `move` で決める（`furumo guide records`） |
+| `… may already contain …`、`… may not contain …` | `add` と `remove` の前に `when any 名前.関連端 is 名前` と `none` で分ける（`furumo guide relations`） |
+| `there is a path where the trigger ends while …, declared "subsets …", has a record that is not in …` | 相手の関連端から外す操作で、`subsets` の関連端も外す（`furumo guide relations`） |
+| `a record of … with the same … may already exist`、`moving … may make two records of …`、`after changes …, which is unique` | 書く前に、同じ組の `given … [0..1] { … }` を置き、`is null` を確かめる（`furumo guide records`、`value-records`） |
+| `a record with the same … may already exist. unique … can be kept by create [*] only when …`、`the records created by create [*] may have the same …` | `unique` の組に、元の `entity` で重ならない名前と、同じ操作で作ったレコードの両方が入るようにする（`furumo guide records`） |
+| `… has two givens (…), so the values cannot tell which one … belongs to`、`… is named differently by the givens of the triggers` | 項目の前に `given` の名前を書く（`統合元.ポイント`。`furumo guide value-records`） |
+| `reads the set …`（続けて、`does not say whether …` などの理由） | 集合に入るかを経路が言うように `when` で分ける。読めない形は、書き直し方を確認する（`furumo guide value-records`） |
+| `… reads the records of a reference …`、`reads … after a move changes …`、`… has rows with both "… is null" and "… is not null"` | 読むレコードの `given` の名前で書くか、`when` で経路を分ける（`furumo guide value-records`） |
+| `given … has the same entity as given … of the setups before it`、`given … matches N records by name`、`given … is bound twice` | あとの側に `given 名前 is setup名.名前` か `new 名前` を書く（`furumo guide e2e`） |
+| `given … and given … are records of entity … with the same description`、`… are decided by the same relation` | 説明を別の文にする。同じ関連端で決まる `given` は1つにする（`furumo guide state`） |
+| `"fail …" is declared not applied …, but this path has already changed …` | `fail` を変更の前に書くか、`shape` に宣言していない `fail` の名前にする（`furumo guide system`） |
 
 よく出る警告。
 
@@ -81,6 +95,8 @@ furumoは、最後の行に件数を出す。`no errors. 2 warning(s). 4 file(s)
 | `rule … says nothing about …` | 2つの条件の関係が書かれていない。片方を満たせばもう片方も満たすなら、`requires` を書く（`furumo guide value-types`） |
 | `could not decide …` | テスト条件の検査が、上限で解けなかった。通ったことにはしていない。エージェントは、人に報告する |
 | `there are too many …, so … was skipped` | 1つのトリガーの中の組み合わせが多く、検査を省いた。文の前半が、どの上限に当たったかを言う（1つのトリガーの `state` の組み合わせ、1回の実行の経路、`given` を件に関連づける方法）。そのトリガーの `when` の条件で読む `state` の数か、`given` の数を見直す |
+| `…, so the check of this when for gaps and overlaps was skipped` | `when` の漏れと重複を調べていない。条件を分けて書き直すか、調べていないことを人に報告する |
+| `the never on the result … of … is not checked against values` | 呼び先の `entry` が `decision` のほかの呼び出しもするので、その `never` を値の条件で調べていない。人に報告する |
 
 ### 文の下に、経路が付く報告
 
