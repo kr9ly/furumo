@@ -101,8 +101,8 @@ meeting-room/change/spec	会議室の空きを見る.読み込み直して空き
 meeting-room/change/spec	会議室の空きを見る.起動したが空きを読み込めない	f87bca
 meeting-room/change/spec	会議室の空きを見る.起動して空きの一覧を見る	54c2c1
 meeting-room/change/spec	会議室を予約する.先に予約されていて予約できない	dfc4f5
-meeting-room/change/spec	会議室を予約する.失敗のあとにもう一度試して予約する	96bc30
-meeting-room/change/spec	会議室を予約する.社員が会議室を予約する	9d7b36
+meeting-room/change/spec	会議室を予約する.失敗のあとにもう一度試して予約する	7c33c7
+meeting-room/change/spec	会議室を予約する.社員が会議室を予約する	0a9c63
 meeting-room/change/spec	会議室を予約する.送信中に予約ボタンを押す	a86fd1
 meeting-room/change/spec	会議室を予約する.通信できずに予約できない	77cc17
 meeting-room/change/spec	自分の予約を見る.読み込み直しても予約が無い	27a109

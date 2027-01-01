@@ -493,6 +493,7 @@ type fctx struct {
 	alias map[string]string // 引数の名前から、呼び出し元での名前へ
 	site  syntax.Item       // 呼び出し先の中を読んでいるときの、呼び出し元のcall
 	same  map[string]string // トリガーのgivenの名前から、同じレコードを指す代表の名前へ
+	known []knownRec        // 経路の探索で、ここまでに読んだレコード（pstate.known）
 }
 
 // fresh の文で付け替えた、まだ何もしていない別のレコードの名前に付ける印。この印を含むキーの state は、初期値だけを取り、
@@ -869,7 +870,10 @@ func (f *flow) holds(e env, cond syntax.Expr, fc fctx) bool {
 			return (fc.inst(c.Path[0]) == fc.inst(c.Values[0])) != c.Not
 		}
 		if set, ok := f.m.setAtoms[c]; ok {
-			return f.graph == nil || f.setHolds(e, c, set, fc)
+			if f.graph == nil {
+				return f.knownSetHolds(e, c, set, fc)
+			}
+			return f.setHolds(e, c, set, fc)
 		}
 		c = f.m.normAtom(c, fc.sc)
 		if r, owner := f.memberTarget(canonPath(c.Path, fc.sc), fc); r != nil {

@@ -230,7 +230,9 @@ func (m *Model) returnCases() map[*syntax.Case]*Screen {
 
 // 探索している経路1本についての情報。
 type pstate struct {
-	env    envSet
+	env envSet
+	// 経路の上で、ここまでに読んだ1件のgivenのレコード。別のentryが受け取るか作ったレコードも、集合の候補にする
+	known  []knownRec
 	pos    *ucPos
 	last   *syntax.When // 最後に通った分岐先
 	labels []string     // ここまでに一致したcase
@@ -291,6 +293,21 @@ type freeBranch struct {
 	call           bool
 	at             syntax.Item
 	match          func(*syntax.Case) bool // 分岐先に一致するcase
+}
+
+// 経路の上のレコード1件。instは、経路の組み合わせのキーの先頭（同じレコードにした代表の名前）。
+type knownRec struct {
+	inst string
+	e    *syntax.Entity
+}
+
+// 経路の上のレコードを足す。並びは共有するので、足すときは複製する。
+func addKnown(known []knownRec, inst string, e *syntax.Entity) []knownRec {
+	k := knownRec{inst, e}
+	if slices.Contains(known, k) {
+		return known
+	}
+	return append(slices.Clip(known), k)
 }
 
 // 読んでいるprocessの呼び出し。call selfで、最初から読み直すのに使う。
@@ -1269,6 +1286,7 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 				return
 			}
 		}
+		fc.known = st.known
 		// 次の文から後の文脈（関連端の move と待ち）
 		nfc := f.m.nextCtx(fc, stmts[i])
 		switch it := stmts[i].(type) {
@@ -1308,6 +1326,9 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 			}
 			if len(f.m.starSets) > 0 {
 				f.m.putGiven(fc.sc, it)
+				if e := fc.sc.givens[it.Name]; e != nil {
+					st.known = addKnown(st.known, fc.inst(it.Name), e)
+				}
 				st.env = f.bindLaterGiven(st.env, it.Name, fc)
 				if w.tracing && w.splitMembers(stmts, i, st, fc, fr, k, ret) {
 					return
@@ -1668,6 +1689,10 @@ func (w *walker) walk(stmts []syntax.Item, i int, st pstate, fc fctx, fr *frame,
 					// and でつないだ条件は、条件ごとに1つずつ記録する。stateごとに、事前条件のデータの条件に直せる
 					// （画面のstateの条件は、手順を導けたときに、手順が作る）
 					for _, c := range andParts(wn.Cond) {
+						// 経路で分かっているレコードが、どの組み合わせでも満たす集合の条件は、事前条件に書かない
+						if f.knownSatisfies(s.env, c, fc) {
+							continue
+						}
 						s = s.traced(w, w.givenEvent(c, fc))
 					}
 				}

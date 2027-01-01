@@ -765,3 +765,68 @@ func (g *graph) clearSets(e env) env {
 	}
 	return e
 }
+
+// 経路の探索で、集合の条件が成り立ちうるか。探索は、経路で読んでいないレコードを知らないので、経路で分かっている
+// レコードが打ち消す場合だけ、偽にする。含まれて存在すると分かるレコードが条件に合えば、「1件も無い」は成り立たない。
+// 含まれて存在すると分かるレコードが条件に合わないと分かれば、「全部」は成り立たない。
+func (f *flow) knownSetHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
+	switch a.Quant {
+	case "none":
+		return !f.knownMember(x, a, set, fc, true)
+	case "all":
+		return !f.knownMember(x, a, set, fc, false)
+	}
+	return true
+}
+
+// 集合の条件「1件以上ある」が、経路で分かっているレコードで、どの組み合わせでも満たされるか。
+func (f *flow) knownSatisfies(envs envSet, cond syntax.Expr, fc fctx) bool {
+	a, ok := cond.(*syntax.Atom)
+	if !ok || f.graph != nil || a.Quant != "any" || len(envs) == 0 {
+		return false
+	}
+	set, ok := f.m.setAtoms[a]
+	if !ok {
+		return false
+	}
+	for _, x := range envs {
+		if !f.knownMember(x, a, set, fc, true) {
+			return false
+		}
+	}
+	return true
+}
+
+// 経路で分かっているレコードのうち、集合に含まれて存在すると分かり、条件 a に合うと分かる（want が偽なら、合わないと分かる）
+// ものがあるか。
+func (f *flow) knownMember(x env, a *syntax.Atom, set setOfRecords, fc fctx, want bool) bool {
+	_, about := setConds(a, set)
+	for _, inst := range f.recordsOf(set.entity, fc) {
+		ic := itContext(fc, set.entity, inst)
+		if !f.isMember(x, set, ic) {
+			continue
+		}
+		if key, yes := f.existKey(set.entity, ic); key != "" {
+			if v, ok := x.get(key); !ok || v != yes {
+				continue
+			}
+		}
+		matches, known := true, true
+		switch {
+		case about != nil:
+			for _, at := range atoms(about) {
+				if key, v := f.key(at.Path, ic); v != nil {
+					_, ok := x.get(key)
+					known = known && ok
+				}
+			}
+			matches = known && f.holds(x, about, ic)
+		case len(a.Values) > 0:
+			matches = slices.ContainsFunc(a.Values, func(v string) bool { return fc.inst(v) == ic.inst(itName) })
+		}
+		if known && matches == want {
+			return true
+		}
+	}
+	return false
+}

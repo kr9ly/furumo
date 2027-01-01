@@ -41,6 +41,13 @@ func (f *flow) recordsOf(e *syntax.Entity, fc fctx) []string {
 			out = append(out, inst)
 		}
 	}
+	// 経路の探索は、ほかのentryが受け取るか作ったレコードも、候補にする
+	for _, k := range fc.known {
+		if k.e == e && !seen[k.inst] {
+			seen[k.inst] = true
+			out = append(out, k.inst)
+		}
+	}
 	return out
 }
 
