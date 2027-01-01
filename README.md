@@ -129,7 +129,7 @@ furumoは、furumospecを検査して、書かれていない場合を報告す�
 
 ```
 spec/app.furumospec:59: call 予約サーバー.枠を予約する() handles "予約重複". the callee does not return this
-spec/server.furumospec:41: no when matches this combination: "予約" is not null. add a branch, or write never with a reason if it cannot happen
+spec/server.furumospec:39: no when matches this combination: "予約" is not null. add a branch, or write never with a reason if it cannot happen
 spec/usecases.furumospec:8: no path matches this case. no path beyond the cases so far takes the branch where "予約サーバー.枠を予約する" is "予約重複"
 ```
 
