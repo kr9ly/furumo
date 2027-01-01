@@ -822,6 +822,8 @@ func (f *flow) filter(set envSet, cond syntax.Expr, fc fctx) envSet {
 			// 集合は、状態のグラフでだけ調べる。1つのトリガーの解析では、どちらの分岐も通る
 			if f.graph != nil {
 				set = f.expandSet(set, a, set2, fc)
+			} else {
+				f.readSetCond(a, set2)
 			}
 			continue
 		}

@@ -300,6 +300,39 @@ func (f *flow) expandSet(envs envSet, a *syntax.Atom, set setOfRecords, fc fctx)
 	return envs
 }
 
+// 集合についての条件が読む state と関連端を、このトリガーが読むものにする。1つのトリガーの解析は、集合の条件の分岐を
+// 値で分けないので、変数が作られない。記録しないと、状態遷移グラフのスライスに、条件が読む state が入らない。
+func (f *flow) readSetCond(a *syntax.Atom, set setOfRecords) {
+	if f.reads == nil {
+		f.reads = map[*syntax.State]bool{}
+	}
+	e := set.entity
+	// path は、レコードからの名前の並び。関連端の先の state まで読む
+	add := func(path []string) {
+		if st := findState(e.Items, path[0]); st != nil {
+			f.reads[st] = true
+		} else if r := f.m.refs[e][path[0]]; r != nil {
+			if st := r.anchor(); st != nil {
+				f.reads[st] = true
+			}
+			if len(path) > 1 && r.target != nil {
+				if st := findState(r.target.Items, path[1]); st != nil {
+					f.reads[st] = true
+				}
+			}
+		}
+	}
+	if st := f.m.existStates[e]; st != nil && f.m.existTracked[st] {
+		f.reads[st] = true
+	}
+	for _, x := range atoms(set.cond) {
+		add(x.Path)
+	}
+	if len(a.Path) > 1 {
+		add(a.Path[1:])
+	}
+}
+
 // 組み合わせ x で、集合についての条件が成り立つか。
 func (f *flow) setHolds(x env, a *syntax.Atom, set setOfRecords, fc fctx) bool {
 	e := set.entity
