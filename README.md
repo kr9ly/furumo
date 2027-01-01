@@ -165,7 +165,7 @@ furumoは、変わったテストケースの一覧を生成する。次は、�
 |---|---|---|
 | [会議室の予約](samples/meeting-room/README.md) | アプリとサーバー | 開発の場面ごとに、furumoが何を報告し、どの仕様書を生成するか。furumospecと、生成した仕様書を置いてある |
 | [注文の支払いと取り消し](samples/order-payment/README.md) | サーバーだけ | furumospecを変えたあと、コードとテストが追いついていない箇所を、furumoがどう報告するか。furumospecと、Goの実装とテストを置いてある |
-| [ネットショップ](samples/shop/) | アプリとサーバー。画面が18ある | 大きい題材で、仕様書を、機能ごとと、テストの種類ごとに、ファイルに分ける。furumospecと、生成した仕様書を置いてある。読み始めるのは、[E2Eテストの仕様書の目次](samples/shop/docs/scenario-tests/e2e/README.md) |
+| [ネットショップ](samples/shop/) | アプリとサーバー。画面が18ある | 大きい題材で、関係と、レコードの生成と削除を書く。仕様書を、機能ごとと、テストの種類ごとに、ファイルに分ける。furumospecと、生成した仕様書を置いてある。読み始めるのは、[E2Eテストの仕様書の目次](samples/shop/docs/scenario-tests/e2e/README.md) |
 | [クーポン](samples/coupon/README.md) | サーバーだけ | 値で決まる分岐の条件から、furumoが何を報告し、テストデータとテスト設計仕様書に何を生成するか。furumospecと、生成した仕様書を置いてある |
 | [注文の支払いの画面](samples/order-payment-app/README.md) | アプリだけ | 画面のコードのどこにコメントを置くか。サーバーの中の処理を書かずに、アプリだけを書く書き方。furumospecと、TypeScriptの画面のコードとテストを置いてある |
 
@@ -253,17 +253,41 @@ go install github.com/kr9ly/furumo/cmd/furumo@latest
 
 ## 速さ
 
-AIは、furumospecを直すたびに `furumo check` を実行する。ネットショップの見本で、その実行にかかる時間は、0.5秒である。
+AIは、furumospecを直すたびに `furumo check` を実行する。ネットショップの見本で、その実行にかかる時間は、1回目が18.7秒である。2回目からは、前の実行が保存した検査の結果を使う。何も変えずにもう1度実行すると、0.2秒である。
 
-| コマンド | 時間 | メモリ |
-|---|---|---|
-| `furumo check` | 0.5秒 | 58MB |
-| `furumo coverage` | 0.6秒 | 70MB |
-| `furumo views scenario-tests -system サーバー` | 0.4秒 | 60MB |
-| `furumo views test-data -system サーバー` | 0.5秒 | 60MB |
-| `furumo views test-design -system サーバー` | 0.5秒 | 61MB |
+furumospecを直したあとの実行は、作り直す状態遷移グラフがどれかで時間が変わる。直前の実行の結果が保存してある状態で、1か所を直して `furumo check` を実行した時間は、次のとおりである。
 
-ネットショップの見本は、furumospecが26ファイルで3744行あり、画面が18ある。テスト仕様書で番号のある行は、アプリが445行、サーバーが359行である。`furumo views scenario-tests -system <名前>` の出力で、行の先頭の欄が番号で始まる行を数えた数である。時間は、24スレッドのCPU（AMD Ryzen AI Max PRO 390）の機械で5回測った、中央値である。
+| 直した所 | 時間 |
+|---|---|
+| カートの画面の操作で、表示する文を1つ変える | 0.5秒 |
+| サーバーのログアウトの `entry` で、遷移先の値を1つ変える | 13.8秒 |
+| `entity` の会員に `state` を1つ足し、ログインの `entry` に `move` を1行足す | 19.3秒 |
+
+次の表は、furumospecを変えずに、コマンドごとに測った値である。2回目は、1回目の直後にもう1度実行した。
+
+| コマンド | 1回目の時間 | 1回目のメモリ | 2回目の時間 | 2回目のメモリ |
+|---|---|---|---|---|
+| `furumo check` | 18.7秒 | 1055MB | 0.2秒 | 51MB |
+| `furumo coverage` | 18.6秒 | 1108MB | 0.6秒 | 70MB |
+| `furumo views scenario-tests -system サーバー` | 18.9秒 | 1078MB | 0.4秒 | 58MB |
+| `furumo views test-data -system サーバー` | 18.3秒 | 1070MB | 0.4秒 | 58MB |
+| `furumo views test-design -system サーバー` | 18.0秒 | 1073MB | 0.4秒 | 58MB |
+
+ネットショップの見本の大きさは、次のとおりである。手元の仕様と比べるときの目安にする。
+
+| 数えたもの | 数 |
+|---|---|
+| furumospecのファイル | 26 |
+| furumospecの行 | 3782 |
+| 画面（`screen`） | 18 |
+| `entity` | 10 |
+| `entry` | 34 |
+| テスト仕様書の番号のある行（アプリ） | 446 |
+| テスト仕様書の番号のある行（サーバー） | 362 |
+
+直したあとの時間は3回、ほかの時間は5回測った中央値である。番号のある行は、`furumo views scenario-tests -system <名前>` の出力で、行の先頭の欄が番号で始まる行を数えた。時間を測った機械のCPUは、24スレッドのAMD Ryzen AI Max PRO 390である。1回目は、キャッシュが空の状態で実行した。
+
+呼ぶ側の画面を書かないサーバーだけの仕様では、`check` が終わらないことがある。関連端、`create`、集合を多く使う仕様で起きる。呼ぶ側の `system`（画面と、`entry` の `call`）を書くと、終わることがある。
 
 ## 詳しい説明
 
