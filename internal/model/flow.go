@@ -1309,6 +1309,7 @@ func (f *flow) run(items []syntax.Item, cur envSet, fc fctx) (envSet, returns) {
 		case *syntax.Exists:
 			if it.Create != nil {
 				f.checkCreateUnique(cur, it, fc)
+				f.checkCreateExists(cur, it, fc)
 			}
 			cur = f.exists(cur, it, fc)
 		case *syntax.Create:
@@ -1452,6 +1453,11 @@ func (f *flow) call(c *syntax.Call, cur envSet, fc fctx) (envSet, returns) {
 	// ほかのsystemを呼んだあとは、待っている間に、ほかのトリガーがstateを変えうる。
 	if len(c.Target) == 2 {
 		f.waited = true
+		if !c.Inline {
+			plain = f.createdWhileWaiting(plain, fc)
+			arrived := branch
+			branch = func(name string) envSet { return f.createdWhileWaiting(arrived(name), fc) }
+		}
 	}
 	if len(whens) == 0 {
 		return plain, rets

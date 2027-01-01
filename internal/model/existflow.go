@@ -43,6 +43,56 @@ func (f *flow) exists(set envSet, it *syntax.Exists, fc fctx) envSet {
 	return out
 }
 
+// ほかの system を呼んで待つあいだに、ほかのトリガーが、create で作る名前のレコードを作りうる。「存在しない」の
+// 組み合わせに、「存在する」を足す。そのあとの create は、確かめ直していなければ checkCreateExists が報告する。
+func (f *flow) createdWhileWaiting(set envSet, fc fctx) envSet {
+	if f.graph != nil {
+		return set
+	}
+	for _, name := range sortedKeys(fc.sc.givens) {
+		if !f.m.createdByName[name] {
+			continue
+		}
+		key, v := f.key([]string{name, syntax.ExistState}, fc)
+		if v == nil {
+			continue
+		}
+		no, yes := valueIndex(v.st, syntax.ExistNo), valueIndex(v.st, syntax.ExistYes)
+		out := envSet{}
+		for _, e := range f.expand(set, key) {
+			out.add(e)
+			if e.val(key) == no {
+				out.add(e.with(key, yes))
+			}
+		}
+		set = out
+	}
+	return set
+}
+
+// 名前の given のレコードを作る create は、無いことを確かめていない経路があればエラーにする。展開した
+// 「存在しないこと」の文は、存在する組み合わせをここで外すので、後ろの move の遷移元の検査には届かない。
+// 新しいレコードを作る create（entity を書いた形）は、ここで外すのが意味なので調べない。
+// ほかの system を呼んで待ったあとも調べる（unique の組と同じく、読み直す）。状態遷移グラフは、待つあいだに
+// 同じレコードが作られた経路をそこで終える近似のままにする。
+func (f *flow) checkCreateExists(set envSet, it *syntax.Exists, fc fctx) {
+	if f.graph != nil || len(it.Create.Type) > 0 {
+		return
+	}
+	key, v := f.key([]string{it.Given, syntax.ExistState}, fc)
+	if v == nil {
+		return
+	}
+	absentValue := valueIndex(v.st, syntax.ExistNo)
+	for _, e := range f.expand(set, key) {
+		if e.val(key) != absentValue {
+			f.badEnv, f.badKey = e, key
+			f.bad(it.Create, fc, "%q may already exist at this point, and this statement creates it", it.Given)
+			return
+		}
+	}
+}
+
 // レコードの値のキー。
 type recordKey struct {
 	key string

@@ -281,6 +281,12 @@ func (m *Model) lowerItems(items []syntax.Item, names map[string]*syntax.Entity)
 			}
 			missing := exist(it.Node, it.Name, false)
 			missing.Create = it
+			if len(it.Type) == 0 {
+				if m.createdByName == nil {
+					m.createdByName = map[string]bool{}
+				}
+				m.createdByName[it.Name] = true
+			}
 			born := move(it.Node, []string{it.Name, syntax.ExistState}, []string{syntax.ExistNo}, syntax.ExistYes, nil)
 			out = append(out, missing, born)
 			for _, in := range it.Inits {

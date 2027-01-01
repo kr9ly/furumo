@@ -87,6 +87,8 @@ type Model struct {
 	// レコードが存在するかを表す、entity ごとの隠れた state（exist.go）。existTracked は、その entity を create か delete するトリガーがあるか
 	existStates  map[*syntax.Entity]*syntax.State
 	existTracked map[*syntax.State]bool
+	// 名前の given のレコードを作る create の、名前。呼び出しのあとで、ほかのトリガーが作りうるものとして読む
+	createdByName map[string]bool
 	// dropOverflow が使う。グラフごとに entity の全部を回ると、entity の数の2乗になるので、モデルで1回だけ作る（overflowIndex）
 	existByName map[string]*syntax.Entity      // 存在の state を持つ entity。キーは「system.entity」
 	refsToExist bool                           // 存在の state を持つ entity を指す関連端があるか
