@@ -15,9 +15,14 @@ func TestSameOutputEveryRun(t *testing.T) {
 		if parseSources(sources) == nil {
 			continue
 		}
+		if raceEnabled && isShopSample(dir) {
+			continue
+		}
 		runs := 4
+		restore := func() {}
 		if dir == "../../samples/shop/spec" {
 			runs = 2
+			restore = suspendForShop(dir)
 		}
 		var want map[string]string
 		for i := range runs {
@@ -53,6 +58,7 @@ func TestSameOutputEveryRun(t *testing.T) {
 				}
 			}
 		}
+		restore()
 	}
 }
 

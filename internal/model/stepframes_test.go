@@ -21,7 +21,7 @@ func TestTraceFramesMatchReplay(t *testing.T) {
 		"入力欄":     buildSrc(t, inputRowsSpec),
 		"重なる呼び出し": buildSrc(t, hiddenCallSrc),
 	}
-	for _, dir := range []string{"meeting-room/spec", "order-payment-app/spec", "shop/spec"} {
+	for _, dir := range []string{"meeting-room/spec", "order-payment-app/spec", largeShop} {
 		subjects[dir] = loadSample(t, dir, nil)
 	}
 	for name, m := range subjects {
@@ -71,7 +71,7 @@ func TestTraceFramesMatchReplay(t *testing.T) {
 		if compared == 0 {
 			t.Errorf("%s: 比べたテストケースが無い", name)
 		}
-		if name == "shop/spec" && !homeNested {
+		if name == largeShop && !homeNested {
 			t.Error("ホームの画面の入れ子の画面を表示している手順が無い")
 		}
 		t.Logf("%s: %d件を比べた（入れ子の画面を表示しているもの %d件）。比べなかったもの %d件", name, compared, nested, skipped)

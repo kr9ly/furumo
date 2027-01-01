@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kr9ly/furumo/internal/model"
+
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
@@ -48,7 +50,8 @@ func TestNoInternalNamesInOutput(t *testing.T) {
 	for _, root := range []string{"../../samples", "testdata", "../../internal/model/testdata"} {
 		walk(root, func(p string) {
 			switch {
-			case strings.HasPrefix(p, "testdata/corpus/"):
+			// large-shop は置き換える前のネットショップの見本で、出力の文は見本と重なるので読まない
+			case strings.HasPrefix(p, "testdata/corpus/"), strings.HasPrefix(p, "testdata/large-shop/"):
 			case strings.HasSuffix(p, ".furumospec"):
 				found[filepath.Dir(p)] = true
 			case root == "../../samples" && strings.Contains(p, "/docs/"):
@@ -62,11 +65,20 @@ func TestNoInternalNamesInOutput(t *testing.T) {
 	}
 	sort.Strings(dirs)
 	for _, dir := range dirs {
+		if raceEnabled && dir == "../../samples/shop/spec" {
+			continue
+		}
+		// ネットショップの見本は大きいので、検証モードを切る。検証は TestShopSampleVerified がする
+		restore := func() {}
+		if dir == "../../samples/shop/spec" {
+			restore = model.SuspendVerify()
+		}
 		for _, command := range []string{"check", "coverage"} {
 			var out, errOut bytes.Buffer
 			run([]string{command, dir}, &out, &errOut)
 			check(command+" "+dir, out.String())
 			check(command+" "+dir, errOut.String())
 		}
+		restore()
 	}
 }

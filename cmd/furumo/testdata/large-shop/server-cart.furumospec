@@ -1,0 +1,142 @@
+system データベース as サーバーの中 {
+  operation 在庫と数を比較する query {
+    describe "カートに追加する数が在庫を超えないかを確かめる"
+    result 在庫あり
+    fail 在庫不足
+  }
+
+  operation カートの上限を確認する query {
+    describe "カートに追加しているその商品の数が、上限に達していないかを確かめる"
+    result 上限内
+    fail 上限に到達
+  }
+
+  operation カートの商品を確認する query {
+    describe "カートの商品がどれも在庫があって、販売中かを確かめる"
+    result 購入可
+    result 購入できない商品あり
+  }
+
+  operation カートの数を確認する query {
+    describe "カートの商品の新しい数が在庫を超えないかを確かめる"
+    result 変更可
+    fail 在庫不足
+    fail 該当する商品なし
+  }
+
+  operation カートの数を更新する command {
+    describe "カートの商品の数を新しい数に書き換える"
+    result 更新完了
+  }
+
+  operation 商品をカートから削除する command {
+    describe "商品をカートから削除する"
+    result 削除完了
+  }
+
+  operation 削除後のカートを確認する query {
+    describe "商品をカートから削除したあとに、ほかの商品が残っているかを確かめる"
+    result カートに商品あり
+    result カートが空
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entity カート {
+    external "会員ごとに在るカートで、このfurumospecの操作では作らない"
+    state 中身: 空 { describe "カートが空" }
+              | 商品あり { describe "カートに商品が入っている" }
+    @note "カートは会員ごとにサーバーに置く。商品ごとの数は、データベースに書く。在庫が無くなったか、販売を終えたかは、読むたびにデータベースで確かめる"
+  }
+
+  entry カートを取得する query by アプリ {
+    describe "カートの中身と、注文に進めるかを取得する"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when カート.中身 is 空 { result カートが空 }
+    when カート.中身 is 商品あり {
+      call データベース.カートの商品を確認する() {
+        when result 購入可 { result 購入可 }
+        when result 購入できない商品あり { result 購入できない商品あり }
+      }
+    }
+  }
+
+  entry 商品をカートに追加する command by アプリ {
+    describe "商品を1つカートに追加する"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+    given 商品: 商品 "カートに追加する商品"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 商品.販売 is 販売終了 { fail 販売終了 }
+    when 商品.販売 is 販売中 {
+      when 商品.在庫 is 在庫なし { fail 在庫不足 }
+      when 商品.在庫 is 在庫あり {
+        call データベース.カートの上限を確認する() {
+          when result 上限内 { }
+          when fail 上限に到達 { fail 上限に到達 }
+        }
+        call データベース.在庫と数を比較する() {
+          when result 在庫あり { }
+          when fail 在庫不足 { fail 在庫不足 }
+        }
+        move カート.中身: 空 | 商品あり to 商品あり
+        result 追加完了
+      }
+    }
+  }
+
+  entry カートの数を変える command by アプリ {
+    describe "カートの商品の数を変える"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when カート.中身 is 空 { fail 該当する商品なし }
+    when カート.中身 is 商品あり {
+      call データベース.カートの数を確認する() {
+        when result 変更可 {
+          call データベース.カートの数を更新する()
+          result 変更完了
+        }
+        when fail 在庫不足 { fail 在庫不足 }
+        when fail 該当する商品なし { fail 該当する商品なし }
+      }
+    }
+  }
+
+  entry 商品をカートから削除する command by アプリ idempotent {
+    describe "商品をカートから削除する"
+    given セッション: セッション "この端末のログイン"
+    given カート: カート "会員のカート"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when カート.中身 is 空 { result 削除完了 }
+    when カート.中身 is 商品あり {
+      call データベース.商品をカートから削除する()
+      call データベース.削除後のカートを確認する() {
+        when result カートに商品あり { }
+        when result カートが空 {
+          when カート.中身 is 空 { }
+          when カート.中身 is 商品あり { move カート.中身: 商品あり to 空 }
+        }
+      }
+      result 削除完了
+    }
+  }
+}

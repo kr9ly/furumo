@@ -262,6 +262,10 @@ func TestValueRowTextsHold(t *testing.T) {
 	forms := map[string]int{}
 	for _, dir := range dirs {
 		func() {
+			if raceEnabled && isShopSample(dir) {
+				return
+			}
+			defer suspendForShop(dir)()
 			files := loadable(dir)
 			if files == nil {
 				return

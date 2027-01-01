@@ -32,6 +32,14 @@ func TestSamples(t *testing.T) {
 	}
 	for _, s := range samples {
 		dir := s.dir
+		if raceEnabled && dir == "../../samples/shop" {
+			continue
+		}
+		// ネットショップの見本は大きいので、検証モードで作ると時間がかかる。検証は TestShopSampleVerified がする
+		// 下の continue でも戻るように、defer で戻す（この見本は一覧の最後）
+		if dir == "../../samples/shop" {
+			defer model.SuspendVerify()()
+		}
 		build := func(sub string) *model.Model {
 			files, failed, code := load(filepath.Join(dir, sub))
 			if code != 0 || failed > 0 {
@@ -177,18 +185,18 @@ func TestSampleE2ECoverage(t *testing.T) {
 	}
 }
 
-// ネットショップの見本の coverage のE2Eテストの節は、e2eの指定の無いシナリオのE2Eテストの手順も求める（カバーされていない呼び出しを、カバー
+// ネットショップの題材（testdata/large-shop）の coverage のE2Eテストの節は、e2eの指定の無いシナリオのE2Eテストの手順も求める（カバーされていない呼び出しを、カバー
 // するシナリオの名前と一緒に出すため）。そのうち、E2Eテストとして実行不可能なテストケース（注文の取り消しを、発送したあとの
 // 記録で行う、など）は、探す前の判定が外す。検証モードは、判定したテストケースを上限まで探し、見つからないことを
 // 検査する（見つかれば panic）。ここでは、coverage の経路で、その検査が働くことを見る。
 func TestShopCoverageE2ECannot(t *testing.T) {
 	var so, se bytes.Buffer
-	if code := run([]string{"check", "../../samples/shop/spec"}, &so, &se); code != 0 {
+	if code := run([]string{"check", "testdata/large-shop"}, &so, &se); code != 0 {
 		t.Fatalf("check: 終了コード %d", code)
 	}
 	before := model.E2ECannotChecks()
 	so.Reset()
-	if code := run([]string{"coverage", "../../samples/shop/spec"}, &so, &se); code != 0 {
+	if code := run([]string{"coverage", "testdata/large-shop"}, &so, &se); code != 0 {
 		t.Fatalf("coverage: 終了コード %d: %s", code, se.String())
 	}
 	if n := model.E2ECannotChecks() - before; n < 20 {

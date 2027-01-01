@@ -11,7 +11,7 @@ import (
 )
 
 // 手順の探索のキーから外すstate（model の stepkey.go）を、大きい題材で、検証モードで比べる。
-// 見本には外せるstateが無いので、ネットショップの見本に、設定の画面（切り替え10個）、切り替えるたびに保存する設定、
+// ネットショップの題材（testdata/large-shop）には外せるstateが無いので、設定の画面（切り替え10個）、切り替えるたびに保存する設定、
 // 絞り込み、問い合わせのフォーム、タブごとにstateを持つ履歴の画面を足す。入口は、マイページの操作。
 // 検証モードは、外したキーで探すたびに、全部のstateで区別するキーでも探し直すので、時間がかかる。-short では飛ばす。
 func TestStepKeyOnLargeSample(t *testing.T) {
@@ -19,7 +19,7 @@ func TestStepKeyOnLargeSample(t *testing.T) {
 		t.Skip("手順の探索を2通りで流すので、時間がかかる")
 	}
 	dir := t.TempDir()
-	src, _ := filepath.Glob("../../samples/shop/spec/*.furumospec")
+	src, _ := filepath.Glob("testdata/large-shop/*.furumospec")
 	entrances := "    on 設定へ進む by 購入者 { go push 設定 }\n    on 通知の設定へ進む by 購入者 { go push 通知の設定 }\n    on 絞り込みへ進む by 購入者 { go push 絞り込み }\n    on 問い合わせへ進む by 購入者 { go push 問い合わせ }\n    on 履歴へ進む by 購入者 { go push 履歴 }\n"
 	for _, p := range src {
 		b, err := os.ReadFile(p)

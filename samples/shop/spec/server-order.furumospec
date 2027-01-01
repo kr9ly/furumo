@@ -13,7 +13,7 @@ system データベース as サーバーの中 {
 
 system サーバー as ネットワーク越し {
   entity 注文 {
-    external "注文するときは、状況の状態を変える"
+    references 届け先: 届け先 [0..1] "注文を届ける届け先"
     state 状況: 未作成 { describe "注文が無い" }
               | 確定中 { describe "注文を確定している途中"; transient }
               | 支払い待ち { describe "購入者がコンビニで払うのを待っている注文" }
@@ -77,8 +77,8 @@ system サーバー as ネットワーク越し {
     when 注文.状況 is 未作成 {
       when カート.中身 is 空 { fail カートが空 }
       when カート.中身 is 商品あり {
-        when 届け先.登録 is 未登録 { fail 該当する届け先なし }
-        when 届け先.登録 is 登録済み {
+        when 届け先 is null { fail 該当する届け先なし }
+        when 届け先 is not null {
           move 注文.状況: 未作成 to 確定中
           call データベース.在庫を引き当てる() {
             when result 引当完了 { }
@@ -102,8 +102,9 @@ system サーバー as ネットワーク越し {
   entry カードで注文を確定する command by アプリ idempotent {
     describe "カードで払う注文を確定する"
     given セッション: セッション "この端末のログイン"
-    given カート: カート "会員のカート"
-    given 届け先: 届け先 "注文の届け先"
+    given 会員: セッション.会員
+    given カート: 会員.カート
+    given 届け先: 届け先 [0..1] "購入者が選んだ届け先"
     given 注文: 注文 "確定する注文"
 
     call ログインを確認する(セッション) {
@@ -140,6 +141,8 @@ system サーバー as ネットワーク越し {
       }
     }
     move 注文.状況: 確定中 to 支払い済み { 支払い方法 = カード払い }
+    when 届け先 is not null { move 注文.届け先: null | others to 届け先 }
+    when 届け先 is null { @note "確定の途中で、ほかの端末が届け先を削除した" }
     move カート.中身: 空 | 商品あり to 空
     call 出荷を依頼する(注文) {
       when result 出荷依頼完了 { }
@@ -151,8 +154,9 @@ system サーバー as ネットワーク越し {
   entry コンビニ払いで注文を確定する command by アプリ idempotent {
     describe "コンビニ払いの注文を確定する"
     given セッション: セッション "この端末のログイン"
-    given カート: カート "会員のカート"
-    given 届け先: 届け先 "注文の届け先"
+    given 会員: セッション.会員
+    given カート: 会員.カート
+    given 届け先: 届け先 [0..1] "購入者が選んだ届け先"
     given 注文: 注文 "確定する注文"
 
     call ログインを確認する(セッション) {
@@ -180,6 +184,8 @@ system サーバー as ネットワーク越し {
       }
     }
     move 注文.状況: 確定中 to 支払い待ち
+    when 届け先 is not null { move 注文.届け先: null | others to 届け先 }
+    when 届け先 is null { @note "確定の途中で、ほかの端末が届け先を削除した" }
     move カート.中身: 空 | 商品あり to 空
     result 確定完了
   }

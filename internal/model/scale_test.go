@@ -64,8 +64,8 @@ func scaleSource(n int) string {
 // このパッケージのテストは、並行に走らない（t.Parallel を使わない）ので、変えても、ほかのテストに影響しない。
 func TestScalesLinearly(t *testing.T) {
 	// 検証のモードは、使い回した結果を全部の entity で作り直して比べるので、entity の数の2乗の割り当てになる。手間を測るテストでは切る
+	defer SaveVerify()()
 	VerifyGraphMemo(false)
-	defer VerifyGraphMemo(true)
 	if testing.Short() {
 		t.Skip()
 	}

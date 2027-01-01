@@ -1,0 +1,101 @@
+system データベース as サーバーの中 {
+  operation お気に入りの一覧を検索する query {
+    describe "会員のお気に入りの商品の一覧を探す"
+    result お気に入りあり
+    result 販売終了の商品あり
+    result お気に入りなし
+  }
+
+  operation お気に入りの一覧の次ページを検索する query {
+    describe "会員のお気に入りの商品の一覧の次ページを探す"
+    result 次ページあり
+    result 次ページなし
+  }
+
+  operation 商品のお気に入りを解除する command {
+    describe "商品を会員のお気に入りから解除する"
+    result 解除完了
+  }
+
+  operation 解除後のお気に入りを確認する query {
+    describe "商品のお気に入りを解除したあとに、ほかの商品が残っているかを確かめる"
+    result お気に入りあり
+    result お気に入りなし
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entity お気に入り {
+    external "お気に入りに入れるときは、登録の状態を変える"
+    state 登録: 未登録 { describe "その商品が会員のお気に入りに入っていない" }
+              | 登録済み { describe "その商品が会員のお気に入りに入っている" }
+    @note "お気に入りは、会員と商品の組ごとにサーバーに置く。別の端末でも、同じものが見える。数に上限は無い"
+  }
+
+  entry お気に入りの一覧を取得する query by アプリ {
+    describe "会員のお気に入りの商品の一覧を取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.お気に入りの一覧を検索する() {
+      when result お気に入りあり { result お気に入りあり }
+      when result 販売終了の商品あり { result 販売終了の商品あり }
+      when result お気に入りなし { result お気に入りなし }
+    }
+  }
+
+  entry お気に入りの一覧の次ページを取得する query by アプリ {
+    describe "会員のお気に入りの商品の一覧の次ページを取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.お気に入りの一覧の次ページを検索する() {
+      when result 次ページあり { result 次ページあり }
+      when result 次ページなし { result 次ページなし }
+    }
+  }
+
+  entry 商品をお気に入りに登録する command by アプリ idempotent {
+    describe "商品を会員のお気に入りに登録する"
+    given セッション: セッション "この端末のログイン"
+    given お気に入り: お気に入り "会員の、この商品のお気に入り"
+    given 商品: 商品 "お気に入りに入れる商品"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when お気に入り.登録 is 登録済み { result 登録完了 }
+    when お気に入り.登録 is 未登録 {
+      when 商品.販売 is 販売中 { move お気に入り.登録: 未登録 to 登録済み; result 登録完了 }
+      when 商品.販売 is 販売終了 { move お気に入り.登録: 未登録 to 登録済み; result 登録完了 }
+    }
+  }
+
+  entry 商品のお気に入りを解除する command by アプリ idempotent {
+    describe "商品を会員のお気に入りから解除する"
+    given セッション: セッション "この端末のログイン"
+    given お気に入り: お気に入り "会員の、この商品のお気に入り"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when お気に入り.登録 is 登録済み {
+      call データベース.商品のお気に入りを解除する()
+      when お気に入り.登録 is 登録済み { move お気に入り.登録: 登録済み to 未登録 }
+      when お気に入り.登録 is 未登録 { }
+    }
+    when お気に入り.登録 is 未登録 { }
+    call データベース.解除後のお気に入りを確認する() {
+      when result お気に入りあり { result お気に入りあり }
+      when result お気に入りなし { result お気に入りなし }
+    }
+  }
+}

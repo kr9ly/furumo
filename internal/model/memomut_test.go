@@ -10,9 +10,9 @@ import (
 )
 
 // 値の中のstateの初期化と leave は、前の値で結果が変わる。覚え書きが、その値を読んだキーに数えていないと、
-// 前の値が違う組み合わせに、同じ結果を当てる。見本の文を1行消すと現れた形（検証のモードでpanicする）。
+// 前の値が違う組み合わせに、同じ結果を当てる。ネットショップの題材の文を1行消すと現れた形（検証のモードでpanicする）。
 func TestGraphMemoReadsPreviousValue(t *testing.T) {
-	paths, _ := filepath.Glob("../../samples/shop/spec/*.furumospec")
+	paths, _ := filepath.Glob("../../cmd/furumo/testdata/large-shop/*.furumospec")
 	var files []*syntax.File
 	removed := false
 	for _, p := range paths {

@@ -1,0 +1,62 @@
+system 決済 as ネットワーク越し {
+  describe "決済のサービス"
+
+  operation 与信を確保する command {
+    describe "カードの与信を確保する"
+    result 与信確保
+    fail カードが利用不可
+    fail 限度額超過
+  }
+
+  operation 与信を取り消す command {
+    describe "確保した与信を取り消す"
+    result 取消完了
+  }
+
+  operation 支払い番号を発行する command {
+    describe "コンビニ払いの支払い番号を発行する"
+    result 発行完了
+  }
+
+  operation 代金を返金する command {
+    describe "購入者が払った代金を返金する"
+    result 返金完了
+  }
+}
+
+system 配送 as ネットワーク越し {
+  describe "配送のサービス"
+
+  operation 出荷を依頼する command {
+    describe "注文の商品の出荷を依頼する"
+    result 出荷依頼完了
+  }
+
+  operation 集荷を依頼する command {
+    describe "返品の商品を購入者の家へ集荷に行くように依頼する"
+    result 集荷依頼完了
+  }
+
+  operation 出荷を取り消す command {
+    describe "依頼した出荷を取り消す"
+    @note "要件の配送のサービスには無い。取り消しを頼める前提にした"
+    result 取消完了
+    fail 取消期限超過
+  }
+}
+
+system 定期処理 as サーバーの中 {
+  describe "サーバーで一定の間隔で動く処理"
+  @note "間隔は決めない"
+}
+
+system 通知 as ネットワーク越し {
+  describe "プッシュ通知のサービス"
+  @note "送るだけで、届いたかどうかは気にしない"
+
+  operation 発送を知らせる command { describe "注文の商品を発送したことを知らせる"; result 送信完了 }
+  operation 配達を知らせる command { describe "注文の商品が届いたことを知らせる"; result 送信完了 }
+  operation 配達不能を知らせる command { describe "注文の商品を届けられなかったことを知らせる。注文を取り消して返金したことも知らせる"; result 送信完了 }
+  operation 期限切れの取り消しを知らせる command { describe "コンビニ払いの期限が過ぎて、注文を取り消したことを知らせる"; result 送信完了 }
+  operation 返金を知らせる command { describe "返品の代金を返金したことを知らせる"; result 送信完了 }
+}

@@ -1,0 +1,192 @@
+system データベース as サーバーの中 {
+  operation 注文の一覧を検索する query {
+    describe "会員の注文の一覧を探す"
+    result 注文あり
+    result 注文なし
+  }
+
+  operation 注文の一覧の次ページを検索する query {
+    describe "会員の注文の一覧の次ページを探す"
+    result 次ページあり
+    result 次ページなし
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entry 注文の一覧を取得する query by アプリ {
+    describe "会員の注文の一覧とそれぞれの配送の状況を取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.注文の一覧を検索する() {
+      when result 注文あり { result 注文あり }
+      when result 注文なし { result 注文なし }
+    }
+  }
+
+  entry 注文の一覧の次ページを取得する query by アプリ {
+    describe "会員の注文の一覧の次ページを取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.注文の一覧の次ページを検索する() {
+      when result 次ページあり { result 次ページあり }
+      when result 次ページなし { result 次ページなし }
+    }
+  }
+
+  entry 注文の詳細を取得する query by アプリ {
+    describe "注文の内容と配送の状況を取得する"
+    given セッション: セッション "この端末のログイン"
+    given 注文: 注文 "見る注文"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 注文.状況 is 未作成 | 確定中 { fail 該当する注文なし }
+    when 注文.状況 is 支払い待ち { result 支払い待ち }
+    when 注文.状況 is 支払い済み { result 発送前 }
+    when 注文.状況 is 発送済み | 配達不能で返金中 { result 発送済み }
+    when 注文.状況 is 配達済み {
+      when 注文.返品 is なし | 申込中 {
+        when 注文.返品期間 is 期間内 { result 返品可 }
+        when 注文.返品期間 is 期間切れ { result 返品期間切れ }
+      }
+      when 注文.返品 is 集荷待ち { result 集荷待ち }
+      when 注文.返品 is 集荷済み { result 集荷済み }
+      when 注文.返品 is 返金中 { result 返金中 }
+      when 注文.返品 is 返金済み { result 返金済み }
+    }
+    when 注文.状況 is 取消済み { result 取消済み }
+  }
+
+  entry 注文を取り消す command by アプリ idempotent {
+    @note "発送済みは、何も変えずに返る経路と、取り消し中にしたあとで発送の知らせが割り込んで返る経路がある。どちらも、送り直したときの結果は同じ"
+    describe "発送の前の注文を取り消す"
+    given セッション: セッション "この端末のログイン"
+    given 注文: 注文 "取り消す注文"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 注文.状況 is 未作成 | 確定中 { fail 該当する注文なし }
+    when 注文.状況 is 取消済み { result 取消済み }
+    when 注文.状況 is 発送済み | 配達不能で返金中 | 配達済み { fail 発送済み }
+    when 注文.状況 is 支払い待ち {
+      move 注文.状況: 支払い待ち to 取消済み
+      call データベース.引当を解除する()
+      result 取消完了
+    }
+    when 注文.状況 is 支払い済み {
+      move 注文.取り消し: なし | 取消中 to 取消中
+      when 注文.出荷依頼 is 未依頼 { }
+      when 注文.出荷依頼 is 出荷依頼済み {
+        call 配送.出荷を取り消す() {
+          when result 取消完了 { }
+          when fail 取消期限超過 {
+            when 注文.状況 is 支払い済み { move 注文.取り消し: なし | 取消中 to なし }
+            when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { }
+            fail 発送済み
+          }
+          when fail 通信エラー {
+            when 注文.状況 is 支払い済み { move 注文.取り消し: なし | 取消中 to なし }
+            when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { }
+            fail 一時的に利用不可
+          }
+          when fail 結果不明 {
+            @note "取り消し中のまま残す。購入者が取り消し直すと、同じ取り消しを頼み直す"
+            fail 一時的に利用不可
+          }
+        }
+      }
+      when 注文.状況 is 支払い済み {
+        when 注文.支払い方法 is カード払い {
+          call 決済.与信を取り消す() {
+            when result 取消完了 { }
+            when fail 通信エラー { fail 一時的に利用不可 }
+            when fail 結果不明 { fail 一時的に利用不可 }
+          }
+        }
+        when 注文.支払い方法 is コンビニ払い {
+          call 決済.代金を返金する() {
+            when result 返金完了 { }
+            when fail 通信エラー { fail 一時的に利用不可 }
+            when fail 結果不明 { fail 一時的に利用不可 }
+          }
+        }
+        when 注文.状況 is 支払い済み {
+          move 注文.状況: 支払い済み to 取消済み
+          call データベース.引当を解除する()
+          result 取消完了
+        }
+        when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { result 取消完了 }
+      }
+      when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 発送済み | 配達不能で返金中 | 配達済み | 取消済み { fail 発送済み }
+    }
+  }
+
+  entry 発送の知らせを受ける command by 配送 idempotent {
+    describe "注文の商品を発送したと知らせる"
+    given 注文: 注文 "発送した注文"
+    @note "受け付けられなかったときは、配送のサービスが知らせを送り直す前提"
+
+    when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 取消済み { never "配送のサービスは、出荷を頼まれて、取り消されていない注文についてだけ知らせる" }
+    when 注文.状況 is 発送済み | 配達不能で返金中 | 配達済み { result 受付完了 }
+    when 注文.状況 is 支払い済み {
+      move 注文.状況: 支払い済み to 発送済み
+      send 通知.発送を知らせる()
+      result 受付完了
+    }
+  }
+
+  entry 配達の知らせを受ける command by 配送 idempotent {
+    describe "注文の商品を届けたと知らせる"
+    given 注文: 注文 "届けた注文"
+    @note "受け付けられなかったときは、配送のサービスが知らせを送り直す前提"
+
+    when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 支払い済み | 配達不能で返金中 | 取消済み { never "配送のサービスは、発送した注文についてだけ、届けたと知らせる" }
+    when 注文.状況 is 配達済み { result 受付完了 }
+    when 注文.状況 is 発送済み {
+      move 注文.状況: 発送済み to 配達済み
+      send 通知.配達を知らせる()
+      result 受付完了
+    }
+  }
+
+  entry 配達不能の知らせを受ける command by 配送 idempotent {
+    describe "注文の商品を届けられなかったと知らせる"
+    given 注文: 注文 "配達不能の注文"
+    @note "不在で持ち戻りになり、保管期限を過ぎた場合。受け付けられなかったときは、配送のサービスが知らせを送り直す前提"
+    @note "発送したあとは、カードも、押さえた代金ではなく、払われた代金として返金する"
+    @note "受付不可は、返金の途中で何も変えずに返る経路と、返金を頼めずに戻して返る経路がある。どちらも、送り直したときの結果は同じ"
+
+    when 注文.状況 is 未作成 | 確定中 | 支払い待ち | 支払い済み | 配達済み { never "配送のサービスは、発送して届けていない注文についてだけ、届けられなかったと知らせる" }
+    when 注文.状況 is 取消済み { result 受付完了 }
+    when 注文.状況 is 配達不能で返金中 { fail 受付不可 }
+    when 注文.状況 is 発送済み {
+      move 注文.状況: 発送済み to 配達不能で返金中
+      call 決済.代金を返金する() {
+        when result 返金完了 { }
+        when fail 通信エラー {
+          move 注文.状況: 配達不能で返金中 to 発送済み
+          fail 受付不可
+        }
+        when fail 結果不明 {
+          move 注文.状況: 配達不能で返金中 to 発送済み
+          fail 受付不可
+        }
+      }
+      move 注文.状況: 配達不能で返金中 to 取消済み
+      send 通知.配達不能を知らせる()
+      result 受付完了
+    }
+  }
+}

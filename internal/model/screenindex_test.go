@@ -187,6 +187,11 @@ func TestScreenIndexMatchesWalk(t *testing.T) {
 			}
 			files = append(files, f)
 		}
+		if raceEnabled && isShopSample(dir) {
+			continue
+		}
+		restore := suspendForShop(dir)
 		compareScreenIndex(t, dir, files)
+		restore()
 	}
 }

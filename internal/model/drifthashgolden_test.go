@@ -19,7 +19,12 @@ import (
 func TestDriftHashGolden(t *testing.T) {
 	var b strings.Builder
 	for _, dir := range []string{"coupon/spec", "meeting-room/spec", "meeting-room/change/spec", "order-payment/spec", "order-payment-app/spec", "shop/spec"} {
+		if raceEnabled && isShopSample(dir) {
+			continue
+		}
+		restore := suspendForShop(dir)
 		h := driftHashesIn(t, dir, nil)
+		restore()
 		for _, k := range sortedKeys(h) {
 			fmt.Fprintf(&b, "%s\t%s\t%s\n", dir, k, h[k])
 		}
@@ -59,6 +64,15 @@ func TestDriftHashGolden(t *testing.T) {
 	want, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("控えが読めない（FURUMO_REGEN_DRIFT_HASHES=1 で作る）: %v", err)
+	}
+	if raceEnabled {
+		var kept []string
+		for _, l := range strings.SplitAfter(string(want), "\n") {
+			if !strings.HasPrefix(l, "shop/spec\t") {
+				kept = append(kept, l)
+			}
+		}
+		want = []byte(strings.Join(kept, ""))
 	}
 	if got == string(want) {
 		return

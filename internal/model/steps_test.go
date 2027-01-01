@@ -17,11 +17,14 @@ func loadSample(t *testing.T, dir string, edit func(string) string) *Model {
 	return m
 }
 
+// 置き換える前のネットショップの見本。大きい題材として使うテストが読む。見本（samples/shop）の書き直しに左右されないように固定した。
+const largeShop = "../../cmd/furumo/testdata/large-shop"
+
 func loadSampleFiles(t *testing.T, dir string, edit func(string) string) []*syntax.File {
 	t.Helper()
 	root := "../../samples"
-	// testdata/ で始まる名前は、テストの題材（見本が変わっても、題材は変えない）
-	if strings.HasPrefix(dir, "testdata/") {
+	// testdata/ か ../ で始まる名前は、テストの題材（見本が変わっても、題材は変えない）
+	if strings.HasPrefix(dir, "testdata/") || dir == largeShop {
 		root = "."
 	}
 	paths, err := filepath.Glob(filepath.Join(root, dir, "*.furumospec"))
@@ -710,7 +713,7 @@ func TestCheckReportsCappedE2ESearch(t *testing.T) {
 	saved := maxStepPops
 	maxStepPops = 3
 	defer func() { maxStepPops = saved }()
-	_, diags := Build(loadSampleFiles(t, "shop/spec", nil))
+	_, diags := Build(loadSampleFiles(t, largeShop, nil))
 	found := false
 	for _, d := range diags {
 		found = found || d.Note && strings.Contains(d.Msg, "are left out of the e2e test spec because the search for their steps stopped after 3 states")

@@ -86,6 +86,10 @@ func TestStepRefsNotLeft(t *testing.T) {
 		}
 	}
 	for _, s := range subjects {
+		if raceEnabled && isShopSample(s.name) {
+			continue
+		}
+		restore := suspendForShop(s.name)
 		m, _ := Build(s.before)
 		scopes := [][]string{nil}
 		for _, name := range sortedKeys(m.Systems) {
@@ -109,6 +113,7 @@ func TestStepRefsNotLeft(t *testing.T) {
 			after, _ := Build(s.after)
 			render(s.name+"（変更点）", DiffViews(m, after))
 		}
+		restore()
 	}
 }
 

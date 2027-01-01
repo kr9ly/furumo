@@ -10,7 +10,7 @@ import (
 
 // ディスクの置き場の2回目は、全部のスライスが置き場の結果になり、報告は同じ。
 func TestDiskCache(t *testing.T) {
-	defer VerifyCache(true)
+	defer SaveVerify()()
 	verifyCache = false
 	dir := t.TempDir()
 	if _, err := UseDiskCache(dir); err != nil {
@@ -71,7 +71,7 @@ func TestExecutableBuildID(t *testing.T) {
 
 // 壊れたファイル（途中で切れた、中身が書き換わった、別の形式）は、使わずに作り直して、置き場を書き直す。
 func TestDiskCacheBrokenFile(t *testing.T) {
-	defer VerifyCache(true)
+	defer SaveVerify()()
 	verifyCache = false
 	dir := t.TempDir()
 	if _, err := UseDiskCache(dir); err != nil {

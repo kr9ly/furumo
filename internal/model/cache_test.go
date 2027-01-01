@@ -54,7 +54,7 @@ func sampleSources(t *testing.T, dir string) map[string]string {
 
 // 同じ入力の2回目は、全部のスライスが置き場の結果になり、報告は置き場を使わないときと同じ。
 func TestCacheSameInput(t *testing.T) {
-	defer VerifyCache(true)
+	defer SaveVerify()()
 	reused := int64(0)
 	for _, dir := range cacheDirs(t) {
 		// 大きい見本は、ほかのテストが検証のモードで読む
@@ -115,10 +115,9 @@ func parseSources(sources map[string]string) []*syntax.File {
 
 // 1つの文を変えたときの報告は、置き場を使わないときと同じ。読まないスライスの結果は、使い回す。
 func TestCacheAfterEdit(t *testing.T) {
-	defer VerifyCache(true)
+	defer SaveVerify()()
 	// ここで比べるのは、置き場の有無。グラフの覚え書きの検証は、ほかのテストがする
 	VerifyGraphMemo(false)
-	defer VerifyGraphMemo(true)
 	reused := 0
 	for _, dir := range []string{"../../samples/meeting-room/spec", "../../samples/order-payment/spec", "../../samples/order-payment-app/spec"} {
 		sources := sampleSources(t, dir)
@@ -159,7 +158,7 @@ func TestCacheAfterEdit(t *testing.T) {
 
 // 行がずれただけなら、全部のスライスが置き場の結果になる。位置は、いまの構文木から取る。
 func TestCacheSurvivesLineShift(t *testing.T) {
-	defer VerifyCache(true)
+	defer SaveVerify()()
 	for _, dir := range []string{"../../samples/meeting-room/spec", "../../samples/order-payment/spec", "../../cmd/furumo/testdata/corpus/records/move-all-ref", "../../cmd/furumo/testdata/corpus/expense/spec"} {
 		sources := sampleSources(t, dir)
 		shifted := map[string]string{}

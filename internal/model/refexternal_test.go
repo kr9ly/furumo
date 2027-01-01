@@ -50,7 +50,7 @@ system サーバー as 遠い {
 }
 `}
 	}
-	defer VerifyCache(true)
+	defer SaveVerify()()
 	verifyCache = false
 	cacheStore = &memoryStore{}
 	const want = `"端末.鍵" may be`

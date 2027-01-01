@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kr9ly/furumo/internal/model"
+
 	"github.com/kr9ly/furumo/docs/guide"
 )
 
@@ -147,6 +149,10 @@ func quoteOutput(t *testing.T, d quoteDef) []string {
 	}
 	if dir, ok := strings.CutPrefix(d.from, "sample:"); ok {
 		orig := filepath.Join("../..", dir)
+		// ネットショップの見本は大きいので、検証モードを切る。検証は TestShopSampleVerified がする
+		if strings.HasPrefix(dir, "samples/shop/") {
+			defer model.SuspendVerify()()
+		}
 		if len(d.replace) == 0 && len(d.appends) == 0 {
 			return runQuote(d, orig, filepath.Dir(orig))
 		}
@@ -260,6 +266,9 @@ func TestGuideQuotes(t *testing.T) {
 			case len(mine) == 1:
 				d := mine[0]
 				used[d.name] = true
+				if raceEnabled && strings.HasPrefix(d.from, "sample:samples/shop/") {
+					continue
+				}
 				out := quoteOutput(t, d)
 				for i, want := range b.lines {
 					want = strings.TrimSpace(want)

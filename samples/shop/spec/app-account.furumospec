@@ -367,6 +367,10 @@ system アプリ as 端末の中 {
               policy 再ログイン
               when result 削除完了 { }
               when result 削除済み { }
+              when fail 該当する届け先なし {
+                move 更新状態: 更新中 to 更新なし
+                show "届け先が見つからなかったと表示される"
+              }
               when fail 通信エラー {
                 move 更新状態: 更新中 to 更新なし
                 show "通信できなかったと表示される"

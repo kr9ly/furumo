@@ -37,7 +37,7 @@ func loadDirFiles(t *testing.T, dir string) *Model {
 // 同値分割の表は、分岐点（判断、呼び出し、状態）ごとに分ける。結果の列は、その分岐点の結果。区分は、分岐点の結果が fail か、
 // 操作が誤りで終わるかの、どちらかに当たれば無効。テストデータIDの例は、条件を確かめるテストデータの行が無ければ「-」。
 func TestPartitionByPoint(t *testing.T) {
-	shop := renderTestDesign(t, loadSample(t, "shop/spec", nil), []string{"サーバー"})
+	shop := renderTestDesign(t, loadSample(t, largeShop, nil), []string{"サーバー"})
 	for _, want := range []string{
 		// 状態: 値の describe。商品をカートに追加する操作は、カートの中身で分岐しない（どの値からも同じ move）ので、表に出さない
 		"### 1.1. 同値分割\n\n状態: 商品の在庫\n\n| ID | 区分 | データ項目 | 条件 | 結果 | テストデータIDの例 |\n|---|---|---|---|---|---|\n| EP1 | 有効 | 在庫数 | 在庫数が1以上 | 在庫がある商品 | 1-a |",
@@ -138,7 +138,7 @@ func TestCoverageNoExampleReasons(t *testing.T) {
 	if len(qr["nodata "]) > 0 {
 		t.Errorf("qr-payment に no test data meets が残る: %v", qr["nodata "])
 	}
-	shop := gapsOf(loadSample(t, "shop/spec", nil))
+	shop := gapsOf(loadSample(t, largeShop, nil))
 	// 画面の再表示の2つの節とも、同じ理由の untested に並ぶ
 	key := "untested 読み込み直しは、どの結果でもカートのタブを開いたときと同じ動きをする。カートのタブで確かめる"
 	if n := len(slices.DeleteFunc(slices.Clone(shop[key]), func(p string) bool { return p != `EP1 "明細が1件も無い"` })); n != 2 {
@@ -160,7 +160,7 @@ func TestCoverageNoExampleReasons(t *testing.T) {
 // 範囲のあるテストケースのテストデータは、テストケースを作った続き（戻った画面の読み込み直し）の経路の値で作る。
 // 空のカートに商品を入れたあとの読み込み直しは、事前条件が「カートに商品が入っている」なので、明細が1件以上の行になる
 func TestPickedTailTestData(t *testing.T) {
-	m := loadSample(t, "shop/spec", nil)
+	m := loadSample(t, largeShop, nil)
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}

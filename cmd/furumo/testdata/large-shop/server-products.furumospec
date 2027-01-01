@@ -1,0 +1,103 @@
+system データベース as サーバーの中 {
+  operation おすすめを検索する query {
+    describe "おすすめの商品を探す"
+    result 取得完了
+  }
+
+  operation 商品を検索する query {
+    describe "言葉と絞り込みの条件で商品を探す"
+    @note "検索の言葉と、値段の幅、カテゴリ、在庫があるものだけ、の条件の中身は決めない。見つかったか、見つからなかったかだけを分ける"
+    result 該当あり
+    result 該当なし
+  }
+
+  operation 一覧の次ページを検索する query {
+    describe "商品の一覧の次ページの商品を探す"
+    result 次ページあり
+    result 次ページなし
+  }
+}
+
+system サーバー as ネットワーク越し {
+  entity 商品 {
+    external "店の人が、店の人の仕組みで作る"
+    state 販売: 販売中 {
+                describe "販売中の商品"
+                state 在庫: 在庫あり {
+                            describe "在庫がある商品"
+                            external "店の人が、その仕組みで在庫を増やす"
+                          }
+                          | 在庫なし {
+                            describe "在庫が無い商品"
+                            external "店の人が、その仕組みで在庫を減らす。ほかの人が買って、在庫が無くなる"
+                          }
+              }
+              | 販売終了 {
+                describe "販売を終えた商品"
+                external "店の人が、その仕組みで販売を終える"
+                @note "販売を終えた商品は、もう販売中に戻らない"
+              }
+  }
+
+  entry おすすめを取得する query by アプリ {
+    describe "おすすめの商品の一覧を取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.おすすめを検索する()
+    result 取得完了
+  }
+
+  entry 商品を検索する query by アプリ {
+    describe "言葉と絞り込みの条件で商品を検索する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.商品を検索する() {
+      when result 該当あり { result 該当あり }
+      when result 該当なし { result 該当なし }
+    }
+  }
+
+  entry 一覧の次ページを取得する query by アプリ {
+    describe "商品の一覧の次ページを取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.一覧の次ページを検索する() {
+      when result 次ページあり { result 次ページあり }
+      when result 次ページなし { result 次ページなし }
+    }
+  }
+
+  entry 商品の詳細を取得する query by アプリ {
+    describe "商品の詳しい説明と、在庫があるかと、会員のお気に入りに入っているかを取得する"
+    given セッション: セッション "この端末のログイン"
+    given 商品: 商品 "選んだ商品"
+    given お気に入り: お気に入り "会員の、この商品のお気に入り"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when お気に入り.登録 is 未登録 {
+      when 商品.販売 is 販売終了 { result 販売終了 }
+      when 商品.販売 is 販売中 and 商品.在庫 is 在庫あり { result 在庫あり }
+      when 商品.販売 is 販売中 and 商品.在庫 is 在庫なし { result 在庫なし }
+    }
+    when お気に入り.登録 is 登録済み {
+      when 商品.販売 is 販売終了 { result お気に入りで販売終了 }
+      when 商品.販売 is 販売中 and 商品.在庫 is 在庫あり { result お気に入りで在庫あり }
+      when 商品.販売 is 販売中 and 商品.在庫 is 在庫なし { result お気に入りで在庫なし }
+    }
+  }
+}

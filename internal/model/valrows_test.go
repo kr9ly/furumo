@@ -13,11 +13,11 @@ import (
 	"github.com/kr9ly/furumo/internal/syntax"
 )
 
-// 見本のfurumospecを読む。置き換えがあれば、ファイルの中身を変えてから読む。
-// 見本のfurumospecを読む（テストデータの行を書き出す、時間を測る、の手で流すテストだけが使う。モデルを作るのに数秒かかる）。
+// ネットショップの題材（cmd/furumo/testdata/large-shop）を読む。置き換えがあれば、ファイルの中身を変えてから読む。
+// 見本（samples/shop）の書き直しに左右されないように、題材を固定した。
 func loadShopSample(t *testing.T, edit func(name, src string) string) *Model {
 	t.Helper()
-	paths, _ := filepath.Glob("../../samples/shop/spec/*.furumospec")
+	paths, _ := filepath.Glob("../../cmd/furumo/testdata/large-shop/*.furumospec")
 	sort.Strings(paths)
 	var files []*syntax.File
 	for _, p := range paths {

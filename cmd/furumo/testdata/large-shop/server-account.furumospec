@@ -1,0 +1,170 @@
+system データベース as サーバーの中 {
+  describe "データベース"
+  @note "データを探した結果が、入力した内容で分かれるものを、ここに書く。状態を変える処理は、サーバーに書く"
+
+  operation 会員を照合する query {
+    describe "メールアドレスとパスワードを会員のデータと照合する"
+    result 一致
+    fail 不一致
+  }
+
+  operation 届け先の一覧を検索する query {
+    describe "会員の届け先の一覧と既定の届け先を探す"
+    result 既定の届け先あり
+    result 既定の届け先なし
+    result 届け先なし
+  }
+
+  operation 届け先を検索する query {
+    describe "会員の届け先のデータを探す"
+    result 該当あり
+    result 該当なし
+  }
+}
+
+system サーバー as ネットワーク越し {
+  describe "ネットショップのサーバー"
+
+  entity セッション {
+    external "会員の端末ごとの記録で、このfurumospecの操作では作らない"
+    state ログイン状態: 未ログイン { describe "ログインしていない" }
+                      | ログイン中 { describe "ログインしている" }
+                      | 期限切れ {
+                          describe "ログインが切れた"
+                          external "ログインしてから一定の時間が経つと切れる"
+                        }
+  }
+
+  entity 届け先 {
+    external "届け先を足すときは、登録の状態を変える"
+    state 登録: 未登録 { describe "購入者が届け先を登録していない" }
+              | 登録済み {
+                  describe "購入者が届け先を登録した"
+                  state 既定: 既定以外 { describe "既定の届け先ではない届け先" }
+                            | 既定 { describe "既定の届け先" }
+                }
+  }
+
+  process ログインを確認する(セッション: セッション) {
+    when セッション.ログイン状態 is ログイン中 { result ログイン中 }
+    when セッション.ログイン状態 is 未ログイン | 期限切れ { fail ログイン期限切れ }
+  }
+
+  entry ログインする command by アプリ {
+    describe "メールアドレスとパスワードでログインする"
+    given セッション: セッション "この端末のログイン"
+
+    call データベース.会員を照合する() {
+      when result 一致 { }
+      when fail 不一致 { fail 認証失敗 }
+    }
+    move セッション.ログイン状態: 未ログイン | ログイン中 | 期限切れ to ログイン中
+    result ログイン完了
+  }
+
+  entry ログアウトする command by アプリ {
+    describe "ログアウトする"
+    given セッション: セッション "この端末のログイン"
+
+    move セッション.ログイン状態: 未ログイン | ログイン中 | 期限切れ to 未ログイン
+    result ログアウト完了
+  }
+
+  entry 届け先の一覧を取得する query by アプリ {
+    describe "会員の届け先の一覧を取得する"
+    given セッション: セッション "この端末のログイン"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    call データベース.届け先の一覧を検索する() {
+      when result 既定の届け先あり { result 既定の届け先あり }
+      when result 既定の届け先なし { result 既定の届け先なし }
+      when result 届け先なし { result 届け先なし }
+    }
+  }
+
+  entry 届け先を追加する command by アプリ idempotent {
+    describe "届け先を登録する"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "足す届け先"
+
+    @note "アプリは、届け先の追加の画面を開いたときに、新しい届け先の番号を決めて送る。応答が無くて送り直したときは、同じ番号なので、2つ目は作らない"
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 届け先.登録 is 登録済み { result 追加完了 }
+    when 届け先.登録 is 未登録 {
+      call データベース.届け先を検索する() {
+        when result 該当あり {
+          when 届け先.登録 is 登録済み { }
+          when 届け先.登録 is 未登録 { move 届け先.登録: 未登録 to 登録済み }
+        }
+        when result 該当なし {
+          @note "最初に足した届け先は、いつもの届け先にする"
+          when 届け先.登録 is 登録済み { }
+          when 届け先.登録 is 未登録 { move 届け先.登録: 未登録 to 登録済み { 既定 = 既定 } }
+        }
+      }
+      result 追加完了
+    }
+  }
+
+  entry 届け先を変更する command by アプリ {
+    describe "届け先の住所を変更する"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "直す届け先"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 届け先.登録 is 未登録 { fail 該当する届け先なし }
+    when 届け先.登録 is 登録済み { result 変更完了 }
+  }
+
+  entry 届け先を削除する command by アプリ idempotent {
+    describe "届け先を削除する。既定の届け先を削除したときは、ほかの届け先を自動では既定にしない"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "消す届け先"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 届け先.登録 is 未登録 { result 削除済み }
+    when 届け先.登録 is 登録済み {
+      move 届け先.登録: 登録済み to 未登録
+      result 削除完了
+    }
+  }
+
+  entry 既定の届け先に設定する command by アプリ idempotent {
+    describe "届け先を既定の届け先にする"
+    given セッション: セッション "この端末のログイン"
+    given 届け先: 届け先 "いつものにする届け先"
+    given 前の既定の届け先: 届け先 "それまでいつものだった届け先"
+
+    call ログインを確認する(セッション) {
+      when result ログイン中 { }
+      when fail ログイン期限切れ { fail ログイン期限切れ }
+    }
+    when 届け先.登録 is 未登録 { fail 該当する届け先なし }
+    when 届け先.登録 is 登録済み {
+      when 前の既定の届け先 is 届け先 { }
+      when 前の既定の届け先 is not 届け先 {
+        when 前の既定の届け先.登録 is 未登録 { }
+        when 前の既定の届け先.登録 is 登録済み {
+          when 前の既定の届け先.既定 is 既定 { move 前の既定の届け先.既定: 既定 to 既定以外 }
+          when 前の既定の届け先.既定 is 既定以外 { }
+        }
+      }
+      move 届け先.既定: 既定以外 | 既定 to 既定
+      result 設定完了
+    }
+
+    invariant 前の既定の届け先 is not 届け先 and 届け先.登録 is 登録済み and 前の既定の届け先.登録 is 登録済み and 届け先.既定 is 既定 implies 前の既定の届け先.既定 is 既定以外
+  }
+}

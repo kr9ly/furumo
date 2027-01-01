@@ -99,20 +99,15 @@ func TestFinishEntryAfterCallerStops(t *testing.T) {
 // 作業用の領域を使わずに作ったグラフと比べて確かめる（ネットショップの見本）。
 func TestFinishKeepsMemoScratch(t *testing.T) {
 	// 見本を2回作るので、ほかの検証のモードは止める（グラフの覚え書きの検証は、ほかのテストが見本で流す）
+	defer SaveVerify()()
 	VerifyGraphMemo(false)
 	VerifyStepLog(false)
 	VerifyStepKey(false)
 	VerifyE2ECannot(false)
-	defer func() {
-		VerifyGraphMemo(true)
-		VerifyStepLog(true)
-		VerifyStepKey(true)
-		VerifyE2ECannot(true)
-	}()
 	build := func(noScratch bool) string {
 		noLeafScratch = noScratch
 		defer func() { noLeafScratch = false }()
-		m, diags := Build(loadSampleFiles(t, "shop/spec", nil))
+		m, diags := Build(loadSampleFiles(t, largeShop, nil))
 		var b strings.Builder
 		for _, s := range m.Graphs() {
 			fmt.Fprintf(&b, "%v %d %d %d\n", s.States, s.Nodes, s.Waiting, s.Edges)

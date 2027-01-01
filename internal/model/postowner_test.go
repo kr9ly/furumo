@@ -10,7 +10,7 @@ import (
 // 同じstateを持つgivenが2つあるとき、事後条件の状態の変化の文にも、どのgivenの値かを書く（2026-12-29）。
 // ネットショップの見本の、既定の届け先を替える entry。前の既定の届け先が既定でなくなることが、事後条件から読める。
 func TestPostconditionOwner(t *testing.T) {
-	m := loadSample(t, "shop/spec", nil)
+	m := loadSample(t, largeShop, nil)
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestPostconditionOwner(t *testing.T) {
 // 外からの呼び出しごとに行を分けたテストケースは、事後条件を、その変化が起きた呼び出しの行に書く（2026-12-29）。
 // ログインの呼び出しのあとに届け先の一覧を読む。ログインしたことは、1行目（ログインの呼び出し）の事後条件。
 func TestPostconditionPerCallRow(t *testing.T) {
-	m := loadSample(t, "shop/spec", nil)
+	m := loadSample(t, largeShop, nil)
 	if err := m.SetScope([]string{"サーバー"}); err != nil {
 		t.Fatal(err)
 	}

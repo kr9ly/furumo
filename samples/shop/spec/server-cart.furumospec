@@ -43,7 +43,7 @@ system データベース as サーバーの中 {
 
 system サーバー as ネットワーク越し {
   entity カート {
-    external "会員ごとに在るカートで、このfurumospecの操作では作らない"
+    external "会員の登録と一緒に、このfurumospecの外で作る"
     state 中身: 空 { describe "カートが空" }
               | 商品あり { describe "カートに商品が入っている" }
     @note "カートは会員ごとにサーバーに置く。商品ごとの数は、データベースに書く。在庫が無くなったか、販売を終えたかは、読むたびにデータベースで確かめる"
@@ -52,7 +52,8 @@ system サーバー as ネットワーク越し {
   entry カートを取得する query by アプリ {
     describe "カートの中身と、注文に進めるかを取得する"
     given セッション: セッション "この端末のログイン"
-    given カート: カート "会員のカート"
+    given 会員: セッション.会員
+    given カート: 会員.カート
 
     call ログインを確認する(セッション) {
       when result ログイン中 { }
@@ -70,7 +71,8 @@ system サーバー as ネットワーク越し {
   entry 商品をカートに追加する command by アプリ {
     describe "商品を1つカートに追加する"
     given セッション: セッション "この端末のログイン"
-    given カート: カート "会員のカート"
+    given 会員: セッション.会員
+    given カート: 会員.カート
     given 商品: 商品 "カートに追加する商品"
 
     call ログインを確認する(セッション) {
@@ -98,7 +100,8 @@ system サーバー as ネットワーク越し {
   entry カートの数を変える command by アプリ {
     describe "カートの商品の数を変える"
     given セッション: セッション "この端末のログイン"
-    given カート: カート "会員のカート"
+    given 会員: セッション.会員
+    given カート: 会員.カート
 
     call ログインを確認する(セッション) {
       when result ログイン中 { }
@@ -120,7 +123,8 @@ system サーバー as ネットワーク越し {
   entry 商品をカートから削除する command by アプリ idempotent {
     describe "商品をカートから削除する"
     given セッション: セッション "この端末のログイン"
-    given カート: カート "会員のカート"
+    given 会員: セッション.会員
+    given カート: 会員.カート
 
     call ログインを確認する(セッション) {
       when result ログイン中 { }
