@@ -22,7 +22,7 @@ AIに実装を任せるときは、次の2つを完了の条件にする。
 マーカーは、コメントに「furumo: 名前」と書く。名前は、furumospecの中の名前である。そのうしろの「#」と6桁の値はハッシュで、AIや人ではなく、furumoが書き込む。支払う操作を実装した関数には、次のように書いてある。
 
 ```go
-// furumo: 注文サーバー.注文の代金を支払う #8964da
+// furumo: 注文サーバー.注文の代金を支払う #3e6d1a
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
@@ -118,7 +118,7 @@ AIが `-fill` を付けて実行すると、furumoは、ハッシュの無いマ
 
 ```
 $ furumo drift -code . -fill spec/
-order.go:78: wrote #8a04a6: 注文サーバー.注文の代金を支払う
+order.go:78: wrote #87f21e: 注文サーバー.注文の代金を支払う
 order.go:92: wrote #70986d: 注文サーバー.注文の代金を支払う > 決済.代金を請求する
 order_test.go:51: wrote #c7a70b: 注文の代金を支払う.カードが使えず支払えない
 ```

@@ -66,9 +66,9 @@ func (p *printer) items(ctx []string, items []syntax.Item) {
 func (p *printer) item(ctx []string, it syntax.Item) {
 	inner := func(head string) []string { return append(ctx[:len(ctx):len(ctx)], head) }
 	switch it := it.(type) {
-	case *syntax.Annotation, *syntax.Describe, *syntax.Invariant, *syntax.Screen:
+	case *syntax.Annotation, *syntax.Describe, *syntax.Invariant, *syntax.Screen, *syntax.Exists:
 	case *syntax.Given:
-		p.emit(ctx, fmt.Sprintf("given %s: %s %q", it.Name, strings.Join(it.Type, "."), it.Text))
+		p.emit(ctx, fmt.Sprintf("given %s: %s", it.Name, strings.Join(it.Type, ".")))
 	case *syntax.When:
 		head := "when " + exprText(it.Cond)
 		if it.Outcome == "cancel" {
@@ -146,9 +146,9 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 	case *syntax.Fresh:
 		p.emit(ctx, syntax.KwFresh+" "+it.Name)
 	case *syntax.Never:
-		p.emit(ctx, fmt.Sprintf("never %q", it.Reason))
+		p.emit(ctx, "never")
 	case *syntax.External:
-		p.emit(ctx, fmt.Sprintf("external %q", it.Reason))
+		p.emit(ctx, "external")
 	case *syntax.PolicyUse:
 		def := p.d.m.policy(it.Name, p.sc)
 		if def == nil || p.expanding[it.Name] {
@@ -164,21 +164,10 @@ func (p *printer) item(ctx []string, it syntax.Item) {
 			p.emit(ctx, head)
 			p.items(inner(head), v.Items)
 		}
-	case *syntax.Exists:
-		// 存在するかの条件は、内部の形に置き換えてある。furumospecの書き方で出す
-		p.emit(ctx, existsLine(it))
 	default:
 		// ここに書いていない種類の文は、ハッシュの計算と同じ形で書く。行としては読みにくいが、変わったことは出る。
 		p.emit(ctx, p.d.text(it, p.sc))
 	}
-}
-
-// 存在するかの条件の、furumospecの書き方。
-func existsLine(x *syntax.Exists) string {
-	if x.Yes {
-		return x.Given + " is not null"
-	}
-	return x.Given + " is null"
 }
 
 func sorted(in []string) []string {

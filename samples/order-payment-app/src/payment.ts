@@ -60,7 +60,7 @@ export class PaymentScreen {
     return this.send(this.payment.method);
   }
 
-  // furumo: アプリ.支払い.もう1度試す #93c495
+  // furumo: アプリ.支払い.もう1度試す #b90bbe
   retry(): Promise<void> {
     // もう1度試すボタンは、通信できなかったときだけ表示される。
     if (this.payment.kind !== "selected" || this.payment.send !== "failed") return Promise.resolve();

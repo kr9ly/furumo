@@ -47,14 +47,14 @@ export class OrderConfirmScreen {
     }
   }
 
-  // furumo: アプリ.注文確認.読み込み直す #251d55
+  // furumo: アプリ.注文確認.読み込み直す #3cb9c4
   reload(): Promise<void> {
     // 読み込み直すボタンは、読み込めなかったときだけ表示される。
     if (this.load.kind !== "failed") return Promise.resolve();
     return this.loadOrder();
   }
 
-  // furumo: アプリ.注文確認.支払いへ進む #05620e
+  // furumo: アプリ.注文確認.支払いへ進む #c2755e
   proceedToPayment(): void {
     // 支払いへ進むボタンは、注文の内容を読み込めたときだけ表示される。
     if (this.load.kind !== "loaded") return;

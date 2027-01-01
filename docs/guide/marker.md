@@ -35,6 +35,12 @@ func (s *Server) Pay(o *Order) Result {
 - `entity` の `state` の値には、マーカーを求めない
 - 呼び出しのマーカーは、`entry`、画面のトリガー、`process` の中の、ほかの `system` の呼び出しに置ける。置くと、その呼び出しの中の変更が、呼び出しの箇所で報告される
 
+## ハッシュに入るもの
+
+- `entry`、画面のトリガー、`process`、呼び出しのハッシュは、処理の文から計算する。`given` と `create` の説明、`never` と `external` の理由、`describe`、アノテーションは入らないので、書き換えても報告されない
+- `entity` に `external` を足すと、furumoは `given` の後に存在の確認を足して検査するが、この確認はハッシュに入らない
+- 書く側が書いた `when 名前 is null`、`create`、`delete`、`given` の `[0..1]` と条件は入る。画面に出る `show` の文字列と `input` の欄の名前も入る
+
 ## `drift` の出力
 
 `furumo drift -code <コードのディレクトリ> <furumospecのディレクトリ>`。`-code` は複数書ける。報告が1つでもあれば、終了コードが1。完了の条件は、何も報告されないこと。

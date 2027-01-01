@@ -4,6 +4,18 @@ testdata/corpus/expense/src/server.ts:160: changed in furumospec: 経費サー�
 testdata/corpus/expense/src/server.ts:169: changed in furumospec: 経費サーバー.内容を確かめる
 testdata/corpus/expense/src/server.ts:186: changed in furumospec: 経費サーバー.締め切りを確かめる
 testdata/corpus/expense/src/server.ts:262: changed in furumospec: 経費サーバー.取り消し期限を確かめる
+testdata/corpus/expense/src/server.ts:291: changed in furumospec: 経費サーバー.利用者を登録する
+testdata/corpus/expense/src/server.ts:301: changed in furumospec: 経費サーバー.承認者を設定する
+testdata/corpus/expense/src/server.ts:312: changed in furumospec: 経費サーバー.ログインする
+testdata/corpus/expense/src/server.ts:326: changed in furumospec: 経費サーバー.下書きを作る
+testdata/corpus/expense/src/server.ts:361: changed in furumospec: 経費サーバー.申請を変える
+testdata/corpus/expense/src/server.ts:394: changed in furumospec: 経費サーバー.下書きを削除する
+testdata/corpus/expense/src/server.ts:412: changed in furumospec: 経費サーバー.申請する
+testdata/corpus/expense/src/server.ts:445: changed in furumospec: 経費サーバー.取り下げる
+testdata/corpus/expense/src/server.ts:462: changed in furumospec: 経費サーバー.承認する
+testdata/corpus/expense/src/server.ts:491: changed in furumospec: 経費サーバー.差し戻す
+testdata/corpus/expense/src/server.ts:515: changed in furumospec: 経費サーバー.承認を取り消す
+testdata/corpus/expense/src/server.ts:545: changed in furumospec: 経費サーバー.申請を見る
 testdata/corpus/expense/test/server-revoke.test.ts:100: changed in furumospec: 承認を取り消す.内容が変わった一次承認済みの申請は取り消せない
 testdata/corpus/expense/test/server-revoke.test.ts:132: changed in furumospec: 承認を取り消す.内容が変わった承認済みの申請は取り消せない
 == stderr

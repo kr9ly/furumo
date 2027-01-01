@@ -60,7 +60,7 @@ type Server struct {
 	Payment Payment
 }
 
-// furumo: 注文サーバー.注文する #58c1b6
+// furumo: 注文サーバー.注文する #3a7cbe
 func (s *Server) Place(c *Cart) (*Order, Result) {
 	if len(c.Lines) == 0 {
 		// furumo: 注文サーバー.注文する.カートが空 #a450ff
@@ -75,7 +75,7 @@ func (s *Server) Place(c *Cart) (*Order, Result) {
 	return o, Result{Name: "注文完了"}
 }
 
-// furumo: 注文サーバー.注文の代金を支払う #8964da
+// furumo: 注文サーバー.注文の代金を支払う #3e6d1a
 func (s *Server) Pay(o *Order) Result {
 	switch o.Status {
 	case Paid:
@@ -109,7 +109,7 @@ func (s *Server) Pay(o *Order) Result {
 	return Result{Name: "支払い完了"}
 }
 
-// furumo: 注文サーバー.注文を取り消す #7cb511
+// furumo: 注文サーバー.注文を取り消す #2f2a55
 func (s *Server) Cancel(o *Order) Result {
 	switch o.Status {
 	case Cancelled:

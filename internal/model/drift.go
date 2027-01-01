@@ -417,7 +417,8 @@ func unordered(label string) string {
 
 // 構文木を、振る舞いに関わる内容だけの文字列にする。
 //
-// 含めないもの。行の位置、アノテーション、describe、invariant、値の中に書いたscreen、transient。
+// 含めないもの。行の位置、アノテーション、describe、givenとcreateの説明、neverとexternalの理由、invariant、値の中に書いたscreen、transient、モデルが足す存在の確認。
+// 存在の確認は、書く側が entity に external を足すと増える。entry の処理は変わらないので、ハッシュに入れない。
 // 並べ方に意味の無いものは、並べ直す。同じ分岐のwhen、「|」で並べた値。
 // policyは、使っている場所に内容を展開する。呼び出しには、呼び出し先が返しうるものの一覧を足す。
 func (d *drifter) text(v any, sc scope) string {
@@ -471,6 +472,10 @@ func (d *drifter) write(b *strings.Builder, v reflect.Value, sc scope, expanding
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
 			if f.Name == "Node" {
+				continue
+			}
+			// 説明の文字列は処理を変えないので、入れない。画面に出る show と input の欄の名前は入れる
+			if (t.Name() == "Given" || t.Name() == "Create") && f.Name == "Text" || (t.Name() == "Never" || t.Name() == "External") && f.Name == "Reason" {
 				continue
 			}
 			// あとから足した欄（go の遷移の種類、case の cancel と by）。書いていなければ、ハッシュを変えない。
@@ -542,7 +547,7 @@ func (d *drifter) writeItems(b *strings.Builder, items []syntax.Item, sc scope, 
 	b.WriteString("[")
 	for _, it := range items {
 		switch it.(type) {
-		case *syntax.Annotation, *syntax.Describe, *syntax.Invariant, *syntax.Screen, *syntax.Transient:
+		case *syntax.Annotation, *syntax.Describe, *syntax.Invariant, *syntax.Screen, *syntax.Transient, *syntax.Exists:
 			continue
 		}
 		var ib strings.Builder
